@@ -2,6 +2,8 @@
 
 Этот файл является **Частью 3** исследования. Выбор жанров, сравнительная сетка, тест инварианта, рекомендации по гранулярности и реестр источников находятся в [`GROOVE_MODEL_AXIS_ANALYSIS.md`](./GROOVE_MODEL_AXIS_ANALYSIS.md).
 
+Связанный внешний справочник (не путать с SEQTRAK Pattern Atlas): [Sound Design Atlas — гипотезы для House](./SOUND_DESIGN_ATLAS_HOUSE_HYPOTHESES.md). Его рекомендации имеют статус `EDITORIAL_CURATED / UNTESTED` и не являются измерениями корпуса или изменением runtime-рецептов.
+
 ## Правила чтения
 
 - Шаги маски идут слева направо как `1 e & a 2 e & a 3 e & a 4 e & a`.
