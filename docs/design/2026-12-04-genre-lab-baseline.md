@@ -114,65 +114,65 @@ k против k+2). Итого: «два ритмических шаблона,
 
 ```text
 == GENRE house.base take 0 bar 1
-KICK  x  .  .  . | x  .  x  . | x  .  .  . | x  .  x  . 
-SNRE  .  .  .  . | x  .  .  . | .  .  .  . | x  .  .  . 
-HATC  x  .  x  . | .  .  x  . | x  .  x  . | x  .  x  . 
-OHAT  .  .  .  . | .  .  x  . | .  .  .  . | .  .  .  . 
-BASS C 2 ~  . C 2| . C 2C 3 . |C 2 ~ D#2 . | . C 2G 1 . 
+KICK  x  .  .  . | x  .  x  . | x  .  .  . | x  .  x  .
+SNRE  .  .  .  . | x  .  .  . | .  .  .  . | x  .  .  .
+HATC  x  .  x  . | .  .  x  . | x  .  x  . | x  .  x  .
+OHAT  .  .  .  . | .  .  x  . | .  .  .  . | .  .  .  .
+BASS C 2 ~  . C 2| . C 2C 3 . |C 2 ~ D#2 . | . C 2G 1 .
 == GENRE house.base take 1 bar 1
-KICK  x  .  .  . | x  .  x  . | x  .  .  . | x  .  x  . 
-SNRE  .  .  .  . | x  .  .  . | .  .  .  . | x  .  .  . 
-HATC  .  .  x  . | .  .  x  . | x  .  x  . | x  .  x  . 
-OHAT  .  .  .  . | .  .  x  . | .  .  .  . | .  .  x  . 
-BASS C 3 ~  .  . |C 3 ~  .  . |C 3 ~  .  . |A 2 ~ G 2 . 
+KICK  x  .  .  . | x  .  x  . | x  .  .  . | x  .  x  .
+SNRE  .  .  .  . | x  .  .  . | .  .  .  . | x  .  .  .
+HATC  .  .  x  . | .  .  x  . | x  .  x  . | x  .  x  .
+OHAT  .  .  .  . | .  .  x  . | .  .  .  . | .  .  x  .
+BASS C 3 ~  .  . |C 3 ~  .  . |C 3 ~  .  . |A 2 ~ G 2 .
 == MATERIAL house.base take 0 bar 1
-KICK  x  .  .  . | x  .  x  . | x  .  .  . | x  .  x  . 
-SNRE  .  .  .  . | x  .  .  . | .  .  .  . | x  .  .  . 
-HATC  x  .  x  . | .  .  x  . | x  .  x  . | x  .  x  . 
-OHAT  .  .  .  . | .  .  x  . | .  .  .  . | .  .  .  . 
-BASS C 2 ~  . C 2| . C 2C 3 . |C 2 ~ D#2 . | . C 2G 1 . 
+KICK  x  .  .  . | x  .  x  . | x  .  .  . | x  .  x  .
+SNRE  .  .  .  . | x  .  .  . | .  .  .  . | x  .  .  .
+HATC  x  .  x  . | .  .  x  . | x  .  x  . | x  .  x  .
+OHAT  .  .  .  . | .  .  x  . | .  .  .  . | .  .  .  .
+BASS C 2 ~  . C 2| . C 2C 3 . |C 2 ~ D#2 . | . C 2G 1 .
 == MATERIAL house.base take 0 bar 2
-KICK  x  .  .  . | x  .  x  . | x  .  .  . | x  .  x  . 
-SNRE  .  .  .  . | x  .  .  . | .  .  .  . | x  .  .  . 
-HATC  x  .  x  . | .  .  x  . | x  .  x  . | x  .  x  . 
-OHAT  .  .  .  . | .  .  x  . | .  .  .  . | .  .  .  . 
-BASS C 2 ~  . C 2| . C 2C 3 . |C 2 ~ D#2 . | . C 2G 1 . 
+KICK  x  .  .  . | x  .  x  . | x  .  .  . | x  .  x  .
+SNRE  .  .  .  . | x  .  .  . | .  .  .  . | x  .  .  .
+HATC  x  .  x  . | .  .  x  . | x  .  x  . | x  .  x  .
+OHAT  .  .  .  . | .  .  x  . | .  .  .  . | .  .  .  .
+BASS C 2 ~  . C 2| . C 2C 3 . |C 2 ~ D#2 . | . C 2G 1 .
 == MATERIAL house.base take 0 bar 3
-KICK  x  .  .  . | x  .  x  . | x  .  .  . | x  .  x  . 
-SNRE  .  .  .  . | x  .  .  . | .  .  .  . | x  .  .  . 
-HATC  x  .  x  . | .  .  x  . | x  .  x  . | x  .  x  . 
-OHAT  .  .  .  . | .  .  x  . | .  .  .  . | .  .  .  . 
-BASS C 2 ~  . C 2| . C 2C 3 . |C 2 ~ D#2 . | . C 2G 1 . 
+KICK  x  .  .  . | x  .  x  . | x  .  .  . | x  .  x  .
+SNRE  .  .  .  . | x  .  .  . | .  .  .  . | x  .  .  .
+HATC  x  .  x  . | .  .  x  . | x  .  x  . | x  .  x  .
+OHAT  .  .  .  . | .  .  x  . | .  .  .  . | .  .  .  .
+BASS C 2 ~  . C 2| . C 2C 3 . |C 2 ~ D#2 . | . C 2G 1 .
 == MATERIAL house.base take 0 bar 4
-KICK  x  .  .  . | x  .  x  . | x  .  .  . | x  .  x  . 
-SNRE  .  .  .  . | x  .  .  . | .  .  .  . | x  .  .  . 
-HATC  x  .  x  . | .  .  x  . | x  .  x  . | x  .  x  . 
-OHAT  .  .  .  . | .  .  x  . | .  .  .  . | .  .  .  . 
-BASS C 2 ~  . C 2| . C 2C 3 . |C 2 ~ D#2 . |C 2 ~ C 3 . 
+KICK  x  .  .  . | x  .  x  . | x  .  .  . | x  .  x  .
+SNRE  .  .  .  . | x  .  .  . | .  .  .  . | x  .  .  .
+HATC  x  .  x  . | .  .  x  . | x  .  x  . | x  .  x  .
+OHAT  .  .  .  . | .  .  x  . | .  .  .  . | .  .  .  .
+BASS C 2 ~  . C 2| . C 2C 3 . |C 2 ~ D#2 . |C 2 ~ C 3 .
 == MATERIAL house.base take 1 bar 1
-KICK  x  .  .  . | x  .  x  . | x  .  .  . | x  .  x  . 
-SNRE  .  .  .  . | x  .  .  . | .  .  .  . | x  .  .  . 
-HATC  .  .  x  . | x  .  x  . | x  .  x  . | x  .  x  . 
-OHAT  .  .  .  . | .  .  .  . | .  .  .  . | .  .  x  . 
-BASS C 2 ~  .  . |C 2 ~  .  . |C 2 ~  .  . |A 1 ~ G 1 . 
+KICK  x  .  .  . | x  .  x  . | x  .  .  . | x  .  x  .
+SNRE  .  .  .  . | x  .  .  . | .  .  .  . | x  .  .  .
+HATC  .  .  x  . | x  .  x  . | x  .  x  . | x  .  x  .
+OHAT  .  .  .  . | .  .  .  . | .  .  .  . | .  .  x  .
+BASS C 2 ~  .  . |C 2 ~  .  . |C 2 ~  .  . |A 1 ~ G 1 .
 == MATERIAL house.base take 1 bar 2
-KICK  x  .  .  . | x  .  x  . | x  .  .  . | x  .  x  . 
-SNRE  .  .  .  . | x  .  .  . | .  .  .  . | x  .  .  . 
-HATC  .  .  x  . | x  .  x  . | x  .  x  . | x  .  x  . 
-OHAT  .  .  .  . | .  .  .  . | .  .  .  . | .  .  x  . 
-BASS C 3 ~  .  . |C 3 ~  .  . |C 3 ~  .  . |A 2 ~ G 2 . 
+KICK  x  .  .  . | x  .  x  . | x  .  .  . | x  .  x  .
+SNRE  .  .  .  . | x  .  .  . | .  .  .  . | x  .  .  .
+HATC  .  .  x  . | x  .  x  . | x  .  x  . | x  .  x  .
+OHAT  .  .  .  . | .  .  .  . | .  .  .  . | .  .  x  .
+BASS C 3 ~  .  . |C 3 ~  .  . |C 3 ~  .  . |A 2 ~ G 2 .
 == MATERIAL house.base take 1 bar 3
-KICK  x  .  .  . | x  .  x  . | x  .  .  . | x  .  x  . 
-SNRE  .  .  .  . | x  .  .  . | .  .  .  . | x  .  .  . 
-HATC  .  .  x  . | x  .  x  . | x  .  x  . | x  .  x  . 
-OHAT  .  .  .  . | .  .  .  . | .  .  .  . | .  .  x  . 
-BASS C 2 ~  .  . |C 2 ~  .  . |C 2 ~  .  . |A 1 ~ G 1 . 
+KICK  x  .  .  . | x  .  x  . | x  .  .  . | x  .  x  .
+SNRE  .  .  .  . | x  .  .  . | .  .  .  . | x  .  .  .
+HATC  .  .  x  . | x  .  x  . | x  .  x  . | x  .  x  .
+OHAT  .  .  .  . | .  .  .  . | .  .  .  . | .  .  x  .
+BASS C 2 ~  .  . |C 2 ~  .  . |C 2 ~  .  . |A 1 ~ G 1 .
 == MATERIAL house.base take 1 bar 4
-KICK  x  .  .  . | x  .  x  . | x  .  .  . | x  .  x  . 
-SNRE  .  .  .  . | x  .  .  . | .  .  .  . | x  .  .  . 
-HATC  .  .  x  . | x  .  x  . | x  .  x  . | x  .  x  . 
-OHAT  .  .  .  . | .  .  .  . | .  .  .  . | .  .  x  . 
-BASS C 2 ~  .  . |C 2 ~  .  . |C 2 ~  .  . | .  . A#1 ~ 
+KICK  x  .  .  . | x  .  x  . | x  .  .  . | x  .  x  .
+SNRE  .  .  .  . | x  .  .  . | .  .  .  . | x  .  .  .
+HATC  .  .  x  . | x  .  x  . | x  .  x  . | x  .  x  .
+OHAT  .  .  .  . | .  .  .  . | .  .  .  . | .  .  x  .
+BASS C 2 ~  .  . |C 2 ~  .  . |C 2 ~  .  . | .  . A#1 ~
 ```
 
 Видно: снейр во всех тактах одинаков; бочка не меняется между k=0 и k=1; различаются хет, открытый хет и
