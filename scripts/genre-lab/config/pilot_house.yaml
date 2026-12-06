@@ -35,7 +35,9 @@ variants:
     jamendo_tags: [deephouse, house]
     discogs_style: "Electronic---Deep House"
   house.acid:
-    jamendo_tags: [house, techno, electronic]
+    # Jamendo has no acid-house tag (only acidjazz). The tag below only narrows candidates;
+    # the Discogs classifier decides. 'electronic' was dropped: 16k tracks, no signal.
+    jamendo_tags: [house, techno]
     discogs_style: "Electronic---Acid House"
 
 profile:
