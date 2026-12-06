@@ -1,0 +1,26 @@
+{
+ "min_tracks": 30,
+ "variants": {
+  "house.base": {
+   "eligible": 133,
+   "selected": 133,
+   "artists": 93,
+   "go": true
+  },
+  "house.deep": {
+   "eligible": 33,
+   "selected": 33,
+   "artists": 27,
+   "go": true
+  },
+  "house.acid": {
+   "eligible": 2,
+   "selected": 2,
+   "artists": 2,
+   "go": false
+  }
+ },
+ "rejections": {
+  "rejected_by_labels": 678
+ }
+}
