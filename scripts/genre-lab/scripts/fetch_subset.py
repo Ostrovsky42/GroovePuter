@@ -34,7 +34,7 @@ PATH = "/mtg-jamendo/raw_30s/audio-low/raw_30s_audio-low-%s.tar"
 
 def _get(conn, tar, a, n):
     """Range read with retry: the CDN answers 503 under load; back off and reconnect."""
-    for attempt in range(8):
+    for attempt in range(20):
         try:
             conn.request("GET", PATH % tar, headers={"Range": f"bytes={a}-{a + n - 1}"})
             r = conn.getresponse()
@@ -45,7 +45,7 @@ def _get(conn, tar, a, n):
         except (OSError, http.client.HTTPException) as e:
             err = repr(e)
         conn.close()  # http.client reconnects on the next request
-        time.sleep(min(60, 2 ** attempt))
+        time.sleep(min(120, 2 ** attempt))
     raise RuntimeError(f"{err} for tar {tar} @ {a} after retries")
 
 
@@ -78,21 +78,31 @@ def fetch_one(job):
         return 0
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_suffix(".part")
-    conn = http.client.HTTPSConnection(HOST, timeout=120)
-    conn.request("GET", PATH % tar, headers={"Range": f"bytes={off}-{off + size - 1}"})
-    r = conn.getresponse()
-    if r.status != 206:
-        raise RuntimeError(f"HTTP {r.status} for {member}")
-    n = 0
-    with open(tmp, "wb") as fh:
-        while chunk := r.read(1 << 16):
-            fh.write(chunk)
-            n += len(chunk)
-    if n != size:
-        tmp.unlink()
-        raise RuntimeError(f"short read {member}: {n} != {size}")
-    tmp.rename(dest)
-    return n
+    err = "no attempt"
+    for attempt in range(12):  # the CDN answers 503 under load: back off and retry
+        conn = http.client.HTTPSConnection(HOST, timeout=120)
+        try:
+            conn.request("GET", PATH % tar, headers={"Range": f"bytes={off}-{off + size - 1}"})
+            r = conn.getresponse()
+            if r.status == 206:
+                n = 0
+                with open(tmp, "wb") as fh:
+                    while chunk := r.read(1 << 16):
+                        fh.write(chunk)
+                        n += len(chunk)
+                if n == size:
+                    tmp.rename(dest)
+                    return n
+                err = f"short read {n} != {size}"
+                tmp.unlink(missing_ok=True)
+            else:
+                err = f"HTTP {r.status}"
+        except (OSError, http.client.HTTPException) as e:
+            err = repr(e)
+        finally:
+            conn.close()
+        time.sleep(min(60, 2 ** attempt))
+    raise RuntimeError(f"{err} for {member}")
 
 
 def main():
