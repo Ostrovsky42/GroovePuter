@@ -46,6 +46,12 @@ profile:
   protected_threshold: 0.9
   protected_min_low: 0.8      # Wilson lower bound over sources: evidence, not luck
   active_requires: kick       # groove bars only: a bar without kick (break/intro) is not a groove sample
+  # Drum events quieter than this are detector noise (vel = min(1, rise_db / 30), so 0.5 = a 15 dB
+  # onset: half scale). Chosen a priori as half scale; the effect was seen on the 103 build tracks
+  # BEFORE choosing, so it is validated on 89 tracks that were not used: kick-active bars of the
+  # validation base tracks must give <= 5.0 kick hits/bar and >= 0.90 on each of 0/4/8/12.
+  # If that fails the value is NOT tuned here; the result is reported as it is.
+  min_event_vel: 0.5
 
 validate:
   role_weights: {kick: 1.0, snare: 1.0, hat: 0.5, ohat: 0.5, bass: 1.5}

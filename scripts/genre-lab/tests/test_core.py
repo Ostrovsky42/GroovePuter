@@ -156,3 +156,19 @@ def test_holdout_single_variant_skips_separation_checks(tmp_path):
     fidelity, accuracy, diversity, identity, _protected = cols
     assert (fidelity, accuracy, identity) == ("—", "—", "—")      # vacuous without a sibling
     assert diversity != "—"                                        # still calibrated
+
+
+def test_drop_weak_events_filters_drums_only():
+    from gplab.profile import drop_weak_events, prepare_bars
+    b = Bar(src="s", variant="v", bar_idx=0, events={
+        "kick": [[0.0, 1.0], [2.0, 0.3]], "hat": [[1.0, 0.2]], "bass": [[0.0, 0.1, 36.0, 2.0]]})
+    assert drop_weak_events([b], {}) == [b]                                   # off by default
+    cfg = {"profile": {"min_event_vel": 0.5}}
+    (out,) = drop_weak_events([b], cfg)
+    assert out.events["kick"] == [[0.0, 1.0]] and out.events["hat"] == []
+    assert out.events["bass"] == b.events["bass"]                              # bass untouched
+    assert b.events["kick"] == [[0.0, 1.0], [2.0, 0.3]]                        # input not mutated
+    quiet = Bar(src="s", variant="v", bar_idx=1, events={"kick": [[0.0, 0.3]]})
+    assert prepare_bars([b, quiet], {"profile": {"min_event_vel": 0.5, "active_requires": "kick"}}) == [out]
+    with pytest.raises(ValueError):
+        drop_weak_events([b], {"profile": {"min_event_vel": 1.5}})
