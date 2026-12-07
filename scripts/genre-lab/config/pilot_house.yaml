@@ -45,6 +45,7 @@ profile:
   merge_radius: 1
   protected_threshold: 0.9
   protected_min_low: 0.8      # Wilson lower bound over sources: evidence, not luck
+  active_requires: kick       # groove bars only: a bar without kick (break/intro) is not a groove sample
 
 validate:
   role_weights: {kick: 1.0, snare: 1.0, hat: 0.5, ohat: 0.5, bass: 1.5}

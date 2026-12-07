@@ -131,3 +131,28 @@ def test_pref_plan(tmp_path):
     assert info["trials"] == 6
     res = score(tmp_path / "plan")           # nothing answered yet
     assert res["answered"] == 0
+
+
+def test_active_bars_drops_bars_without_the_required_role():
+    from gplab.profile import active_bars
+    kick = Bar(src="s", variant="v", events={"kick": [[0.0, 1.0]]}, bar_idx=0)
+    brk = Bar(src="s", variant="v", events={"hat": [[2.0, 1.0]]}, bar_idx=1)
+    assert active_bars([kick, brk], {}) == [kick, brk]                       # off by default
+    assert active_bars([kick, brk], {"profile": {"active_requires": "kick"}}) == [kick]
+    with pytest.raises(ValueError):
+        active_bars([kick], {"profile": {"active_requires": "cowbell"}})
+
+
+def test_holdout_single_variant_skips_separation_checks(tmp_path):
+    from types import SimpleNamespace
+    from gplab.cli import cmd_holdout
+    bars = [b for b in synth_corpus() if b.variant == "house.base"]
+    write_bars(tmp_path / "bars.jsonl", bars)
+    cmd_holdout(SimpleNamespace(bars=str(tmp_path / "bars.jsonl"), config=CONFIG, out=str(tmp_path / "o"),
+                                n=2, phrase=8, seed=1, seeds=3))
+    text = (tmp_path / "o" / "calibration.md").read_text()
+    cols = [c.strip() for c in
+            [l for l in text.splitlines() if l.startswith("| house.base")][0].split("|")[2:7]]
+    fidelity, accuracy, diversity, identity, _protected = cols
+    assert (fidelity, accuracy, identity) == ("—", "—", "—")      # vacuous without a sibling
+    assert diversity != "—"                                        # still calibrated

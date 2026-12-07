@@ -236,8 +236,21 @@ def build_profile(bars: list[Bar], variant: str, *, anchors: dict | None = None,
                           bass=bass, rotations=rotations)
 
 
+def active_bars(bars: list[Bar], cfg: dict) -> list[Bar]:
+    """Keep only groove bars: `profile.active_requires: <role>` drops bars where that role
+    has no event (breaks, intros). Off by default. The criterion is set in the config BEFORE
+    a rebuild, never tuned on the result."""
+    role = cfg.get("profile", {}).get("active_requires")
+    if not role:
+        return bars
+    if role not in ROLES:
+        raise ValueError(f"profile.active_requires: unknown role {role!r}")
+    return [b for b in bars if bar_features(b).masks[role]]
+
+
 def build_profiles(bars: list[Bar], cfg: dict) -> dict[str, VariantProfile]:
     pc = cfg.get("profile", {})
+    bars = active_bars(bars, cfg)
     groups: dict[str, list[Bar]] = defaultdict(list)
     for b in bars:
         groups[b.variant].append(b)

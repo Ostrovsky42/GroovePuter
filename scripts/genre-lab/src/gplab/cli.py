@@ -161,16 +161,18 @@ CAL_METRICS = {  # check -> (metric key, direction: "max" = lower is better)
     "identity": ("ratio", "max"),
 }
 
+SEPARATION_CHECKS = ("fidelity", "accuracy", "identity")  # judge a variant against its siblings
+
 
 def cmd_holdout(a):
     """Judge REAL held-out corpus tracks as if they were takes, over many seeds.
     A check real music fails often is a miscalibrated threshold, not a generator bug."""
     import numpy as np
     from collections import defaultdict
-    from .profile import build_profiles, save_profiles
+    from .profile import active_bars, build_profiles, save_profiles
     from .validate import render_markdown, validate, write_report
     cfg = _cfg(a)
-    corpus = [b for b in read_bars(a.bars) if b.take is None]
+    corpus = active_bars([b for b in read_bars(a.bars) if b.take is None], cfg)
     out = Path(a.out)
     passed = defaultdict(lambda: defaultdict(list))
     values = defaultdict(lambda: defaultdict(list))
@@ -183,11 +185,14 @@ def cmd_holdout(a):
             save_profiles(out / "profiles_train.json", profiles, {"corpus": f"holdout of {a.bars}"})
             write_bars(out / "holdout_takes.jsonl", takes)
             write_report(rep, out)
+        single = len(rep["variants"]) == 1
         for v, r in rep["variants"].items():
             for chk, c in r.get("checks", {}).items():
+                if single and chk in SEPARATION_CHECKS:
+                    continue    # no sibling variant: these checks are vacuous, not calibrated
                 if c["pass"] is not None:
                     passed[v][chk].append(bool(c["pass"]))
-                if chk in CAL_METRICS:
+                if chk in CAL_METRICS and CAL_METRICS[chk][0] in c:
                     values[v][chk].append(c[CAL_METRICS[chk][0]])
     if a.seeds == 1:
         print(render_markdown(rep))
