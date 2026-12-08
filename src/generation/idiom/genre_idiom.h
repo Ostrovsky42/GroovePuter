@@ -550,6 +550,11 @@ inline BarShape barShapeFor(const IdeaPlan& plan, int role, int bassBase) {
 
 inline void applyTwoStepBreakDrums(const Request& request, const IdeaPlan& plan, int role,
                                    bool singleBar, DrumPatternSet& drums);
+namespace genre_lab {
+// Genre-lab House recipe 22: drums from the corpus profile (genre_lab_house_drums.h).
+inline void applyHouseCorpusDrums(const Request& request, const IdeaPlan& plan, int role,
+                                  bool singleBar, DrumPatternSet& drums);
+}  // namespace genre_lab
 
 // Writes Synth A (bass) and Synth B (lead) for one bar of the phrase. False
 // (and nothing written) when the genre has no idiom.
@@ -814,6 +819,8 @@ inline bool apply(const Request& request, SynthPattern& bass, SynthPattern& lead
     }
   }
   if (dnb && drums != nullptr) applyTwoStepBreakDrums(request, plan, role, singleBar, *drums);
+  if (request.generativeMode == 9 && request.recipe == 22 && drums != nullptr)
+    genre_lab::applyHouseCorpusDrums(request, plan, role, singleBar, *drums);
   return true;
 }
 
@@ -999,5 +1006,7 @@ inline bool idiomChordAt(const IdiomVariant& variant, uint8_t level, uint8_t roo
 }
 
 }  // namespace GenreIdiom
+
+#include "genre_lab_house_drums.h"
 
 #endif  // GROOVEPUTER_GENERATION_IDIOM_GENRE_IDIOM_H
