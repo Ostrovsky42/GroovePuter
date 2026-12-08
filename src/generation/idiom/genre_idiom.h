@@ -179,7 +179,8 @@ inline const IdiomVariant* variantFor(uint8_t generativeMode, uint8_t recipe,
         default: return nullptr;
       }
     case 9:  // House: the two hand-written variants, alternating per press
-      if (recipe != 0) return nullptr;
+      // recipe 22 (genre-lab Corpus) keeps the same bass/Synth B idioms as BASE.
+      if (recipe != 0 && recipe != 22) return nullptr;
       return (press & 1u) ? &k_house_organ_stab : &k_house_piano_bass;
     case 11:  // HipHop
       if (recipe == 0 || recipe == 16) return &k_boombap_golden_era;

@@ -45,6 +45,10 @@ static constexpr GenreRecipeId kDnbAtmosRecipeId = 18;   // Goldie / LTJ Bukem
 static constexpr GenreRecipeId kDnbFunkRecipeId = 19;    // Roni Size / Reprazent
 static constexpr GenreRecipeId kDnbDanceRecipeId = 20;   // Pendulum / Sub Focus
 static constexpr GenreRecipeId kDnbNeuroRecipeId = 21;   // Noisia
+// Genre-lab stage 4 (docs/superpowers/plans/2026-12-08-genre-lab-stage4-generator.md):
+// House whose drums come from the corpus profile header (kick and swing measured,
+// snare/hats genre priors). Bass and Synth B stay the House idioms. Append-only.
+static constexpr GenreRecipeId kHouseCorpusRecipeId = 22;
 
 struct GenerativeParams {
     int minNotes = 4;
