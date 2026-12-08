@@ -55,6 +55,18 @@ python3 "${ROOT_DIR}/tests/test_midi_probe.py"
 
 "${BUILD_DIR}/test_genre_defaults"
 
+# Genre-lab stage 4: generated House profile header (data only, flash).
+"${CXX}" \
+  -std=c++17 \
+  -Wall \
+  -Wextra \
+  -Werror \
+  -I"${ROOT_DIR}" \
+  "${ROOT_DIR}/tests/test_genre_lab_profiles_header.cpp" \
+  -o "${BUILD_DIR}/test_genre_lab_profiles_header"
+
+"${BUILD_DIR}/test_genre_lab_profiles_header"
+
 # H2: Acid and Techno variants alternate with the G press; UK garage stays salt-selected.
 "${CXX}" \
   -std=c++17 \

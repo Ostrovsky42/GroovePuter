@@ -141,3 +141,15 @@ def test_density_sd_is_emitted(merged):
     kick = next(l for l in h.splitlines() if "/* kick  */" in l)
     sd = round(merged[0]["house.base"].density["kick"][1] * 16)
     assert kick.split("}, ")[1].split(", ")[1] == str(sd)
+
+
+def test_firmware_header_matches_regeneration(merged):
+    """src/generated/genre_lab_profiles.generated.h is never edited by hand: it must equal
+    what codegen produces from the committed profile + priors."""
+    fw = ROOT.parents[1] / "src/generated/genre_lab_profiles.generated.h"
+    if not fw.exists():
+        pytest.skip("firmware header not in this checkout")
+    assert fw.read_text(encoding="utf-8") == _header(merged), (
+        "regenerate: gplab codegen --profiles docs/design/2026-12-08-genre-lab-stage3-merged/"
+        "profiles.json --variants house.base --priors config/priors/house.base.yaml "
+        "--out src/generated/genre_lab_profiles.generated.h")
