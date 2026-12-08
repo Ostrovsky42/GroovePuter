@@ -95,10 +95,15 @@ def cmd_profile(a):
 
 
 def cmd_codegen(a):
-    from .codegen import write_header
+    from .codegen import load_priors, select_variants, write_header
     from .profile import load_profiles
     profiles, meta = load_profiles(a.profiles)
-    n = write_header(profiles, meta, a.out)
+    profiles = select_variants(profiles, a.variants)
+    priors, sha = {}, None
+    if a.priors:
+        pr, sha = load_priors(a.priors, set(profiles))
+        priors = {pr["variant"]: pr}
+    n = write_header(profiles, meta, a.out, priors=priors, priors_sha=sha)
     print(f"wrote {a.out} ({n} bytes of source)")
 
 
@@ -106,7 +111,7 @@ def cmd_validate(a):
     from .profile import load_profiles
     from .validate import render_markdown, validate, write_report
     profiles, _ = load_profiles(a.profiles)
-    rep = validate(list(read_bars(a.takes)), profiles, _cfg(a))
+    rep = validate(list(read_bars(a.takes)), profiles, _cfg(a), variants=a.variants)
     write_report(rep, a.out)
     print(render_markdown(rep))
     sys.exit(0 if rep["pass"] else 1)
@@ -333,10 +338,14 @@ def main(argv=None):
 
     s = add("codegen", cmd_codegen, "profiles.json -> constexpr C++ header")
     s.add_argument("--profiles", required=True); s.add_argument("--out", required=True)
+    s.add_argument("--variants", nargs="+", help="only these variants (default: all)")
+    s.add_argument("--priors", help="priors YAML (genre knowledge) for one variant")
 
     s = add("validate", cmd_validate, "takes.jsonl vs profiles -> report (exit 1 on FAIL)")
     s.add_argument("--takes", required=True); s.add_argument("--profiles", required=True)
     s.add_argument("--config", required=True); s.add_argument("--out", required=True)
+    s.add_argument("--variants", nargs="+",
+                   help="judge only these variants; with one, separation checks are not evaluated")
 
     s = add("diversity", cmd_diversity, "distinct/N and mean_pair_hits per role, no profiles")
     s.add_argument("--takes", required=True)
