@@ -56,6 +56,9 @@ def analyze_track(row: dict, audio_root, out_dir, cfg, *, drums="bands", bass="s
     from .adapters import drums as D
     if drums == "midi":
         ev = D.transcribe_midi(Path(str(drum_src) + ".mid"))
+    elif drums == "adtof":
+        # ADTOF is trained on full mixes; cfg drums_input: mix (default) | stem
+        ev = D.transcribe_adtof(clip if cfg.get("drums_input", "mix") == "mix" else drum_src)
     else:
         ev = D.transcribe_bands(load_mono(drum_src, SR), SR)
 
