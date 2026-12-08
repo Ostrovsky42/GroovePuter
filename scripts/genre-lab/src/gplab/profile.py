@@ -7,14 +7,14 @@ from __future__ import annotations
 
 import json
 from collections import defaultdict
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
 
 from .features import INTERVAL_BUCKETS, bar_features, hamming, mask_of, swing_pct
 from .grid import align_source, rotate_bar
-from .schema import ROLES, STEPS, Bar
+from .schema import DRUM_ROLES, ROLES, STEPS, Bar
 
 
 @dataclass
@@ -248,9 +248,31 @@ def active_bars(bars: list[Bar], cfg: dict) -> list[Bar]:
     return [b for b in bars if bar_features(b).masks[role]]
 
 
+def drop_weak_events(bars: list[Bar], cfg: dict) -> list[Bar]:
+    """`profile.min_event_vel`: drum events quieter than this are detector noise, not hits
+    (a band onset's vel is min(1, rise_db / 30)). Drum roles only; bass vel has another
+    scale. Off by default. Set in the config BEFORE a rebuild, never tuned on the result."""
+    floor = cfg.get("profile", {}).get("min_event_vel")
+    if not floor:
+        return bars
+    if not 0.0 < float(floor) <= 1.0:
+        raise ValueError(f"profile.min_event_vel must be in (0, 1], got {floor!r}")
+    out = []
+    for b in bars:
+        ev = {r: ([e for e in v if e[1] >= floor] if r in DRUM_ROLES else v)
+              for r, v in b.events.items()}
+        out.append(replace(b, events=ev))
+    return out
+
+
+def prepare_bars(bars: list[Bar], cfg: dict) -> list[Bar]:
+    """Config-driven corpus cleaning before profiling: weak events first, then groove bars."""
+    return active_bars(drop_weak_events(bars, cfg), cfg)
+
+
 def build_profiles(bars: list[Bar], cfg: dict) -> dict[str, VariantProfile]:
     pc = cfg.get("profile", {})
-    bars = active_bars(bars, cfg)
+    bars = prepare_bars(bars, cfg)
     groups: dict[str, list[Bar]] = defaultdict(list)
     for b in bars:
         groups[b.variant].append(b)

@@ -169,10 +169,10 @@ def cmd_holdout(a):
     A check real music fails often is a miscalibrated threshold, not a generator bug."""
     import numpy as np
     from collections import defaultdict
-    from .profile import active_bars, build_profiles, save_profiles
+    from .profile import build_profiles, prepare_bars, save_profiles
     from .validate import render_markdown, validate, write_report
     cfg = _cfg(a)
-    corpus = active_bars([b for b in read_bars(a.bars) if b.take is None], cfg)
+    corpus = prepare_bars([b for b in read_bars(a.bars) if b.take is None], cfg)
     out = Path(a.out)
     passed = defaultdict(lambda: defaultdict(list))
     values = defaultdict(lambda: defaultdict(list))
