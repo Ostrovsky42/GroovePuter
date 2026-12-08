@@ -27,6 +27,8 @@ static_assert(gl::kHouseBase.roles[1].source == gl::RoleSource::Prior, "snare mu
 static_assert(gl::kHouseBase.roles[2].source == gl::RoleSource::Prior, "hat must be a prior");
 static_assert(gl::kHouseBase.roles[3].source == gl::RoleSource::Prior, "ohat must be a prior");
 static_assert(gl::kHouseBase.priors == &gl::kHouseBasePriors, "house.base carries drum priors");
+static_assert(gl::kHouseBasePriors.hatKitCount > 0 && gl::kHouseBasePriors.hatKitCount <= gl::kMaxHatKits,
+              "hat kit deck fits its stack array");
 
 constexpr uint16_t kOffbeatMask = 0x4444;  // steps 2, 6, 10, 14
 
@@ -41,10 +43,13 @@ inline int popcount16(uint16_t mask) {
   return n;
 }
 
-// Weighted pick over cells that keep every protected step and are not denser than
-// mean + 2 sd. Weights accumulate in 16 bits (a measured sum may be exactly 255).
+// Weighted pick over cells that keep every protected step. A measured role also drops
+// cells denser than mean + 2 sd of the corpus; prior cells are authored and taken as
+// written. Weights accumulate in 16 bits (a measured sum may be exactly 255).
 inline uint16_t pickCell(const gl::RoleProfile& role, uint32_t hash) {
-  const int maxHitsX16 = role.densityX16 + 2 * role.densitySdX16;
+  const int maxHitsX16 = role.source == gl::RoleSource::Measured
+                             ? role.densityX16 + 2 * role.densitySdX16
+                             : 16 * 16;
   uint16_t total = 0;
   for (uint8_t i = 0; i < role.cellCount; ++i) {
     const gl::RhythmCell& c = role.cells[i];
@@ -64,15 +69,18 @@ inline uint16_t pickCell(const gl::RoleProfile& role, uint32_t hash) {
   return role.protectedMask;
 }
 
-// The hat kit of press k: a deck of the kits shuffled by deckSeed, walked by press, so
-// successive presses never repeat a kit and 6 presses cover all of them.
+// The hat kit of press k: one fixed deck of the kits, walked by press. Consecutive press
+// numbers never repeat a kit and 6 of them cover all kits. The deck is deliberately not
+// seeded by deckSeed: on MATERIAL G deckSeed follows the attempt and changes together
+// with press, which reshuffled the deck on every press (review of stage 4, finding 2).
 inline uint8_t hatKitFor(const Request& request, const gl::DrumPriors& priors) {
+  constexpr uint32_t kDeckSalt = 0x6A09E667u;
   const uint8_t count = priors.hatKitCount;
   if (count == 0) return 0;
   uint8_t deck[gl::kMaxHatKits];
   for (uint8_t i = 0; i < count; ++i) deck[i] = i;
   for (uint8_t i = static_cast<uint8_t>(count - 1); i > 0; --i) {
-    const uint8_t j = static_cast<uint8_t>(mix(request.deckSeed * 0x2545F491u + i) % (i + 1u));
+    const uint8_t j = static_cast<uint8_t>(mix(kDeckSalt * 0x2545F491u + i) % (i + 1u));
     const uint8_t t = deck[i];
     deck[i] = deck[j];
     deck[j] = t;
@@ -127,6 +135,7 @@ inline void applyHouseCorpusDrums(const Request& request, const IdeaPlan& plan, 
   // Snare/clap (prior): 4 and 12 always; one cell and one voice per take.
   uint16_t snare = snareRole.protectedMask;
   if (!calm && !canonical) snare = static_cast<uint16_t>(snare | pickCell(snareRole, draw(request, kTagSnareCell)));
+  const uint16_t snareCell = snare;
   const uint32_t voiceTicket = draw(request, kTagVoice) % 255u;
   const bool clap = voiceTicket < static_cast<uint32_t>(priors.voiceClapQ + priors.voiceClapSnareQ);
   const bool snareToo = voiceTicket >= static_cast<uint32_t>(priors.voiceClapQ);
@@ -140,8 +149,11 @@ inline void applyHouseCorpusDrums(const Request& request, const IdeaPlan& plan, 
   for (int s = 0; s < 16; ++s) {
     if (!(snare >> s & 1u)) continue;
     const bool prot = snareRole.protectedMask >> s & 1u;
-    if (clap) hit(kClap, s, priors.velClap, prot);
-    if (snareToo) hit(kSnare, s, priors.velClap, prot);
+    // LIVELY ghosts on 7/15 that are not part of the take's cell play at half the clap.
+    const uint8_t velocity = (prot || (snareCell >> s & 1u)) ? priors.velClap
+                                                              : static_cast<uint8_t>(priors.velClap / 2);
+    if (clap) hit(kClap, s, velocity, prot);
+    if (snareToo) hit(kSnare, s, velocity, prot);
   }
   // Fill into the next phrase: only on the fill bar of a long enough phrase, never CALM.
   const uint8_t phraseBars = request.phraseBars == 0 ? 4 : request.phraseBars;

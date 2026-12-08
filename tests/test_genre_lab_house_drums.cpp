@@ -122,6 +122,35 @@ void hatKitsWalkTheDeck() {
   }
 }
 
+// MATERIAL G changes deckSeed together with press (the attempt identity): consecutive
+// presses must still change the kit (review of stage 4, finding 2).
+void hatKitsChangeWhenTheDeckSeedFollowsThePress() {
+  uint32_t previous = 0xFFFFFFFFu;
+  std::set<uint32_t> kits;
+  for (uint32_t press = 1; press < 200; ++press) {
+    DrumPatternSet d{};
+    render(request(kCorpus, press, press * 2654435761u, 0, 4, 1, 1), d);
+    const uint32_t kit = (static_cast<uint32_t>(maskOf(d, kClosedHat)) << 16) | maskOf(d, kOpenHat);
+    check(kit != previous, "consecutive presses change the kit whatever the deckSeed");
+    kits.insert(kit);
+    previous = kit;
+  }
+  check(kits.size() == 6, "all six hat kits are reachable");
+}
+
+// Every authored snare cell is reachable (the corpus density filter is for measured roles).
+void everySnareCellIsReachable() {
+  std::set<uint16_t> cells;
+  for (uint32_t press = 0; press < 2000; ++press) {
+    DrumPatternSet d{};
+    render(request(kCorpus, press, 3, 0, 4, 1, 1), d);
+    cells.insert(static_cast<uint16_t>(maskOf(d, kSnare) | maskOf(d, kClap)));
+  }
+  for (uint16_t want : {0x1010, 0x9010, 0x1090, 0x5010})
+    check(cells.count(static_cast<uint16_t>(want)) == 1, "snare cell reachable at NORMAL");
+  check(cells.size() == 4, "only the authored snare cells at NORMAL bar 1");
+}
+
 void kickDensity() {
   for (uint8_t live = 0; live < 3; ++live) {
     long hits = 0;
@@ -200,6 +229,8 @@ void otherRecipesKeepTheirDrums() {
 int main() {
   invariantsOverTheMatrix();
   hatKitsWalkTheDeck();
+  hatKitsChangeWhenTheDeckSeedFollowsThePress();
+  everySnareCellIsReachable();
   kickDensity();
   canonicalLevelIsTheClassic();
   fillOnlyOnTheLastBarOfAFourBarPhrase();
