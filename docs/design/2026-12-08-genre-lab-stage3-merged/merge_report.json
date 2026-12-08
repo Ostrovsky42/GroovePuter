@@ -1,0 +1,17 @@
+{
+ "house.base": {
+  "pooled": 161,
+  "kept": 155,
+  "artists": 107
+ },
+ "house.deep": {
+  "pooled": 33,
+  "kept": 33,
+  "artists": 28
+ },
+ "house.acid": {
+  "pooled": 1,
+  "kept": 1,
+  "artists": 1
+ }
+}

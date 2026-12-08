@@ -322,7 +322,7 @@ def main(argv=None):
     s.add_argument("--manifest", required=True); s.add_argument("--audio-root", required=True)
     s.add_argument("--config", required=True); s.add_argument("--out", required=True)
     s.add_argument("--variant"); s.add_argument("--limit", type=int)
-    s.add_argument("--drums", choices=["bands", "midi"], default="bands")
+    s.add_argument("--drums", choices=["bands", "midi", "adtof"], default="bands")
     s.add_argument("--bass", choices=["simple", "basicpitch"], default="basicpitch")
     s.add_argument("--beats", choices=["beat_this", "file"], default="beat_this")
     s.add_argument("--no-separate", action="store_true")

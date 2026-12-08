@@ -4,6 +4,9 @@ bands  numpy fallback for a SEPARATED drum stem of electronic music. Known limit
        a hat hidden under a snare hit is usually lost; ride/crash -> ohat or missed.
        Good enough for step-probability statistics, not for exact transcription.
 midi   read any ADT tool's MIDI output (ADTOF recommended). GM pitch map below.
+adtof  run ADTOF-pytorch directly (5 classes: kick, snare, toms, hihat, cymbal+ride). It does
+       not tell open from closed hihat: both land in "hat"; cymbal/ride -> "ohat"; toms dropped.
+       vel = model activation at the picked peak (0..1), a confidence, not loudness.
 """
 from __future__ import annotations
 
@@ -92,4 +95,33 @@ def transcribe_midi(path, pitch_map: dict[int, str] = GM_MAP):
         now += msg.time
         if msg.type == "note_on" and msg.velocity > 0 and msg.note in pitch_map:
             out[pitch_map[msg.note]].append((now, msg.velocity / 127.0))
+    return out
+
+
+ADTOF_MAP = {35: "kick", 38: "snare", 42: "hat", 49: "ohat"}  # 47 (toms) dropped
+_ADTOF = {}
+
+
+def transcribe_adtof(path, device: str = "cpu"):
+    """ADTOF-pytorch on an audio file (mix or stem). Thresholds are the published ones."""
+    import torch  # lazy: requirements-ml
+    import adtof_pytorch as A
+    from adtof_pytorch.post_processing import FRAME_RNN_THRESHOLDS, LABELS_5, PeakPicker
+    if "model" not in _ADTOF:
+        m = A.create_frame_rnn_model(A.calculate_n_bins())
+        m = A.load_pytorch_weights(m, A.get_default_weights_path(), strict=False)
+        _ADTOF["model"] = m.eval().to(device)
+    fps = 100
+    x = A.load_audio_for_model(str(path)).to(device)
+    with torch.no_grad():
+        act = _ADTOF["model"](x).cpu().numpy()[0]          # (frames, 5)
+    picked = PeakPicker(thresholds=FRAME_RNN_THRESHOLDS, fps=fps).pick(act[None], labels=LABELS_5)[0]
+    out: dict[str, list[tuple[float, float]]] = {"kick": [], "snare": [], "hat": [], "ohat": []}
+    for k, pitch in enumerate(LABELS_5):
+        role = ADTOF_MAP.get(pitch)
+        if role is None:
+            continue
+        for t in picked.get(pitch, []):
+            i = min(len(act) - 1, int(round(t * fps)))
+            out[role].append((float(t), round(float(act[i, k]), 3)))
     return out
