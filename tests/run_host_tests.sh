@@ -179,6 +179,22 @@ python3 "${ROOT_DIR}/tests/test_genre_lab_darksynth_drums_source.py"
 
 "${BUILD_DIR}/test_genre_lab_darksynth_drums"
 
+# Genre-lab Chip recipe 33: drums from genre-knowledge tables (one noise channel).
+python3 "${ROOT_DIR}/tests/test_genre_lab_chip_drums_source.py"
+"${CXX}" \
+  -std=c++17 \
+  -Wall \
+  -Wextra \
+  -Werror \
+  -Wno-c++20-extensions \
+  -Wno-unused-parameter \
+  -I"${ROOT_DIR}" \
+  -I"${ROOT_DIR}/platform_sdl" \
+  "${ROOT_DIR}/tests/test_genre_lab_chip_drums.cpp" \
+  -o "${BUILD_DIR}/test_genre_lab_chip_drums"
+
+"${BUILD_DIR}/test_genre_lab_chip_drums"
+
 # H2: Acid and Techno variants alternate with the G press; UK garage stays salt-selected.
 "${CXX}" \
   -std=c++17 \
