@@ -555,8 +555,8 @@ namespace genre_lab {
 // Genre-lab House recipe 22: drums from the corpus profile (genre_lab_recipe22_drums.h).
 inline void applyRecipe22Drums(const Request& request, const IdeaPlan& plan, int role,
                                   bool singleBar, DrumPatternSet& drums);
-// Genre-lab Techno recipe 23: drums from genre tables (genre_lab_techno_drums.h).
-inline void applyTechnoCorpusDrums(const Request& request, DrumPatternSet& drums);
+// Genre-lab Techno recipe 23: drums from genre tables (genre_lab_recipe23_drums.h).
+inline void applyRecipe23Drums(const Request& request, DrumPatternSet& drums);
 }  // namespace genre_lab
 
 // Writes Synth A (bass) and Synth B (lead) for one bar of the phrase. False
@@ -825,7 +825,7 @@ inline bool apply(const Request& request, SynthPattern& bass, SynthPattern& lead
   if (request.generativeMode == 9 && request.recipe == 22 && drums != nullptr)
     genre_lab::applyRecipe22Drums(request, plan, role, singleBar, *drums);
   if (request.generativeMode == 10 && request.recipe == 23 && drums != nullptr)
-    genre_lab::applyTechnoCorpusDrums(request, *drums);
+    genre_lab::applyRecipe23Drums(request, *drums);
   return true;
 }
 
@@ -1013,6 +1013,6 @@ inline bool idiomChordAt(const IdiomVariant& variant, uint8_t level, uint8_t roo
 }  // namespace GenreIdiom
 
 #include "genre_lab_recipe22_drums.h"
-#include "genre_lab_techno_drums.h"
+#include "genre_lab_recipe23_drums.h"
 
 #endif  // GROOVEPUTER_GENERATION_IDIOM_GENRE_IDIOM_H
