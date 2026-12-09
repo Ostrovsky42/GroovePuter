@@ -52,8 +52,9 @@ profile:
   # validation base tracks must give <= 5.0 kick hits/bar and >= 0.90 on each of 0/4/8/12.
   # If that fails the value is NOT tuned here; the result is reported as it is.
   min_event_vel: 0.5
-  # Stage 6.1 (PLAN.md, written before the run): kick velocity relative to its own track.
-  kick_vel_norm: track_p90
+  # kick_vel_norm (stage 6.1) is OFF here: the shipped House profile (recipe 22) was built
+  # without it. With it House changed within tolerance (4.66 vs 4.59 kicks/bar), see
+  # docs/design/2026-12-09-genre-lab-positive-control.md.
 
 validate:
   role_weights: {kick: 1.0, snare: 1.0, hat: 0.5, ohat: 0.5, bass: 1.5}
