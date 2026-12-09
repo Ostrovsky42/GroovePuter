@@ -1,3 +1,5 @@
+#ifndef GROOVEPUTER_GENERATION_IDIOM_GENRE_LAB_HOUSE_DRUMS_H
+#define GROOVEPUTER_GENERATION_IDIOM_GENRE_LAB_HOUSE_DRUMS_H
 // Genre-lab stage 4D: drums of House recipe 22 ("Corpus") from the generated profile header.
 // Plan: docs/superpowers/plans/2026-12-08-genre-lab-stage4-generator.md ("Решение 3").
 //
@@ -7,8 +9,6 @@
 // no heap, no mutable statics, the profile is read by reference from flash.
 //
 // Included at the end of genre_idiom.h (it needs Request, IdeaPlan and mix()).
-#ifndef GROOVEPUTER_GENERATION_IDIOM_GENRE_LAB_HOUSE_DRUMS_H
-#define GROOVEPUTER_GENERATION_IDIOM_GENRE_LAB_HOUSE_DRUMS_H
 
 #include <cstdint>
 #include <initializer_list>
