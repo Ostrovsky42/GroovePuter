@@ -580,6 +580,8 @@ inline void applyRecipe27Drums(const Request& request, DrumPatternSet& drums);
 inline void applyRecipe28Drums(const Request& request, DrumPatternSet& drums);
 // Genre-lab Synthwave recipe 29: drums from genre tables (genre_lab_recipe29_drums.h).
 inline void applyRecipe29Drums(const Request& request, DrumPatternSet& drums);
+// Genre-lab Reggae recipe 30: drums from genre tables (genre_lab_recipe30_drums.h).
+inline void applyRecipe30Drums(const Request& request, DrumPatternSet& drums);
 }  // namespace genre_lab
 
 // Writes Synth A (bass) and Synth B (lead) for one bar of the phrase. False
@@ -604,6 +606,12 @@ inline bool apply(const Request& request, SynthPattern& bass, SynthPattern& lead
   // false keeps bass and Synth B as the Rave route made them.
   if (request.generativeMode == 4 && request.recipe == 24) {
     if (drums != nullptr) genre_lab::applyRecipe24Drums(request, *drums);
+    return false;
+  }
+  // Genre-lab Reggae recipe 30: Reggae has no bass/lead idiom either; only the drums are
+  // written and false keeps bass and Synth B as the Reggae route made them.
+  if (request.generativeMode == 5 && request.recipe == 30) {
+    if (drums != nullptr) genre_lab::applyRecipe30Drums(request, *drums);
     return false;
   }
   const IdiomVariant* variant =
@@ -1060,5 +1068,6 @@ inline bool idiomChordAt(const IdiomVariant& variant, uint8_t level, uint8_t roo
 #include "genre_lab_recipe27_drums.h"
 #include "genre_lab_recipe28_drums.h"
 #include "genre_lab_recipe29_drums.h"
+#include "genre_lab_recipe30_drums.h"
 
 #endif  // GROOVEPUTER_GENERATION_IDIOM_GENRE_IDIOM_H
