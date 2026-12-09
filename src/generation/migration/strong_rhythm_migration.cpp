@@ -401,6 +401,12 @@ StrongRhythmRoute selectStrongRhythmRoute(const GenreSettings& settings) {
       if (mode == GenerativeMode::House)
         return StrongRhythmRoute::Stage7Composition;
       break;
+    case kTechnoCorpusRecipeId:
+      // Genre-lab Techno: same route as Techno BASE (Stage 7), so the Techno idiom
+      // writes the drums from the genre tables in migrateStrongRhythmMaterial.
+      if (mode == GenerativeMode::Techno)
+        return StrongRhythmRoute::Stage7Composition;
+      break;
     case kBaseRecipeId: break;
     default: return StrongRhythmRoute::Legacy;
   }

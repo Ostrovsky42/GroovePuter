@@ -133,6 +133,19 @@ House has a second Variant, `Corpus`, next to `BASE` (`Left/Right` on the `RECIP
 
 The kick comes from measurements of real tracks; the clap and hi-hat patterns are written from genre knowledge. On those three paths the Rhythm row does not change `Corpus` drums. `G` on the DRUMS page still builds the usual House drums for any Variant. Keys are the same as for every Variant.
 
+### Techno variant `Corpus`
+
+Techno also has a `Corpus` Variant next to `BASE` (`Left/Right` on the `RECIPE` row). With `G` on MATERIAL, `G` on GENRE and Song `TAKE`, its bass and Synth B are the same as `BASE` and only the drums differ:
+
+- the kick plays four on the floor in every bar; a take sometimes adds a pickup on one of the last two sixteenths (steps 15 or 16) or a double kick on the third beat;
+- the clap is not always there: a take plays it on 2 and 4, on 4 only, on 2 and 4 with a pickup, or leaves it out; mostly clap, sometimes clap with snare or snare alone; no fills;
+- five hi-hat patterns (sixteenths around an open off-beat, straight sixteenths, open off-beat only, eighths, dense sixteenths); on MATERIAL and GENRE the next `G` picks a different one; Song `TAKE` uses all five, picked at random;
+- percussion on the rim track in most takes (three patterns, or none); LIVELY always plays it.
+
+Exception: P1 at NORMAL liveliness plays the plain pattern (four kicks, clap on 2 and 4, open hat on the off-beats, no percussion); CALM plays four kicks and the backbeat on 2 and 4, without percussion.
+
+All Techno `Corpus` drums are written from genre knowledge: the kick of real Techno tracks could not be measured reliably. On those three paths the Rhythm row does not change the drums; `G` on the DRUMS page still builds the usual Techno drums. Keys are the same as for every Variant.
+
 ### Sound presets (SEQTRAK)
 
 On the SEQTRAK profile, `Enter` on `APPLY` also sends the genre's sound to both synths: a
