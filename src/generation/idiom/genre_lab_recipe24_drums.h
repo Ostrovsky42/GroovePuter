@@ -1,5 +1,5 @@
-#ifndef GROOVEPUTER_GENERATION_IDIOM_GENRE_LAB_RAVE_DRUMS_H
-#define GROOVEPUTER_GENERATION_IDIOM_GENRE_LAB_RAVE_DRUMS_H
+#ifndef GROOVEPUTER_GENERATION_IDIOM_GENRE_LAB_RECIPE24_DRUMS_H
+#define GROOVEPUTER_GENERATION_IDIOM_GENRE_LAB_RECIPE24_DRUMS_H
 // Genre-lab Rave: drums of Rave recipe 24 ("Corpus") from genre-knowledge tables approved by
 // the user on 2026-12-09 (nothing measured). Report: docs/design/2026-12-09-genre-lab-rave-priors.md.
 // Rave has no bass/lead idiom: GenreIdiom::apply writes only these drums for Rave/24 and
@@ -106,7 +106,7 @@ inline uint8_t hatKitFor(uint32_t press) {
 
 }  // namespace rave
 
-inline void applyRaveCorpusDrums(const Request& request, DrumPatternSet& drums) {
+inline void applyRecipe24Drums(const Request& request, DrumPatternSet& drums) {
   namespace r = rave;
   enum : int { kKick = 0, kSnare, kClosedHat, kOpenHat, kMidTom, kHighTom, kRim, kClap };
   enum : uint32_t { kTagKick = 201, kTagSnare, kTagVoice, kTagPerc };
@@ -180,4 +180,4 @@ inline void applyRaveCorpusDrums(const Request& request, DrumPatternSet& drums) 
 }  // namespace genre_lab
 }  // namespace GenreIdiom
 
-#endif  // GROOVEPUTER_GENERATION_IDIOM_GENRE_LAB_RAVE_DRUMS_H
+#endif  // GROOVEPUTER_GENERATION_IDIOM_GENRE_LAB_RECIPE24_DRUMS_H

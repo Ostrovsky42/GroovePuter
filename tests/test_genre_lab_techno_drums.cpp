@@ -1,4 +1,4 @@
-// Genre-lab Techno recipe 23: drums from genre tables (genre_lab_techno_drums.h).
+// Genre-lab Techno recipe 23: drums from genre tables (genre_lab_recipe23_drums.h).
 // Lessons of the House review are tested directly: every table entry is reachable, the hat
 // kit changes on consecutive presses on the real MATERIAL path (deckSeed follows press) and
 // on Song TAKE (odd presses).

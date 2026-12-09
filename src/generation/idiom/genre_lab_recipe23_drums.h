@@ -1,5 +1,5 @@
-#ifndef GROOVEPUTER_GENERATION_IDIOM_GENRE_LAB_TECHNO_DRUMS_H
-#define GROOVEPUTER_GENERATION_IDIOM_GENRE_LAB_TECHNO_DRUMS_H
+#ifndef GROOVEPUTER_GENERATION_IDIOM_GENRE_LAB_RECIPE23_DRUMS_H
+#define GROOVEPUTER_GENERATION_IDIOM_GENRE_LAB_RECIPE23_DRUMS_H
 // Genre-lab Techno: drums of Techno recipe 23 ("Corpus") from genre-knowledge tables.
 // Tables approved by the user on 2026-12-09; the corpus kick of Techno was not measurable
 // (branch agent/20261208-genre-lab-stage6-techno, PR #526:
@@ -104,7 +104,7 @@ inline uint8_t hatKitFor(uint32_t press) {
 
 }  // namespace techno
 
-inline void applyTechnoCorpusDrums(const Request& request, DrumPatternSet& drums) {
+inline void applyRecipe23Drums(const Request& request, DrumPatternSet& drums) {
   namespace t = techno;
   enum : int { kKick = 0, kSnare, kClosedHat, kOpenHat, kMidTom, kHighTom, kRim, kClap };
   enum : uint32_t { kTagKick = 101, kTagSnare, kTagVoice, kTagPerc };
@@ -165,4 +165,4 @@ inline void applyTechnoCorpusDrums(const Request& request, DrumPatternSet& drums
 }  // namespace genre_lab
 }  // namespace GenreIdiom
 
-#endif  // GROOVEPUTER_GENERATION_IDIOM_GENRE_LAB_TECHNO_DRUMS_H
+#endif  // GROOVEPUTER_GENERATION_IDIOM_GENRE_LAB_RECIPE23_DRUMS_H

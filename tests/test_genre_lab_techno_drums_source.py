@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DRUMS = ROOT / "src/generation/idiom/genre_lab_techno_drums.h"
+DRUMS = ROOT / "src/generation/idiom/genre_lab_recipe23_drums.h"
 failures = []
 
 
@@ -18,9 +18,9 @@ def require(ok, what):
 code = DRUMS.read_text(encoding="utf-8")
 body = re.sub(r"//[^\n]*", "", code)
 for banned in ("new ", "malloc", "std::vector", "std::string", "std::map"):
-    require(banned not in body, f"genre_lab_techno_drums.h must not use {banned.strip()}")
+    require(banned not in body, f"genre_lab_recipe23_drums.h must not use {banned.strip()}")
 require(re.search(r"^\s*static\s+(?!_assert|constexpr|inline)", body, re.M) is None,
-        "no mutable statics in genre_lab_techno_drums.h")
+        "no mutable statics in genre_lab_recipe23_drums.h")
 require("genre_lab_profiles.generated.h" not in code,
         "Techno tables are genre knowledge, not the corpus header")
 for a in ("cell weights are percentages", "every kick cell keeps 0/4/8/12",

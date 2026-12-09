@@ -1,5 +1,5 @@
-#ifndef GROOVEPUTER_GENERATION_IDIOM_GENRE_LAB_HOUSE_DRUMS_H
-#define GROOVEPUTER_GENERATION_IDIOM_GENRE_LAB_HOUSE_DRUMS_H
+#ifndef GROOVEPUTER_GENERATION_IDIOM_GENRE_LAB_RECIPE22_DRUMS_H
+#define GROOVEPUTER_GENERATION_IDIOM_GENRE_LAB_RECIPE22_DRUMS_H
 // Genre-lab stage 4D: drums of House recipe 22 ("Corpus") from the generated profile header.
 // Plan: docs/superpowers/plans/2026-12-08-genre-lab-stage4-generator.md ("Решение 3").
 //
@@ -88,7 +88,7 @@ inline uint8_t hatKitFor(const Request& request, const gl::DrumPriors& priors) {
   return deck[request.press % count];
 }
 
-inline void applyHouseCorpusDrums(const Request& request, const IdeaPlan& plan, int role,
+inline void applyRecipe22Drums(const Request& request, const IdeaPlan& plan, int role,
                                   bool singleBar, DrumPatternSet& drums) {
   enum : int { kKick = 0, kSnare, kClosedHat, kOpenHat, kMidTom, kHighTom, kRim, kClap };
   enum : uint32_t { kTagKick = 1, kTagSnareCell, kTagVoice, kTagKickExtra, kTagGhost };
@@ -183,4 +183,4 @@ inline void applyHouseCorpusDrums(const Request& request, const IdeaPlan& plan, 
 }  // namespace genre_lab
 }  // namespace GenreIdiom
 
-#endif  // GROOVEPUTER_GENERATION_IDIOM_GENRE_LAB_HOUSE_DRUMS_H
+#endif  // GROOVEPUTER_GENERATION_IDIOM_GENRE_LAB_RECIPE22_DRUMS_H
