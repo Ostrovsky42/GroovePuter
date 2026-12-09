@@ -169,6 +169,15 @@ const GenreRecipeDef kGenreRecipes[] = {
     {kElectroCorpusRecipeId, "Corpus", {}, false, {}},
     {kDnbCorpusRecipeId, "Corpus", {}, false, {}},
     {kDarksynthCorpusRecipeId, "Corpus", {}, false, {}},
+    {kOutrunCorpusRecipeId, "Corpus", {}, false, {}},
+    {kReggaeCorpusRecipeId, "Corpus", {}, false, {}},
+    {kTripHopCorpusRecipeId, "Corpus", {}, false, {}},
+    {kBrokenCorpusRecipeId, "Corpus", {}, false, {}},
+    {kChipCorpusRecipeId, "Corpus", {}, false, {}},
+    {kHipHopCorpusRecipeId, "Corpus", {}, false, {}},
+    {kFunkSoulCorpusRecipeId, "Corpus", {}, false, {}},
+    {kUkGarageCorpusRecipeId, "Corpus", {}, false, {}},
+    {kLoFiCorpusRecipeId, "Corpus", {}, false, {}},
 };
 
 const GenreRecipeDef* findRecipe(GenreRecipeId id) {

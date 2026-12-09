@@ -156,7 +156,8 @@ inline const IdiomVariant* variantFor(uint8_t generativeMode, uint8_t recipe,
       if (recipe != 0 && recipe != 25) return nullptr;
       return (press & 1u) ? &k_acid_rolling : &k_acid_chicago_jack;  // H2: alternates per G press
     case 1:  // Outrun
-      return recipe == 0 ? &k_outrun_drive : nullptr;
+      // recipe 29 (genre-lab Corpus) keeps the Outrun bass/Synth B idiom of BASE.
+      return (recipe == 0 || recipe == 29) ? &k_outrun_drive : nullptr;
     case 2:  // Darksynth
       // recipe 28 (genre-lab Corpus) keeps the Darksynth bass/Synth B idiom of BASE.
       return (recipe == 0 || recipe == 28) ? &k_darksynth_drive : nullptr;
@@ -164,15 +165,18 @@ inline const IdiomVariant* variantFor(uint8_t generativeMode, uint8_t recipe,
       // recipe 26 (genre-lab Corpus) keeps the same bass/Synth B idiom as BASE.
       return (recipe == 0 || recipe == 26) ? &k_electro_machine : nullptr;
     case 7:  // Broken
-      return recipe == 0 ? &k_broken_bruk : nullptr;
+      // recipe 32 (genre-lab Corpus) keeps the Broken bass/Synth B idiom of BASE.
+      return (recipe == 0 || recipe == 32) ? &k_broken_bruk : nullptr;
     case 8:  // Chip
-      return recipe == 0 ? &k_chip_arp : nullptr;
+      // recipe 33 (genre-lab Corpus) keeps the Chip bass/Synth B idiom of BASE.
+      return (recipe == 0 || recipe == 33) ? &k_chip_arp : nullptr;
     case 10:  // Techno: dub-techno stab and repetition
       // recipe 23 (genre-lab Corpus) keeps the same bass/Synth B idioms as BASE.
       if (recipe != 0 && recipe != 23) return nullptr;
       return (press & 1u) ? &k_dub_minimal_space : &k_dub_deep_chord;  // H2: alternates per G press
     case 12:  // FunkSoul
-      return recipe == 0 ? &k_funk_pocket : nullptr;
+      // recipe 35 (genre-lab Corpus) keeps the FunkSoul bass/Synth B idiom of BASE.
+      return (recipe == 0 || recipe == 35) ? &k_funk_pocket : nullptr;
     case 14:  // DnB: four poles on one two-step core; BASE plays the dance pole.
       switch (recipe) {
         case 0: return &k_dnb_dance;
@@ -188,14 +192,17 @@ inline const IdiomVariant* variantFor(uint8_t generativeMode, uint8_t recipe,
       if (recipe != 0 && recipe != 22) return nullptr;
       return (press & 1u) ? &k_house_organ_stab : &k_house_piano_bass;
     case 11:  // HipHop
-      if (recipe == 0 || recipe == 16) return &k_boombap_golden_era;
+      // recipe 34 (genre-lab Corpus) keeps the HipHop bass/Synth B idiom of BASE.
+      if (recipe == 0 || recipe == 16 || recipe == 34) return &k_boombap_golden_era;
       if (recipe == 17) return &k_boombap_dusty_jazz;
       return nullptr;
     case 13:  // UK garage
-      if (recipe != 0) return nullptr;
+      // recipe 36 (genre-lab Corpus) keeps the UKG bass/Synth B idioms of BASE (same salt choice).
+      if (recipe != 0 && recipe != 36) return nullptr;
       return (salt & 1u) ? &k_ukg_dark_skippy : &k_ukg_classic_2step;
     case 15:  // LoFi
-      if (recipe == 0 || recipe == 12) return &k_lofi_classic_chill;
+      // recipe 37 (genre-lab Corpus) keeps the LoFi bass/Synth B idiom of BASE.
+      if (recipe == 0 || recipe == 12 || recipe == 37) return &k_lofi_classic_chill;
       if (recipe == 13) return &k_lofi_drunken;
       return nullptr;
     default:

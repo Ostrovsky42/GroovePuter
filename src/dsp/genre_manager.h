@@ -68,6 +68,19 @@ static constexpr GenreRecipeId kDnbCorpusRecipeId = 27;
 // Genre-lab Darksynth (2026-12-09): drums from genre-knowledge tables; bass and Synth B keep
 // the Darksynth idiom of BASE. Append-only.
 static constexpr GenreRecipeId kDarksynthCorpusRecipeId = 28;
+// Genre-lab Corpus 29..37 (2026-12-09): one drums-only Corpus recipe per remaining mode. Each
+// seeds generation exactly like BASE of its own mode (GenreCatalog::generationSeedRecipe), so
+// bass, harmony and Synth B are those of BASE; until a genre adds its table-driven drums the
+// recipe renders exactly as BASE. Append-only.
+static constexpr GenreRecipeId kOutrunCorpusRecipeId = 29;    // GenerativeMode::Outrun (1)
+static constexpr GenreRecipeId kReggaeCorpusRecipeId = 30;    // GenerativeMode::Reggae (5)
+static constexpr GenreRecipeId kTripHopCorpusRecipeId = 31;   // GenerativeMode::TripHop (6)
+static constexpr GenreRecipeId kBrokenCorpusRecipeId = 32;    // GenerativeMode::Broken (7)
+static constexpr GenreRecipeId kChipCorpusRecipeId = 33;      // GenerativeMode::Chip (8)
+static constexpr GenreRecipeId kHipHopCorpusRecipeId = 34;    // GenerativeMode::HipHop (11)
+static constexpr GenreRecipeId kFunkSoulCorpusRecipeId = 35;  // GenerativeMode::FunkSoul (12)
+static constexpr GenreRecipeId kUkGarageCorpusRecipeId = 36;  // GenerativeMode::UkGarage (13)
+static constexpr GenreRecipeId kLoFiCorpusRecipeId = 37;      // GenerativeMode::LoFi (15)
 
 struct GenerativeParams {
     int minNotes = 4;
@@ -143,11 +156,28 @@ struct DrumGenreTemplate;
 
 namespace GenreCatalog {
 
+// The mode a drums-only Corpus recipe 29..37 belongs to, or kGenerativeModeCount for any other
+// recipe.
+constexpr uint8_t seedsLikeBaseCorpusMode(GenreRecipeId recipe) {
+    return recipe == kOutrunCorpusRecipeId     ? static_cast<uint8_t>(GenerativeMode::Outrun)
+           : recipe == kReggaeCorpusRecipeId   ? static_cast<uint8_t>(GenerativeMode::Reggae)
+           : recipe == kTripHopCorpusRecipeId  ? static_cast<uint8_t>(GenerativeMode::TripHop)
+           : recipe == kBrokenCorpusRecipeId   ? static_cast<uint8_t>(GenerativeMode::Broken)
+           : recipe == kChipCorpusRecipeId     ? static_cast<uint8_t>(GenerativeMode::Chip)
+           : recipe == kHipHopCorpusRecipeId   ? static_cast<uint8_t>(GenerativeMode::HipHop)
+           : recipe == kFunkSoulCorpusRecipeId ? static_cast<uint8_t>(GenerativeMode::FunkSoul)
+           : recipe == kUkGarageCorpusRecipeId ? static_cast<uint8_t>(GenerativeMode::UkGarage)
+           : recipe == kLoFiCorpusRecipeId     ? static_cast<uint8_t>(GenerativeMode::LoFi)
+                                               : static_cast<uint8_t>(kGenerativeModeCount);
+}
+
 // The recipe that seeds generation. A drums-only recipe (Rave 24: Rave has no bass/lead idiom,
-// so the route itself writes bass and Synth B) seeds exactly like BASE, so bass and Synth B
-// stay those of BASE while the drums come from its own tables.
+// so the route itself writes bass and Synth B; Corpus 29..37 in their own mode) seeds exactly
+// like BASE, so bass and Synth B stay those of BASE while the drums come from its own tables.
 constexpr GenreRecipeId generationSeedRecipe(uint8_t generativeMode, GenreRecipeId recipe) {
-    return generativeMode == static_cast<uint8_t>(GenerativeMode::Rave) && recipe == kRaveCorpusRecipeId
+    return (generativeMode == static_cast<uint8_t>(GenerativeMode::Rave) && recipe == kRaveCorpusRecipeId) ||
+                   (seedsLikeBaseCorpusMode(recipe) < kGenerativeModeCount &&
+                    seedsLikeBaseCorpusMode(recipe) == generativeMode)
                ? kBaseRecipeId
                : recipe;
 }

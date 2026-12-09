@@ -13,7 +13,22 @@ constexpr uint8_t kAcidCorpusRecipe = 25;  // genre-lab Acid: harmony of Acid BA
 constexpr uint8_t kElectroCorpusRecipe = 26;  // genre-lab Electro: harmony of Electro BASE
 constexpr uint8_t kDnbCorpusRecipe = 27;  // genre-lab DnB: harmony of DnB BASE
 constexpr uint8_t kDarksynthCorpusRecipe = 28;  // genre-lab Darksynth: harmony of Darksynth BASE
-constexpr uint8_t kMaxCurrentRecipeId = 28;
+constexpr uint8_t kMaxCurrentRecipeId = 37;
+
+// Genre-lab Corpus 29..37: each recipe has the harmony of BASE, only in its own mode.
+// Returns the owning generative mode, or 0xFF for any other recipe.
+constexpr uint8_t corpusBaseHarmonyMode(uint8_t recipe) {
+  return recipe == 29   ? 1    // Outrun
+         : recipe == 30 ? 5    // Reggae
+         : recipe == 31 ? 6    // TripHop
+         : recipe == 32 ? 7    // Broken
+         : recipe == 33 ? 8    // Chip
+         : recipe == 34 ? 11   // HipHop
+         : recipe == 35 ? 12   // FunkSoul
+         : recipe == 36 ? 13   // UkGarage
+         : recipe == 37 ? 15   // LoFi
+                        : 0xFF;
+}
 
 bool mapRecipe(uint8_t recipe, HarmonicStyleId& out) {
   switch (recipe) {
@@ -179,6 +194,9 @@ HarmonyStatus harmonicStyleFor(const ::GenreSettings& settings,
     mapped = settings.generativeMode == kDnbMode && mapBaseMode(settings.generativeMode, result);
   else if (settings.recipe == kDarksynthCorpusRecipe)  // Darksynth only: harmony of Darksynth BASE
     mapped = settings.generativeMode == kDarksynthMode && mapBaseMode(settings.generativeMode, result);
+  else if (corpusBaseHarmonyMode(settings.recipe) != 0xFF)  // Corpus 29..37: harmony of own BASE
+    mapped = settings.generativeMode == corpusBaseHarmonyMode(settings.recipe) &&
+             mapBaseMode(settings.generativeMode, result);
   else
     mapped = mapRecipe(settings.recipe, result);
   if (!mapped) return HarmonyStatus::Unsupported;

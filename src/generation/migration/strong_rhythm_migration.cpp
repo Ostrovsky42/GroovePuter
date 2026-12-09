@@ -434,6 +434,51 @@ StrongRhythmRoute selectStrongRhythmRoute(const GenreSettings& settings) {
       // Genre-lab Darksynth: the Darksynth BASE route below (TechnoBase); the Darksynth idiom
       // keeps bass and Synth B and writes the drums from the genre tables.
       break;
+    case kOutrunCorpusRecipeId:
+      // Genre-lab Outrun Corpus: same route as Outrun BASE (Stage 7), only in its own mode.
+      if (mode == GenerativeMode::Outrun)
+        return StrongRhythmRoute::Stage7Composition;
+      break;
+    case kReggaeCorpusRecipeId:
+      // Genre-lab Reggae Corpus: same route as Reggae BASE (Stage 7), only in its own mode.
+      if (mode == GenerativeMode::Reggae)
+        return StrongRhythmRoute::Stage7Composition;
+      break;
+    case kTripHopCorpusRecipeId:
+      // Genre-lab TripHop Corpus: same route as TripHop BASE (Stage 7), only in its own mode.
+      if (mode == GenerativeMode::TripHop)
+        return StrongRhythmRoute::Stage7Composition;
+      break;
+    case kBrokenCorpusRecipeId:
+      // Genre-lab Broken Corpus: same route as Broken BASE (Stage 7), only in its own mode.
+      if (mode == GenerativeMode::Broken)
+        return StrongRhythmRoute::Stage7Composition;
+      break;
+    case kChipCorpusRecipeId:
+      // Genre-lab Chip Corpus: same route as Chip BASE (Stage 7), only in its own mode.
+      if (mode == GenerativeMode::Chip)
+        return StrongRhythmRoute::Stage7Composition;
+      break;
+    case kHipHopCorpusRecipeId:
+      // Genre-lab HipHop Corpus: same route as HipHop BASE (Stage 7), only in its own mode.
+      if (mode == GenerativeMode::HipHop)
+        return StrongRhythmRoute::Stage7Composition;
+      break;
+    case kFunkSoulCorpusRecipeId:
+      // Genre-lab FunkSoul Corpus: same route as FunkSoul BASE (Stage 7), only in its own mode.
+      if (mode == GenerativeMode::FunkSoul)
+        return StrongRhythmRoute::Stage7Composition;
+      break;
+    case kUkGarageCorpusRecipeId:
+      // Genre-lab UkGarage Corpus: same route as UkGarage BASE (Stage 7), only in its own mode.
+      if (mode == GenerativeMode::UkGarage)
+        return StrongRhythmRoute::Stage7Composition;
+      break;
+    case kLoFiCorpusRecipeId:
+      // Genre-lab LoFi Corpus: same route as LoFi BASE (Stage 7), only in its own mode.
+      if (mode == GenerativeMode::LoFi)
+        return StrongRhythmRoute::Stage7Composition;
+      break;
     case kBaseRecipeId: break;
     default: return StrongRhythmRoute::Legacy;
   }

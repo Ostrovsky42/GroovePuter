@@ -157,12 +157,12 @@ int main() {
 
   constexpr uint8_t morphAmounts[] = {0, 128, 255};
   for (uint8_t mode = 0; mode < 16; ++mode) {
-    for (uint8_t recipe = 0; recipe < 29; ++recipe) {
+    for (uint8_t recipe = 0; recipe < 38; ++recipe) {
       for (uint8_t amount : morphAmounts) {
         GenreSettings settings{};
         settings.generativeMode = mode;
         settings.recipe = recipe;
-        settings.morphTarget = static_cast<uint8_t>((recipe + 1) % 29);
+        settings.morphTarget = static_cast<uint8_t>((recipe + 1) % 38);
         settings.morphAmount = amount;
         if (amount > 0) {
           expectMapping(settings, false, HarmonicStyleId::Acid);
@@ -176,6 +176,15 @@ int main() {
                               : recipe == 26 ? (mode == 3 && expectedBase(mode, expected))
                               : recipe == 27 ? (mode == 14 && expectedBase(mode, expected))
                               : recipe == 28 ? (mode == 2 && expectedBase(mode, expected))
+                              : recipe == 29 ? (mode == 1 && expectedBase(mode, expected))
+                              : recipe == 30 ? (mode == 5 && expectedBase(mode, expected))
+                              : recipe == 31 ? (mode == 6 && expectedBase(mode, expected))
+                              : recipe == 32 ? (mode == 7 && expectedBase(mode, expected))
+                              : recipe == 33 ? (mode == 8 && expectedBase(mode, expected))
+                              : recipe == 34 ? (mode == 11 && expectedBase(mode, expected))
+                              : recipe == 35 ? (mode == 12 && expectedBase(mode, expected))
+                              : recipe == 36 ? (mode == 13 && expectedBase(mode, expected))
+                              : recipe == 37 ? (mode == 15 && expectedBase(mode, expected))
                                              : expectedRecipe(recipe, expected);
           expectMapping(settings, mapped, expected);
         }
@@ -195,6 +204,15 @@ int main() {
                           : recipe == 26 ? (mode == 3 && expectedBase(mode, expected))
                           : recipe == 27 ? (mode == 14 && expectedBase(mode, expected))
                           : recipe == 28 ? (mode == 2 && expectedBase(mode, expected))
+                          : recipe == 29 ? (mode == 1 && expectedBase(mode, expected))
+                          : recipe == 30 ? (mode == 5 && expectedBase(mode, expected))
+                          : recipe == 31 ? (mode == 6 && expectedBase(mode, expected))
+                          : recipe == 32 ? (mode == 7 && expectedBase(mode, expected))
+                          : recipe == 33 ? (mode == 8 && expectedBase(mode, expected))
+                          : recipe == 34 ? (mode == 11 && expectedBase(mode, expected))
+                          : recipe == 35 ? (mode == 12 && expectedBase(mode, expected))
+                          : recipe == 36 ? (mode == 13 && expectedBase(mode, expected))
+                          : recipe == 37 ? (mode == 15 && expectedBase(mode, expected))
                                          : expectedRecipe(recipe, expected);
       expectMapping(sameTarget, mapped, expected);
     }
@@ -206,10 +224,10 @@ int main() {
   assert(harmonicStyleFor(invalid, output) == HarmonyStatus::Invalid);
   assert(output == HarmonicStyleId::Salsa);
   invalid.generativeMode = 0;
-  invalid.recipe = 29;
+  invalid.recipe = 38;
   assert(harmonicStyleFor(invalid, output) == HarmonyStatus::Invalid);
   invalid.recipe = 0;
-  invalid.morphTarget = 29;
+  invalid.morphTarget = 38;
   assert(harmonicStyleFor(invalid, output) == HarmonyStatus::Invalid);
   assert(output == HarmonicStyleId::Salsa);
 
