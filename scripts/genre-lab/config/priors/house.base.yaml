@@ -1,0 +1,51 @@
+# Genre-knowledge PRIORS for house.base (NOT measured). Approved by the user 2026-12-08
+# (docs/superpowers/plans/2026-12-08-genre-lab-stage4-generator.md, "Предлагаемые априорные значения").
+# Why priors: neither drum detector (bands, ADTOF) measures snare/hat reliably
+# (docs/design/2026-12-08-genre-lab-adtof.md). Kick and swing stay measured from the corpus;
+# codegen refuses a prior for any role in measured_roles and for swing.
+variant: house.base
+measured_roles: [kick]
+unreliable_roles: [bass]      # emitted for review only, firmware must not read them
+
+roles:
+  snare:                      # role "snare" = SD + CP
+    source: prior
+    rationale: "Classic House 4/4: clap/snare on beats 2 and 4 (steps 4, 12), rare pickups."
+    protected: [4, 12]
+    cells:                    # [mask, weight]; bit s = onset at step s
+      - [0x1010, 0.80]        # 4, 12
+      - [0x9010, 0.10]        # 4, 12, 15
+      - [0x1090, 0.05]        # 4, 7, 12
+      - [0x5010, 0.05]        # 4, 12, 14
+  hat:
+    source: prior
+    rationale: "Closed hats in eighths or sixteenths; derived from hat_kits."
+  ohat:
+    source: prior
+    rationale: "Open hat on the weak eighth between kicks; derived from hat_kits."
+
+# One kit per take; closed (CH) and open (OH) never on the same step.
+hat_kits:
+  - {name: K1, ch: 0x0000, oh: 0x4444, weight: 0.25}   # classic off-beat open hat
+  - {name: K2, ch: 0xBBBB, oh: 0x4444, weight: 0.20}   # sixteenths + off-beat open hat
+  - {name: K3, ch: 0x5555, oh: 0x0000, weight: 0.15}   # straight eighths
+  - {name: K4, ch: 0x0444, oh: 0x4000, weight: 0.15}   # closed off-beat, open at bar end
+  - {name: K5, ch: 0xBFBF, oh: 0x4040, weight: 0.15}   # dense sixteenths
+  - {name: K6, ch: 0x4444, oh: 0x0000, weight: 0.10}   # minimal
+
+snare_fill:                   # only on bar 4 of a phrase, never in CALM; rising velocity
+  steps: [13, 14, 15]
+  phrase_bar: 4
+
+snare_voices:                 # chosen per take; the snare metric does not tell them apart
+  clap: 0.60
+  clap_snare: 0.30
+  snare: 0.10
+
+velocities:                   # MIDI velocity 1..127; all probability 100, timing 0
+  kick_protected: 118
+  kick_other: 100
+  clap: 110
+  ch_offbeat: 90
+  ch_other: 60
+  oh: 85

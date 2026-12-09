@@ -123,6 +123,16 @@ On supported GENRE/scale combinations, the `HARMONY` row can select `GRAPH` for 
 
 The development host package includes deterministic event traces for all 17 harmonic profiles. Eight profiles are host-only today; nine map to existing device genre settings. These traces are evidence for inspection, not rendered audio or a substitute for listening on the Cardputer.
 
+### House variant `Corpus`
+
+House has a second Variant, `Corpus`, next to `BASE` (`Left/Right` on the `RECIPE` row). With `G` on MATERIAL, `G` on GENRE and Song `TAKE`, its bass and Synth B are the same as `BASE` and only the drums differ:
+
+- the kick plays four on the floor in every bar; a take may add a few extra kicks taken from a corpus of real House tracks;
+- the clap (sometimes clap with snare, rarely snare alone) sits on beats 2 and 4, sometimes with a pickup; some phrase ideas end a 4-bar phrase with a short snare roll (never in `CALM`);
+- on MATERIAL and GENRE each `G` picks one of six hi-hat patterns (open off-beat, eighths, sixteenths) and the next `G` picks a different one; Song `TAKE` uses three of them. Exception: P1 at NORMAL liveliness plays the plain pattern (four kicks, open hat on the off-beats, no extra kicks or pickups); CALM never adds kicks.
+
+The kick comes from measurements of real tracks; the clap and hi-hat patterns are written from genre knowledge. On those three paths the Rhythm row does not change `Corpus` drums. `G` on the DRUMS page still builds the usual House drums for any Variant. Keys are the same as for every Variant.
+
 ### Sound presets (SEQTRAK)
 
 On the SEQTRAK profile, `Enter` on `APPLY` also sends the genre's sound to both synths: a

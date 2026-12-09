@@ -395,6 +395,12 @@ StrongRhythmRoute selectStrongRhythmRoute(const GenreSettings& settings) {
       if (mode == GenerativeMode::DrumAndBass)
         return StrongRhythmRoute::Stage7Composition;
       break;
+    case kHouseCorpusRecipeId:
+      // Genre-lab House: same route as House BASE, so the House idiom writes the
+      // drums from the profile header in migrateStrongRhythmMaterial.
+      if (mode == GenerativeMode::House)
+        return StrongRhythmRoute::Stage7Composition;
+      break;
     case kBaseRecipeId: break;
     default: return StrongRhythmRoute::Legacy;
   }

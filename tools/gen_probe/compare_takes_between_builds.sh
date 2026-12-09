@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Genre-lab stage 4: prove that existing recipes generate byte-identical takes on two builds.
+# Usage: tools/gen_probe/compare_takes_between_builds.sh <base-genrefeatures> <head-genrefeatures> <work-dir>
+# Build each binary with tools/gen_probe/build.sh tools/gen_probe/genrefeatures.cpp <out> in its tree.
+# For every generative mode and every recipe released for it before stage 4 (catalog of
+# tests/test_gf2_0r_recipe_catalog.cpp without recipe 22), emits 8 takes on MATERIAL G and on
+# GENRE G with both binaries, drops build_sha and compares byte for byte. Exit 1 on any difference.
+set -euo pipefail
+BASE="$1"; HEAD="$2"; WORK="$3"
+mkdir -p "$WORK"
+RECIPES=(
+  "0:0,6,7" "1:0" "2:0" "3:0" "4:0,4" "5:0,5,10,11" "6:0" "7:0,1,2,3,8,9" "8:0" "9:0"
+  "10:0" "11:0,16,17" "12:0" "13:0" "14:0,18,19,20,21" "15:0,12,13,14,15"
+)
+emit() {  # bin out mode recipes path
+  local extra=(--phrase-bars 4 --p-level p3 --pattern-address 0xFFFF)
+  [ "$5" = genre ] && extra=(--g-path genre --g-address 0)
+  "$1" --emit-takes-jsonl "$2" --mode "$3" --recipes "$4" --takes 8 "${extra[@]}" >/dev/null 2>"$2.err"
+  sed -E 's/"build_sha":"[^"]*"/"build_sha":""/' "$2" >"$2.cmp"
+}
+fail=0; n=0
+for entry in "${RECIPES[@]}"; do
+  mode="${entry%%:*}"; recipes="${entry#*:}"
+  for path in material genre; do
+    emit "$BASE" "$WORK/base_${mode}_${path}.jsonl" "$mode" "$recipes" "$path"
+    emit "$HEAD" "$WORK/head_${mode}_${path}.jsonl" "$mode" "$recipes" "$path"
+    n=$((n + 1))
+    if ! cmp -s "$WORK/base_${mode}_${path}.jsonl.cmp" "$WORK/head_${mode}_${path}.jsonl.cmp"; then
+      echo "DIFF mode=$mode recipes=$recipes path=$path"; fail=1
+    elif [ ! -s "$WORK/head_${mode}_${path}.jsonl.cmp" ]; then
+      echo "EMPTY mode=$mode path=$path"; fail=1
+    fi
+  done
+done
+[ "$fail" = 0 ] && echo "PASS: $n mode/path sets byte-identical (old recipes, 8 takes each)"
+exit "$fail"

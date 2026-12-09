@@ -62,6 +62,20 @@ Ride / crash в секвенсоре нет (лейна нет; `CYMBAL` ест�
 
 Сгенерированный C++17-заголовок, только `constexpr`, без кучи. Квантование `uint8` (значение/255). Не редактировать вручную: правка = новый прогон + новый заголовок. Провенанс (версия инструмента, дата, sha профилей, корпус) — в шапке файла.
 
+Детерминированность: дата в шапке — `meta.built` профиля, не дата запуска; два запуска на одних входах дают побайтно одинаковый файл.
+
+`gplab codegen --variants house.base --priors config/priors/house.base.yaml`:
+- `--variants` оставляет только перечисленные варианты (например, без `house.deep` из объединённого профиля).
+- `--priors` — YAML со знанием о жанре (**не измерение**). Роли из `roles:` берутся из priors, а не из профиля; у них `RoleSource::Prior` и комментарий `PRIOR, not measured`. Роли из `unreliable_roles` — `RoleSource::Unreliable` (поля остаются для ревью, прошивка их не читает). Остальные — `RoleSource::Measured`. Свинг всегда измеренный (`swingSource`).
+- Отказ (`PriorsError`): prior для измеряемой роли (константа `MEASURED_ROLES = (kick,)` в `codegen.py`, а не только `measured_roles` из файла) или для свинга; роль одновременно prior и unreliable; prior хэтов без `hat_kits`; нет любого из ключей `velocities` (0 = note-off) или `snare_voices`; `snare_fill` вне диапазона; `source` не `prior`; нет `rationale`; клетка снейра без защищённого шага; CH и OH кита на одном шаге; веса не в сумме 1; громкость вне 1..127.
+- `DrumPriors` (по указателю `VariantProfile::priors`, `nullptr` без priors): киты хэтов `{closedMask, openMask, weight}`, сбивка снейра, веса голосов роли `snare`, громкости. `stepProb`/`cells`/`densityX16` ролей `hat`/`ohat` выводятся из китов, роли `snare` — из её клеток.
+- Распределения, которые прошивка накапливает в `uint8` (клетки prior-снейра, веса китов, голоса), квантуются методом наибольшего остатка: сумма ровно 255. `densitySdX16` — σ ударов на такт × 16 (для фильтра клеток по плотности).
+- `hat`/`ohat` в `RoleProfile` prior-варианта — сводка китов для ревью (кит без закрытого хэта не даёт клетки, сумма < 255). Кит выбирается только из `DrumPriors::hatKits`.
+- В конце заголовка `static_assert` на источник каждой роли и свинга: перегенерация с другими priors не пройдёт молча.
+- Шапка: версия, `profile built`, sha256 профилей, sha256 файла priors, корпус.
+
+`gplab validate --variants house.base`: оцениваются только перечисленные варианты (и дубли, и профили). Если вариант один, fidelity, accuracy и identity — `pass: null`, «not evaluated» (вакуумный PASS не выдаётся).
+
 Это **слой данных**. Как превратить `cells`/`stepProb` в идиомы GroovePuter, решает отдельный PR (AGENT_TASKS, PR-4).
 
 

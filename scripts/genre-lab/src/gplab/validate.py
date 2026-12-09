@@ -51,9 +51,22 @@ def distinct_count(phrases: list[list], tau: float, w) -> int:
     return len(reps)
 
 
-def validate(take_bars: list[Bar], corpus: dict[str, VariantProfile], cfg: dict) -> dict:
+SEPARATION_NOTE = "not evaluated: one variant, no sibling to separate from"
+
+
+def validate(take_bars: list[Bar], corpus: dict[str, VariantProfile], cfg: dict,
+             variants=None) -> dict:
+    """variants: judge only these (takes and corpus are both filtered). With a single corpus
+    variant, fidelity and accuracy are vacuous and reported as pass None, not PASS."""
     vc = {**DEFAULTS, **cfg.get("validate", {})}
     w = {**DEFAULT_W, **vc.get("role_weights", {})}
+    if variants:
+        missing = [v for v in variants if v not in corpus]
+        if missing:
+            raise ValueError(f"variants not in profiles: {missing}")
+        corpus = {v: corpus[v] for v in variants}
+        take_bars = [b for b in take_bars if b.variant in corpus]
+    single = len(corpus) == 1
     takes = _group_takes(take_bars)
     feats = {v: {t: [bar_features(b) for b in bs] for t, bs in ts.items()}
              for v, ts in takes.items()}
@@ -90,6 +103,10 @@ def validate(take_bars: list[Bar], corpus: dict[str, VariantProfile], cfg: dict)
         chk["accuracy"] = {"pass": acc >= vc["min_take_accuracy"], "value": round(acc, 3),
                            "misclassified": {t: p for t, p in preds.items() if p != v}}
 
+        if single:
+            chk["fidelity"] = {"pass": None, "note": SEPARATION_NOTE}
+            chk["accuracy"] = {"pass": None, "note": SEPARATION_NOTE}
+
         # 3. diversity
         # Protected steps of this variant are not diversity (they are kept by design).
         from .diversity import exclusion_masks, strip_steps
@@ -111,7 +128,8 @@ def validate(take_bars: list[Bar], corpus: dict[str, VariantProfile], cfg: dict)
             chk["identity"] = {"pass": r <= vc["identity_ratio"], "intra": round(intra, 3),
                                "inter": round(inter, 3), "ratio": round(r, 3)}
         else:
-            chk["identity"] = {"pass": None, "note": "needs takes of a sibling variant"}
+            chk["identity"] = {"pass": None, "note": SEPARATION_NOTE if single
+                               else "needs takes of a sibling variant"}
 
         # 5. protected steps — counted per TAKE (a take keeps a step if it plays it
         #    in at least half its bars); per-bar counting over-penalises 8-take runs
@@ -144,13 +162,14 @@ def render_markdown(report: dict) -> str:
             continue
         c = r["checks"]
         lines.append(
-            f"| {v} | {ok(c['fidelity']['pass'])} {c['fidelity']['ratio_to_runner_up']} "
-            f"| {ok(c['accuracy']['pass'])} {c['accuracy']['value']} "
+            f"| {v} | {ok(c['fidelity']['pass'])} {c['fidelity'].get('ratio_to_runner_up', '')} "
+            f"| {ok(c['accuracy']['pass'])} {c['accuracy'].get('value', '')} "
             f"| {ok(c['diversity']['pass'])} {c['diversity']['distinct']}/{c['diversity']['of']} "
             f"| {ok(c['identity']['pass'])} {c['identity'].get('ratio', '')} "
             f"| {ok(c['protected']['pass'])} {len(c['protected']['missing'])} |")
     lines += ["", "fidelity: ratio d_self/d_runner_up (lower better); "
-              "identity: intra/inter take distance (lower better)."]
+              "identity: intra/inter take distance (lower better). "
+              "— = not evaluated (e.g. one variant: no sibling to separate from)."]
     return "\n".join(lines) + "\n"
 
 
