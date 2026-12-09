@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Source gate for genre-lab Techno recipe 23 drums: no heap, no mutable state, tables are
-constexpr, the House drum file is untouched by the Techno writer, the call is Techno/23 only."""
+constexpr and not taken from the corpus header, the call is Techno/23 only."""
 import re
 import sys
 from pathlib import Path

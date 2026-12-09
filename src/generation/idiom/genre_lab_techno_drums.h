@@ -1,6 +1,7 @@
 // Genre-lab Techno: drums of Techno recipe 23 ("Corpus") from genre-knowledge tables.
 // Tables approved by the user on 2026-12-09; the corpus kick of Techno was not measurable
-// (docs/design/2026-12-09-genre-lab-positive-control.md), so nothing here is measured.
+// (branch agent/20261208-genre-lab-stage6-techno, PR #526:
+// docs/design/2026-12-09-genre-lab-positive-control.md), so nothing here is measured.
 // Report: docs/design/2026-12-09-genre-lab-techno-priors.md.
 //
 // Deterministic: every choice is a hash of (press, tag); no heap, no mutable statics, the
@@ -26,14 +27,14 @@ struct HatKit {
 };
 
 constexpr uint16_t kKickProtected = 0x1111;  // 0, 4, 8, 12: always
-constexpr Cell kKickCells[] = {
+inline constexpr Cell kKickCells[] = {
     {0x1111, 80},  // four on the floor
     {0x5111, 8},   // + 14: pickup before the bar
     {0x9111, 7},   // + 15: tight pickup
     {0x1311, 5},   // + 9: double kick on the third beat
 };
 constexpr uint16_t kSnareCanonical = 0x1010;  // 2 and 4
-constexpr Cell kSnareCells[] = {
+inline constexpr Cell kSnareCells[] = {
     {0x1010, 55},  // 2 and 4
     {0x1000, 15},  // beat 4 only
     {0x0000, 15},  // no clap: hypnotic take
@@ -42,7 +43,7 @@ constexpr Cell kSnareCells[] = {
 constexpr uint8_t kVoiceClapPct = 70;      // clap alone
 constexpr uint8_t kVoiceClapSnarePct = 20; // clap + snare; the remaining 10: snare alone
 // Five kits: an odd deck, so Song TAKE (odd press numbers) still reaches every kit.
-constexpr HatKit kHatKits[] = {
+inline constexpr HatKit kHatKits[] = {
     {0xBBBB, 0x4444},  // T1 sixteenths around an open off-beat
     {0xFFFF, 0x0000},  // T2 straight sixteenths
     {0x0000, 0x4444},  // T3 open off-beat only (minimal); also the canonical kit
@@ -51,7 +52,7 @@ constexpr HatKit kHatKits[] = {
 };
 constexpr uint8_t kHatKitCount = sizeof(kHatKits) / sizeof(kHatKits[0]);
 constexpr uint8_t kCanonicalHatKit = 2;
-constexpr Cell kPercCells[] = {
+inline constexpr Cell kPercCells[] = {
     {0x0000, 30},  // none
     {0x2492, 25},  // 1, 4, 7, 10, 13 (3-3-2-like)
     {0x0808, 25},  // 3, 11

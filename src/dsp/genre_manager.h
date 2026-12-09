@@ -50,8 +50,8 @@ static constexpr GenreRecipeId kDnbNeuroRecipeId = 21;   // Noisia
 // snare/hats genre priors). Bass and Synth B stay the House idioms. Append-only.
 static constexpr GenreRecipeId kHouseCorpusRecipeId = 22;
 // Genre-lab Techno (2026-12-09): drums from genre-knowledge tables (the corpus kick was not
-// measurable, docs/design/2026-12-09-genre-lab-positive-control.md). Bass and Synth B stay the
-// Techno idioms. Append-only.
+// measurable: PR #526, docs/design/2026-12-09-genre-lab-positive-control.md). Bass and Synth B
+// stay the Techno idioms. Append-only.
 static constexpr GenreRecipeId kTechnoCorpusRecipeId = 23;
 
 struct GenerativeParams {

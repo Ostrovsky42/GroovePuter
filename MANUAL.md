@@ -137,7 +137,7 @@ The kick comes from measurements of real tracks; the clap and hi-hat patterns ar
 
 Techno also has a `Corpus` Variant next to `BASE` (`Left/Right` on the `RECIPE` row). With `G` on MATERIAL, `G` on GENRE and Song `TAKE`, its bass and Synth B are the same as `BASE` and only the drums differ:
 
-- the kick plays four on the floor in every bar; a take sometimes adds a pickup (step 14 or 15) or a double kick on the third beat;
+- the kick plays four on the floor in every bar; a take sometimes adds a pickup on one of the last two sixteenths (steps 15 or 16) or a double kick on the third beat;
 - the clap is not always there: a take plays it on 2 and 4, on 4 only, on 2 and 4 with a pickup, or leaves it out; mostly clap, sometimes clap with snare or snare alone; no fills;
 - five hi-hat patterns (sixteenths around an open off-beat, straight sixteenths, open off-beat only, eighths, dense sixteenths); on MATERIAL and GENRE the next `G` picks a different one; Song `TAKE` uses all five, picked at random;
 - percussion on the rim track in most takes (three patterns, or none); LIVELY always plays it.
