@@ -3,7 +3,7 @@
 # Usage: tools/gen_probe/compare_takes_between_builds.sh <base-genrefeatures> <head-genrefeatures> <work-dir>
 # Build each binary with tools/gen_probe/build.sh tools/gen_probe/genrefeatures.cpp <out> in its tree.
 # For every generative mode and every recipe released for it before stage 4 (catalog of
-# tests/test_gf2_0r_recipe_catalog.cpp without the recipe under test, 25; House 22, Techno 23 and Rave 24 are old recipes
+# tests/test_gf2_0r_recipe_catalog.cpp without the recipe under test, 26; House 22, Techno 23 and Rave 24 are old recipes
 # now), emits 8 takes on MATERIAL G and on
 # GENRE G with both binaries, drops build_sha and compares byte for byte. Exit 1 on any difference.
 set -euo pipefail

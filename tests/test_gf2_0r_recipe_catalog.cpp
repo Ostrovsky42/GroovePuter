@@ -20,7 +20,7 @@ constexpr ReleasedRecipes kFinal099Catalog[] = {
     {GenerativeMode::Acid, {0, 6, 7, 25, 0, 0}, 4},
     {GenerativeMode::Outrun, {0, 0, 0, 0, 0, 0}, 1},
     {GenerativeMode::Darksynth, {0, 0, 0, 0, 0, 0}, 1},
-    {GenerativeMode::Electro, {0, 0, 0, 0, 0, 0}, 1},
+    {GenerativeMode::Electro, {0, 26, 0, 0, 0, 0}, 2},
     {GenerativeMode::Rave, {0, 4, 24, 0, 0, 0}, 3},
     {GenerativeMode::Reggae, {0, 5, 10, 11, 0, 0}, 4},
     {GenerativeMode::TripHop, {0, 0, 0, 0, 0, 0}, 1},
@@ -77,8 +77,8 @@ int main() {
     assert(isRecipeAvailable(expected.genre, kBaseRecipeId));
   }
 
-  assert(profileCount == 41);
-  assert(nonBaseCount == 25);
+  assert(profileCount == 42);
+  assert(nonBaseCount == 26);
 
   assert(!isRecipeAvailable(GenerativeMode::Techno, 6));
   assert(!isRecipeAvailable(GenerativeMode::Acid, kDustyJazzRecipeId));
@@ -94,5 +94,5 @@ int main() {
   assert(invalidOutput == 253);
   assert(!isRecipeAvailable(invalidGenre, kBaseRecipeId));
 
-  std::puts("GF2-0R final v0.9.18 Recipe catalog: PASS profiles=41 non_base=25");
+  std::puts("GF2-0R final v0.9.18 Recipe catalog: PASS profiles=42 non_base=26");
 }

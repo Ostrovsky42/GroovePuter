@@ -160,7 +160,8 @@ inline const IdiomVariant* variantFor(uint8_t generativeMode, uint8_t recipe,
     case 2:  // Darksynth
       return recipe == 0 ? &k_darksynth_drive : nullptr;
     case 3:  // Electro
-      return recipe == 0 ? &k_electro_machine : nullptr;
+      // recipe 26 (genre-lab Corpus) keeps the same bass/Synth B idiom as BASE.
+      return (recipe == 0 || recipe == 26) ? &k_electro_machine : nullptr;
     case 7:  // Broken
       return recipe == 0 ? &k_broken_bruk : nullptr;
     case 8:  // Chip
@@ -562,6 +563,8 @@ inline void applyRecipe23Drums(const Request& request, DrumPatternSet& drums);
 inline void applyRecipe24Drums(const Request& request, DrumPatternSet& drums);
 // Genre-lab Acid recipe 25: drums from genre tables (genre_lab_recipe25_drums.h).
 inline void applyRecipe25Drums(const Request& request, DrumPatternSet& drums);
+// Genre-lab Electro recipe 26: drums from genre tables (genre_lab_recipe26_drums.h).
+inline void applyRecipe26Drums(const Request& request, DrumPatternSet& drums);
 }  // namespace genre_lab
 
 // Writes Synth A (bass) and Synth B (lead) for one bar of the phrase. False
@@ -839,6 +842,8 @@ inline bool apply(const Request& request, SynthPattern& bass, SynthPattern& lead
     genre_lab::applyRecipe23Drums(request, *drums);
   if (request.generativeMode == 0 && request.recipe == 25 && drums != nullptr)
     genre_lab::applyRecipe25Drums(request, *drums);
+  if (request.generativeMode == 3 && request.recipe == 26 && drums != nullptr)
+    genre_lab::applyRecipe26Drums(request, *drums);
   return true;
 }
 
@@ -1029,5 +1034,6 @@ inline bool idiomChordAt(const IdiomVariant& variant, uint8_t level, uint8_t roo
 #include "genre_lab_recipe23_drums.h"
 #include "genre_lab_recipe24_drums.h"
 #include "genre_lab_recipe25_drums.h"
+#include "genre_lab_recipe26_drums.h"
 
 #endif  // GROOVEPUTER_GENERATION_IDIOM_GENRE_IDIOM_H
