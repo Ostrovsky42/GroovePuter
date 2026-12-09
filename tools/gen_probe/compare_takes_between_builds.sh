@@ -3,14 +3,14 @@
 # Usage: tools/gen_probe/compare_takes_between_builds.sh <base-genrefeatures> <head-genrefeatures> <work-dir>
 # Build each binary with tools/gen_probe/build.sh tools/gen_probe/genrefeatures.cpp <out> in its tree.
 # For every generative mode and every recipe released for it before stage 4 (catalog of
-# tests/test_gf2_0r_recipe_catalog.cpp without the recipe under test, 23; House 22 is an old recipe
+# tests/test_gf2_0r_recipe_catalog.cpp without the recipe under test, 26; House 22, Techno 23 and Rave 24 are old recipes
 # now), emits 8 takes on MATERIAL G and on
 # GENRE G with both binaries, drops build_sha and compares byte for byte. Exit 1 on any difference.
 set -euo pipefail
 BASE="$1"; HEAD="$2"; WORK="$3"
 mkdir -p "$WORK"
 RECIPES=(
-  "0:0,6,7" "1:0" "2:0" "3:0" "4:0,4" "5:0,5,10,11" "6:0" "7:0,1,2,3,8,9" "8:0" "9:0,22"
+  "0:0,6,7" "1:0" "2:0" "3:0" "4:0,4,24" "5:0,5,10,11" "6:0" "7:0,1,2,3,8,9" "8:0" "9:0,22"
   "10:0,23" "11:0,16,17" "12:0" "13:0" "14:0,18,19,20,21" "15:0,12,13,14,15"
 )
 emit() {  # bin out mode recipes path
