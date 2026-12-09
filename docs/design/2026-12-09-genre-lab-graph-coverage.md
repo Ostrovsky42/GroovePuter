@@ -50,6 +50,8 @@ Existing mappings, style rows, style IDs, the generated header and its sha256 ar
 unchanged. The `host_profile_only` flag was left as it is: EBM, Jungle, Chillout,
 Deep House and Salsa are still flagged host-only. Only `tests/tools/hgs_trace.cpp`
 reads that flag.
+The HGS traces therefore still label these five styles `HOST_PROFILE_ONLY`.
+Relabelling them changes the generated header and its sha, so it is a separate step.
 
 Genre-lab Corpus recipes 22–37 already resolve through `mapBaseMode(own mode)`.
 Recipes 22, 23, 24, 28, 30–33 and 35 therefore gained GRAPH with their BASE. Outside
@@ -73,7 +75,8 @@ unsupported example.
 
 `af7ad2f3` was built from `git archive`. `tools/gen_probe/genrefeatures.cpp` was
 built on both trees. The `compare_takes_between_builds.sh` recipe list was widened
-to every recipe 0..37, including Corpus 29–37:
+to every recipe 0..37: Corpus 29–37 are released on main now, so the script checks
+them as old recipes (committed with this change):
 
 - 16 modes × MATERIAL and GENRE paths × 8 takes;
 - result: `PASS: 32 mode/path sets byte-identical`.
