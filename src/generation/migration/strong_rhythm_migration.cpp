@@ -44,11 +44,15 @@ uint32_t mix32(uint32_t value) {
 
 constexpr uint32_t kGenerationAttemptSalt = 0x4750524cu;  // "GPRL"
 
-uint32_t projectSeedFor(const GenreSettings& settings,
+uint32_t projectSeedFor(const GenreSettings& requested,
                         StrongRhythmRoute route) {
+  // A drums-only recipe (Rave 24) seeds like BASE (GenreCatalog::generationSeedRecipe); every
+  // existing recipe keeps its legacy attempt-0 seed byte for byte.
+  GenreSettings settings = requested;
+  settings.recipe = GenreCatalog::generationSeedRecipe(requested.generativeMode, requested.recipe);
   uint32_t hash = 2166136261u;
   hash = mixByte(hash, settings.generativeMode);
-  hash = mixByte(hash, GenreCatalog::generationSeedRecipe(settings.generativeMode, settings.recipe));
+  hash = mixByte(hash, settings.recipe);
 
   // F-02/F-07 migration: these two zero bytes intentionally occupy the exact
   // slots previously owned by morphTarget/morphAmount. A historical default
