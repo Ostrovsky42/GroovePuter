@@ -456,6 +456,8 @@ constexpr ProfileDefinition kProfiles[] = {
     profile(GenerativeMode::Electro, kElectroCorpusRecipeId, view(kFeelSwingDrive), view(kBassMachine), view(kChordBroken), view(kProgressionBroken), view(kMelodicElectro), view(kMotifAnswer), view(kPhraseBroken), {102,132,116,16,4,12}, CompositionSecondaryRole::Melodic),
     // Genre-lab DnB: the DnB BASE row with its own recipe; drums come from genre tables.
     profile(GenerativeMode::DrumAndBass, kDnbCorpusRecipeId, view(kFeelStraightDrive), view(kBassBreakbeat), view(kChordBroken), view(kProgressionBroken), view(kMelodicDnb), view(kMotifAnswer), view(kPhraseCompact), {168,176,174,16,7,15}, CompositionSecondaryRole::Melodic),
+    // Genre-lab Darksynth: the Darksynth BASE row with its own recipe; drums come from genre tables.
+    profile(GenerativeMode::Darksynth, kDarksynthCorpusRecipeId, view(kFeelStraightDrive), view(kBassDrive), view(kChordDrive), view(kProgressionDark), view(kMelodicDarksynth), view(kMotifDrive), view(kPhraseDrive), {122,148,134,16,5,13}, CompositionSecondaryRole::Melodic),
 };
 
 const ProfileDefinition* definitionFor(const GenreSettings& settings) {

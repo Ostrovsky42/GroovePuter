@@ -424,6 +424,9 @@ StrongRhythmRoute selectStrongRhythmRoute(const GenreSettings& settings) {
     case kAcidCorpusRecipeId:
       // Genre-lab Acid: the Acid BASE route below (AcidBase); the Acid idioms write bass and
       // Synth B as for BASE, the drums come from the genre tables.
+    case kDarksynthCorpusRecipeId:
+      // Genre-lab Darksynth: the Darksynth BASE route below (TechnoBase); the Darksynth idiom
+      // keeps bass and Synth B and writes the drums from the genre tables.
       break;
     case kBaseRecipeId: break;
     default: return StrongRhythmRoute::Legacy;
