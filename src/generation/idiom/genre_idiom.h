@@ -156,7 +156,8 @@ inline const IdiomVariant* variantFor(uint8_t generativeMode, uint8_t recipe,
       if (recipe != 0 && recipe != 25) return nullptr;
       return (press & 1u) ? &k_acid_rolling : &k_acid_chicago_jack;  // H2: alternates per G press
     case 1:  // Outrun
-      return recipe == 0 ? &k_outrun_drive : nullptr;
+      // recipe 29 (genre-lab Corpus) keeps the Outrun bass/Synth B idiom of BASE.
+      return (recipe == 0 || recipe == 29) ? &k_outrun_drive : nullptr;
     case 2:  // Darksynth
       // recipe 28 (genre-lab Corpus) keeps the Darksynth bass/Synth B idiom of BASE.
       return (recipe == 0 || recipe == 28) ? &k_darksynth_drive : nullptr;
@@ -164,15 +165,18 @@ inline const IdiomVariant* variantFor(uint8_t generativeMode, uint8_t recipe,
       // recipe 26 (genre-lab Corpus) keeps the same bass/Synth B idiom as BASE.
       return (recipe == 0 || recipe == 26) ? &k_electro_machine : nullptr;
     case 7:  // Broken
-      return recipe == 0 ? &k_broken_bruk : nullptr;
+      // recipe 32 (genre-lab Corpus) keeps the Broken bass/Synth B idiom of BASE.
+      return (recipe == 0 || recipe == 32) ? &k_broken_bruk : nullptr;
     case 8:  // Chip
-      return recipe == 0 ? &k_chip_arp : nullptr;
+      // recipe 33 (genre-lab Corpus) keeps the Chip bass/Synth B idiom of BASE.
+      return (recipe == 0 || recipe == 33) ? &k_chip_arp : nullptr;
     case 10:  // Techno: dub-techno stab and repetition
       // recipe 23 (genre-lab Corpus) keeps the same bass/Synth B idioms as BASE.
       if (recipe != 0 && recipe != 23) return nullptr;
       return (press & 1u) ? &k_dub_minimal_space : &k_dub_deep_chord;  // H2: alternates per G press
     case 12:  // FunkSoul
-      return recipe == 0 ? &k_funk_pocket : nullptr;
+      // recipe 35 (genre-lab Corpus) keeps the FunkSoul bass/Synth B idiom of BASE.
+      return (recipe == 0 || recipe == 35) ? &k_funk_pocket : nullptr;
     case 14:  // DnB: four poles on one two-step core; BASE plays the dance pole.
       switch (recipe) {
         case 0: return &k_dnb_dance;
@@ -188,14 +192,17 @@ inline const IdiomVariant* variantFor(uint8_t generativeMode, uint8_t recipe,
       if (recipe != 0 && recipe != 22) return nullptr;
       return (press & 1u) ? &k_house_organ_stab : &k_house_piano_bass;
     case 11:  // HipHop
-      if (recipe == 0 || recipe == 16) return &k_boombap_golden_era;
+      // recipe 34 (genre-lab Corpus) keeps the HipHop bass/Synth B idiom of BASE.
+      if (recipe == 0 || recipe == 16 || recipe == 34) return &k_boombap_golden_era;
       if (recipe == 17) return &k_boombap_dusty_jazz;
       return nullptr;
     case 13:  // UK garage
-      if (recipe != 0) return nullptr;
+      // recipe 36 (genre-lab Corpus) keeps the UKG bass/Synth B idioms of BASE (same salt choice).
+      if (recipe != 0 && recipe != 36) return nullptr;
       return (salt & 1u) ? &k_ukg_dark_skippy : &k_ukg_classic_2step;
     case 15:  // LoFi
-      if (recipe == 0 || recipe == 12) return &k_lofi_classic_chill;
+      // recipe 37 (genre-lab Corpus) keeps the LoFi bass/Synth B idiom of BASE.
+      if (recipe == 0 || recipe == 12 || recipe == 37) return &k_lofi_classic_chill;
       if (recipe == 13) return &k_lofi_drunken;
       return nullptr;
     default:
@@ -571,6 +578,24 @@ inline void applyRecipe26Drums(const Request& request, DrumPatternSet& drums);
 inline void applyRecipe27Drums(const Request& request, DrumPatternSet& drums);
 // Genre-lab Darksynth recipe 28: drums from genre tables (genre_lab_recipe28_drums.h).
 inline void applyRecipe28Drums(const Request& request, DrumPatternSet& drums);
+// Genre-lab Synthwave recipe 29: drums from genre tables (genre_lab_recipe29_drums.h).
+inline void applyRecipe29Drums(const Request& request, DrumPatternSet& drums);
+// Genre-lab Reggae recipe 30: drums from genre tables (genre_lab_recipe30_drums.h).
+inline void applyRecipe30Drums(const Request& request, DrumPatternSet& drums);
+// Genre-lab Trip-Hop recipe 31: drums from genre tables (genre_lab_recipe31_drums.h).
+inline void applyRecipe31Drums(const Request& request, DrumPatternSet& drums);
+// Genre-lab Broken recipe 32: drums from genre tables (genre_lab_recipe32_drums.h).
+inline void applyRecipe32Drums(const Request& request, DrumPatternSet& drums);
+// Genre-lab Chip recipe 33: drums from genre tables (genre_lab_recipe33_drums.h).
+inline void applyRecipe33Drums(const Request& request, DrumPatternSet& drums);
+// Genre-lab HipHop recipe 34: drums from genre tables (genre_lab_recipe34_drums.h).
+inline void applyRecipe34Drums(const Request& request, DrumPatternSet& drums);
+// Genre-lab FunkSoul recipe 35: drums from genre tables (genre_lab_recipe35_drums.h).
+inline void applyRecipe35Drums(const Request& request, DrumPatternSet& drums);
+// Genre-lab UK garage recipe 36: drums from genre tables (genre_lab_recipe36_drums.h).
+inline void applyRecipe36Drums(const Request& request, DrumPatternSet& drums);
+// Genre-lab Lo-Fi recipe 37: drums from genre tables (genre_lab_recipe37_drums.h).
+inline void applyRecipe37Drums(const Request& request, DrumPatternSet& drums);
 }  // namespace genre_lab
 
 // Writes Synth A (bass) and Synth B (lead) for one bar of the phrase. False
@@ -595,6 +620,18 @@ inline bool apply(const Request& request, SynthPattern& bass, SynthPattern& lead
   // false keeps bass and Synth B as the Rave route made them.
   if (request.generativeMode == 4 && request.recipe == 24) {
     if (drums != nullptr) genre_lab::applyRecipe24Drums(request, *drums);
+    return false;
+  }
+  // Genre-lab Reggae recipe 30: Reggae has no bass/lead idiom either; only the drums are
+  // written and false keeps bass and Synth B as the Reggae route made them.
+  if (request.generativeMode == 5 && request.recipe == 30) {
+    if (drums != nullptr) genre_lab::applyRecipe30Drums(request, *drums);
+    return false;
+  }
+  // Genre-lab Trip-Hop recipe 31: Trip-Hop has no bass/lead idiom; only the drums are written
+  // and false keeps bass and Synth B as the Stage 7 composition (seeded like BASE) made them.
+  if (request.generativeMode == 6 && request.recipe == 31) {
+    if (drums != nullptr) genre_lab::applyRecipe31Drums(request, *drums);
     return false;
   }
   const IdiomVariant* variant =
@@ -855,6 +892,20 @@ inline bool apply(const Request& request, SynthPattern& bass, SynthPattern& lead
     genre_lab::applyRecipe26Drums(request, *drums);
   if (request.generativeMode == 2 && request.recipe == 28 && drums != nullptr)
     genre_lab::applyRecipe28Drums(request, *drums);
+  if (request.generativeMode == 1 && request.recipe == 29 && drums != nullptr)
+    genre_lab::applyRecipe29Drums(request, *drums);
+  if (request.generativeMode == 7 && request.recipe == 32 && drums != nullptr)
+    genre_lab::applyRecipe32Drums(request, *drums);
+  if (request.generativeMode == 8 && request.recipe == 33 && drums != nullptr)
+    genre_lab::applyRecipe33Drums(request, *drums);
+  if (request.generativeMode == 11 && request.recipe == 34 && drums != nullptr)
+    genre_lab::applyRecipe34Drums(request, *drums);
+  if (request.generativeMode == 12 && request.recipe == 35 && drums != nullptr)
+    genre_lab::applyRecipe35Drums(request, *drums);
+  if (request.generativeMode == 13 && request.recipe == 36 && drums != nullptr)
+    genre_lab::applyRecipe36Drums(request, *drums);
+  if (request.generativeMode == 15 && request.recipe == 37 && drums != nullptr)
+    genre_lab::applyRecipe37Drums(request, *drums);
   return true;
 }
 
@@ -1048,5 +1099,14 @@ inline bool idiomChordAt(const IdiomVariant& variant, uint8_t level, uint8_t roo
 #include "genre_lab_recipe26_drums.h"
 #include "genre_lab_recipe27_drums.h"
 #include "genre_lab_recipe28_drums.h"
+#include "genre_lab_recipe29_drums.h"
+#include "genre_lab_recipe30_drums.h"
+#include "genre_lab_recipe31_drums.h"
+#include "genre_lab_recipe32_drums.h"
+#include "genre_lab_recipe33_drums.h"
+#include "genre_lab_recipe34_drums.h"
+#include "genre_lab_recipe35_drums.h"
+#include "genre_lab_recipe36_drums.h"
+#include "genre_lab_recipe37_drums.h"
 
 #endif  // GROOVEPUTER_GENERATION_IDIOM_GENRE_IDIOM_H

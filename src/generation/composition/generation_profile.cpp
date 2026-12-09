@@ -458,6 +458,24 @@ constexpr ProfileDefinition kProfiles[] = {
     profile(GenerativeMode::DrumAndBass, kDnbCorpusRecipeId, view(kFeelStraightDrive), view(kBassBreakbeat), view(kChordBroken), view(kProgressionBroken), view(kMelodicDnb), view(kMotifAnswer), view(kPhraseCompact), {168,176,174,16,7,15}, CompositionSecondaryRole::Melodic),
     // Genre-lab Darksynth: the Darksynth BASE row with its own recipe; drums come from genre tables.
     profile(GenerativeMode::Darksynth, kDarksynthCorpusRecipeId, view(kFeelStraightDrive), view(kBassDrive), view(kChordDrive), view(kProgressionDark), view(kMelodicDarksynth), view(kMotifDrive), view(kPhraseDrive), {122,148,134,16,5,13}, CompositionSecondaryRole::Melodic),
+    // Genre-lab Outrun Corpus: the Outrun BASE row with its own recipe (drums-only Corpus).
+    profile(GenerativeMode::Outrun, kOutrunCorpusRecipeId, view(kFeelStraightDrive), view(kBassChip), view(kChordSlow), view(kProgressionPop), view(kMelodicDriveDense), view(kMotifDrive), view(kPhraseDrive), {88,125,108,16,4,11}, CompositionSecondaryRole::Melodic),
+    // Genre-lab Reggae Corpus: the Reggae BASE row with its own recipe (drums-only Corpus).
+    profile(GenerativeMode::Reggae, kReggaeCorpusRecipeId, view(kFeelDubPocket), view(kBassDub), view(kChordDub), view(kProgressionDub), view(kMelodicDub), view(kMotifSparse), view(kPhraseSlow), {68,105,82,16,2,9}, CompositionSecondaryRole::Chord),
+    // Genre-lab TripHop Corpus: the TripHop BASE row with its own recipe (drums-only Corpus).
+    profile(GenerativeMode::TripHop, kTripHopCorpusRecipeId, view(kFeelSlowPocket), view(kBassSlow), view(kChordSlow), view(kProgressionTrip), view(kMelodicSlow), view(kMotifSparse), view(kPhraseSlow), {66,98,80,16,2,9}, CompositionSecondaryRole::Chord),
+    // Genre-lab Broken Corpus: the Broken BASE row with its own recipe (drums-only Corpus).
+    profile(GenerativeMode::Broken, kBrokenCorpusRecipeId, view(kFeelSwingDrive), view(kBassMachine), view(kChordBroken), view(kProgressionBroken), view(kMelodicShifted), view(kMotifAnswer), view(kPhraseBroken), {118,148,132,16,5,14}, CompositionSecondaryRole::Melodic),
+    // Genre-lab Chip Corpus: the Chip BASE row with its own recipe (drums-only Corpus).
+    profile(GenerativeMode::Chip, kChipCorpusRecipeId, view(kFeelStraightDrive), view(kBassChip), view(kChordDrive), view(kProgressionChip), view(kMelodicChip), view(kMotifDrive), view(kPhraseCompact), {96,170,128,16,5,15}, CompositionSecondaryRole::Melodic),
+    // Genre-lab HipHop Corpus: the HipHop BASE row with its own recipe (drums-only Corpus).
+    profile(GenerativeMode::HipHop, kHipHopCorpusRecipeId, view(kFeelLoFiPocket), view(kBassBoomBap), view(kChordLoFi), view(kProgressionHipHop), view(kMelodicHipHop), view(kMotifLoFi), view(kPhraseBroken), {76,104,90,16,3,10}, CompositionSecondaryRole::Melodic),
+    // Genre-lab FunkSoul Corpus: the FunkSoul BASE row with its own recipe (drums-only Corpus).
+    profile(GenerativeMode::FunkSoul, kFunkSoulCorpusRecipeId, view(kFeelSwingDrive), view(kBassBoomBap), view(kChordLoFi), view(kProgressionFunk), view(kMelodicFunk), view(kMotifLoFi), view(kPhraseBroken), {88,116,102,16,4,11}, CompositionSecondaryRole::Melodic),
+    // Genre-lab UkGarage Corpus: the UkGarage BASE row with its own recipe (drums-only Corpus).
+    profile(GenerativeMode::UkGarage, kUkGarageCorpusRecipeId, view(kFeelSwingDrive), view(kBassMachine), view(kChordBroken), view(kProgressionBroken), view(kMelodicUkg), view(kMotifAnswer), view(kPhraseBroken), {126,140,132,16,5,13}, CompositionSecondaryRole::Melodic),
+    // Genre-lab LoFi Corpus: the LoFi BASE row with its own recipe (drums-only Corpus).
+    profile(GenerativeMode::LoFi, kLoFiCorpusRecipeId, view(kFeelLoFiPocket), view(kBassLoFi), view(kChordLoFi), view(kProgressionLoFi), view(kMelodicLoFiPair), view(kMotifLoFi), view(kPhraseSlow), {54,90,72,16,2,8}, CompositionSecondaryRole::Melodic),
 };
 
 const ProfileDefinition* definitionFor(const GenreSettings& settings) {

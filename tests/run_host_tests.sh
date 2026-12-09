@@ -179,6 +179,150 @@ python3 "${ROOT_DIR}/tests/test_genre_lab_darksynth_drums_source.py"
 
 "${BUILD_DIR}/test_genre_lab_darksynth_drums"
 
+# Genre-lab Synthwave recipe 29: drums from genre-knowledge tables.
+python3 "${ROOT_DIR}/tests/test_genre_lab_outrun_drums_source.py"
+"${CXX}" \
+  -std=c++17 \
+  -Wall \
+  -Wextra \
+  -Werror \
+  -Wno-c++20-extensions \
+  -Wno-unused-parameter \
+  -I"${ROOT_DIR}" \
+  -I"${ROOT_DIR}/platform_sdl" \
+  "${ROOT_DIR}/tests/test_genre_lab_outrun_drums.cpp" \
+  -o "${BUILD_DIR}/test_genre_lab_outrun_drums"
+
+"${BUILD_DIR}/test_genre_lab_outrun_drums"
+
+# Genre-lab Reggae recipe 30: drums from genre-knowledge tables (bass and Synth B as BASE).
+python3 "${ROOT_DIR}/tests/test_genre_lab_reggae_drums_source.py"
+"${CXX}" \
+  -std=c++17 \
+  -Wall \
+  -Wextra \
+  -Werror \
+  -Wno-c++20-extensions \
+  -Wno-unused-parameter \
+  -I"${ROOT_DIR}" \
+  -I"${ROOT_DIR}/platform_sdl" \
+  "${ROOT_DIR}/tests/test_genre_lab_reggae_drums.cpp" \
+  -o "${BUILD_DIR}/test_genre_lab_reggae_drums"
+
+"${BUILD_DIR}/test_genre_lab_reggae_drums"
+
+# Genre-lab Trip-Hop recipe 31: drums from genre-knowledge tables.
+python3 "${ROOT_DIR}/tests/test_genre_lab_triphop_drums_source.py"
+"${CXX}" \
+  -std=c++17 \
+  -Wall \
+  -Wextra \
+  -Werror \
+  -Wno-c++20-extensions \
+  -Wno-unused-parameter \
+  -I"${ROOT_DIR}" \
+  -I"${ROOT_DIR}/platform_sdl" \
+  "${ROOT_DIR}/tests/test_genre_lab_triphop_drums.cpp" \
+  -o "${BUILD_DIR}/test_genre_lab_triphop_drums"
+
+"${BUILD_DIR}/test_genre_lab_triphop_drums"
+
+# Genre-lab Broken recipe 32: drums from genre-knowledge tables.
+python3 "${ROOT_DIR}/tests/test_genre_lab_broken_drums_source.py"
+"${CXX}" \
+  -std=c++17 \
+  -Wall \
+  -Wextra \
+  -Werror \
+  -Wno-c++20-extensions \
+  -Wno-unused-parameter \
+  -I"${ROOT_DIR}" \
+  -I"${ROOT_DIR}/platform_sdl" \
+  "${ROOT_DIR}/tests/test_genre_lab_broken_drums.cpp" \
+  -o "${BUILD_DIR}/test_genre_lab_broken_drums"
+
+"${BUILD_DIR}/test_genre_lab_broken_drums"
+
+# Genre-lab Chip recipe 33: drums from genre-knowledge tables (one noise channel).
+python3 "${ROOT_DIR}/tests/test_genre_lab_chip_drums_source.py"
+"${CXX}" \
+  -std=c++17 \
+  -Wall \
+  -Wextra \
+  -Werror \
+  -Wno-c++20-extensions \
+  -Wno-unused-parameter \
+  -I"${ROOT_DIR}" \
+  -I"${ROOT_DIR}/platform_sdl" \
+  "${ROOT_DIR}/tests/test_genre_lab_chip_drums.cpp" \
+  -o "${BUILD_DIR}/test_genre_lab_chip_drums"
+
+"${BUILD_DIR}/test_genre_lab_chip_drums"
+
+# Genre-lab HipHop recipe 34: drums from genre-knowledge tables.
+python3 "${ROOT_DIR}/tests/test_genre_lab_hiphop_drums_source.py"
+"${CXX}" \
+  -std=c++17 \
+  -Wall \
+  -Wextra \
+  -Werror \
+  -Wno-c++20-extensions \
+  -Wno-unused-parameter \
+  -I"${ROOT_DIR}" \
+  -I"${ROOT_DIR}/platform_sdl" \
+  "${ROOT_DIR}/tests/test_genre_lab_hiphop_drums.cpp" \
+  -o "${BUILD_DIR}/test_genre_lab_hiphop_drums"
+
+"${BUILD_DIR}/test_genre_lab_hiphop_drums"
+
+# Genre-lab FunkSoul recipe 35: drums from genre-knowledge tables.
+python3 "${ROOT_DIR}/tests/test_genre_lab_funksoul_drums_source.py"
+"${CXX}" \
+  -std=c++17 \
+  -Wall \
+  -Wextra \
+  -Werror \
+  -Wno-c++20-extensions \
+  -Wno-unused-parameter \
+  -I"${ROOT_DIR}" \
+  -I"${ROOT_DIR}/platform_sdl" \
+  "${ROOT_DIR}/tests/test_genre_lab_funksoul_drums.cpp" \
+  -o "${BUILD_DIR}/test_genre_lab_funksoul_drums"
+
+"${BUILD_DIR}/test_genre_lab_funksoul_drums"
+
+# Genre-lab UK garage recipe 36: drums from genre-knowledge tables.
+python3 "${ROOT_DIR}/tests/test_genre_lab_ukgarage_drums_source.py"
+"${CXX}" \
+  -std=c++17 \
+  -Wall \
+  -Wextra \
+  -Werror \
+  -Wno-c++20-extensions \
+  -Wno-unused-parameter \
+  -I"${ROOT_DIR}" \
+  -I"${ROOT_DIR}/platform_sdl" \
+  "${ROOT_DIR}/tests/test_genre_lab_ukgarage_drums.cpp" \
+  -o "${BUILD_DIR}/test_genre_lab_ukgarage_drums"
+
+"${BUILD_DIR}/test_genre_lab_ukgarage_drums"
+
+# Genre-lab Lo-Fi recipe 37: drums from genre-knowledge tables.
+python3 "${ROOT_DIR}/tests/test_genre_lab_lofi_drums_source.py"
+"${CXX}" \
+  -std=c++17 \
+  -Wall \
+  -Wextra \
+  -Werror \
+  -Wno-c++20-extensions \
+  -Wno-unused-parameter \
+  -I"${ROOT_DIR}" \
+  -I"${ROOT_DIR}/platform_sdl" \
+  "${ROOT_DIR}/tests/test_genre_lab_lofi_drums.cpp" \
+  -o "${BUILD_DIR}/test_genre_lab_lofi_drums"
+
+"${BUILD_DIR}/test_genre_lab_lofi_drums"
+
 # H2: Acid and Techno variants alternate with the G press; UK garage stays salt-selected.
 "${CXX}" \
   -std=c++17 \
