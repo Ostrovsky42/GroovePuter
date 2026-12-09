@@ -6,8 +6,9 @@
 namespace GroovePuterHarmony {
 namespace {
 
-constexpr uint8_t kMaxCurrentRecipeId = 22;
+constexpr uint8_t kMaxCurrentRecipeId = 23;
 constexpr uint8_t kHouseCorpusRecipe = 22;  // genre-lab House: harmony of House BASE
+constexpr uint8_t kTechnoCorpusRecipe = 23;  // genre-lab Techno: harmony of Techno BASE
 
 bool mapRecipe(uint8_t recipe, HarmonicStyleId& out) {
   switch (recipe) {
@@ -150,11 +151,14 @@ HarmonyStatus harmonicStyleFor(const ::GenreSettings& settings,
 
   HarmonicStyleId result{};
   constexpr uint8_t kHouseMode = 9;
+  constexpr uint8_t kTechnoMode = 10;
   bool mapped = false;
   if (settings.recipe == 0)
     mapped = mapBaseMode(settings.generativeMode, result);
   else if (settings.recipe == kHouseCorpusRecipe)  // House only: harmony of House BASE
     mapped = settings.generativeMode == kHouseMode && mapBaseMode(settings.generativeMode, result);
+  else if (settings.recipe == kTechnoCorpusRecipe)  // Techno only: harmony of Techno BASE
+    mapped = settings.generativeMode == kTechnoMode && mapBaseMode(settings.generativeMode, result);
   else
     mapped = mapRecipe(settings.recipe, result);
   if (!mapped) return HarmonyStatus::Unsupported;

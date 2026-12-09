@@ -165,7 +165,8 @@ inline const IdiomVariant* variantFor(uint8_t generativeMode, uint8_t recipe,
     case 8:  // Chip
       return recipe == 0 ? &k_chip_arp : nullptr;
     case 10:  // Techno: dub-techno stab and repetition
-      if (recipe != 0) return nullptr;
+      // recipe 23 (genre-lab Corpus) keeps the same bass/Synth B idioms as BASE.
+      if (recipe != 0 && recipe != 23) return nullptr;
       return (press & 1u) ? &k_dub_minimal_space : &k_dub_deep_chord;  // H2: alternates per G press
     case 12:  // FunkSoul
       return recipe == 0 ? &k_funk_pocket : nullptr;
@@ -554,6 +555,8 @@ namespace genre_lab {
 // Genre-lab House recipe 22: drums from the corpus profile (genre_lab_house_drums.h).
 inline void applyHouseCorpusDrums(const Request& request, const IdeaPlan& plan, int role,
                                   bool singleBar, DrumPatternSet& drums);
+// Genre-lab Techno recipe 23: drums from genre tables (genre_lab_techno_drums.h).
+inline void applyTechnoCorpusDrums(const Request& request, DrumPatternSet& drums);
 }  // namespace genre_lab
 
 // Writes Synth A (bass) and Synth B (lead) for one bar of the phrase. False
@@ -821,6 +824,8 @@ inline bool apply(const Request& request, SynthPattern& bass, SynthPattern& lead
   if (dnb && drums != nullptr) applyTwoStepBreakDrums(request, plan, role, singleBar, *drums);
   if (request.generativeMode == 9 && request.recipe == 22 && drums != nullptr)
     genre_lab::applyHouseCorpusDrums(request, plan, role, singleBar, *drums);
+  if (request.generativeMode == 10 && request.recipe == 23 && drums != nullptr)
+    genre_lab::applyTechnoCorpusDrums(request, *drums);
   return true;
 }
 
@@ -1008,5 +1013,6 @@ inline bool idiomChordAt(const IdiomVariant& variant, uint8_t level, uint8_t roo
 }  // namespace GenreIdiom
 
 #include "genre_lab_house_drums.h"
+#include "genre_lab_techno_drums.h"
 
 #endif  // GROOVEPUTER_GENERATION_IDIOM_GENRE_IDIOM_H
