@@ -36,8 +36,14 @@ for a in ("cell weights are percentages", "every kick cell keeps 1/11", "every s
     require(a in code, f"static_assert '{a}' is missing")
 
 idiom = (ROOT / "src/generation/idiom/genre_idiom.h").read_text(encoding="utf-8")
-require("  if (request.generativeMode == 11 && request.recipe == 34 && drums != nullptr)\n"
-        "    genre_lab::applyRecipe34Drums(request, *drums);\n  return true;" in idiom,
+_call34 = ("  if (request.generativeMode == 11 && request.recipe == 34 && drums != nullptr)\n"
+           "    genre_lab::applyRecipe34Drums(request, *drums);\n")
+_after_idiom = idiom.find("    genre_lab::applyRecipe28Drums(request, *drums);\n")
+_call_at = idiom.find(_call34)
+_return_at = idiom.find("  return true;\n}", _call_at) if _call_at >= 0 else -1
+_tail = idiom[_call_at:_return_at] if _return_at >= 0 else ""
+require(idiom.count(_call34) == 1 and _after_idiom >= 0 and _call_at > _after_idiom and _return_at >= 0
+        and "return" not in _tail.replace(_call34, ""),
         "the HipHop table drums run only for HipHop recipe 34, after the idiom, when G replaces drums")
 require('#include "genre_lab_recipe34_drums.h"' in idiom, "genre_idiom.h includes the recipe 34 drums")
 require("recipe == 34) return &k_boombap_golden_era;" in idiom,
