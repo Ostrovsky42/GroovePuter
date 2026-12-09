@@ -53,6 +53,9 @@ static constexpr GenreRecipeId kHouseCorpusRecipeId = 22;
 // measurable: PR #526, docs/design/2026-12-09-genre-lab-positive-control.md). Bass and Synth B
 // stay the Techno idioms. Append-only.
 static constexpr GenreRecipeId kTechnoCorpusRecipeId = 23;
+// Genre-lab Rave (2026-12-09): drums from genre-knowledge tables; Rave has no bass/lead idiom,
+// so bass and Synth B come from the Rave route as for BASE. Append-only.
+static constexpr GenreRecipeId kRaveCorpusRecipeId = 24;
 
 struct GenerativeParams {
     int minNotes = 4;

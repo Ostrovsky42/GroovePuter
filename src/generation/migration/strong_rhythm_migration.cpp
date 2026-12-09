@@ -407,6 +407,10 @@ StrongRhythmRoute selectStrongRhythmRoute(const GenreSettings& settings) {
       if (mode == GenerativeMode::Techno)
         return StrongRhythmRoute::Stage7Composition;
       break;
+    case kRaveCorpusRecipeId:
+      // Genre-lab Rave: the Rave BASE route below (RaveBase); GenreIdiom::apply writes only
+      // the drums from the genre tables.
+      break;
     case kBaseRecipeId: break;
     default: return StrongRhythmRoute::Legacy;
   }

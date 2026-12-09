@@ -557,6 +557,8 @@ inline void applyHouseCorpusDrums(const Request& request, const IdeaPlan& plan, 
                                   bool singleBar, DrumPatternSet& drums);
 // Genre-lab Techno recipe 23: drums from genre tables (genre_lab_techno_drums.h).
 inline void applyTechnoCorpusDrums(const Request& request, DrumPatternSet& drums);
+// Genre-lab Rave recipe 24: drums from genre tables (genre_lab_rave_drums.h).
+inline void applyRaveCorpusDrums(const Request& request, DrumPatternSet& drums);
 }  // namespace genre_lab
 
 // Writes Synth A (bass) and Synth B (lead) for one bar of the phrase. False
@@ -577,6 +579,12 @@ inline int barDegreeShift(const IdiomVariant& variant, uint8_t barOrdinal, uint8
 
 inline bool apply(const Request& request, SynthPattern& bass, SynthPattern& lead,
                   IdeaPlan* planOut = nullptr, DrumPatternSet* drums = nullptr) {
+  // Genre-lab Rave recipe 24: Rave has no bass/lead idiom; only the drums are written and
+  // false keeps bass and Synth B as the Rave route made them.
+  if (request.generativeMode == 4 && request.recipe == 24) {
+    if (drums != nullptr) genre_lab::applyRaveCorpusDrums(request, *drums);
+    return false;
+  }
   const IdiomVariant* variant =
       variantFor(request.generativeMode, request.recipe, mix(request.salt) >> 7, request.press);
   if (variant == nullptr) return false;
@@ -1014,5 +1022,6 @@ inline bool idiomChordAt(const IdiomVariant& variant, uint8_t level, uint8_t roo
 
 #include "genre_lab_house_drums.h"
 #include "genre_lab_techno_drums.h"
+#include "genre_lab_rave_drums.h"
 
 #endif  // GROOVEPUTER_GENERATION_IDIOM_GENRE_IDIOM_H
