@@ -594,6 +594,8 @@ inline void applyRecipe34Drums(const Request& request, DrumPatternSet& drums);
 inline void applyRecipe35Drums(const Request& request, DrumPatternSet& drums);
 // Genre-lab UK garage recipe 36: drums from genre tables (genre_lab_recipe36_drums.h).
 inline void applyRecipe36Drums(const Request& request, DrumPatternSet& drums);
+// Genre-lab Lo-Fi recipe 37: drums from genre tables (genre_lab_recipe37_drums.h).
+inline void applyRecipe37Drums(const Request& request, DrumPatternSet& drums);
 }  // namespace genre_lab
 
 // Writes Synth A (bass) and Synth B (lead) for one bar of the phrase. False
@@ -900,6 +902,8 @@ inline bool apply(const Request& request, SynthPattern& bass, SynthPattern& lead
     genre_lab::applyRecipe35Drums(request, *drums);
   if (request.generativeMode == 13 && request.recipe == 36 && drums != nullptr)
     genre_lab::applyRecipe36Drums(request, *drums);
+  if (request.generativeMode == 15 && request.recipe == 37 && drums != nullptr)
+    genre_lab::applyRecipe37Drums(request, *drums);
   return true;
 }
 
@@ -1101,5 +1105,6 @@ inline bool idiomChordAt(const IdiomVariant& variant, uint8_t level, uint8_t roo
 #include "genre_lab_recipe34_drums.h"
 #include "genre_lab_recipe35_drums.h"
 #include "genre_lab_recipe36_drums.h"
+#include "genre_lab_recipe37_drums.h"
 
 #endif  // GROOVEPUTER_GENERATION_IDIOM_GENRE_IDIOM_H
