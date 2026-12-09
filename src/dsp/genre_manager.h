@@ -143,6 +143,15 @@ struct DrumGenreTemplate;
 
 namespace GenreCatalog {
 
+// The recipe that seeds generation. A drums-only recipe (Rave 24: Rave has no bass/lead idiom,
+// so the route itself writes bass and Synth B) seeds exactly like BASE, so bass and Synth B
+// stay those of BASE while the drums come from its own tables.
+constexpr GenreRecipeId generationSeedRecipe(uint8_t generativeMode, GenreRecipeId recipe) {
+    return generativeMode == static_cast<uint8_t>(GenerativeMode::Rave) && recipe == kRaveCorpusRecipeId
+               ? kBaseRecipeId
+               : recipe;
+}
+
 uint8_t recipeCount();
 const char* recipeName(GenreRecipeId id);
 const char* generativeModeName(GenerativeMode mode);

@@ -48,7 +48,7 @@ uint32_t projectSeedFor(const GenreSettings& settings,
                         StrongRhythmRoute route) {
   uint32_t hash = 2166136261u;
   hash = mixByte(hash, settings.generativeMode);
-  hash = mixByte(hash, settings.recipe);
+  hash = mixByte(hash, GenreCatalog::generationSeedRecipe(settings.generativeMode, settings.recipe));
 
   // F-02/F-07 migration: these two zero bytes intentionally occupy the exact
   // slots previously owned by morphTarget/morphAmount. A historical default

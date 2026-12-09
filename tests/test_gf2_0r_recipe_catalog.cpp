@@ -79,6 +79,12 @@ int main() {
   }
 
   assert(profileCount == 44);
+  // Only Rave 24 (drums-only, no bass/lead idiom) seeds like BASE; every other recipe seeds as itself.
+  static_assert(GenreCatalog::generationSeedRecipe(4, 24) == kBaseRecipeId, "Rave 24 seeds like BASE");
+  for (uint8_t mode = 0; mode < kGenerativeModeCount; ++mode)
+    for (uint8_t recipe = 0; recipe < 29; ++recipe)
+      assert(GenreCatalog::generationSeedRecipe(mode, recipe) ==
+             ((mode == 4 && recipe == 24) ? kBaseRecipeId : recipe));
   assert(nonBaseCount == 28);
 
   assert(!isRecipeAvailable(GenerativeMode::Techno, 6));

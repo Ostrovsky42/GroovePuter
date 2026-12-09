@@ -493,8 +493,10 @@ bool validPhrase(uint8_t id) {
 }
 
 uint32_t profileSalt(const GenerationProfileView& profile) {
+  // A drums-only recipe salts like BASE (GenreCatalog::generationSeedRecipe).
   return (static_cast<uint32_t>(profile.generativeMode) << 24u) |
-         (static_cast<uint32_t>(profile.recipe) << 16u);
+         (static_cast<uint32_t>(GenreCatalog::generationSeedRecipe(profile.generativeMode,
+                                                                   profile.recipe)) << 16u);
 }
 
 }  // namespace
