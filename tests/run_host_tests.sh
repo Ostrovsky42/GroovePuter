@@ -97,6 +97,20 @@ python3 "${ROOT_DIR}/tests/test_genre_lab_techno_drums_source.py"
   "${ROOT_DIR}/tests/test_genre_lab_techno_drums.cpp" \
   -o "${BUILD_DIR}/test_genre_lab_techno_drums"
 
+# Genre-lab DnB recipe 27: drums from genre-knowledge tables.
+python3 "${ROOT_DIR}/tests/test_genre_lab_dnb_drums_source.py"
+"${CXX}" \
+  -std=c++17 \
+  -Wall \
+  -Wextra \
+  -Werror \
+  -Wno-c++20-extensions \
+  -Wno-unused-parameter \
+  -I"${ROOT_DIR}" \
+  -I"${ROOT_DIR}/platform_sdl" \
+  "${ROOT_DIR}/tests/test_genre_lab_dnb_drums.cpp" \
+  -o "${BUILD_DIR}/test_genre_lab_dnb_drums"
+
 "${BUILD_DIR}/test_genre_lab_techno_drums"
 
 # H2: Acid and Techno variants alternate with the G press; UK garage stays salt-selected.

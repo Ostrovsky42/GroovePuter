@@ -56,6 +56,10 @@ static constexpr GenreRecipeId kTechnoCorpusRecipeId = 23;
 // Genre-lab Rave (2026-12-09): drums from genre-knowledge tables; Rave has no bass/lead idiom,
 // so bass and Synth B come from the Rave route as for BASE. Append-only.
 static constexpr GenreRecipeId kRaveCorpusRecipeId = 24;
+// Genre-lab DnB (2026-12-09): drums from genre-knowledge tables instead of the two-step grammar;
+// bass and Synth B stay the DnB BASE idiom (Dance pole). IDs 25 and 26 belong to parallel
+// genre-lab lines (Acid, Electro). Append-only.
+static constexpr GenreRecipeId kDnbCorpusRecipeId = 27;
 
 struct GenerativeParams {
     int minNotes = 4;

@@ -6,10 +6,11 @@
 namespace GroovePuterHarmony {
 namespace {
 
-constexpr uint8_t kMaxCurrentRecipeId = 24;
+constexpr uint8_t kMaxCurrentRecipeId = 27;
 constexpr uint8_t kHouseCorpusRecipe = 22;  // genre-lab House: harmony of House BASE
 constexpr uint8_t kTechnoCorpusRecipe = 23;  // genre-lab Techno: harmony of Techno BASE
 constexpr uint8_t kRaveCorpusRecipe = 24;  // genre-lab Rave: harmony of Rave BASE
+constexpr uint8_t kDnbCorpusRecipe = 27;  // genre-lab DnB: harmony of DnB BASE
 
 bool mapRecipe(uint8_t recipe, HarmonicStyleId& out) {
   switch (recipe) {
@@ -154,6 +155,7 @@ HarmonyStatus harmonicStyleFor(const ::GenreSettings& settings,
   constexpr uint8_t kHouseMode = 9;
   constexpr uint8_t kTechnoMode = 10;
   constexpr uint8_t kRaveMode = 4;
+  constexpr uint8_t kDnbMode = 14;
   bool mapped = false;
   if (settings.recipe == 0)
     mapped = mapBaseMode(settings.generativeMode, result);
@@ -163,6 +165,8 @@ HarmonyStatus harmonicStyleFor(const ::GenreSettings& settings,
     mapped = settings.generativeMode == kTechnoMode && mapBaseMode(settings.generativeMode, result);
   else if (settings.recipe == kRaveCorpusRecipe)  // Rave only: harmony of Rave BASE
     mapped = settings.generativeMode == kRaveMode && mapBaseMode(settings.generativeMode, result);
+  else if (settings.recipe == kDnbCorpusRecipe)  // DnB only: harmony of DnB BASE
+    mapped = settings.generativeMode == kDnbMode && mapBaseMode(settings.generativeMode, result);
   else
     mapped = mapRecipe(settings.recipe, result);
   if (!mapped) return HarmonyStatus::Unsupported;

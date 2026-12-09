@@ -407,6 +407,12 @@ StrongRhythmRoute selectStrongRhythmRoute(const GenreSettings& settings) {
       if (mode == GenerativeMode::Techno)
         return StrongRhythmRoute::Stage7Composition;
       break;
+    case kDnbCorpusRecipeId:
+      // Genre-lab DnB: same route as DnB BASE (Stage 7), so the DnB idiom writes bass and lead
+      // and the drums come from the genre tables in migrateStrongRhythmMaterial.
+      if (mode == GenerativeMode::DrumAndBass)
+        return StrongRhythmRoute::Stage7Composition;
+      break;
     case kRaveCorpusRecipeId:
       // Genre-lab Rave: the Rave BASE route below (RaveBase); GenreIdiom::apply writes only
       // the drums from the genre tables.

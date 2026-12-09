@@ -165,6 +165,7 @@ const GenreRecipeDef kGenreRecipes[] = {
     {kHouseCorpusRecipeId, "Corpus", {}, false, {}},
     {kTechnoCorpusRecipeId, "Corpus", {}, false, {}},
     {kRaveCorpusRecipeId, "Corpus", {}, false, {}},
+    {kDnbCorpusRecipeId, "Corpus", {}, false, {}},
 };
 
 const GenreRecipeDef* findRecipe(GenreRecipeId id) {
@@ -267,8 +268,18 @@ const GenrePreset kGenrePresets[6] = {
 
 namespace GenreCatalog {
 
+// One past the largest recipe ID (BASE is 0). IDs are append-only but parallel genre-lab lines
+// may land out of order, so the count follows the largest ID, not the table size; for a
+// contiguous table both are the same.
+constexpr uint8_t maxRecipeId() {
+    uint8_t maxId = kBaseRecipeId;
+    for (const GenreRecipeDef& recipe : kGenreRecipes)
+        if (recipe.id > maxId) maxId = recipe.id;
+    return maxId;
+}
+
 uint8_t recipeCount() {
-    return static_cast<uint8_t>(1 + sizeof(kGenreRecipes) / sizeof(kGenreRecipes[0]));
+    return static_cast<uint8_t>(1 + maxRecipeId());
 }
 
 const char* recipeName(GenreRecipeId id) {
