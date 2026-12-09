@@ -16,8 +16,10 @@ constexpr PhraseEvolutionLawId phraseLawFromCandidate(uint8_t id) {
 uint32_t phraseSelectionSalt(const GenerationProfileView& profile) {
   // Keep the existing GenerationProfile phrase-selection routing context.
   // This is deterministic selection plumbing, not a new musical policy.
+  // A drums-only recipe salts like BASE (GenreCatalog::generationSeedRecipe).
   return (static_cast<uint32_t>(profile.generativeMode) << 24u) |
-         (static_cast<uint32_t>(profile.recipe) << 16u);
+         (static_cast<uint32_t>(GenreCatalog::generationSeedRecipe(profile.generativeMode,
+                                                                   profile.recipe)) << 16u);
 }
 
 PhraseLengthAdmissibility phraseLengthAdmissibilityFromProfile(

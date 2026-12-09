@@ -164,6 +164,11 @@ const GenreRecipeDef kGenreRecipes[] = {
     {kDnbNeuroRecipeId, "Neuro", {}, false, {}},
     {kHouseCorpusRecipeId, "Corpus", {}, false, {}},
     {kTechnoCorpusRecipeId, "Corpus", {}, false, {}},
+    {kRaveCorpusRecipeId, "Corpus", {}, false, {}},
+    {kAcidCorpusRecipeId, "Corpus", {}, false, {}},
+    {kElectroCorpusRecipeId, "Corpus", {}, false, {}},
+    {kDnbCorpusRecipeId, "Corpus", {}, false, {}},
+    {kDarksynthCorpusRecipeId, "Corpus", {}, false, {}},
 };
 
 const GenreRecipeDef* findRecipe(GenreRecipeId id) {

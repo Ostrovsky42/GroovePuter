@@ -44,8 +44,12 @@ uint32_t mix32(uint32_t value) {
 
 constexpr uint32_t kGenerationAttemptSalt = 0x4750524cu;  // "GPRL"
 
-uint32_t projectSeedFor(const GenreSettings& settings,
+uint32_t projectSeedFor(const GenreSettings& requested,
                         StrongRhythmRoute route) {
+  // A drums-only recipe (Rave 24) seeds like BASE (GenreCatalog::generationSeedRecipe); every
+  // existing recipe keeps its legacy attempt-0 seed byte for byte.
+  GenreSettings settings = requested;
+  settings.recipe = GenreCatalog::generationSeedRecipe(requested.generativeMode, requested.recipe);
   uint32_t hash = 2166136261u;
   hash = mixByte(hash, settings.generativeMode);
   hash = mixByte(hash, settings.recipe);
@@ -406,6 +410,29 @@ StrongRhythmRoute selectStrongRhythmRoute(const GenreSettings& settings) {
       // writes the drums from the genre tables in migrateStrongRhythmMaterial.
       if (mode == GenerativeMode::Techno)
         return StrongRhythmRoute::Stage7Composition;
+      break;
+    case kElectroCorpusRecipeId:
+      // Genre-lab Electro: same route as Electro BASE (Stage 7), so the Electro idiom
+      // writes the drums from the genre tables in migrateStrongRhythmMaterial.
+      if (mode == GenerativeMode::Electro)
+        return StrongRhythmRoute::Stage7Composition;
+      break;
+    case kDnbCorpusRecipeId:
+      // Genre-lab DnB: same route as DnB BASE (Stage 7), so the DnB idiom writes bass and lead
+      // and the drums come from the genre tables in migrateStrongRhythmMaterial.
+      if (mode == GenerativeMode::DrumAndBass)
+        return StrongRhythmRoute::Stage7Composition;
+      break;
+    case kRaveCorpusRecipeId:
+      // Genre-lab Rave: the Rave BASE route below (RaveBase); GenreIdiom::apply writes only
+      // the drums from the genre tables.
+      break;
+    case kAcidCorpusRecipeId:
+      // Genre-lab Acid: the Acid BASE route below (AcidBase); the Acid idioms write bass and
+      // Synth B as for BASE, the drums come from the genre tables.
+    case kDarksynthCorpusRecipeId:
+      // Genre-lab Darksynth: the Darksynth BASE route below (TechnoBase); the Darksynth idiom
+      // keeps bass and Synth B and writes the drums from the genre tables.
       break;
     case kBaseRecipeId: break;
     default: return StrongRhythmRoute::Legacy;

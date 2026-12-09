@@ -448,6 +448,16 @@ constexpr ProfileDefinition kProfiles[] = {
     profile(GenerativeMode::House, kHouseCorpusRecipeId, view(kFeelSwingDrive), view(kBassDrive), view(kChordDrive), view(kProgressionPop), view(kMelodicHouseDense), view(kMotifDrive), view(kPhraseDrive), {112,128,122,16,5,13}, CompositionSecondaryRole::Melodic),
     // Genre-lab Techno: the Techno BASE row with its own recipe; drums come from genre tables.
     profile(GenerativeMode::Techno, kTechnoCorpusRecipeId, view(kFeelStraightDrive), view(kBassDrive), view(kChordDrive), view(kProgressionStatic), view(kMelodicTechno), view(kMotifDrive), view(kPhraseDrive), {124,146,134,16,5,14}, CompositionSecondaryRole::Melodic),
+    // Genre-lab Rave: the Rave BASE row with its own recipe; drums come from genre tables.
+    profile(GenerativeMode::Rave, kRaveCorpusRecipeId, view(kFeelStraightDrive), view(kBassDrive), view(kChordDrive), view(kProgressionStatic), view(kMelodicRave), view(kMotifDrive), view(kPhraseCompact), {132,160,145,16,7,15}, CompositionSecondaryRole::Melodic),
+    // Genre-lab Acid: the Acid BASE row with its own recipe; drums come from genre tables.
+    profile(GenerativeMode::Acid, kAcidCorpusRecipeId, view(kFeelStraightDrive), view(kBassAcid), view(kChordDrive), view(kProgressionStatic), view(kMelodicDriveDense), view(kMotifDrive), view(kPhraseDrive), {118,150,132,16,6,14}, CompositionSecondaryRole::Melodic),
+    // Genre-lab Electro: the Electro BASE row with its own recipe; drums come from genre tables.
+    profile(GenerativeMode::Electro, kElectroCorpusRecipeId, view(kFeelSwingDrive), view(kBassMachine), view(kChordBroken), view(kProgressionBroken), view(kMelodicElectro), view(kMotifAnswer), view(kPhraseBroken), {102,132,116,16,4,12}, CompositionSecondaryRole::Melodic),
+    // Genre-lab DnB: the DnB BASE row with its own recipe; drums come from genre tables.
+    profile(GenerativeMode::DrumAndBass, kDnbCorpusRecipeId, view(kFeelStraightDrive), view(kBassBreakbeat), view(kChordBroken), view(kProgressionBroken), view(kMelodicDnb), view(kMotifAnswer), view(kPhraseCompact), {168,176,174,16,7,15}, CompositionSecondaryRole::Melodic),
+    // Genre-lab Darksynth: the Darksynth BASE row with its own recipe; drums come from genre tables.
+    profile(GenerativeMode::Darksynth, kDarksynthCorpusRecipeId, view(kFeelStraightDrive), view(kBassDrive), view(kChordDrive), view(kProgressionDark), view(kMelodicDarksynth), view(kMotifDrive), view(kPhraseDrive), {122,148,134,16,5,13}, CompositionSecondaryRole::Melodic),
 };
 
 const ProfileDefinition* definitionFor(const GenreSettings& settings) {
@@ -483,8 +493,10 @@ bool validPhrase(uint8_t id) {
 }
 
 uint32_t profileSalt(const GenerationProfileView& profile) {
+  // A drums-only recipe salts like BASE (GenreCatalog::generationSeedRecipe).
   return (static_cast<uint32_t>(profile.generativeMode) << 24u) |
-         (static_cast<uint32_t>(profile.recipe) << 16u);
+         (static_cast<uint32_t>(GenreCatalog::generationSeedRecipe(profile.generativeMode,
+                                                                   profile.recipe)) << 16u);
 }
 
 }  // namespace

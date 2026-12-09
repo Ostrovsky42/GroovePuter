@@ -17,11 +17,12 @@ struct ReleasedRecipes {
 };
 
 constexpr ReleasedRecipes kFinal099Catalog[] = {
-    {GenerativeMode::Acid, {0, 6, 7, 0, 0, 0}, 3},
+    {GenerativeMode::Acid, {0, 6, 7, 25, 0, 0}, 4},
     {GenerativeMode::Outrun, {0, 0, 0, 0, 0, 0}, 1},
-    {GenerativeMode::Darksynth, {0, 0, 0, 0, 0, 0}, 1},
-    {GenerativeMode::Electro, {0, 0, 0, 0, 0, 0}, 1},
-    {GenerativeMode::Rave, {0, 4, 0, 0, 0, 0}, 2},
+    {GenerativeMode::Electro, {0, 26, 0, 0, 0, 0}, 2},
+    // Genre-lab Darksynth Corpus (append-only ID 28).
+    {GenerativeMode::Darksynth, {0, 28, 0, 0, 0, 0}, 2},
+    {GenerativeMode::Rave, {0, 4, 24, 0, 0, 0}, 3},
     {GenerativeMode::Reggae, {0, 5, 10, 11, 0, 0}, 4},
     {GenerativeMode::TripHop, {0, 0, 0, 0, 0, 0}, 1},
     {GenerativeMode::Broken, {0, 1, 2, 3, 8, 9}, 6},
@@ -34,7 +35,7 @@ constexpr ReleasedRecipes kFinal099Catalog[] = {
     {GenerativeMode::FunkSoul, {0, 0, 0, 0, 0, 0}, 1},
     {GenerativeMode::UkGarage, {0, 0, 0, 0, 0, 0}, 1},
     // 0.9.18: the DnB poles Atmos, Funk, Dance, Neuro (append-only IDs 18-21).
-    {GenerativeMode::DrumAndBass, {0, 18, 19, 20, 21, 0}, 5},
+    {GenerativeMode::DrumAndBass, {0, 18, 19, 20, 21, 27}, 6},
     {GenerativeMode::LoFi, {0, 12, 13, 14, 15, 0}, 5},
 };
 
@@ -77,8 +78,14 @@ int main() {
     assert(isRecipeAvailable(expected.genre, kBaseRecipeId));
   }
 
-  assert(profileCount == 39);
-  assert(nonBaseCount == 23);
+  assert(profileCount == 44);
+  // Only Rave 24 (drums-only, no bass/lead idiom) seeds like BASE; every other recipe seeds as itself.
+  static_assert(GenreCatalog::generationSeedRecipe(4, 24) == kBaseRecipeId, "Rave 24 seeds like BASE");
+  for (uint8_t mode = 0; mode < kGenerativeModeCount; ++mode)
+    for (uint8_t recipe = 0; recipe < 29; ++recipe)
+      assert(GenreCatalog::generationSeedRecipe(mode, recipe) ==
+             ((mode == 4 && recipe == 24) ? kBaseRecipeId : recipe));
+  assert(nonBaseCount == 28);
 
   assert(!isRecipeAvailable(GenerativeMode::Techno, 6));
   assert(!isRecipeAvailable(GenerativeMode::Acid, kDustyJazzRecipeId));
@@ -94,5 +101,5 @@ int main() {
   assert(invalidOutput == 253);
   assert(!isRecipeAvailable(invalidGenre, kBaseRecipeId));
 
-  std::puts("GF2-0R final v0.9.18 Recipe catalog: PASS profiles=39 non_base=23");
+  std::puts("GF2-0R final v0.9.18 Recipe catalog: PASS profiles=44 non_base=28");
 }

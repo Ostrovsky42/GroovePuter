@@ -53,6 +53,21 @@ static constexpr GenreRecipeId kHouseCorpusRecipeId = 22;
 // measurable: PR #526, docs/design/2026-12-09-genre-lab-positive-control.md). Bass and Synth B
 // stay the Techno idioms. Append-only.
 static constexpr GenreRecipeId kTechnoCorpusRecipeId = 23;
+// Genre-lab Rave (2026-12-09): drums from genre-knowledge tables; Rave has no bass/lead idiom,
+// so bass and Synth B come from the Rave route as for BASE. Append-only.
+static constexpr GenreRecipeId kRaveCorpusRecipeId = 24;
+// Genre-lab Acid (2026-12-09): drums from genre-knowledge tables; bass and Synth B stay the
+// Acid idioms as for BASE. Append-only.
+static constexpr GenreRecipeId kAcidCorpusRecipeId = 25;
+// Genre-lab Electro (2026-12-09): drums from genre-knowledge tables; bass and Synth B stay the
+// Electro idiom. Append-only.
+static constexpr GenreRecipeId kElectroCorpusRecipeId = 26;
+// Genre-lab DnB (2026-12-09): drums from genre-knowledge tables instead of the two-step grammar;
+// bass and Synth B stay the DnB BASE idiom (Dance pole). Append-only.
+static constexpr GenreRecipeId kDnbCorpusRecipeId = 27;
+// Genre-lab Darksynth (2026-12-09): drums from genre-knowledge tables; bass and Synth B keep
+// the Darksynth idiom of BASE. Append-only.
+static constexpr GenreRecipeId kDarksynthCorpusRecipeId = 28;
 
 struct GenerativeParams {
     int minNotes = 4;
@@ -127,6 +142,15 @@ struct GenreSettings;
 struct DrumGenreTemplate;
 
 namespace GenreCatalog {
+
+// The recipe that seeds generation. A drums-only recipe (Rave 24: Rave has no bass/lead idiom,
+// so the route itself writes bass and Synth B) seeds exactly like BASE, so bass and Synth B
+// stay those of BASE while the drums come from its own tables.
+constexpr GenreRecipeId generationSeedRecipe(uint8_t generativeMode, GenreRecipeId recipe) {
+    return generativeMode == static_cast<uint8_t>(GenerativeMode::Rave) && recipe == kRaveCorpusRecipeId
+               ? kBaseRecipeId
+               : recipe;
+}
 
 uint8_t recipeCount();
 const char* recipeName(GenreRecipeId id);

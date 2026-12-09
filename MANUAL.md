@@ -146,6 +146,16 @@ Exception: P1 at NORMAL liveliness plays the plain pattern (four kicks, clap on 
 
 All Techno `Corpus` drums are written from genre knowledge: the kick of real Techno tracks could not be measured reliably. On those three paths the Rhythm row does not change the drums; `G` on the DRUMS page still builds the usual Techno drums. Keys are the same as for every Variant.
 
+### `Corpus` in Rave, Acid, Electro, DnB and Darksynth
+
+These five genres also have a `Corpus` Variant next to their other Variants (`Left/Right` on the `RECIPE` row). It works like Techno `Corpus`: with `G` on MATERIAL, `G` on GENRE and Song `TAKE`, bass and Synth B are the same as `BASE`, only the drums change, and they are written from genre knowledge. Five hi-hat patterns per genre: on MATERIAL and GENRE the next `G` picks a different one; Song `TAKE` uses all five. Percussion goes on the rim track (or is left out); LIVELY always plays it. P1 at NORMAL liveliness plays the plain pattern of the genre; the end-of-phrase roll or fill of Rave, DnB and Darksynth still plays there, the Electro toms do not. CALM plays the plain kick and backbeat without percussion and without fills. LAID BACK and PUSH/PULL do not move these drums.
+
+- **Rave**: four on the floor, sometimes with a breakbeat kick; snare on 2 and 4, sometimes with a ghost note or a break figure; snare, snare with clap, or clap; a snare roll on the last three sixteenths of a four-bar phrase. Plain pattern: four kicks, snare on 2 and 4, open hat on the off-beats.
+- **Acid**: four on the floor, sometimes with a pickup on step 15, a double kick on step 6 or a syncopation on step 12; clap on 2 and 4, sometimes with a ghost note or a pickup; percussion can play a cowbell figure. Plain pattern: four kicks, clap on 2 and 4, open hat on the off-beats.
+- **Electro**: broken kick (always on step 1, never on the backbeat); snare and clap on 2 and 4 with quiet ghost notes; toms on steps 14–16 in the last bar of a four-bar phrase. Plain pattern: kick on 1, 7 and 11, snare with clap on 2 and 4, sixteenth hats.
+- **DnB**: two-step kick on 1 and 11, snare on 5 and 13, sometimes amen-style extra hits and ghost notes; eighth, sixteenth or shaker hats; a snare roll on steps 14–16 at the end of a four-bar phrase. Plain pattern: kick 1 and 11, snare 5 and 13, eighth hats with an open hat on 15.
+- **Darksynth**: each take picks four on the floor, a rock beat or half-time (snare on 9 only); gated snare and clap; a tom fill on steps 13–16 at the end of a four-bar phrase. Plain pattern: four kicks, snare with clap on 2 and 4, eighth hats.
+
 ### Sound presets (SEQTRAK)
 
 On the SEQTRAK profile, `Enter` on `APPLY` also sends the genre's sound to both synths: a
