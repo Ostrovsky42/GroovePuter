@@ -114,6 +114,8 @@ def main():
     ap.add_argument("--budget-gb", type=float, default=3.5)
     ap.add_argument("--threads", type=int, default=4)
     ap.add_argument("--plan-only", action="store_true")
+    ap.add_argument("--candidates-out", default="subset_candidates.csv",
+                    help="file name under --out for the candidate list (another family must not overwrite House)")
     a = ap.parse_args()
 
     import yaml
@@ -167,7 +169,7 @@ def main():
     if a.plan_only:
         return
 
-    write_csv(out / "subset_candidates.csv", [r for r, _ in plan],
+    write_csv(out / a.candidates_out, [r for r, _ in plan],
               ["track_id", "artist_id", "path", "duration", "tags"])
     jobs = [(members[m][0], m, *members[m][1], out / r["path"]) for r, m in plan]
     done = 0

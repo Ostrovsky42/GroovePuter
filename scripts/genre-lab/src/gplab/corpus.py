@@ -68,6 +68,7 @@ def run_styles(cands, audio_root, models_dir, out_jsonl, cfg, limit=None) -> int
     """Resumable: tracks already in out_jsonl are skipped."""
     from .adapters.style import StyleModel
     keep = {v["discogs_style"] for v in cfg["variants"].values()}
+    keep |= set(cfg.get("corpus", {}).get("rival_styles", []))  # rivals compete in the margin
     out = Path(out_jsonl)
     done = set()
     if out.exists():
@@ -105,10 +106,20 @@ def select(cands, styles_jsonl, cfg) -> tuple[list[dict], dict]:
             styles[d["track_id"]] = d["probs"]
     variants = cfg["variants"]
     sty = {v: spec["discogs_style"] for v, spec in variants.items()}
+    # Styles of another family: they compete in the margin, never form a variant.
+    rivals_extra = list(cc.get("rival_styles", []))
+    # Tracks already used by another family's profile (path relative to the working directory,
+    # i.e. scripts/genre-lab): never in this corpus.
+    excluded = set()
+    if cc.get("exclude_manifest"):
+        excluded = {r["track_id"] for r in read_csv(cc["exclude_manifest"])}
 
     pool = defaultdict(list)
     reasons = Counter()
     for r in cands:
+        if r["track_id"] in excluded:
+            reasons["excluded_other_family"] += 1
+            continue
         probs = styles.get(r["track_id"])
         if probs is None:
             reasons["no_style_prediction"] += 1
@@ -118,7 +129,8 @@ def select(cands, styles_jsonl, cfg) -> tuple[list[dict], dict]:
             if policy == "both" and not set(spec.get("jamendo_tags", [])) & set(r["tags"]):
                 continue
             p = probs.get(sty[v], 0.0)
-            rival = max((probs.get(sty[o], 0.0) for o in variants if o != v), default=0.0)
+            rival = max([probs.get(sty[o], 0.0) for o in variants if o != v] +
+                        [probs.get(x, 0.0) for x in rivals_extra if x != sty[v]], default=0.0)
             if p >= min_p and p - rival >= margin and p - rival > best_gap:
                 best_v, best_gap = v, p - rival
         if best_v is None:
