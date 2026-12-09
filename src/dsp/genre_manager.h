@@ -56,6 +56,9 @@ static constexpr GenreRecipeId kTechnoCorpusRecipeId = 23;
 // Genre-lab Rave (2026-12-09): drums from genre-knowledge tables; Rave has no bass/lead idiom,
 // so bass and Synth B come from the Rave route as for BASE. Append-only.
 static constexpr GenreRecipeId kRaveCorpusRecipeId = 24;
+// Genre-lab Acid (2026-12-09): drums from genre-knowledge tables; bass and Synth B stay the
+// Acid idioms as for BASE. Append-only.
+static constexpr GenreRecipeId kAcidCorpusRecipeId = 25;
 
 struct GenerativeParams {
     int minNotes = 4;
