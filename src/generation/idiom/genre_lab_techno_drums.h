@@ -1,3 +1,5 @@
+#ifndef GROOVEPUTER_GENERATION_IDIOM_GENRE_LAB_TECHNO_DRUMS_H
+#define GROOVEPUTER_GENERATION_IDIOM_GENRE_LAB_TECHNO_DRUMS_H
 // Genre-lab Techno: drums of Techno recipe 23 ("Corpus") from genre-knowledge tables.
 // Tables approved by the user on 2026-12-09; the corpus kick of Techno was not measurable
 // (branch agent/20261208-genre-lab-stage6-techno, PR #526:
@@ -7,8 +9,6 @@
 // Deterministic: every choice is a hash of (press, tag); no heap, no mutable statics, the
 // tables live in flash. Included at the end of genre_idiom.h after the House drums
 // (it reuses GenreIdiom::genre_lab::draw).
-#ifndef GROOVEPUTER_GENERATION_IDIOM_GENRE_LAB_TECHNO_DRUMS_H
-#define GROOVEPUTER_GENERATION_IDIOM_GENRE_LAB_TECHNO_DRUMS_H
 
 #include <cstdint>
 
