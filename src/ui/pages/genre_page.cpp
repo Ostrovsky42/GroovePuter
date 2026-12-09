@@ -144,8 +144,8 @@ void GenrePage::openScalePopup() {
 
 void GenrePage::openHarmonyPopup() {
   harmonyPopupCount_ = 0;
-  const uint8_t choices[] = {0, 2, 1}; // GENRE, AUTO, explicit GRAPH
-  const char* labels[] = {"GENRE", "AUTO", "GRAPH"};
+  const uint8_t choices[] = {0, 2, 1}; // LEGACY, AUTO, explicit GRAPH
+  const char* labels[] = {"LEGACY", "AUTO", "GRAPH"};
   const auto& project = mini_acid_.sceneManager().currentScene().generatorParams;
   for (uint8_t i = 0; i < 3; ++i) {
     if (choices[i] == 1 &&
@@ -672,7 +672,7 @@ void GenrePage::draw(IGfx& gfx) {
   std::snprintf(keyValue, sizeof(keyValue), "%s %s  H:%s",
       ProjectKey::rootName(project.scaleRoot),
       ProjectKey::scaleShortName(static_cast<ProjectKey::ScaleTypeValue>(project.scale)),
-      effective.harmonicAuto ? "AUTO" : effective.harmonicStrategy == 1 ? "GRAPH" : "GENRE");
+      effective.harmonicAuto ? "AUTO" : effective.harmonicStrategy == 1 ? "GRAPH" : "LEGACY");
   AxisUI::drawValueRow(gfx, x, LayoutManager::lineY(5), width, "KEY",
       keyValue, focus_ == FocusRow::Key, axisColor, palette);
 

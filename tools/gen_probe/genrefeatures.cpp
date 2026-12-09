@@ -345,7 +345,8 @@ struct Options {
   // --print-grid: ASCII grid of every emitted bar (for comparison with the device screen).
   bool printGrid = false;
   // --graph: HARMONY=GRAPH (scene.genre.harmonicStrategy = 1) for A/B listening.
-  // Off by default, so the default output stays byte-identical.
+  // Without it HARMONY is pinned to LEGACY (strategy 0, AUTO off), not the new-project
+  // default AUTO, so the default output stays byte-identical across builds.
   bool graph = false;
   // warmup: modes whose BASE is pressed once in this process before the measured
   // recipes (checks state that survives a genre change).
@@ -770,7 +771,8 @@ bool sequentialRecipe(const Options& o, int recipe, std::vector<std::string>& li
   engine.genreManager().setGenerativeMode(static_cast<GenerativeMode>(o.mode));
   engine.genreManager().setRecipe(static_cast<GenreRecipeId>(recipe));
   auto& scene = engine.sceneManager().currentScene();
-  if (o.graph) scene.genre.harmonicStrategy = 1;
+  scene.genre.harmonicAuto = false;
+  scene.genre.harmonicStrategy = o.graph ? 1 : 0;
   const auto profile = GroovePuterRhythm::generationProfileFor(scene.genre);
   if (profile.corridor.suggestedBpm > 0) engine.setBpm(profile.corridor.suggestedBpm);
 
@@ -849,7 +851,8 @@ bool pressTake(const Options& o, int recipe, int k, std::vector<std::string>& li
   engine.genreManager().setGenerativeMode(static_cast<GenerativeMode>(o.mode));
   engine.genreManager().setRecipe(static_cast<GenreRecipeId>(recipe));
   auto& scene = engine.sceneManager().currentScene();
-  if (o.graph) scene.genre.harmonicStrategy = 1;
+  scene.genre.harmonicAuto = false;
+  scene.genre.harmonicStrategy = o.graph ? 1 : 0;
   const auto profile = GroovePuterRhythm::generationProfileFor(scene.genre);
   if (profile.corridor.suggestedBpm > 0) engine.setBpm(profile.corridor.suggestedBpm);
 
@@ -942,7 +945,8 @@ std::unique_ptr<World> makeWorld(const Options& o, int recipe, int k, bool fresh
   w->engine->setSongMode(false);
   w->engine->genreManager().setGenerativeMode(static_cast<GenerativeMode>(o.mode));
   w->engine->genreManager().setRecipe(static_cast<GenreRecipeId>(recipe));
-  if (o.graph) w->engine->sceneManager().currentScene().genre.harmonicStrategy = 1;
+  w->engine->sceneManager().currentScene().genre.harmonicAuto = false;
+  w->engine->sceneManager().currentScene().genre.harmonicStrategy = o.graph ? 1 : 0;
   const auto profile = GroovePuterRhythm::generationProfileFor(w->engine->sceneManager().currentScene().genre);
   if (profile.corridor.suggestedBpm > 0) w->engine->setBpm(profile.corridor.suggestedBpm);
   w->keyboard = std::make_unique<PerformanceKeyboard>(w->router);

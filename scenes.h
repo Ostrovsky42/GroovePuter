@@ -402,7 +402,8 @@ struct GenreSettings {
         GroovePuterRhythm::RhythmSelectionMode::Auto);
     uint16_t rhythmArchetypeId = 0; // stable ID; meaningful only in MANUAL
     uint8_t harmonicStrategy = 0; // 0 = Legacy, 1 = Graph; old projects stay Legacy
-    bool harmonicAuto = false; // next-Phrase preference; source stays concrete 0/1
+    bool harmonicAuto = false; // next-Phrase preference; source stays concrete 0/1.
+                               // Decode default: new scenes get AUTO via applyNewSceneHarmony.
 };
 
 struct DrumFX {
@@ -474,6 +475,14 @@ inline void applyNewSceneMix(Scene& scene) {
     scene.trackVolumes[i] =
         i <= (int)VoiceId::SynthB ? kNewSceneSynthVolume : kNewSceneDrumVolume;
   }
+}
+
+// HARMONY default for a NEW or reset scene only (loadDefaultScene, wipeToZero): AUTO.
+// GenreSettings() stays Legacy on purpose: "hma" is written only when true, so a saved
+// file without it is a project saved as LEGACY (or before AUTO existed) and must load
+// as LEGACY.
+inline void applyNewSceneHarmony(Scene& scene) {
+  scene.genre.harmonicAuto = true;
 }
 
 namespace GroovePuterMaterial {

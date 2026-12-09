@@ -227,7 +227,7 @@ The scrollable INPUT list on PERFORM has two groups, top to bottom: `--- MIDI IN
 | `P` | Cycle the request level `P1` -> `P2` -> `P3` (P1 faithful to the classic, canon and recipe; P2 variation, a recognisable pattern with limited changes; P3 rework, freer transformation, default since 0.9.17; only on P3 can MATERIAL `D` develop a phrase, on P2 it shows `P: SET P3, THEN G`) |
 | `Left/Right` on KEY | Choose the project tonic; affects the next generation |
 | `M` on KEY | Cycle the project scale; affects the next generation |
-| `H` on KEY | Open the `GENRE/AUTO/GRAPH` harmony strategy list |
+| `H` on KEY | Open the `LEGACY/AUTO/GRAPH` harmony strategy list (new projects start on `AUTO`) |
 | `N` | Apply the next named preset (Classic Acid, Rave Acid, Synthwave, EBM, Detroit, Darksynth); sets Genre and Variant, then applies per the `APPLY` mode |
 | `M` on other fields | Cycle the `APPLY` mode: `STYLE ONLY`, `NEW TAKE`, `NEW TAKE + TEMPO` |
 

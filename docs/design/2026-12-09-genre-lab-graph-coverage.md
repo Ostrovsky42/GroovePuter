@@ -161,3 +161,102 @@ The JSONL files and any renders stay outside the repository.
 - Pre-existing failure, not part of this change: `tests/run_0_9_9_m1_p1_tests.sh` aborts at
   `test_0_9_9_m1_p1_multibar_phrase.cpp:80` (`melodicRhythmId == SparseCall`). It fails
   identically on `af7ad2f3`. It is not in `run_host_tests.sh`.
+
+## Default AUTO, LEGACY name
+
+Owner decision, stage 3:
+
+1. The first item of the HARMONY list is now called `LEGACY` (was `GENRE`). The list
+   reads `LEGACY / AUTO / GRAPH`.
+2. New projects start on `AUTO`.
+
+### Name
+
+The strategy name appears on screen in exactly two places, both in
+`src/ui/pages/genre_page.cpp`:
+
+- the `HARMONY SELECT` labels;
+- the `H:` suffix of the `KEY` row.
+
+Both now say `LEGACY`. No `LEGACY / N/A:...` string exists in the code. When GRAPH is
+unavailable it is left out of the list (test: `!gfx.has("GRAPH")`). MANUAL.md described
+an `N/A` row that the code never drew; the paragraph now describes the real UI.
+
+Other `GENRE` strings (page title, `GENRE` value row, `GENRE/OVERRIDE` link state) are
+unchanged.
+
+### Default
+
+`GenreSettings::harmonicAuto` stays `false`. It is the decode default: `clearSceneData()`
+resets the scene to it before every load.
+
+The new helper `applyNewSceneHarmony()` (scenes.h) sets AUTO on the paths that create a
+scene, next to `applyNewSceneMix()`:
+
+- `SceneManager::loadDefaultScene()`: first boot without a project, `PROJECT RESET`, and
+  a failed load;
+- `SceneManager::wipeToZero()`: `createNewSceneWithName`, i.e. a new project.
+
+### Old projects
+
+Both writers (ArduinoJson and streaming) always write `"hsm"` (0/1), but write `"hma"`
+only when it is true. So "no `hma` key" means one of two things: the project was saved
+as LEGACY/GRAPH by any build, or it was saved before AUTO existed. The two cases cannot
+be told apart.
+
+Loading a missing key as AUTO would silently switch every saved LEGACY project to AUTO,
+and its next `G` would become GRAPH. Instead, both loaders keep a missing key as
+`false`:
+
+- DOM: `is<bool>() && as<bool>()`;
+- streaming: the `clearSceneData` default, which is still `false`.
+
+What each kind of saved project gets:
+
+| saved file | opens as |
+|---|---|
+| `"hma":true` | AUTO |
+| `"hsm":1`, no `hma` | GRAPH |
+| `"hsm":0`, no `hma` | LEGACY |
+| older file without either key | LEGACY |
+
+The writers are unchanged, so saved-file bytes are unchanged, and no saved-project
+reference had to change.
+
+### Goldens
+
+No golden or reference file was changed.
+
+- Host tests that construct `MiniAcid` without storage never run a new-project path, so
+  they stay LEGACY.
+- `gen_probe genrefeatures --emit-takes-jsonl` now pins `harmonicAuto = false` and
+  `harmonicStrategy = --graph ? 1 : 0` explicitly. With storage, its fresh project would
+  otherwise take the new-project AUTO.
+- `tools/gen_probe/compare_takes_between_builds.sh` against `af7ad2f3`, all recipes
+  0..37: `PASS: 32 mode/path sets byte-identical`.
+- The other gen_probe tools (genprobe, matprobe, takerender, ...) now generate under the
+  device's new-project AUTO when they create a project through storage. They are
+  analysis tools, not comparison gates. Not pinned.
+
+### Tests
+
+`tests/test_performance_boundary_ui.cpp` checks:
+
+- the `KEY` row shows `H:LEGACY` (and no `H:GENRE`);
+- the list shows `LEGACY`, `AUTO` and `GRAPH`;
+- a file without `hma` loads as LEGACY in both loaders;
+- an explicit LEGACY project is written without `hma` with `hsm:0` and reloads as LEGACY;
+- `wipeToZero()` and `loadDefaultScene()` give AUTO even after a LEGACY project;
+- the page then shows `H:AUTO`.
+
+### Not verified
+
+- On the device: the first boot shows `H:AUTO`, and `LEGACY` fits the `KEY` row next to
+  the longest scale name (`C# PMAJ  H:LEGACY`).
+- A new project inherits genre, mode and recipe from the previous one (unchanged
+  behaviour). Only the HARMONY preference is reset to AUTO.
+
+### Test runs (stage 3)
+
+`run_host_tests.sh` rc=0, `run_hgs_tests.sh` PASS, `run_performance_boundary_ui_tests.sh`
+PASS, compare_takes against `af7ad2f3` byte-identical (above).

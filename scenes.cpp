@@ -1665,6 +1665,7 @@ void SceneManager::loadDefaultScene() {
   currentPageIndex_ = 0;
   scene_->grooveFlavor = 0;
   applyNewSceneMix(*scene_);  // mix C, new scenes only (loaders keep 1.0)
+  applyNewSceneHarmony(*scene_);  // HARMONY AUTO, new scenes only (loaders keep the file)
   scene_->activeSongSlot = 0;
   for (int16_t& mark : scene_->songMarks) mark = -1;
   PhraseCore::reset(scene_->phraseBank);
@@ -1875,6 +1876,7 @@ void SceneManager::wipeToZero() {
   currentPageIndex_ = 0;
   scene_->grooveFlavor = 0;
   applyNewSceneMix(*scene_);  // mix C, new scenes only (loaders keep 1.0)
+  applyNewSceneHarmony(*scene_);  // HARMONY AUTO, new scenes only (loaders keep the file)
   scene_->activeSongSlot = 0;
   for (int16_t& mark : scene_->songMarks) mark = -1;
   PhraseCore::reset(scene_->phraseBank);

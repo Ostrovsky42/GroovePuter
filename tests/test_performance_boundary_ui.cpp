@@ -80,6 +80,9 @@ int main() {
   engine.init();
   NullGfx gfx;
   auto& scene = engine.sceneManager().currentScene();
+  // Without storage init() runs no new-project path: the scene keeps the decode default,
+  // LEGACY. This gate drives the HARMONY list from that LEGACY project.
+  assert(!scene.genre.harmonicAuto && scene.genre.harmonicStrategy == 0);
   scene.genre.generativeMode = 0;
   scene.genre.recipe = 7;
   scene.genre.regenerateOnApply = false;
@@ -87,8 +90,9 @@ int main() {
   scene.generatorParams.scaleRoot = 0;
   GenrePage page(gfx, engine, AudioGuard{});
   for(int i=0;i<4;++i) { auto e=scan(GROOVEPUTER_DOWN); assert(page.handleEvent(e)); }
-  page.draw(gfx);
-  assert(gfx.has("C CHR"));
+  gfx.text.clear(); page.draw(gfx);
+  assert(gfx.has("C CHR  H:LEGACY"));
+  assert(!gfx.has("H:GENRE"));
   assert(gfx.has("GENRE"));
   GenrePage recipePage(gfx, engine, AudioGuard{});
   auto recipeFocus = scan(GROOVEPUTER_DOWN);
@@ -128,6 +132,7 @@ int main() {
   assert(page.handleEvent(harmonyKey));
   gfx.text.clear(); page.draw(gfx);
   assert(gfx.has("HARMONY SELECT"));
+  assert(gfx.has("LEGACY") && gfx.has("AUTO") && gfx.has("GRAPH"));
   assert(page.handleEvent(popupDown));
   assert(page.handleEvent(enter));
   assert(!scene.genre.harmonicAuto);
@@ -385,6 +390,44 @@ int main() {
   assert(engine.sceneManager().loadSceneJson(legacyJson));
   assert(engine.sceneManager().currentScene().genre.harmonicStrategy == 0 &&
          !engine.sceneManager().currentScene().genre.harmonicAuto);
+  {
+    // The streaming loader agrees: no "hma" key is LEGACY, not the new-project AUTO.
+    struct LegacyReader {
+      const std::string& text;
+      size_t position = 0;
+      int read() { return position < text.size() ? static_cast<unsigned char>(text[position++]) : -1; }
+    } legacyReader{legacyJson};
+    SceneManager legacyEvented;
+    assert(legacyEvented.loadSceneEvented(legacyReader));
+    assert(legacyEvented.currentScene().genre.harmonicStrategy == 0 &&
+           !legacyEvented.currentScene().genre.harmonicAuto);
+    // An explicit LEGACY project round-trips as LEGACY through both writers.
+    std::string explicitLegacy;
+    assert(engine.sceneManager().writeSceneJson(explicitLegacy));
+    assert(explicitLegacy.find("\"hma\"") == std::string::npos);
+    assert(explicitLegacy.find("\"hsm\":0") != std::string::npos);
+    SceneManager explicitDom;
+    assert(explicitDom.loadSceneJson(explicitLegacy));
+    assert(!explicitDom.currentScene().genre.harmonicAuto &&
+           explicitDom.currentScene().genre.harmonicStrategy == 0);
+    // New and reset projects get AUTO again, whatever the previous project had.
+    SceneManager fresh;
+    assert(fresh.loadSceneJson(legacyJson));
+    assert(!fresh.currentScene().genre.harmonicAuto);
+    fresh.wipeToZero();  // New project
+    assert(fresh.currentScene().genre.harmonicAuto);
+    fresh.currentScene().genre.harmonicAuto = false;
+    fresh.loadDefaultScene();  // PROJECT RESET / first boot
+    assert(fresh.currentScene().genre.harmonicAuto);
+    {
+      GenrePage autoDefaultPage(gfx, engine, AudioGuard{});
+      gfx.text.clear(); autoDefaultPage.draw(gfx);
+      assert(gfx.has("H:AUTO") && !gfx.has("H:LEGACY"));
+    }
+    // SceneManagers share the one scene: put back the LEGACY project for the rest.
+    assert(engine.sceneManager().loadSceneJson(legacyJson));
+    assert(!engine.sceneManager().currentScene().genre.harmonicAuto);
+  }
   // A stopped, one-bar G publishes its own Pattern harmony to the same
   // performer that previously saw only NO HARM outside Song.
   auto& patternScene = engine.sceneManager().currentScene();
