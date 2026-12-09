@@ -626,6 +626,8 @@ inline bool apply(const Request& request, SynthPattern& bass, SynthPattern& lead
   // written and false keeps bass and Synth B as the Reggae route made them.
   if (request.generativeMode == 5 && request.recipe == 30) {
     if (drums != nullptr) genre_lab::applyRecipe30Drums(request, *drums);
+    return false;
+  }
   // Genre-lab Trip-Hop recipe 31: Trip-Hop has no bass/lead idiom; only the drums are written
   // and false keeps bass and Synth B as the Stage 7 composition (seeded like BASE) made them.
   if (request.generativeMode == 6 && request.recipe == 31) {
