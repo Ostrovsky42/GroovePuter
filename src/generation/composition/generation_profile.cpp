@@ -450,6 +450,8 @@ constexpr ProfileDefinition kProfiles[] = {
     profile(GenerativeMode::Techno, kTechnoCorpusRecipeId, view(kFeelStraightDrive), view(kBassDrive), view(kChordDrive), view(kProgressionStatic), view(kMelodicTechno), view(kMotifDrive), view(kPhraseDrive), {124,146,134,16,5,14}, CompositionSecondaryRole::Melodic),
     // Genre-lab Rave: the Rave BASE row with its own recipe; drums come from genre tables.
     profile(GenerativeMode::Rave, kRaveCorpusRecipeId, view(kFeelStraightDrive), view(kBassDrive), view(kChordDrive), view(kProgressionStatic), view(kMelodicRave), view(kMotifDrive), view(kPhraseCompact), {132,160,145,16,7,15}, CompositionSecondaryRole::Melodic),
+    // Genre-lab Darksynth: the Darksynth BASE row with its own recipe; drums come from genre tables.
+    profile(GenerativeMode::Darksynth, kDarksynthCorpusRecipeId, view(kFeelStraightDrive), view(kBassDrive), view(kChordDrive), view(kProgressionDark), view(kMelodicDarksynth), view(kMotifDrive), view(kPhraseDrive), {122,148,134,16,5,13}, CompositionSecondaryRole::Melodic),
 };
 
 const ProfileDefinition* definitionFor(const GenreSettings& settings) {

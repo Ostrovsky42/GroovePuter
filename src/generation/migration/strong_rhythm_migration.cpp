@@ -411,6 +411,10 @@ StrongRhythmRoute selectStrongRhythmRoute(const GenreSettings& settings) {
       // Genre-lab Rave: the Rave BASE route below (RaveBase); GenreIdiom::apply writes only
       // the drums from the genre tables.
       break;
+    case kDarksynthCorpusRecipeId:
+      // Genre-lab Darksynth: the Darksynth BASE route below (TechnoBase); the Darksynth idiom
+      // keeps bass and Synth B and writes the drums from the genre tables.
+      break;
     case kBaseRecipeId: break;
     default: return StrongRhythmRoute::Legacy;
   }

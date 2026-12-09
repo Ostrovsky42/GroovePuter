@@ -165,6 +165,7 @@ const GenreRecipeDef kGenreRecipes[] = {
     {kHouseCorpusRecipeId, "Corpus", {}, false, {}},
     {kTechnoCorpusRecipeId, "Corpus", {}, false, {}},
     {kRaveCorpusRecipeId, "Corpus", {}, false, {}},
+    {kDarksynthCorpusRecipeId, "Corpus", {}, false, {}},
 };
 
 const GenreRecipeDef* findRecipe(GenreRecipeId id) {
@@ -267,8 +268,14 @@ const GenrePreset kGenrePresets[6] = {
 
 namespace GenreCatalog {
 
+// One past the highest recipe ID (BASE is 0). Not the entry count: genre-lab branches append
+// IDs in parallel, and a gap must not hide the recipes above it (setRecipe/sceneRecipe reject
+// IDs >= recipeCount). The genre page still offers only the recipes available to the genre.
 uint8_t recipeCount() {
-    return static_cast<uint8_t>(1 + sizeof(kGenreRecipes) / sizeof(kGenreRecipes[0]));
+    GenreRecipeId maxId = kBaseRecipeId;
+    for (const GenreRecipeDef& recipe : kGenreRecipes)
+        if (recipe.id > maxId) maxId = recipe.id;
+    return static_cast<uint8_t>(maxId + 1);
 }
 
 const char* recipeName(GenreRecipeId id) {
