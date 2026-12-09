@@ -12,8 +12,8 @@ constexpr uint8_t kRaveCorpusRecipe = 24;  // genre-lab Rave: harmony of Rave BA
 constexpr uint8_t kAcidCorpusRecipe = 25;  // genre-lab Acid: harmony of Acid BASE
 constexpr uint8_t kElectroCorpusRecipe = 26;  // genre-lab Electro: harmony of Electro BASE
 constexpr uint8_t kDnbCorpusRecipe = 27;  // genre-lab DnB: harmony of DnB BASE
-constexpr uint8_t kMaxCurrentRecipeId = 28;
 constexpr uint8_t kDarksynthCorpusRecipe = 28;  // genre-lab Darksynth: harmony of Darksynth BASE
+constexpr uint8_t kMaxCurrentRecipeId = 28;
 
 bool mapRecipe(uint8_t recipe, HarmonicStyleId& out) {
   switch (recipe) {

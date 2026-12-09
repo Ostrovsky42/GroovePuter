@@ -1,7 +1,7 @@
 #ifndef GROOVEPUTER_GENERATION_IDIOM_GENRE_LAB_RECIPE27_DRUMS_H
 #define GROOVEPUTER_GENERATION_IDIOM_GENRE_LAB_RECIPE27_DRUMS_H
 // Genre-lab DnB: drums of DnB recipe 27 ("Corpus") from genre-knowledge tables (nothing
-// measured; a PROPOSAL until the user approves the tables). Bass and Synth B stay the DnB
+// measured; approved by the user on 2026-12-09). Bass and Synth B stay the DnB
 // BASE idiom (Dance pole); only the drums replace the two-step grammar of
 // applyTwoStepBreakDrums, which keeps serving recipes 0 and 18-21 unchanged.
 //

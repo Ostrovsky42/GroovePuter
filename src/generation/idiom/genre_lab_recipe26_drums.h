@@ -2,8 +2,8 @@
 #define GROOVEPUTER_GENERATION_IDIOM_GENRE_LAB_RECIPE26_DRUMS_H
 // Genre-lab Electro: drums of Electro recipe 26 ("Corpus") from genre-knowledge tables
 // (electro-funk / Detroit electro on a TR-808: syncopated kick, snare and clap on 2 and 4,
-// sixteenth hats, cowbell/rim, tom fills). PROPOSAL, 2026-12-09: written to be measured,
-// waiting for the user's approval. Bass and Synth B stay the Electro idiom (k_electro_machine).
+// sixteenth hats, cowbell/rim, tom fills). Approved by the user on 2026-12-09
+// (nothing measured). Bass and Synth B stay the Electro idiom (k_electro_machine).
 //
 // Masks use 0-based steps (the UI shows step + 1). Deterministic: every choice is a hash of
 // (press, deckSeed, tag); no heap, no mutable statics, the tables live in flash. Included at

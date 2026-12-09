@@ -1,7 +1,7 @@
 #ifndef GROOVEPUTER_GENERATION_IDIOM_GENRE_LAB_RECIPE28_DRUMS_H
 #define GROOVEPUTER_GENERATION_IDIOM_GENRE_LAB_RECIPE28_DRUMS_H
 // Genre-lab Darksynth: drums of Darksynth recipe 28 ("Corpus") from genre-knowledge tables
-// (a PROPOSAL, not yet approved by the user; nothing measured from a corpus). Darksynth keeps
+// (approved by the user on 2026-12-09; nothing measured from a corpus). Darksynth keeps
 // its bass/lead idiom (k_darksynth_drive, same as BASE); GenreIdiom::apply writes these drums
 // after the idiom, as for Techno 23.
 //

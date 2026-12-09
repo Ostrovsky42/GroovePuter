@@ -1,7 +1,7 @@
 #ifndef GROOVEPUTER_GENERATION_IDIOM_GENRE_LAB_RECIPE24_DRUMS_H
 #define GROOVEPUTER_GENERATION_IDIOM_GENRE_LAB_RECIPE24_DRUMS_H
 // Genre-lab Rave: drums of Rave recipe 24 ("Corpus") from genre-knowledge tables approved by
-// the user on 2026-12-09 (nothing measured). Report: docs/design/2026-12-09-genre-lab-rave-priors.md.
+// the user on 2026-12-09 (nothing measured). Report: docs/design/2026-12-09-genre-lab-five-genres-priors.md.
 // Rave has no bass/lead idiom: GenreIdiom::apply writes only these drums for Rave/24 and
 // returns false, so bass and Synth B stay what the Rave route made.
 //

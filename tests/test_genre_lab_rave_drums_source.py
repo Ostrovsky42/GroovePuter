@@ -28,8 +28,10 @@ for a in ("cell weights are percentages", "every kick cell keeps 0/4/8/12", "eve
     require(a in code, f"static_assert '{a}' is missing")
 
 idiom = (ROOT / "src/generation/idiom/genre_idiom.h").read_text(encoding="utf-8")
-require("request.generativeMode == 10 && request.recipe == 23 && drums != nullptr" in idiom,
-        "the Techno table drums run only for Rave recipe 24 and only when G replaces drums")
+require("if (request.generativeMode == 4 && request.recipe == 24) {" in idiom,
+        "the Rave table drums run only for Rave recipe 24")
+require("    if (drums != nullptr) genre_lab::applyRecipe24Drums(request, *drums);\n    return false;" in idiom,
+        "Rave 24 writes drums only when G replaces drums and leaves bass/lead to the route")
 
 if failures:
     print("\n".join("FAIL: " + f for f in failures))

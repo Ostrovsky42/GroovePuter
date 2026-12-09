@@ -1,8 +1,8 @@
 #ifndef GROOVEPUTER_GENERATION_IDIOM_GENRE_LAB_RECIPE25_DRUMS_H
 #define GROOVEPUTER_GENERATION_IDIOM_GENRE_LAB_RECIPE25_DRUMS_H
 // Genre-lab Acid: drums of Acid recipe 25 ("Corpus") from genre-knowledge tables (acid house
-// and acid techno, TR-909/808 era). PROPOSAL: written on 2026-12-09, waiting for the user's
-// approval; nothing here is measured. Bass and Synth B stay the Acid idioms (rolling /
+// and acid techno, TR-909/808 era). Approved by the user on 2026-12-09;
+// nothing here is measured. Report: docs/design/2026-12-09-genre-lab-five-genres-priors.md. Bass and Synth B stay the Acid idioms (rolling /
 // Chicago jack, alternating per press) exactly as for Acid BASE.
 //
 // Masks use 0-based steps (the UI shows step + 1). Deterministic: every choice is a hash of
