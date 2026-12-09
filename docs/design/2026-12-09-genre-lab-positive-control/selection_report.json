@@ -1,0 +1,27 @@
+{
+ "min_tracks": 30,
+ "variants": {
+  "techno.base": {
+   "eligible": 109,
+   "selected": 109,
+   "artists": 86,
+   "go": true
+  },
+  "techno.dub": {
+   "eligible": 10,
+   "selected": 10,
+   "artists": 8,
+   "go": false
+  },
+  "techno.industrial": {
+   "eligible": 30,
+   "selected": 30,
+   "artists": 25,
+   "go": true
+  }
+ },
+ "rejections": {
+  "rejected_by_labels": 1125,
+  "excluded_other_family": 11
+ }
+}
