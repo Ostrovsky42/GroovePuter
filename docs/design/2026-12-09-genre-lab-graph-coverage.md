@@ -1,0 +1,160 @@
+# Genre-lab: GRAPH harmony in every genre
+
+Date: 2026-12-09. Branch `agent/20261209-genre-lab-graph-coverage` from main `af7ad2f3`.
+Status: host-verified. Not listened to or flashed on the Cardputer.
+
+## Problem
+
+`HARMONY = GRAPH` sounded better on the device than the genre progression source.
+Nine of the 16 generative modes showed `LEGACY / N/A` because
+`mapBaseMode()` (`src/generation/harmony/genre_harmonic_policy.cpp`) gave them no
+harmonic style: Darksynth, Rave, Reggae, TripHop, Broken, Chip, House, Techno and
+FunkSoul. Three variants had no style either: Psytrance (4), Chicago Jack (6) and
+LoFi House (14).
+
+## What a harmonic style is
+
+`HarmonicStyleId` selects one immutable `GenreHarmonicPolicy` row in
+`generated/genre_harmonic_policy_data.h`, generated from
+`tools/harmony/genre_policy_source.json`. A row holds:
+
+- quality and scale tiers (masks);
+- nine prior weights;
+- section budgets: changes, outside notes, modulations, colour, portals.
+
+The candidate graph and the corpus prior are shared by all styles. The harmonic
+rhythm comes from the genre profile. A style therefore cannot hold a chord
+dictionary or a fixed progression. Adding a style means a new enum value, a new
+codec byte value and changes to the generator and the evidence package. Mapping a
+mode to an existing style needs none of these. That is why every genre was mapped
+(option a), and no new style was added.
+
+## Mapping (approved)
+
+| mode | style | reason |
+|---|---|---|
+| 2 Darksynth | EBM | minor, chromatic, modal, no ninths |
+| 4 Rave | Jungle | hardcore → jungle lineage; static minor stabs |
+| 5 Reggae | Dub Techno | same style as its variants 5/10/11; offbeat is rhythm, not harmony |
+| 6 Trip-Hop | Chillout | downtempo sibling: minor, sus colour |
+| 7 Broken | UK Garage | same style as its variants 1/8/9 |
+| 8 Chip | Synthwave | diatonic 80s pop |
+| 9 House | Deep House | m7/m9 stab vamps |
+| 10 Techno | Dub Techno | one or two chords, modal |
+| 12 Funk/Soul | Salsa | most functional row; dominant sevenths allowed |
+| recipe 4 Psytrance | Acid | static phrygian drone |
+| recipe 6 Chicago Jack | Acid | acid house sibling |
+| recipe 14 LoFi House | Deep House | |
+
+Existing mappings, style rows, style IDs, the generated header and its sha256 are
+unchanged. The `host_profile_only` flag was left as it is: EBM, Jungle, Chillout,
+Deep House and Salsa are still flagged host-only. Only `tests/tools/hgs_trace.cpp`
+reads that flag.
+
+Genre-lab Corpus recipes 22–37 already resolve through `mapBaseMode(own mode)`.
+Recipes 22, 23, 24, 28, 30–33 and 35 therefore gained GRAPH with their BASE. Outside
+its own mode, a Corpus recipe is still `Unsupported`. The tests now use this as the
+unsupported example.
+
+## Compatibility
+
+- The project file stores only `hsm` (0/1) and `hma` (AUTO). The style is computed
+  when material is generated, so the format is unchanged.
+- The Song harmonic state stores the style byte. Every style used here already
+  existed (IDs 0..16), so older firmware can read these files.
+- A behaviour change: a project saved with `AUTO` in one of the nine genres used to
+  resolve to Legacy. On its next `G` it now gets GRAPH. Material that already exists
+  is not changed.
+- Default `GENRE` (Legacy) generation is byte-identical to `af7ad2f3` (see below).
+
+## Evidence (host)
+
+### Legacy unchanged
+
+`af7ad2f3` was built from `git archive`. `tools/gen_probe/genrefeatures.cpp` was
+built on both trees. The `compare_takes_between_builds.sh` recipe list was widened
+to every recipe 0..37, including Corpus 29–37:
+
+- 16 modes × MATERIAL and GENRE paths × 8 takes;
+- result: `PASS: 32 mode/path sets byte-identical`.
+
+### GRAPH coverage
+
+New test: `tests/test_genre_lab_graph_coverage.cpp`, run by
+`tests/run_genre_lab_graph_coverage_tests.sh` and added to `run_host_tests.sh`.
+
+- Cases: 35 (mode, recipe) cases × scales MIN..LOC × 4 project seeds.
+- Path: real MATERIAL G (`GeneratedPhraseSong::generate`, 4 bars, P3) with
+  `harmonicStrategy = 1`.
+- Checks:
+  - the stored Song harmonic state has the expected style;
+  - no `GraphSourceFailure`;
+  - every scale the policy forbids reads `UnsupportedScale`.
+
+Result: 836 phrases, 0 failures, 144 N/A. The N/A cases are LYD and LOC for the
+tier-1 styles: Acid, Electro, EBM, Jungle, Dub Techno, DnB and Salsa.
+
+Chord changes per 4-bar TAKE, averaged over 4 seeds × allowed scales. BASE and
+Corpus give the same values:
+
+| mode | style | events/phrase | changes/phrase | N/A scales |
+|---|---|---|---|---|
+| Darksynth | EBM | 7.2 (Corpus 6.4) | 1.15 | LYD, LOC |
+| Rave | Jungle | 4.0 | 0.25 | LYD, LOC |
+| Psytrance (Rave 4) | Acid | 4.0 | 0.20 | LYD, LOC |
+| Dub/Reggae | Dub Techno | 4.8 | 0.20 | LYD, LOC |
+| Trip-Hop | Chillout | 7.6 | 2.21 | none |
+| Breaks | UK Garage | 6.7 | 3.14 | none |
+| Chip | Synthwave | 6.6 | 2.39 | none |
+| House | Deep House | 7.6 (Corpus 7.0) | 2.39 | none |
+| Techno | Dub Techno | 4.0 | 0.20 | LYD, LOC |
+| Funk/Soul | Salsa | 8.0 | 3.45 | LYD, LOC |
+| Chicago Jack (Acid 6) | Acid | 4.0 | 0.20 | LYD, LOC |
+| LoFi House (Lo-Fi 14) | Deep House | 7.4 | 2.36 | none |
+
+Reference values for the genres that already had GRAPH:
+
+| genre | changes/phrase |
+|---|---|
+| Acid | 0.20 |
+| Synthwave | 2.32 |
+| Electro | 2.25 |
+| Hip-Hop | 2.29 |
+| UK Garage | 3.29 |
+| Drum&Bass | 0.10 |
+| Lo-Fi | 2.25 |
+
+The static styles (Rave, Reggae, Techno, Psytrance, Chicago Jack) mostly hold one
+chord per TAKE.
+
+### Listening takes
+
+`genrefeatures --emit-takes-jsonl ... --graph` (new flag, off by default) was run
+with 8 takes for each of the nine modes, plus the same takes without `--graph`:
+
+- every GRAPH set differs from its Legacy set;
+- 8 of 8 takes are distinct in each mode.
+
+The JSONL files and any renders stay outside the repository.
+
+## Not verified
+
+- Listening and hardware: nothing has been heard or flashed. Whether EBM suits
+  Darksynth, Jungle suits Rave, or Salsa suits Funk/Soul is still a hypothesis for
+  the owner's ears.
+- Time to build a route on the ESP32-S3. All styles used are tier ≤ 2, the same
+  tiers as the genres that already had GRAPH, but nothing was measured.
+- Riff-oriented idioms (TechnoBase for Darksynth, RaveBase for Rave) are checked
+  only for a successful commit and a stored state, not for musical fit.
+- Song cycle (DEVELOP/BREAK) with GRAPH on the new genres was not run. Coverage
+  uses the MATERIAL TAKE path only.
+
+## Test runs (host)
+
+- `tests/run_hgs_tests.sh`: PASS.
+- `tests/run_host_tests.sh` (full, includes the new GRAPH coverage gate): rc=0.
+- Also run separately: `run_performance_boundary_ui_tests.sh` PASS, `run_0_9_14_p0_cycle_tests.sh`
+  PASS, `run_0_9_9_phrase_p1r_tests.sh` P1R gates OK.
+- Pre-existing failure, not part of this change: `tests/run_0_9_9_m1_p1_tests.sh` aborts at
+  `test_0_9_9_m1_p1_multibar_phrase.cpp:80` (`melodicRhythmId == SparseCall`). It fails
+  identically on `af7ad2f3`. It is not in `run_host_tests.sh`.

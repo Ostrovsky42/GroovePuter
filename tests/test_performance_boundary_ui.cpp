@@ -276,9 +276,12 @@ int main() {
   assert(!autoSettings.harmonicAuto && autoSettings.harmonicStrategy == 0);
   autoSettings.harmonicAuto = true;
   assert(GroovePuterRhythm::resolveGenreHarmony(autoSettings, 0).settings.harmonicStrategy == 1);
-  autoSettings.generativeMode = 2;
-  assert(GroovePuterRhythm::resolveGenreHarmony(autoSettings, 0).settings.harmonicStrategy == 0);
+  autoSettings.generativeMode = 2;  // Darksynth BASE now has a harmonic style
+  assert(GroovePuterRhythm::resolveGenreHarmony(autoSettings, 0).settings.harmonicStrategy == 1);
   autoSettings.generativeMode = 0;
+  autoSettings.recipe = 22;  // House Corpus outside House: AUTO falls back to genre
+  assert(GroovePuterRhythm::resolveGenreHarmony(autoSettings, 0).settings.harmonicStrategy == 0);
+  autoSettings.recipe = 0;
   assert(GroovePuterRhythm::resolveGenreHarmony(autoSettings, 9).settings.harmonicStrategy == 0);
   autoSettings.harmonicAuto = false;
   assert(GroovePuterRhythm::resolveGenreHarmony(autoSettings, 0).settings.harmonicStrategy == 0);
