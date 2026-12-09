@@ -9,7 +9,7 @@
 | A | `b0250de8` | `config/priors/house.base.yaml` (утверждённые priors), `codegen --variants/--priors`, `RoleSource`, `densitySdX16`, `DrumPriors`, детерминированная шапка; `validate --variants` |
 | B | `9cf08333` | `src/generated/genre_lab_profiles.generated.h` (155 источников, только `house.base`) + host-тест; pytest ловит ручную правку заголовка |
 | C | `6fe3e789` | рецепт 22 `Corpus` для House (append-only): каталог, профиль, маршрут Stage 7, идиомы House, гармония House BASE |
-| D | `1d2de495` | барабаны рецепта 22 из заголовка (`genre_lab_house_drums.h`), вызов из `GenreIdiom::apply` только для House/22 |
+| D | `1d2de495` | барабаны рецепта 22 из заголовка (`genre_lab_recipe22_drums.h`), вызов из `GenreIdiom::apply` только для House/22 |
 | ревью | (этот коммит) | исправления по ревью, см. ниже |
 
 Что нашлось вне плана: гармоническая политика отвергала рецепты с ID > 21 (`genre_harmonic_policy.cpp`), исправлено (рецепт 22 → гармония House BASE). Мастер выбора рецептов в UI берёт список из таблицы профилей, отдельной правки UI не понадобилось.
