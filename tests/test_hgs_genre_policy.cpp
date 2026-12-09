@@ -171,7 +171,6 @@ int main() {
           const bool mapped = recipe == 0    ? expectedBase(mode, expected)
                               : recipe == 22 ? (mode == 9 && expectedBase(mode, expected))
                               : recipe == 23 ? (mode == 10 && expectedBase(mode, expected))
-                          : recipe == 24 ? (mode == 4 && expectedBase(mode, expected))
                               : recipe == 24 ? (mode == 4 && expectedBase(mode, expected))
                                              : expectedRecipe(recipe, expected);
           expectMapping(settings, mapped, expected);
