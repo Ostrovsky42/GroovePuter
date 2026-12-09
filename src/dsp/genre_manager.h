@@ -62,6 +62,9 @@ static constexpr GenreRecipeId kAcidCorpusRecipeId = 25;
 // Genre-lab Electro (2026-12-09): drums from genre-knowledge tables; bass and Synth B stay the
 // Electro idiom. Append-only.
 static constexpr GenreRecipeId kElectroCorpusRecipeId = 26;
+// Genre-lab DnB (2026-12-09): drums from genre-knowledge tables instead of the two-step grammar;
+// bass and Synth B stay the DnB BASE idiom (Dance pole). Append-only.
+static constexpr GenreRecipeId kDnbCorpusRecipeId = 27;
 
 struct GenerativeParams {
     int minNotes = 4;

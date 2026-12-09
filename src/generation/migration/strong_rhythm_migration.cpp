@@ -411,6 +411,10 @@ StrongRhythmRoute selectStrongRhythmRoute(const GenreSettings& settings) {
       // Genre-lab Electro: same route as Electro BASE (Stage 7), so the Electro idiom
       // writes the drums from the genre tables in migrateStrongRhythmMaterial.
       if (mode == GenerativeMode::Electro)
+    case kDnbCorpusRecipeId:
+      // Genre-lab DnB: same route as DnB BASE (Stage 7), so the DnB idiom writes bass and lead
+      // and the drums come from the genre tables in migrateStrongRhythmMaterial.
+      if (mode == GenerativeMode::DrumAndBass)
         return StrongRhythmRoute::Stage7Composition;
       break;
     case kRaveCorpusRecipeId:
