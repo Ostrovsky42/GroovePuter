@@ -265,9 +265,42 @@ def drop_weak_events(bars: list[Bar], cfg: dict) -> list[Bar]:
     return out
 
 
+def normalize_kick_vel(bars: list[Bar], cfg: dict) -> list[Bar]:
+    """`profile.kick_vel_norm: track_p90` (stage 6.1, rule written in PLAN.md before the run):
+    inside each corpus source the kick event velocities are divided by that source's 90th
+    percentile kick velocity (capped at 1), so `min_event_vel` judges a kick against its own
+    track and not against an absolute 15 dB rise (a dense Techno mix has smaller onsets).
+    Kick only (other drum roles are priors); generated takes are left alone. Off by default."""
+    mode = cfg.get("profile", {}).get("kick_vel_norm")
+    if not mode:
+        return bars
+    if mode != "track_p90":
+        raise ValueError(f"profile.kick_vel_norm: unknown mode {mode!r}")
+    per_src: dict[str, list[float]] = {}
+    for b in bars:
+        if b.take is None:
+            per_src.setdefault(b.src, []).extend(e[1] for e in b.role("kick"))
+    ref = {}
+    for src, vels in per_src.items():
+        if vels:
+            v = sorted(vels)
+            ref[src] = v[min(len(v) - 1, int(0.9 * (len(v) - 1) + 0.5))]
+    out = []
+    for b in bars:
+        r = ref.get(b.src) if b.take is None else None
+        if not r:
+            out.append(b)
+            continue
+        ev = dict(b.events)
+        ev["kick"] = [[e[0], min(1.0, e[1] / r), *e[2:]] for e in b.role("kick")]
+        out.append(replace(b, events=ev))
+    return out
+
+
 def prepare_bars(bars: list[Bar], cfg: dict) -> list[Bar]:
-    """Config-driven corpus cleaning before profiling: weak events first, then groove bars."""
-    return active_bars(drop_weak_events(bars, cfg), cfg)
+    """Config-driven corpus cleaning before profiling: kick velocity normalisation (optional),
+    then weak events, then groove bars."""
+    return active_bars(drop_weak_events(normalize_kick_vel(bars, cfg), cfg), cfg)
 
 
 def build_profiles(bars: list[Bar], cfg: dict) -> dict[str, VariantProfile]:
