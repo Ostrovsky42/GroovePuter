@@ -219,10 +219,38 @@ void dinOffPanicSurvivesASaturatedRing() {
     assert(transport.deferredNoteOffs() == 0);
 }
 
+// PROJECT -> MIDI OUT: DIN switched off during playback also gets Stop, so a
+// follower on the wire does not keep running. It rides the realtime lane, which
+// drains ahead of the CC123 panic, and is retried while that lane is full.
+void switchingDinOffSendsStopAheadOfThePanic() {
+    auto transport = makeStarted();
+    transport.requestStop();
+    transport.requestChannelPanics(0xffffu);
+    assert(transport.stopPending());
+    transport.service();
+    assert(!transport.stopPending());
+    assert(transport.channelsAwaitingPanic() == 0);
+    for (int i = 0; i < 8; ++i) transport.service();
+    assert(transport.pendingBytes() == 0);
+    assert(transport.diagnostics().bytesSent == 1u + 16u * 3u);
+}
+
+void stopIsRetriedWhileTheRealtimeLaneIsFull() {
+    auto transport = makeStarted();
+    while (transport.sendTimingClock()) {
+    }
+    transport.requestStop();
+    // service() drains the lane before it is offered again on the next call.
+    for (int i = 0; i < 4 && transport.stopPending(); ++i) transport.service();
+    assert(!transport.stopPending());
+}
+
 }  // namespace
 
 int main() {
     switchingDinOffQueuesAllNotesOffOnEveryChannel();
+    switchingDinOffSendsStopAheadOfThePanic();
+    stopIsRetriedWhileTheRealtimeLaneIsFull();
     dinOffPanicSurvivesASaturatedRing();
     linkIsReportedAsUnverifiable();
     nothingIsQueuedBeforeBegin();

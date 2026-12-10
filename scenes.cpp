@@ -1228,11 +1228,17 @@ void SceneJsonObserver::handlePrimitiveNumber(double value, bool isInteger) {
   }
   if (path == Path::State) {
     if (lastKey_ == "midiOutDest") {
-      // Only an exact known value is kept; anything else is USB+DIN.
-      const int stored = static_cast<int>(value);
+      // Only an exact known value is kept; anything else is USB+DIN. The
+      // range is checked on the double first: casting an out-of-range or NaN
+      // double to int is undefined behaviour.
+      int stored = -1;
+      if (value >= 0.0 &&
+          value < static_cast<double>(GroovePuterMidi::kMidiOutDestinationCount)) {
+        const int whole = static_cast<int>(value);
+        if (static_cast<double>(whole) == value) stored = whole;
+      }
       target_.midiOutDest = static_cast<uint8_t>(
-          GroovePuterMidi::midiOutDestinationFromStored(
-              static_cast<double>(stored) == value ? stored : -1));
+          GroovePuterMidi::midiOutDestinationFromStored(stored));
       return;
     }
     if (lastKey_ == "bpm") {

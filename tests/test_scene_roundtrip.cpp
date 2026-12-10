@@ -318,6 +318,8 @@ void midiOutDestinationRoundTrip() {
   loadBoth(manager, withMidiOutValue(json, "-1"), 2);
   loadBoth(manager, withMidiOutValue(json, "255"), 2);
   loadBoth(manager, withMidiOutValue(json, "1.5"), 2); // not an integer
+  loadBoth(manager, withMidiOutValue(json, "1e300"), 2); // beyond int range
+  loadBoth(manager, withMidiOutValue(json, "-1e300"), 2);
   loadBoth(manager, withMidiOutValue(json, "\"DIN\""), 2);
 
   // Setter sanitizes like the loaders.

@@ -672,11 +672,12 @@ configured. The selection is marked with `*` until `Enter` saves it and takes
 effect after reboot. Changing the profile does not turn external output back on.
 
 `MIDI OUT` (last row of PROJECT > MIDI) selects the wires for outgoing notes,
-clock and transport: `USB`, `DIN` (Grove port) or `USB+DIN`. `Left`, `Right`
-or `Enter` cycle USB -> DIN -> USB+DIN. The default is `USB+DIN` for new
-projects, after Clear Project and for older files. It is saved with the project.
-A wire that is switched off gets All Notes Off on all channels. MIDI input is
-not affected.
+clock and transport: `USB`, `DIN` (Grove port) or `USB+DIN`. `Right` or
+`Enter` step forward USB -> DIN -> USB+DIN -> USB; `Left` steps back. The
+default is `USB+DIN` for new projects, after Clear Project and for older files.
+It is saved with the project. A wire that is switched off gets Stop and All
+Notes Off on all channels. A wire switched on during playback gets no clock
+until the next Start. MIDI input is not affected.
 
 PROJECT > SCENES includes **Export MIDI**. Select it and press `Enter` while
 playback is stopped. Temporary Performance macros are omitted; conditional steps

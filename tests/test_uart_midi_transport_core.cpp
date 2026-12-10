@@ -189,6 +189,67 @@ void stalledWireDoesNotSpin() {
     assert(core.pendingBytes() == 3);
 }
 
+// --- driver depth limiter --------------------------------------------------
+//
+// Everything already handed to the UART driver is in front of the next Clock
+// byte. The limiter keeps that depth at kUartMidiDriverDepthBytes of wire time
+// while still letting the line run at full rate.
+
+void depthLimiterCapsWhatTheDriverHolds() {
+    using GroovePuterMidi::UartMidiWireDepthLimiter;
+    using GroovePuterMidi::kUartMidiDriverDepthBytes;
+    using GroovePuterMidi::kUartMidiByteMicros;
+    UartMidiWireDepthLimiter limiter;
+    assert(limiter.room(1000) == kUartMidiDriverDepthBytes);
+    limiter.commit(kUartMidiDriverDepthBytes, 1000);
+    assert(limiter.room(1000) == 0);
+    // Less than one byte time later nothing has left the wire.
+    assert(limiter.room(1000 + kUartMidiByteMicros - 1) == 0);
+    // Each byte time frees one byte.
+    assert(limiter.room(1000 + kUartMidiByteMicros) == 1);
+    assert(limiter.room(1000 + 10 * kUartMidiByteMicros) == 10);
+    // The worst-case Clock delay this allows is the whole depth: about 10 ms.
+    assert(kUartMidiDriverDepthBytes * kUartMidiByteMicros <= 10240u);
+}
+
+void depthLimiterDoesNotThrottleBelowLineRate() {
+    // Refilling every 2 ms (the dispatcher's longest wait) must keep the wire
+    // busy all the time: over one second the limiter admits a full second of
+    // line rate (3125 bytes at 31250 baud, 8N1).
+    using GroovePuterMidi::UartMidiWireDepthLimiter;
+    UartMidiWireDepthLimiter limiter;
+    std::size_t admitted = 0;
+    for (uint32_t now = 0; now < 1000000u; now += 2000u) {
+        const std::size_t room = limiter.room(now);
+        limiter.commit(room, now);
+        admitted += room;
+    }
+    assert(admitted >= 3125u - 1u);
+    assert(admitted <= 3125u + GroovePuterMidi::kUartMidiDriverDepthBytes);
+}
+
+void depthLimiterKeepsFractionalByteTime() {
+    // Polling faster than one byte time must not lose the partial byte, or the
+    // estimate would drift and under-fill the wire.
+    using GroovePuterMidi::UartMidiWireDepthLimiter;
+    using GroovePuterMidi::kUartMidiByteMicros;
+    UartMidiWireDepthLimiter limiter(8);
+    limiter.commit(8, 0);
+    for (uint32_t now = 0; now <= 8 * kUartMidiByteMicros; now += 100u) {
+        (void)limiter.room(now);
+    }
+    assert(limiter.inFlight(8 * kUartMidiByteMicros) == 0);
+}
+
+void depthLimiterSurvivesMicrosWrap() {
+    using GroovePuterMidi::UartMidiWireDepthLimiter;
+    using GroovePuterMidi::kUartMidiByteMicros;
+    UartMidiWireDepthLimiter limiter(4);
+    const uint32_t start = 0xFFFFFFFFu - 100u;
+    limiter.commit(4, start);
+    assert(limiter.room(start + 2u * kUartMidiByteMicros) == 2);
+}
+
 }  // namespace
 
 int main() {
@@ -204,5 +265,9 @@ int main() {
     ringWrapPreservesByteOrder();
     resetClearsQueuesAndCounters();
     stalledWireDoesNotSpin();
+    depthLimiterCapsWhatTheDriverHolds();
+    depthLimiterDoesNotThrottleBelowLineRate();
+    depthLimiterKeepsFractionalByteTime();
+    depthLimiterSurvivesMicrosWrap();
     return 0;
 }

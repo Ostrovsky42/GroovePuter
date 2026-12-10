@@ -44,63 +44,93 @@ public:
     TeeMidiTransport(IMidiTransport& primary, IMidiTransport& secondary)
         : primary_(primary), secondary_(secondary) {}
 
-    void setSecondaryEnabled(bool enabled) {
+    // Wire switches. Single writer: the task that also calls dispatch (the
+    // MIDI dispatcher). `runtimeSwitch` is false only at boot, before anything
+    // has been sent. A runtime switch makes the change safe while playing:
+    //  - off: the wire gets Stop (0xFC) and then All Notes Off on all 16
+    //    channels, so a follower stops and nothing is left sounding. For the
+    //    primary the tee queues these (servicePrimaryDisablePanic()); the
+    //    secondary's owner queues its own (CardputerUartMidiTransport).
+    //  - on: the wire gets no Clock and no Continue until GroovePuter's next
+    //    Start reaches it. A follower that was stopped (or never started) must
+    //    not be made to run from an unknown position; Stop and SPP still pass.
+    void setSecondaryEnabled(bool enabled, bool runtimeSwitch = false) {
+        if (enabled == secondaryEnabled_) return;
         // A receiver that comes back on has not seen controller levels sent
         // while it was off.
-        if (enabled && !secondaryEnabled_) ++primaryControllerStateEpoch_;
+        if (enabled) {
+            ++primaryControllerStateEpoch_;
+            secondaryRealtimeHeld_ = runtimeSwitch;
+        }
         secondaryEnabled_ = enabled;
     }
     bool secondaryEnabled() const { return secondaryEnabled_; }
 
-    // Single writer: the task that also calls dispatch (the MIDI dispatcher).
-    // `panicOnDisable` is false only before anything has been sent (boot).
-    void setPrimaryEnabled(bool enabled, bool panicOnDisable = true) {
+    void setPrimaryEnabled(bool enabled, bool runtimeSwitch = false) {
         if (enabled == primaryEnabled_) return;
         primaryEnabled_ = enabled;
         if (!enabled) {
             // Every channel, not only the owner's: the owner's NoteOffs will no
             // longer reach this wire. The panic supersedes any cleanup debt.
-            primaryDisablePanicMask_ = panicOnDisable ? 0xffffu : 0u;
+            primaryDisableStopPending_ = runtimeSwitch;
+            primaryDisablePanicMask_ = runtimeSwitch ? 0xffffu : 0u;
             primaryDisablePanicFailures_ = 0;
             primaryCleanupDebtMask_ = 0;
             diagnostics_.primaryConsecutiveRejects = 0;
             return;
         }
+        primaryRealtimeHeld_ = runtimeSwitch;
         // Back on before the panic finished: the existing debt path reconciles
-        // the remaining channels on USB before any application traffic.
+        // the remaining channels on USB before any application traffic, and an
+        // undelivered Stop is tried once ahead of it.
         primaryCleanupDebtMask_ |= primaryDisablePanicMask_;
+        primaryStopDebt_ = primaryStopDebt_ || primaryDisableStopPending_;
         primaryDisablePanicMask_ = 0;
+        primaryDisableStopPending_ = false;
         primaryDisablePanicFailures_ = 0;
     }
     bool primaryEnabled() const { return primaryEnabled_; }
     uint16_t primaryDisablePanicPending() const {
         return primaryDisablePanicMask_;
     }
+    bool primaryDisableStopPending() const { return primaryDisableStopPending_; }
+    bool primaryRealtimeHeld() const { return primaryRealtimeHeld_; }
+    bool secondaryRealtimeHeld() const { return secondaryRealtimeHeld_; }
 
-    // Call periodically while the primary is off. One pass sends CC123 to every
-    // channel still pending, stopping at the first refusal. After
-    // kPrimaryDisablePanicAttemptLimit refused passes the rest is abandoned, so
-    // a host that never reads cannot cause endless retries. While the primary
-    // is unmounted nothing is attempted; the panic is sent on remount.
+    // Call periodically while the primary is off. One message per call - Stop
+    // first, then CC123 per channel - so a pass never holds the dispatcher in
+    // the USB packet pacer for more than one packet; the caller sets the
+    // cadence. After kPrimaryDisablePanicAttemptLimit refused calls the rest is
+    // abandoned, so a host that never reads cannot cause endless retries.
+    // While the primary is unmounted nothing is attempted; the panic is sent
+    // on remount.
     void servicePrimaryDisablePanic() {
-        if (primaryEnabled_ || primaryDisablePanicMask_ == 0u) return;
+        if (primaryEnabled_) return;
+        if (!primaryDisableStopPending_ && primaryDisablePanicMask_ == 0u) return;
         if (!primary_.mounted()) return;
-        for (uint8_t channel = 0; channel < 16u; ++channel) {
-            const uint16_t mask = channelMask(channel);
-            if ((primaryDisablePanicMask_ & mask) == 0u) continue;
-            if (!primary_.sendControlChange(channel,
-                                            kRecoveryAllNotesOffController,
-                                            0u)) {
-                if (++primaryDisablePanicFailures_ >=
-                    kPrimaryDisablePanicAttemptLimit) {
-                    primaryDisablePanicMask_ = 0;
-                    ++diagnostics_.primaryDisablePanicsAbandoned;
-                }
-                return;
+        bool sent = false;
+        if (primaryDisableStopPending_) {
+            sent = primary_.sendStop();
+            if (sent) primaryDisableStopPending_ = false;
+        } else {
+            uint8_t channel = 0;
+            while ((primaryDisablePanicMask_ & channelMask(channel)) == 0u) ++channel;
+            sent = primary_.sendControlChange(channel,
+                                              kRecoveryAllNotesOffController, 0u);
+            if (sent) {
+                primaryDisablePanicMask_ &=
+                    static_cast<uint16_t>(~channelMask(channel));
             }
+        }
+        if (sent) {
             primary_.flush();
-            primaryDisablePanicMask_ &= static_cast<uint16_t>(~mask);
             ++diagnostics_.primaryDisablePanicsSent;
+            return;
+        }
+        if (++primaryDisablePanicFailures_ >= kPrimaryDisablePanicAttemptLimit) {
+            primaryDisablePanicMask_ = 0;
+            primaryDisableStopPending_ = false;
+            ++diagnostics_.primaryDisablePanicsAbandoned;
         }
     }
     const Diagnostics& diagnostics() const { return diagnostics_; }
@@ -164,14 +194,25 @@ public:
         }, channel, cleanupCritical);
     }
 
+    // A wire switched on while running is held (see setPrimaryEnabled): Clock
+    // and Continue are skipped on it and count as handled, so the hold never
+    // looks like backpressure. Start releases the hold on the wire it reaches.
     bool sendTimingClock() override {
-        return dispatch([](IMidiTransport& t) { return t.sendTimingClock(); }, 0, false);
+        return dispatch([&](IMidiTransport& t) {
+            return realtimeHeld(t) ? true : t.sendTimingClock();
+        }, 0, false);
     }
     bool sendStart() override {
-        return dispatch([](IMidiTransport& t) { return t.sendStart(); }, 0, false);
+        return dispatch([&](IMidiTransport& t) {
+            if (!t.sendStart()) return false;
+            releaseRealtimeHold(t);
+            return true;
+        }, 0, false);
     }
     bool sendContinue() override {
-        return dispatch([](IMidiTransport& t) { return t.sendContinue(); }, 0, false);
+        return dispatch([&](IMidiTransport& t) {
+            return realtimeHeld(t) ? true : t.sendContinue();
+        }, 0, false);
     }
     bool sendStop() override {
         return dispatch([](IMidiTransport& t) { return t.sendStop(); }, 0, false);
@@ -188,6 +229,14 @@ public:
     }
 
 private:
+    bool realtimeHeld(const IMidiTransport& t) const {
+        return &t == &primary_ ? primaryRealtimeHeld_ : secondaryRealtimeHeld_;
+    }
+    void releaseRealtimeHold(const IMidiTransport& t) {
+        if (&t == &primary_) primaryRealtimeHeld_ = false;
+        else secondaryRealtimeHeld_ = false;
+    }
+
     bool primaryActive() const { return primaryEnabled_ && primary_.mounted(); }
 
     void observePrimaryMounted(bool mounted) const {
@@ -231,6 +280,13 @@ private:
         // A switched-off primary is treated exactly like an absent one, so its
         // state can never decide the owner's answer or trigger retries.
         const bool primaryMounted = primaryActive();
+        if (primaryMounted && primaryStopDebt_) {
+            // Stop that did not reach USB before it was switched back on. One
+            // attempt only: it is a courtesy to a follower, and retrying it on
+            // every send would put a refused write in front of all traffic.
+            primaryStopDebt_ = false;
+            if (primary_.sendStop()) primary_.flush();
+        }
         if (!primaryMounted) {
             diagnostics_.primaryConsecutiveRejects = 0;
             // Disconnect ends the stall episode, not the cleanup obligation.
@@ -302,6 +358,10 @@ private:
     uint16_t primaryCleanupDebtMask_{0};
     uint16_t primaryDisablePanicMask_{0};
     uint8_t primaryDisablePanicFailures_{0};
+    bool primaryDisableStopPending_{false};
+    bool primaryStopDebt_{false};
+    bool primaryRealtimeHeld_{false};
+    bool secondaryRealtimeHeld_{false};
     bool primaryEnabled_{true};
     bool secondaryEnabled_{false};
     mutable uint32_t primaryControllerStateEpoch_{0};

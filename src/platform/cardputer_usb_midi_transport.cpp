@@ -1545,26 +1545,31 @@ void applyCardputerMidiOutDestination(bool panicSwitchedOffWires) {
     const bool usb = GroovePuterMidi::midiOutUsesUsb(destination);
     const bool din = GroovePuterMidi::midiOutUsesDin(destination);
     if (panicSwitchedOffWires && !din && g_wire.secondaryEnabled()) {
-        // Turning the wire off must not leave notes sounding on it. The owner's
-        // NoteOffs will no longer reach DIN, so every channel is cut. The
-        // request is queued on the UART owner and retried by its service(),
-        // which runs whether or not the wire is enabled, so a full ring cannot
-        // drop it.
-        GroovePuterMidi::cardputerUartMidiTransport().requestChannelPanics(0xffffu);
+        // Turning the wire off must not leave a follower running or notes
+        // sounding on it: Stop (harmless when stopped), then CC123 on every
+        // channel, since the owner's NoteOffs will no longer reach DIN. Both
+        // are queued on the UART owner and retried by its service(), which runs
+        // whether or not the wire is enabled, so a full queue cannot drop them.
+        auto& dinTransport = GroovePuterMidi::cardputerUartMidiTransport();
+        dinTransport.requestStop();
+        dinTransport.requestChannelPanics(0xffffu);
     }
-    // Switching USB off queues the same all-notes-off for the USB endpoint inside
-    // the tee (serviceUsbOutputDisablePanic below). It is sent the way the tee's
-    // USB cleanup-debt recovery sends CC123: directly to the USB transport from
-    // this task, the only USB writer. At boot nothing has sounded.
+    // Switching USB off queues the same Stop + all-notes-off for the USB
+    // endpoint inside the tee (serviceUsbOutputDisablePanic below), one packet
+    // per pass, sent directly to the USB transport from this task, the only
+    // USB writer. A wire switched on at runtime gets no Clock/Continue until
+    // the next Start (see TeeMidiTransport::setPrimaryEnabled). At boot nothing
+    // has sounded or started.
     g_wire.setPrimaryEnabled(usb, panicSwitchedOffWires);
-    g_wire.setSecondaryEnabled(din);
+    g_wire.setSecondaryEnabled(din, panicSwitchedOffWires);
     g_nextUsbOffPanicAttemptMs = 0;
     g_midiOutDestination.markApplied(destination);
 }
 
-// Paced like SMF cleanup (10 ms x kPrimaryDisablePanicAttemptLimit), so a host
-// that never reads the endpoint gives up after about 320 ms instead of
-// retrying forever.
+// One packet per pass at the SMF cleanup cadence: Stop + 16 x CC123 take about
+// 170 ms on a reading host, and each pass costs at most one paced USB write, so
+// DIN Clock in the same loop is not delayed. A host that never reads gives up
+// after kPrimaryDisablePanicAttemptLimit refused passes (about 320 ms).
 void serviceUsbOutputDisablePanic() {
     if (g_wire.primaryEnabled() || g_wire.primaryDisablePanicPending() == 0u) return;
     const uint32_t nowMs = millis();

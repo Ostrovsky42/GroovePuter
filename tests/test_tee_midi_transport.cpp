@@ -38,6 +38,7 @@ public:
     bool sendTimingClock() override { return record(0xF8, 0, 0, 0); }
     bool sendStart() override { return record(0xFA, 0, 0, 0); }
     bool sendStop() override { return record(0xFC, 0, 0, 0); }
+    bool sendContinue() override { return record(0xFB, 0, 0, 0); }
     void flush() override { ++flushes; }
 
     bool mountedFlag{true};
@@ -434,27 +435,56 @@ void dinOnlyReleasesLeaveNoUsbDebt() {
     assert(usb.sent.size() == 1 && usb.sent[0].status == 0x94);
 }
 
-void switchingThePrimaryOffSendsAllNotesOffOnEveryChannel() {
+// Drains the switched-off primary's queue: one message per call.
+void serviceUntilIdle(TeeMidiTransport& tee, int maxCalls = 64) {
+    for (int i = 0; i < maxCalls; ++i) tee.servicePrimaryDisablePanic();
+}
+
+void switchingThePrimaryOffSendsStopThenAllNotesOff() {
     FakeTransport usb;
     FakeTransport din(MidiTransportLink::Unverifiable);
     TeeMidiTransport tee(usb, din);
     tee.setSecondaryEnabled(true);
-    assert(tee.sendNoteOn(7, 60, 100));  // sounding on USB
+    assert(tee.sendStart());
+    assert(tee.sendNoteOn(7, 60, 100));  // running, and sounding on USB
     usb.sent.clear();
 
-    tee.setPrimaryEnabled(false);
+    tee.setPrimaryEnabled(false, true);
+    assert(tee.primaryDisableStopPending());
     assert(tee.primaryDisablePanicPending() == 0xffffu);
+    // One message per call, so a pass costs at most one paced USB packet.
     tee.servicePrimaryDisablePanic();
-    assert(tee.primaryDisablePanicPending() == 0);
-    assert(usb.sent.size() == 16);
-    for (uint8_t ch = 0; ch < 16; ++ch) assert(isAllNotesOff(usb.sent[ch], ch));
-    assert(tee.diagnostics().primaryDisablePanicsSent == 16);
+    assert(usb.sent.size() == 1 && usb.sent[0].status == 0xFC);
+    tee.servicePrimaryDisablePanic();
+    assert(usb.sent.size() == 2 && isAllNotesOff(usb.sent[1], 0));
+    serviceUntilIdle(tee);
+    assert(tee.primaryDisablePanicPending() == 0 && !tee.primaryDisableStopPending());
+    assert(usb.sent.size() == 17);
+    for (uint8_t ch = 0; ch < 16; ++ch) assert(isAllNotesOff(usb.sent[1 + ch], ch));
+    assert(tee.diagnostics().primaryDisablePanicsSent == 17);
 
     // Nothing more, and the note's NoteOff now goes to DIN only.
     tee.servicePrimaryDisablePanic();
     assert(tee.sendNoteOff(7, 60, 0));
-    assert(usb.sent.size() == 16);
+    assert(usb.sent.size() == 17);
     assert(din.sent.back().status == 0x87);
+}
+
+void bootTimeSwitchSendsNothing() {
+    // Before anything has played, switching a wire needs no cleanup and must
+    // not hold clock.
+    FakeTransport usb;
+    FakeTransport din(MidiTransportLink::Unverifiable);
+    TeeMidiTransport tee(usb, din);
+    tee.setPrimaryEnabled(false);
+    assert(!tee.primaryDisableStopPending());
+    assert(tee.primaryDisablePanicPending() == 0);
+    serviceUntilIdle(tee);
+    assert(usb.attempts == 0);
+    tee.setSecondaryEnabled(true);
+    assert(!tee.secondaryRealtimeHeld());
+    assert(tee.sendTimingClock());
+    assert(din.sent.size() == 1 && din.sent[0].status == 0xF8);
 }
 
 void aRefusedPrimaryPanicIsBoundedNotEndless() {
@@ -462,13 +492,13 @@ void aRefusedPrimaryPanicIsBoundedNotEndless() {
     FakeTransport din(MidiTransportLink::Unverifiable);
     TeeMidiTransport tee(usb, din);
     tee.setSecondaryEnabled(true);
-    tee.setPrimaryEnabled(false);
+    tee.setPrimaryEnabled(false, true);
     usb.accept = false;
     for (uint8_t i = 0; i < TeeMidiTransport::kPrimaryDisablePanicAttemptLimit; ++i) {
         assert(tee.primaryDisablePanicPending() != 0);
         tee.servicePrimaryDisablePanic();
     }
-    assert(tee.primaryDisablePanicPending() == 0);
+    assert(tee.primaryDisablePanicPending() == 0 && !tee.primaryDisableStopPending());
     assert(tee.diagnostics().primaryDisablePanicsAbandoned == 1);
     const unsigned attempts = usb.attempts;
     assert(attempts == TeeMidiTransport::kPrimaryDisablePanicAttemptLimit);
@@ -483,14 +513,14 @@ void anUnmountedPrimaryPanicWaitsForRemount() {
     FakeTransport din(MidiTransportLink::Unverifiable);
     TeeMidiTransport tee(usb, din);
     tee.setSecondaryEnabled(true);
-    tee.setPrimaryEnabled(false);
+    tee.setPrimaryEnabled(false, true);
     usb.mountedFlag = false;
     for (int i = 0; i < 100; ++i) tee.servicePrimaryDisablePanic();
     assert(usb.attempts == 0);
     assert(tee.primaryDisablePanicPending() == 0xffffu);
     usb.mountedFlag = true;
-    tee.servicePrimaryDisablePanic();
-    assert(usb.sent.size() == 16);
+    serviceUntilIdle(tee);
+    assert(usb.sent.size() == 17);
 }
 
 void reEnablingBeforeThePanicFinishesReconcilesUsbFirst() {
@@ -498,16 +528,18 @@ void reEnablingBeforeThePanicFinishesReconcilesUsbFirst() {
     FakeTransport din(MidiTransportLink::Unverifiable);
     TeeMidiTransport tee(usb, din);
     tee.setSecondaryEnabled(true);
-    tee.setPrimaryEnabled(false);
+    tee.setPrimaryEnabled(false, true);
     usb.accept = false;
-    tee.servicePrimaryDisablePanic();  // refused, still pending
+    tee.servicePrimaryDisablePanic();  // Stop refused, everything pending
     usb.accept = true;
-    tee.setPrimaryEnabled(true);
-    assert(tee.primaryDisablePanicPending() == 0);
+    tee.setPrimaryEnabled(true, true);
+    assert(tee.primaryDisablePanicPending() == 0 && !tee.primaryDisableStopPending());
     assert(tee.sendNoteOn(3, 60, 100));
-    assert(usb.sent.size() == 17);
-    for (uint8_t ch = 0; ch < 16; ++ch) assert(isAllNotesOff(usb.sent[ch], ch));
-    assert(usb.sent[16].status == 0x93);
+    // Stop (one attempt), then the remaining CC123 debt, then the note.
+    assert(usb.sent.size() == 18);
+    assert(usb.sent[0].status == 0xFC);
+    for (uint8_t ch = 0; ch < 16; ++ch) assert(isAllNotesOff(usb.sent[1 + ch], ch));
+    assert(usb.sent[17].status == 0x93);
 }
 
 void switchingAWireBackOnInvalidatesControllerLevels() {
@@ -520,10 +552,68 @@ void switchingAWireBackOnInvalidatesControllerLevels() {
     tee.setSecondaryEnabled(true);
     const uint32_t afterDin = tee.controllerStateEpoch();
     assert(afterDin != start);
-    tee.setPrimaryEnabled(false);
+    tee.setPrimaryEnabled(false, true);
     (void)tee.controllerStateEpoch();
-    tee.setPrimaryEnabled(true);
+    tee.setPrimaryEnabled(true, true);
     assert(tee.controllerStateEpoch() != afterDin);
+}
+
+// Choice for a wire switched on during playback: hold Clock and Continue until
+// GroovePuter's next Start. SPP+Continue would need the exact song position at
+// the moment of the switch, which the pattern transport does not publish; a
+// follower would run from a guessed position. Holding keeps it stopped (it got
+// Stop when the wire went off, or never started) until a Start that is
+// unambiguous, while notes reach the wire at once.
+void aWireSwitchedOnWhilePlayingWaitsForStart() {
+    FakeTransport usb;
+    FakeTransport din(MidiTransportLink::Unverifiable);
+    TeeMidiTransport tee(usb, din);
+    assert(tee.sendStart());
+    assert(tee.sendTimingClock());
+    tee.setSecondaryEnabled(true, true);  // DIN on, mid-song
+    assert(tee.secondaryRealtimeHeld());
+
+    assert(tee.sendTimingClock());
+    assert(tee.sendContinue());
+    assert(tee.sendNoteOn(0, 60, 100));
+    assert(tee.sendStop());
+    // DIN: the note and the Stop, no Clock, no Continue.
+    assert(din.sent.size() == 2);
+    assert(din.sent[0].status == 0x90 && din.sent[1].status == 0xFC);
+    // USB is unaffected.
+    assert(usb.sent.size() == 6);
+    assert(tee.diagnostics().secondaryRejected == 0);
+
+    assert(tee.sendStart());
+    assert(!tee.secondaryRealtimeHeld());
+    assert(tee.sendTimingClock());
+    assert(din.sent.size() == 4);
+    assert(din.sent[2].status == 0xFA && din.sent[3].status == 0xF8);
+}
+
+void aPrimarySwitchedOnWhilePlayingWaitsForStart() {
+    FakeTransport usb;
+    FakeTransport din(MidiTransportLink::Unverifiable);
+    TeeMidiTransport tee(usb, din);
+    tee.setSecondaryEnabled(true);
+    tee.setPrimaryEnabled(false, false);
+    assert(tee.sendStart());
+    tee.setPrimaryEnabled(true, true);  // USB back on, mid-song
+    assert(tee.primaryRealtimeHeld());
+    for (int i = 0; i < 100; ++i) assert(tee.sendTimingClock());
+    assert(usb.sent.empty());
+    // Holding is not backpressure: no stall, no demotion.
+    assert(!tee.primaryStalled());
+    assert(din.sent.size() == 101);
+    // A Start refused by USB keeps the hold; an accepted one releases it.
+    usb.accept = false;
+    assert(!tee.sendStart());
+    assert(tee.primaryRealtimeHeld());
+    usb.accept = true;
+    assert(tee.sendStart());
+    assert(!tee.primaryRealtimeHeld());
+    assert(tee.sendTimingClock());
+    assert(usb.sent.size() == 2 && usb.sent[1].status == 0xF8);
 }
 
 }  // namespace
@@ -551,10 +641,13 @@ int main() {
     dinOnlyDoesNotWaitForAUsbHost();
     dinOnlyIgnoresAHostThatDoesNotRead();
     dinOnlyReleasesLeaveNoUsbDebt();
-    switchingThePrimaryOffSendsAllNotesOffOnEveryChannel();
+    switchingThePrimaryOffSendsStopThenAllNotesOff();
+    bootTimeSwitchSendsNothing();
     aRefusedPrimaryPanicIsBoundedNotEndless();
     anUnmountedPrimaryPanicWaitsForRemount();
     reEnablingBeforeThePanicFinishesReconcilesUsbFirst();
     switchingAWireBackOnInvalidatesControllerLevels();
+    aWireSwitchedOnWhilePlayingWaitsForStart();
+    aPrimarySwitchedOnWhilePlayingWaitsForStart();
     return 0;
 }

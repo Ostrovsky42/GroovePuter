@@ -209,6 +209,18 @@ def main() -> None:
     apply_dest = transport[
         transport.index("void applyCardputerMidiOutDestination(bool panicSwitchedOffWires) {"):
         transport.index("void serviceUsbOutputDisablePanic() {")]
+    require(apply_dest.index("requestStop()") < apply_dest.index("requestChannelPanics(0xffffu)"),
+            "DIN switched off must get Stop ahead of the CC123 panic")
+    require("setSecondaryEnabled(din, panicSwitchedOffWires)" in apply_dest,
+            "a DIN wire switched on at runtime must hold clock until Start")
+    uart_cpp = (ROOT / "src/platform/cardputer_uart_midi_transport.cpp").read_text()
+    uart_service = uart_cpp[uart_cpp.index("void CardputerUartMidiTransport::service()"):
+                            uart_cpp.index("bool CardputerUartMidiTransport::readByte")]
+    require("driverDepth_.room(nowUs)" in uart_service and
+            "driverDepth_.commit(written, nowUs)" in uart_service and
+            "stopPending_" in uart_service,
+            "DIN service() must keep the UART driver shallow so Clock stays "
+            "near the wire, and must retry a requested Stop")
     require("requestChannelPanics(0xffffu)" in apply_dest and
             "setPrimaryEnabled(usb, panicSwitchedOffWires)" in apply_dest and
             "markApplied(destination)" in apply_dest,

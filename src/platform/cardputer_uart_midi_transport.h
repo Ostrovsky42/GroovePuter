@@ -80,6 +80,11 @@ public:
     // Channel-wide all-notes-off for every channel in `mask`. Queued and retried by
     // service() until the ring takes it, so a full ring cannot drop it.
     void requestChannelPanics(uint16_t mask) { panicChannels_ |= mask; }
+    // Realtime Stop (0xFC), retried by service() until the realtime lane takes
+    // it. Used when PROJECT -> MIDI OUT switches DIN off, so a follower on this
+    // wire stops instead of waiting for clock forever.
+    void requestStop() { stopPending_ = true; }
+    bool stopPending() const { return stopPending_; }
 
 private:
     bool queueChannelMessage(uint8_t status,
@@ -115,7 +120,11 @@ private:
     // longer recoverable, so the channel gets the same terminal all-notes-off
     // treatment the SMF cleanup path already uses.
     uint16_t panicChannels_{0};
+    bool stopPending_{false};
     bool begun_{false};
+    // Bounds what sits in the UART driver ahead of the next Clock byte; see
+    // kUartMidiDriverDepthBytes.
+    UartMidiWireDepthLimiter driverDepth_{};
 };
 
 // Process-wide DIN endpoint transport. Declared here so the dispatcher and the
