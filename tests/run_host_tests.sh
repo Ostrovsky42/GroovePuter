@@ -323,6 +323,38 @@ python3 "${ROOT_DIR}/tests/test_genre_lab_lofi_drums_source.py"
 
 "${BUILD_DIR}/test_genre_lab_lofi_drums"
 
+# Genre-lab UK garage recipe 38 ("Corpus+"): Corpus drums, bass and Synth B from cell tables.
+python3 -B "${ROOT_DIR}/tests/test_genre_lab_ukgarage_synths_source.py"
+"${CXX}" \
+  -std=c++17 \
+  -Wall \
+  -Wextra \
+  -Werror \
+  -Wno-c++20-extensions \
+  -Wno-unused-parameter \
+  -I"${ROOT_DIR}" \
+  -I"${ROOT_DIR}/platform_sdl" \
+  "${ROOT_DIR}/tests/test_genre_lab_ukgarage_synths.cpp" \
+  -o "${BUILD_DIR}/test_genre_lab_ukgarage_synths"
+
+"${BUILD_DIR}/test_genre_lab_ukgarage_synths"
+
+# Genre-lab Chip recipe 39 ("Corpus+"): Corpus drums, bass and Synth B from cell tables.
+python3 -B "${ROOT_DIR}/tests/test_genre_lab_chip_synths_source.py"
+"${CXX}" \
+  -std=c++17 \
+  -Wall \
+  -Wextra \
+  -Werror \
+  -Wno-c++20-extensions \
+  -Wno-unused-parameter \
+  -I"${ROOT_DIR}" \
+  -I"${ROOT_DIR}/platform_sdl" \
+  "${ROOT_DIR}/tests/test_genre_lab_chip_synths.cpp" \
+  -o "${BUILD_DIR}/test_genre_lab_chip_synths"
+
+"${BUILD_DIR}/test_genre_lab_chip_synths"
+
 # H2: Acid and Techno variants alternate with the G press; UK garage stays salt-selected.
 "${CXX}" \
   -std=c++17 \

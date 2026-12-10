@@ -13,9 +13,9 @@ constexpr uint8_t kAcidCorpusRecipe = 25;  // genre-lab Acid: harmony of Acid BA
 constexpr uint8_t kElectroCorpusRecipe = 26;  // genre-lab Electro: harmony of Electro BASE
 constexpr uint8_t kDnbCorpusRecipe = 27;  // genre-lab DnB: harmony of DnB BASE
 constexpr uint8_t kDarksynthCorpusRecipe = 28;  // genre-lab Darksynth: harmony of Darksynth BASE
-constexpr uint8_t kMaxCurrentRecipeId = 37;
+constexpr uint8_t kMaxCurrentRecipeId = 39;
 
-// Genre-lab Corpus 29..37: each recipe has the harmony of BASE, only in its own mode.
+// Genre-lab Corpus 29..37 and Corpus+ 38..39: each recipe has the harmony of BASE, only in its own mode.
 // Returns the owning generative mode, or 0xFF for any other recipe.
 constexpr uint8_t corpusBaseHarmonyMode(uint8_t recipe) {
   return recipe == 29   ? 1    // Outrun
@@ -27,6 +27,8 @@ constexpr uint8_t corpusBaseHarmonyMode(uint8_t recipe) {
          : recipe == 35 ? 12   // FunkSoul
          : recipe == 36 ? 13   // UkGarage
          : recipe == 37 ? 15   // LoFi
+         : recipe == 38 ? 13   // UkGarage Corpus+
+         : recipe == 39 ? 8    // Chip Corpus+
                         : 0xFF;
 }
 

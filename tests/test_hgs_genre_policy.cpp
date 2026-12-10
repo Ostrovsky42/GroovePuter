@@ -157,12 +157,12 @@ int main() {
 
   constexpr uint8_t morphAmounts[] = {0, 128, 255};
   for (uint8_t mode = 0; mode < 16; ++mode) {
-    for (uint8_t recipe = 0; recipe < 38; ++recipe) {
+    for (uint8_t recipe = 0; recipe < 40; ++recipe) {
       for (uint8_t amount : morphAmounts) {
         GenreSettings settings{};
         settings.generativeMode = mode;
         settings.recipe = recipe;
-        settings.morphTarget = static_cast<uint8_t>((recipe + 1) % 38);
+        settings.morphTarget = static_cast<uint8_t>((recipe + 1) % 40);
         settings.morphAmount = amount;
         if (amount > 0) {
           expectMapping(settings, false, HarmonicStyleId::Acid);
@@ -185,6 +185,8 @@ int main() {
                               : recipe == 35 ? (mode == 12 && expectedBase(mode, expected))
                               : recipe == 36 ? (mode == 13 && expectedBase(mode, expected))
                               : recipe == 37 ? (mode == 15 && expectedBase(mode, expected))
+                              : recipe == 38 ? (mode == 13 && expectedBase(mode, expected))
+                              : recipe == 39 ? (mode == 8 && expectedBase(mode, expected))
                                              : expectedRecipe(recipe, expected);
           expectMapping(settings, mapped, expected);
         }
@@ -213,6 +215,8 @@ int main() {
                           : recipe == 35 ? (mode == 12 && expectedBase(mode, expected))
                           : recipe == 36 ? (mode == 13 && expectedBase(mode, expected))
                           : recipe == 37 ? (mode == 15 && expectedBase(mode, expected))
+                          : recipe == 38 ? (mode == 13 && expectedBase(mode, expected))
+                          : recipe == 39 ? (mode == 8 && expectedBase(mode, expected))
                                          : expectedRecipe(recipe, expected);
       expectMapping(sameTarget, mapped, expected);
     }
@@ -224,10 +228,10 @@ int main() {
   assert(harmonicStyleFor(invalid, output) == HarmonyStatus::Invalid);
   assert(output == HarmonicStyleId::Salsa);
   invalid.generativeMode = 0;
-  invalid.recipe = 38;
+  invalid.recipe = 40;
   assert(harmonicStyleFor(invalid, output) == HarmonyStatus::Invalid);
   invalid.recipe = 0;
-  invalid.morphTarget = 38;
+  invalid.morphTarget = 40;
   assert(harmonicStyleFor(invalid, output) == HarmonyStatus::Invalid);
   assert(output == HarmonicStyleId::Salsa);
 

@@ -165,6 +165,13 @@ Rave, Acid, Electro, DnB, Darksynth, Synthwave, Dub/Reggae, Trip-Hop, Breaks, Ch
 - **UK Garage**: always 2-step: kick on 1 and 11, never on 5, 9 or 13, sometimes a skip on 4, 7, 14 or 15; the backbeat on 5 and 13 is led by the clap, with quiet snare ghosts; hats include the garage skip, speed-garage open off-beats, shuffled sixteenths and a shaker; a snare pickup on 15 and 16 at the end of a four-bar phrase. The shuffle comes from the scene's FEEL swing. Plain pattern: kick 1 and 11, clap 5 and 13, garage skip hats.
 - **Lo-Fi**: lazy boom-bap: kick on 1 and 11 under the bass, snare or clap on 5 and 13, sometimes one more kick and quiet ghost snares; softer than the other genres; a quiet snare pickup on 15 and 16 at the end of a four-bar phrase. Plain pattern: kick 1 and 11, snare 5 and 13, eighth hats.
 
+### `Corpus+` in UK Garage and Chip
+
+UK Garage and Chip have one more Variant, `Corpus+`, after `Corpus` (`Left/Right` on the `RECIPE` row). With `G` on MATERIAL, `G` on GENRE and Song `TAKE` it plays the `Corpus` drums of the same take and writes its own bass and Synth B from short genre figures. Every note is a tone of the chord of its step (root, third, fifth, seventh, ninth): with a harmony graph active the chords come from the graph, otherwise from the genre's progression. The bass always plays on the kick; with `DRUMS: KEEP` it follows the kick of the drums you keep. Each `G` and each Song `TAKE` changes the bass figure, the Synth B figure or both. P1 at NORMAL liveliness plays the plain figures of the genre, CALM plays the simplest ones, LIVELY picks among the busiest. Keys are the same as for every Variant.
+
+- **UK Garage**: a 2-step bass under the kick on 1 and 11 that never plays on the backbeat (5 and 13): long roots, octave jumps, a pickup note at the end of the bar. Synth B plays short chord stabs (third, seventh, ninth) between the bass notes, never on a bass step. Plain figures: bass on 1, 8, 11 and 15, stabs on 3, 6, 10 and 14. CALM: two long bass roots and a quiet pad on 2 and 9.
+- **Chip**: the bass starts every bar on the chord root and plays the root again under every new chord: octave eighths, a gallop, a walking bass, sixteenth drive or a half-time figure, chosen to fit the kick (rock beat, four on the floor or half-time). Synth B plays chip arpeggios (sixteenth runs up or up-down), a four-bar hook that answers itself in bar 4, or an octave ping. Plain figures: octave eighths and a sixteenth arpeggio. CALM: walking quarters and an octave ping.
+
 ### Sound presets (SEQTRAK)
 
 On the SEQTRAK profile, `Enter` on `APPLY` also sends the genre's sound to both synths: a

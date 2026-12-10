@@ -81,6 +81,12 @@ static constexpr GenreRecipeId kHipHopCorpusRecipeId = 34;    // GenerativeMode:
 static constexpr GenreRecipeId kFunkSoulCorpusRecipeId = 35;  // GenerativeMode::FunkSoul (12)
 static constexpr GenreRecipeId kUkGarageCorpusRecipeId = 36;  // GenerativeMode::UkGarage (13)
 static constexpr GenreRecipeId kLoFiCorpusRecipeId = 37;      // GenerativeMode::LoFi (15)
+// Genre-lab "Corpus+" 38..39 (2026-12-10): the Corpus drums of the same press (36 / 33) and
+// bass + Synth B from cell tables written as chord functions of the current harmony
+// (docs/design/2026-12-10-genre-lab-synths-ukg-chip.md). Each seeds like BASE of its own mode,
+// as Corpus does, so harmony and drums are those of Corpus. Append-only.
+static constexpr GenreRecipeId kUkGarageCorpusPlusRecipeId = 38;  // GenerativeMode::UkGarage (13)
+static constexpr GenreRecipeId kChipCorpusPlusRecipeId = 39;      // GenerativeMode::Chip (8)
 
 struct GenerativeParams {
     int minNotes = 4;
@@ -156,8 +162,8 @@ struct DrumGenreTemplate;
 
 namespace GenreCatalog {
 
-// The mode a drums-only Corpus recipe 29..37 belongs to, or kGenerativeModeCount for any other
-// recipe.
+// The mode a Corpus recipe 29..37 or a Corpus+ recipe 38..39 belongs to (each seeds like BASE of
+// that mode), or kGenerativeModeCount for any other recipe.
 constexpr uint8_t seedsLikeBaseCorpusMode(GenreRecipeId recipe) {
     return recipe == kOutrunCorpusRecipeId     ? static_cast<uint8_t>(GenerativeMode::Outrun)
            : recipe == kReggaeCorpusRecipeId   ? static_cast<uint8_t>(GenerativeMode::Reggae)
@@ -168,6 +174,8 @@ constexpr uint8_t seedsLikeBaseCorpusMode(GenreRecipeId recipe) {
            : recipe == kFunkSoulCorpusRecipeId ? static_cast<uint8_t>(GenerativeMode::FunkSoul)
            : recipe == kUkGarageCorpusRecipeId ? static_cast<uint8_t>(GenerativeMode::UkGarage)
            : recipe == kLoFiCorpusRecipeId     ? static_cast<uint8_t>(GenerativeMode::LoFi)
+           : recipe == kUkGarageCorpusPlusRecipeId ? static_cast<uint8_t>(GenerativeMode::UkGarage)
+           : recipe == kChipCorpusPlusRecipeId     ? static_cast<uint8_t>(GenerativeMode::Chip)
                                                : static_cast<uint8_t>(kGenerativeModeCount);
 }
 

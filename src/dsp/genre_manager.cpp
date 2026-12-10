@@ -178,6 +178,8 @@ const GenreRecipeDef kGenreRecipes[] = {
     {kFunkSoulCorpusRecipeId, "Corpus", {}, false, {}},
     {kUkGarageCorpusRecipeId, "Corpus", {}, false, {}},
     {kLoFiCorpusRecipeId, "Corpus", {}, false, {}},
+    {kUkGarageCorpusPlusRecipeId, "Corpus+", {}, false, {}},
+    {kChipCorpusPlusRecipeId, "Corpus+", {}, false, {}},
 };
 
 const GenreRecipeDef* findRecipe(GenreRecipeId id) {
