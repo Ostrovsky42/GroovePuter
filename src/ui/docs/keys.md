@@ -239,7 +239,8 @@ In a selector, `Up/Down` chooses an item, `Enter` confirms it, and `Esc` cancels
 On the KEY row, `Enter` opens the scale list; `Left/Right` changes the tonic directly.
 GENRE/RECIPE/RHYTHM selections remain pending until the `APPLY` row is confirmed;
 the project `KEY` is changed immediately and affects the next generation.
-The harmony strategy selected with `H` also waits for `APPLY`.
+The harmony strategy selected with `H` waits for `G` or `APPLY`; leaving GENRE before that
+drops it and shows `H:<choice> NOT APPLIED: STILL <current>`.
 
 ### Sound presets (SEQTRAK)
 

@@ -65,9 +65,10 @@ class GenrePage : public IPage {
   }
 
   void updateFromEngine();
-  // HARMONY follows the scene: re-read on enter (force) and whenever the scene's own
-  // value changed under the page (PROJECT RESET, new project, project load). An
-  // unapplied choice survives only while the scene value stays the same.
+  // HARMONY follows the scene: re-read on enter (force) and whenever the scene was
+  // replaced under the page (PROJECT RESET, new project, project load), told by
+  // SceneManager::replaceGeneration(). Otherwise an unapplied choice stays, also when
+  // the page's own G/APPLY wrote the GRAPH->LEGACY fallback into the scene.
   void syncHarmonyFromScene(bool force);
   void moveFocus(int delta);
   void shiftGenre(int delta);
@@ -114,7 +115,7 @@ class GenrePage : public IPage {
   GroovePuterRhythm::RhythmArchetypeId rhythmArchetypeId_ =
       GroovePuterRhythm::kNoArchetypeId;
   uint8_t pendingHarmonyStrategy_ = 0;
-  uint8_t sceneHarmonyStrategy_ = 0;  // scene value at the last sync: 0/1, 2 = AUTO
+  uint8_t sceneGeneration_ = 0;  // SceneManager::replaceGeneration() at the last sync
   bool rhythmFallbackPending_ = false;
   enum class PopupKind : uint8_t { None = 0, Recipe, Scale, Harmony };
   PopupKind popupKind_{PopupKind::None};

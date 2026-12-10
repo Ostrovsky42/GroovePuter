@@ -697,7 +697,11 @@ public:
   SceneManager();
   void loadDefaultScene();
   void wipeToZero();
-  
+  // Bumped whenever the shared scene is replaced as a whole: PROJECT RESET/boot
+  // default, new project, any successful project load. Pages that keep an
+  // unapplied choice compare it to drop that choice. Wraps; 1 byte of DRAM.
+  static uint8_t replaceGeneration();
+
   // Spotlight Paging
   int findFirstFreePattern(int startIdx, SongTrack track, int length) const;
   
@@ -824,6 +828,8 @@ private:
   bool loadSceneEventedWithReader(JsonVisitor::NextChar nextChar,
       bool restoreResidentPage, const std::function<bool()>& acknowledge,
       const SceneSynthPreparation& prepare);
+
+  static void markSceneReplaced();
 
   Scene* scene_;
   int drumPatternIndex_ = 0;

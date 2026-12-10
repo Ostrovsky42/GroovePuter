@@ -6,6 +6,7 @@
 
 #include "src/platform/cardputer_usb_role_runtime.h"
 #include "src/state/scene_revision.h"
+#include "src/state/generation_shape_state.h"
 #include "src/ui/pages/genre_page.h"
 #include "src/ui/pages/tb303_params_page.h"
 #include "src/ui/miniacid_display.h"
@@ -155,6 +156,7 @@ int main() {
   assert(page.handleEvent(popupDown));
   assert(page.handleEvent(enter));
   assert(!scene.genre.harmonicAuto);
+  gfx.text.clear(); UI::drawToast(gfx); assert(gfx.has("AUTO ON NEXT PHRASE"));
   gfx.text.clear(); page.draw(gfx);
   assert(gfx.has("D MIN  H:AUTO"));
   auto applyFocus = scan(GROOVEPUTER_DOWN);
@@ -536,5 +538,113 @@ int main() {
   assert(engine.tryCapturePatternHarmonyPlaybackPosition(stalePattern) ==
          HarmonyCapture::Invalid);
   editedStep.note = savedNote;
+  // Last: G with TARGET MELODY leaves a Melody on Synth A, which the Pattern
+  // harmony checks above must not see.
+  // House has GRAPH on LYD, Techno (Dub Techno profile) has not.
+  const auto graphHouseLydian = [&engine](uint8_t strategy) {
+    auto& s = engine.sceneManager().currentScene();
+    s.genre.generativeMode = static_cast<uint8_t>(GenerativeMode::House);
+    s.genre.recipe = 0;
+    s.genre.harmonicAuto = false;
+    s.genre.harmonicStrategy = strategy;
+    s.generatorParams.scale = LYDIAN;
+  };
+  {
+    // An unapplied GRAPH, hidden as LEGACY on a genre without GRAPH, must not come
+    // back after a LEGACY project was loaded: the load replaced the scene.
+    graphHouseLydian(0);
+    std::string lydianLegacy;
+    assert(engine.sceneManager().writeSceneJson(lydianLegacy));
+    graphHouseLydian(1);  // the current project is in GRAPH
+    GenrePage gapPage(gfx, engine, AudioGuard{});
+    gfx.text.clear(); gapPage.draw(gfx);
+    assert(gfx.has("H:GRAPH"));
+    auto toTechno = scan(GROOVEPUTER_RIGHT);  // selected, not applied
+    assert(gapPage.handleEvent(toTechno));
+    gfx.text.clear(); gapPage.draw(gfx);
+    assert(gfx.has("H:LEGACY"));
+    assert(engine.sceneManager().loadSceneJson(lydianLegacy));
+    assert(engine.sceneManager().currentScene().genre.harmonicStrategy == 0);
+    // Keep Techno without GRAPH after the load (the DOM loader does not keep LYD here),
+    // so the loaded LEGACY equals what the page would write itself: only the scene
+    // replace tells the page that its GRAPH choice belongs to the previous project.
+    engine.sceneManager().currentScene().generatorParams.scale = LYDIAN;
+    gfx.text.clear(); gapPage.draw(gfx);
+    assert(gfx.has("H:LEGACY"));
+    auto toHouse = scan(GROOVEPUTER_LEFT);  // GRAPH possible again, but not chosen
+    assert(gapPage.handleEvent(toHouse));
+    gfx.text.clear(); gapPage.draw(gfx);
+    assert(gfx.has("H:LEGACY") && !gfx.has("H:GRAPH"));
+    auto gapG = key('g');
+    assert(gapPage.handleEvent(gapG));
+    assert(!engine.sceneManager().currentScene().genre.harmonicAuto &&
+           engine.sceneManager().currentScene().genre.harmonicStrategy == 0);
+  }
+  {
+    // G with TARGET MELODY writes the page's GRAPH->LEGACY fallback into the scene.
+    // That is the page's own write, not a new project: the GRAPH choice stays.
+    graphHouseLydian(1);
+    GenrePage melodyPage(gfx, engine, AudioGuard{});
+    gfx.text.clear(); melodyPage.draw(gfx);
+    assert(gfx.has("H:GRAPH"));
+    auto toTechno = scan(GROOVEPUTER_RIGHT);
+    assert(melodyPage.handleEvent(toTechno));
+    (void)GroovePuterState::cycleGenerationTarget(1);  // MELODY A
+    assert(GroovePuterState::generationTarget() ==
+           GroovePuterState::GenerationTarget::Melody);
+    auto melodyG = key('g');
+    assert(melodyPage.handleEvent(melodyG));
+    (void)GroovePuterState::cycleGenerationTarget(-1);  // back to STEPS
+    assert(GroovePuterState::generationTarget() ==
+           GroovePuterState::GenerationTarget::Steps);
+    const auto& written = engine.sceneManager().currentScene().genre;
+    assert(written.generativeMode == static_cast<uint8_t>(GenerativeMode::Techno));
+    assert(!written.harmonicAuto && written.harmonicStrategy == 0);
+    gfx.text.clear(); melodyPage.draw(gfx);
+    assert(gfx.has("H:LEGACY"));
+    auto toHouse = scan(GROOVEPUTER_LEFT);
+    assert(melodyPage.handleEvent(toHouse));
+    gfx.text.clear(); melodyPage.draw(gfx);
+    assert(gfx.has("H:GRAPH"));
+  }
+  {
+    // LEGACY picked, not applied: the toast promises the next phrase, leaving says
+    // it was not applied, and coming back shows the project's GRAPH.
+    graphHouseLydian(1);
+    GenrePage exitPage(gfx, engine, AudioGuard{});
+    for (int i = 0; i < 4; ++i) { auto down = scan(GROOVEPUTER_DOWN); assert(exitPage.handleEvent(down)); }
+    auto exitH = key('h');
+    assert(exitPage.handleEvent(exitH));
+    gfx.text.clear(); exitPage.draw(gfx);
+    assert((popupItems(gfx, "HARMONY SELECT") ==
+            std::vector<std::string>{"LEGACY", "AUTO", "GRAPH"}));
+    for (int i = 0; i < 2; ++i) { auto up = scan(GROOVEPUTER_UP); assert(exitPage.handleEvent(up)); }
+    auto exitEnter = key('\n');
+    assert(exitPage.handleEvent(exitEnter));
+    gfx.text.clear(); UI::drawToast(gfx);
+    assert(gfx.has("LEGACY ON NEXT PHRASE"));
+    gfx.text.clear(); exitPage.draw(gfx);
+    assert(gfx.has("H:LEGACY"));
+    assert(engine.sceneManager().currentScene().genre.harmonicStrategy == 1);
+    exitPage.onExit();
+    gfx.text.clear(); UI::drawToast(gfx);
+    assert(gfx.has("H:LEGACY NOT APPLIED: STILL GRAPH"));
+    assert(engine.sceneManager().currentScene().genre.harmonicStrategy == 1);
+    exitPage.onEnter(0);
+    gfx.text.clear(); exitPage.draw(gfx);
+    assert(gfx.has("H:GRAPH"));
+    // An applied choice leaves quietly.
+    assert(exitPage.handleEvent(exitH));
+    auto up = scan(GROOVEPUTER_UP);
+    assert(exitPage.handleEvent(up));  // AUTO
+    assert(exitPage.handleEvent(exitEnter));
+    auto toApply = scan(GROOVEPUTER_DOWN);
+    assert(exitPage.handleEvent(toApply));
+    assert(exitPage.handleEvent(exitEnter));
+    assert(engine.sceneManager().currentScene().genre.harmonicAuto);
+    exitPage.onExit();
+    gfx.text.clear(); UI::drawToast(gfx);
+    assert(!gfx.has("NOT APPLIED"));
+  }
   std::puts("GENRE project-scale and SOUND action feedback: PASS");
 }

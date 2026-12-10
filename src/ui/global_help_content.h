@@ -45,7 +45,7 @@ constexpr const char* kGenreLines[] = {
     "Alt+L/R     Morph selected variant",
     "Enter       KEY scale, RECIPE list",
     "Left/Right on KEY: tonic",
-    "H on KEY: LEGACY/AUTO/GRAPH list",
+    "H KEY: LEGACY/AUTO/GRAPH; G/APPLY",
     "M KEY: scale; else: apply",
     "N           Next preset, apply",
     "Enter on APPLY  Style; SEQTRAK: sound",

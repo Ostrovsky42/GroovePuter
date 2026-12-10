@@ -460,19 +460,11 @@ void GenrePage::updateFromEngine() {
 }
 
 void GenrePage::syncHarmonyFromScene(bool force) {
+  const uint8_t generation = SceneManager::replaceGeneration();
+  if (!force && generation == sceneGeneration_) return;
+  sceneGeneration_ = generation;
   const GenreSettings& settings = mini_acid_.sceneManager().currentScene().genre;
-  const uint8_t scene = settings.harmonicAuto ? 2 : (settings.harmonicStrategy == 1 ? 1 : 0);
-  if (force) {
-    pendingHarmonyStrategy_ = scene;
-  } else if (scene != sceneHarmonyStrategy_) {
-    // The scene changed under the page. If it now holds what this page applies for the
-    // pending choice (own APPLY/G, also a QUANTIZED commit at the next bar, or the
-    // explicit-GRAPH fallback to 0), the choice stays. Anything else came from outside.
-    const GenreSettings own = pendingSettings();
-    const uint8_t applied = own.harmonicAuto ? 2 : (own.harmonicStrategy == 1 ? 1 : 0);
-    if (scene != applied) pendingHarmonyStrategy_ = scene;
-  }
-  sceneHarmonyStrategy_ = scene;
+  pendingHarmonyStrategy_ = settings.harmonicAuto ? 2 : (settings.harmonicStrategy == 1 ? 1 : 0);
 }
 
 // GENRE/RECIPE stay pending across pages on purpose (see onExit); HARMONY does not.
@@ -483,12 +475,25 @@ void GenrePage::onEnter(int context) {
 
 // Leaving with a GENRE/RECIPE choice that was never applied: every other page
 // generates in the active genre, so say which one that is. Nothing is applied
-// or discarded here; the choice stays pending on this page.
+// or discarded here; the choice stays pending on this page. An unapplied HARMONY
+// choice is dropped (onEnter re-reads the scene), so it is named too.
 void GenrePage::onExit() {
   const GenreSettings& active = mini_acid_.sceneManager().currentScene().genre;
   const GenreSettings pending = pendingSettings();
   if (active.generativeMode == pending.generativeMode &&
       active.recipe == pending.recipe) {
+    const auto strategy = [](const GenreSettings& settings) -> uint8_t {
+      return settings.harmonicAuto ? 2 : (settings.harmonicStrategy == 1 ? 1 : 0);
+    };
+    static constexpr const char* kHarmonyNames[] = {"LEGACY", "GRAPH", "AUTO"};
+    const uint8_t shown = strategy(pending);
+    const uint8_t current = strategy(active);
+    if (shown != current) {
+      char toast[48];
+      std::snprintf(toast, sizeof(toast), "H:%s NOT APPLIED: STILL %s",
+                    kHarmonyNames[shown], kHarmonyNames[current]);
+      UI::showToast(toast, 1600);
+    }
     return;
   }
   char selected[20];
