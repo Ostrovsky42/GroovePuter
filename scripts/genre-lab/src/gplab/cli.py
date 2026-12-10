@@ -295,6 +295,17 @@ def cmd_diversity(a):
         Path(a.out).write_text(text, encoding="utf-8")
 
 
+def cmd_lead(a):
+    from .lead import lead_report, render_markdown
+    rep = lead_report(read_bars(a.takes), n_perm=a.perm, seed=a.seed)
+    text = render_markdown(rep)
+    print(text, end="")
+    if a.out:
+        Path(a.out).write_text(text, encoding="utf-8")
+    if a.json:
+        Path(a.json).write_text(json.dumps(rep, indent=1, sort_keys=True), encoding="utf-8")
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="gplab", description="GroovePuter genre lab")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -356,6 +367,12 @@ def main(argv=None):
     s.add_argument("--profiles", default=None,
                    help="profiles.json: its protected steps are ignored for each variant it has")
     s.add_argument("--out")
+
+    s = add("lead", cmd_lead, "lead (Synth B) metrics + take parity index PI, no profiles")
+    s.add_argument("--takes", required=True)
+    s.add_argument("--perm", type=int, default=2000, help="permutation shuffles for p_perm")
+    s.add_argument("--seed", type=int, default=1)
+    s.add_argument("--out"); s.add_argument("--json")
 
     s = add("holdout", cmd_holdout, "calibrate thresholds: held-out corpus tracks as takes")
     s.add_argument("--bars", required=True); s.add_argument("--config", required=True)
