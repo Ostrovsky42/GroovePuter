@@ -260,3 +260,45 @@ No golden or reference file was changed.
 
 `run_host_tests.sh` rc=0, `run_hgs_tests.sh` PASS, `run_performance_boundary_ui_tests.sh`
 PASS, compare_takes against `af7ad2f3` byte-identical (above).
+
+### Review fix: the GENRE page follows the scene's HARMONY
+
+The review of `044169b5` found a stale pending HARMONY choice on the GENRE page.
+`pendingHarmonyStrategy_` was set only by `updateFromEngine()`, which runs from the
+constructor and after undo. A live page therefore kept showing (and on `G` wrote back)
+the previous project's strategy after:
+
+- `PROJECT RESET` (`loadDefaultScene` + `reset`, page alive);
+- a new project;
+- loading another project while the page stayed in memory.
+
+Fix in `genre_page.cpp`, `syncHarmonyFromScene(force)`:
+
+- `onEnter()` re-reads HARMONY from the scene (new override; the page had none).
+- `draw()` and `handleEvent()` compare the scene's HARMONY with the value seen at the
+  last sync. If it changed and is not what this page would apply for its pending choice,
+  the change came from outside, and the pending choice follows the scene.
+- The page's own APPLY/G, a QUANTIZED commit at the next bar, and the explicit-GRAPH
+  fallback to 0 do not count as outside changes. An unapplied HARMONY choice stays while
+  the scene keeps its value.
+
+GENRE, RECIPE and RHYTHM are not re-read. They stay pending across pages on purpose:
+`onExit` says "NOT APPLIED: STILL ...", and the choice stays until APPLY. Re-reading
+them on enter would break that, so they behave as before. The same staleness after a
+project change still applies to them.
+
+The `"GENRE ON NEXT PHRASE"` toast is now `"LEGACY ON NEXT PHRASE"`. No other on-screen
+string names the strategy GENRE.
+
+Tests (`test_performance_boundary_ui.cpp`):
+
+- the HARMONY popup items are checked exactly: the strings between the popup title and
+  its footer must be `LEGACY, AUTO, GRAPH`, with no `GENRE`;
+- live page in LEGACY, then `loadDefaultScene()` + `reset()`: the page shows `H:AUTO`,
+  and `G` keeps `harmonicAuto` and writes `"hma":true`;
+- live page, then `wipeToZero()`: the page shows `H:AUTO`, and `G` keeps AUTO;
+- live page in AUTO, then load a LEGACY project: the page shows `H:LEGACY`, and `G`
+  writes no `hma`;
+- an unapplied AUTO choice survives a redraw; `onEnter()` re-reads the scene.
+
+With the sync disabled, the test fails at the `PROJECT RESET` assertion.

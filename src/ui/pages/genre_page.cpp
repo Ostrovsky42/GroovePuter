@@ -195,7 +195,7 @@ bool GenrePage::handleSelectionPopup(UIEvent& event) {
       pendingHarmonyStrategy_ = harmonyPopupValues_[selected];
       UI::showToast(pendingHarmonyStrategy_ == 2 ? "AUTO ON NEXT PHRASE"
                     : pendingHarmonyStrategy_ == 1 ? "GRAPH ON NEXT PHRASE"
-                    : "GENRE ON NEXT PHRASE", 1100);
+                    : "LEGACY ON NEXT PHRASE", 1100);
     }
     popupKind_ = PopupKind::None;
   } else if (result == UI::SelectionPopupResult::Cancelled) {
@@ -450,13 +450,35 @@ void GenrePage::updateFromEngine() {
   const GenerativeMode genre = sceneGenerativeMode(settings);
   genre_index_ = static_cast<int>(genre);
   recipeIndex_ = static_cast<int>(normalizeRecipeForGenre(genre, sceneRecipe(settings)));
-  pendingHarmonyStrategy_ = settings.harmonicAuto ? 2 : settings.harmonicStrategy;
+  syncHarmonyFromScene(true);
   rhythmMode_ = settings.rhythmSelectionMode == static_cast<uint8_t>(
                     GroovePuterRhythm::RhythmSelectionMode::Manual)
                     ? GroovePuterRhythm::RhythmSelectionMode::Manual
                     : GroovePuterRhythm::RhythmSelectionMode::Auto;
   rhythmArchetypeId_ = settings.rhythmArchetypeId;
   rhythmFallbackPending_ = normalizePendingRhythm(false);
+}
+
+void GenrePage::syncHarmonyFromScene(bool force) {
+  const GenreSettings& settings = mini_acid_.sceneManager().currentScene().genre;
+  const uint8_t scene = settings.harmonicAuto ? 2 : (settings.harmonicStrategy == 1 ? 1 : 0);
+  if (force) {
+    pendingHarmonyStrategy_ = scene;
+  } else if (scene != sceneHarmonyStrategy_) {
+    // The scene changed under the page. If it now holds what this page applies for the
+    // pending choice (own APPLY/G, also a QUANTIZED commit at the next bar, or the
+    // explicit-GRAPH fallback to 0), the choice stays. Anything else came from outside.
+    const GenreSettings own = pendingSettings();
+    const uint8_t applied = own.harmonicAuto ? 2 : (own.harmonicStrategy == 1 ? 1 : 0);
+    if (scene != applied) pendingHarmonyStrategy_ = scene;
+  }
+  sceneHarmonyStrategy_ = scene;
+}
+
+// GENRE/RECIPE stay pending across pages on purpose (see onExit); HARMONY does not.
+void GenrePage::onEnter(int context) {
+  (void)context;
+  syncHarmonyFromScene(true);
 }
 
 // Leaving with a GENRE/RECIPE choice that was never applied: every other page
@@ -610,6 +632,7 @@ void GenrePage::startSoundSend() {
 }
 
 void GenrePage::draw(IGfx& gfx) {
+  syncHarmonyFromScene(false);
   soundSender_.pump(GroovePuterMidi::gCutoffControl);  // one step per frame, after confirmation
   if (rhythmFallbackPending_) {
     UI::showToast("RHYTHM RESET TO AUTO", 1200);
@@ -749,6 +772,7 @@ void GenrePage::draw(IGfx& gfx) {
 }
 
 bool GenrePage::handleEvent(UIEvent& event) {
+  syncHarmonyFromScene(false);
   if (event.event_type == GROOVEPUTER_APPLICATION_EVENT &&
       event.app_event_type == GROOVEPUTER_APP_EVENT_UNDO) {
     auto& owner = GroovePuterUndo::undoOwner();

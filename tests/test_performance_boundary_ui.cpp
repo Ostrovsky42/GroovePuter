@@ -69,6 +69,21 @@ UIEvent scan(KeyScanCode c) {
   e.scancode = c;
   return e;
 }
+// The exact item labels the open selection popup drew: the strings between its title
+// and its footer, isolated from the rest of the page.
+std::vector<std::string> popupItems(const NullGfx& gfx, const char* title) {
+  std::vector<std::string> items;
+  bool inside = false;
+  for (const auto& t : gfx.text) {
+    if (t == title) { inside = true; items.clear(); continue; }
+    if (!inside) continue;
+    if (t == "U/D SELECT  ENTER OK  ESC BACK") break;
+    if (t == ">") continue;  // drawListRow's row icon
+    items.push_back(t);
+  }
+  return items;
+}
+
 NullGfx* overlayGfx = nullptr;
 void diagnosticOverlay() {
   overlayGfx->drawText(0, 55, "DIAG TEST");
@@ -132,7 +147,11 @@ int main() {
   assert(page.handleEvent(harmonyKey));
   gfx.text.clear(); page.draw(gfx);
   assert(gfx.has("HARMONY SELECT"));
-  assert(gfx.has("LEGACY") && gfx.has("AUTO") && gfx.has("GRAPH"));
+  {
+    const auto items = popupItems(gfx, "HARMONY SELECT");
+    assert((items == std::vector<std::string>{"LEGACY", "AUTO", "GRAPH"}));
+    for (const auto& item : items) assert(item.find("GENRE") == std::string::npos);
+  }
   assert(page.handleEvent(popupDown));
   assert(page.handleEvent(enter));
   assert(!scene.genre.harmonicAuto);
@@ -424,6 +443,59 @@ int main() {
       gfx.text.clear(); autoDefaultPage.draw(gfx);
       assert(gfx.has("H:AUTO") && !gfx.has("H:LEGACY"));
     }
+    // A live GENRE page follows the scene's HARMONY when the project changes under it.
+    assert(engine.sceneManager().loadSceneJson(legacyJson));
+    auto& liveScene = engine.sceneManager().currentScene();
+    liveScene.genre.regenerateOnApply = false;
+    liveScene.genre.applyTempoOnApply = false;
+    GenrePage livePage(gfx, engine, AudioGuard{});
+    gfx.text.clear(); livePage.draw(gfx);
+    assert(gfx.has("H:LEGACY"));
+    // PROJECT RESET (miniacid_display.cpp): loadDefaultScene + reset, page stays alive.
+    engine.sceneManager().loadDefaultScene();
+    engine.reset();
+    gfx.text.clear(); livePage.draw(gfx);
+    assert(gfx.has("H:AUTO") && !gfx.has("H:LEGACY"));
+    auto liveG = key('g');
+    assert(livePage.handleEvent(liveG));
+    assert(engine.sceneManager().currentScene().genre.harmonicAuto);
+    std::string afterResetG;
+    assert(engine.sceneManager().writeSceneJson(afterResetG));
+    assert(afterResetG.find("\"hma\":true") != std::string::npos);
+    // New project (wipeToZero) under a LEGACY page.
+    assert(engine.sceneManager().loadSceneJson(legacyJson));
+    gfx.text.clear(); livePage.draw(gfx);
+    assert(gfx.has("H:LEGACY"));
+    engine.sceneManager().wipeToZero();
+    gfx.text.clear(); livePage.draw(gfx);
+    assert(gfx.has("H:AUTO"));
+    assert(livePage.handleEvent(liveG));
+    assert(engine.sceneManager().currentScene().genre.harmonicAuto);
+    // Loading an old LEGACY project under an AUTO page: LEGACY, and G writes no "hma".
+    assert(engine.sceneManager().loadSceneJson(legacyJson));
+    gfx.text.clear(); livePage.draw(gfx);
+    assert(gfx.has("H:LEGACY") && !gfx.has("H:AUTO"));
+    assert(livePage.handleEvent(liveG));
+    assert(!engine.sceneManager().currentScene().genre.harmonicAuto &&
+           engine.sceneManager().currentScene().genre.harmonicStrategy == 0);
+    std::string afterLegacyG;
+    assert(engine.sceneManager().writeSceneJson(afterLegacyG));
+    assert(afterLegacyG.find("\"hma\"") == std::string::npos);
+    // An unapplied HARMONY choice survives redraws while the scene keeps its value...
+    for (int i = 0; i < 4; ++i) { auto down = scan(GROOVEPUTER_DOWN); assert(livePage.handleEvent(down)); }
+    auto liveH = key('h');
+    assert(livePage.handleEvent(liveH));
+    auto liveDown = scan(GROOVEPUTER_DOWN);
+    assert(livePage.handleEvent(liveDown));
+    auto liveEnter = key('\n');
+    assert(livePage.handleEvent(liveEnter));
+    gfx.text.clear(); livePage.draw(gfx);
+    assert(gfx.has("H:AUTO"));
+    assert(!engine.sceneManager().currentScene().genre.harmonicAuto);
+    // ...and re-entering the page re-reads the scene.
+    livePage.onEnter(0);
+    gfx.text.clear(); livePage.draw(gfx);
+    assert(gfx.has("H:LEGACY"));
     // SceneManagers share the one scene: put back the LEGACY project for the rest.
     assert(engine.sceneManager().loadSceneJson(legacyJson));
     assert(!engine.sceneManager().currentScene().genre.harmonicAuto);
