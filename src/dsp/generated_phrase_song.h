@@ -1428,7 +1428,10 @@ CycleResult generateCycle(MiniAcid& engine, Guard&& guard) {
   if (graphRequested && !loadGraphSongHarmonicStateAt(
           engine, scene, recipe.songSlot, recipe.songStart, recipe.bars,
           keptGraphState)) {
-    return refuse(CycleStatus::ContextChanged);
+    // R1 above already refused every context change. The stored GRAPH state is keyed by
+    // the kept rows' MaterialId + version, so a miss here means the kept phrase was edited
+    // (or its rows re-pointed): the same R0 answer LEGACY gives, not "sound changed".
+    return refuse(CycleStatus::EditedSinceGeneration);
   }
 
   // R0 uses the BREAK slot as scratch; it is rebuilt below.
