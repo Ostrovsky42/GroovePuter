@@ -562,7 +562,8 @@ std::string num(double v) {
 // steps (a slide-tied step continues the note, as in the audit), not the sounding gate.
 // Attacks of one synth pattern: [pos, vel, pitch, dur] (bass) or, with `flags`,
 // [pos, vel, pitch, dur, accent, slide] (lead). accent/slide are the 0/1 flags of the
-// attack step as stored (slide = glide out of this step); ghost/fx/timing are not written.
+// attack step as stored (slide = this note is slid INTO from the previous one, as in
+// genre_idiom.h connectSlides and runtime_synth_events.cpp); ghost/fx/timing are not written.
 std::string synthEventList(const SynthPattern& p, bool flags, int& n) {
   std::string list;
   n = 0;

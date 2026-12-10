@@ -23,7 +23,8 @@ KNOWN_ROLES = ROLES + OPTIONAL_ROLES
 #   drum role: [pos, vel]
 #   bass:      [pos, vel, pitch, dur]
 #   lead:      [pos, vel, pitch, dur] or [pos, vel, pitch, dur, accent, slide]
-#              (Synth B; accent/slide are 0/1 flags of the attack step; optional)
+#              (Synth B; accent/slide are 0/1 flags of the attack step; slide = the
+#              note is slid into from the previous note; optional)
 # pos  = float step position inside the bar, 0.0 <= pos < 16 (may be slightly
 #        negative for early hits: they quantize to step 0)
 # vel  = 0..1
