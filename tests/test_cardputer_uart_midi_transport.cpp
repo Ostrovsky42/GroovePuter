@@ -187,9 +187,43 @@ void beginClearsRecoveryState() {
     assert(transport.deferredNoteOffs() > 0);
 }
 
+// PROJECT -> MIDI OUT: when DIN is switched off the dispatcher asks this
+// endpoint for CC123 on all 16 channels. The tee no longer sends anything here,
+// so service() alone must get it onto the wire, even behind a full ring.
+void switchingDinOffQueuesAllNotesOffOnEveryChannel() {
+    auto transport = makeStarted();
+    const uint32_t queuedBefore = transport.diagnostics().messagesQueued;
+    transport.requestChannelPanics(0xffffu);
+    assert(transport.channelsAwaitingPanic() == 0xffffu);
+    transport.service();
+    assert(transport.channelsAwaitingPanic() == 0);
+    assert(transport.diagnostics().messagesQueued - queuedBefore == 16);
+    for (int i = 0; i < 8; ++i) transport.service();
+    assert(transport.pendingBytes() == 0);
+    assert(transport.diagnostics().bytesSent == 16u * 3u);
+}
+
+void dinOffPanicSurvivesASaturatedRing() {
+    auto transport = makeStarted();
+    while (transport.sendNoteOn(0, 60, 100)) {
+    }
+    // Use up the reserve too, so the panic cannot be queued at first.
+    for (int note = 0; note < 128 && transport.deferredNoteOffs() == 0; ++note) {
+        transport.sendNoteOff(1, static_cast<uint8_t>(note), 0);
+    }
+    transport.requestChannelPanics(0xffffu);
+    for (int i = 0; i < 256 && transport.channelsAwaitingPanic() != 0; ++i) {
+        transport.service();
+    }
+    assert(transport.channelsAwaitingPanic() == 0);
+    assert(transport.deferredNoteOffs() == 0);
+}
+
 }  // namespace
 
 int main() {
+    switchingDinOffQueuesAllNotesOffOnEveryChannel();
+    dinOffPanicSurvivesASaturatedRing();
     linkIsReportedAsUnverifiable();
     nothingIsQueuedBeforeBegin();
     channelMessagesAreThreeBytes();

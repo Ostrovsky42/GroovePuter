@@ -535,6 +535,14 @@ GRAB uses the player's A-B loop when present; otherwise it takes the current GEN
 
 Route changes invalidate stale queued events from the previous destination and perform scoped cleanup rather than forcing a global panic.
 
+### MIDI OUT: USB, DIN or both
+
+PROJECT > MIDI > `MIDI OUT` chooses which wires carry GroovePuter's outgoing MIDI: `USB`, `DIN` or `USB+DIN`. `Left`, `Right` and `Enter` cycle USB -> DIN -> USB+DIN. The default is `USB+DIN`, for a new project, after Clear Project and for older project files that do not have the setting. The choice is part of the project: Save or Save As keeps it, and loading a project applies it.
+
+The Grove port (DIN) carries the same stream as USB: the same notes on the same channels (Synth A on channel 8, Synth B on channel 9), plus clock and Start/Stop/Continue. The choice affects only outgoing MIDI; MIDI input and clock follow over USB or DIN work in every mode. When a wire is switched off, it receives All Notes Off (CC123) on all 16 channels, so no note is left sounding. In `DIN` mode a missing USB host is not a wait state: the MIDI Player keeps playing to DIN.
+
+To play an FM-1 or another synth with a DIN or TRS MIDI input, plug an M5Stack Unit MIDI (or a similar Grove UART-to-MIDI adapter) into the Grove port and connect its MIDI OUT to the synth with a DIN cable or the TRS adapter that the synth expects.
+
 ## 11. Save and Undo
 
 Project Save/Load lives on PROJECT. It is distinct from Synth `Alt+Enter`, which ACCEPTs working material.

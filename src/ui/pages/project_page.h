@@ -36,7 +36,7 @@ class ProjectPage : public IPage, public IMultiHelpFramesProvider {
     VisualStyle, Volume,
     LedMode, LedSource, LedColor, LedBri, LedFlash, LedTest,
     UsbRole, MidiDevice, MidiOutput, MidiInputEnabled, MidiInputChannel,
-    MidiInputTarget
+    MidiInputTarget, MidiOutDest
   };
 
  private:
@@ -125,6 +125,7 @@ class ProjectPage : public IPage, public IMultiHelpFramesProvider {
 
   void autoRouteMidi();
   bool adjustMidiInput(int delta);
+  bool stepMidiOutDestination(int delta);
 
   IGfx& gfx_;
   MiniAcid& mini_acid_;
@@ -138,6 +139,9 @@ class ProjectPage : public IPage, public IMultiHelpFramesProvider {
   int selection_index_;
   int scroll_offset_;
   int main_scroll_ = 0;
+  // First visible row of the current settings section (MIDI has more rows than
+  // the six that fit on screen).
+  int section_row_offset_ = 0;
   bool loadError_;
   bool delete_pending_ = false;  // X pressed in Load: waiting for Enter
   uint8_t name_caret_ = 0;       // caret inside save_name_ (0..32)

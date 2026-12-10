@@ -26,6 +26,7 @@
 #include "../midi_device_profile_ui.h"
 #include "../midi_output_mode_ui.h"
 #include "../midi_input_ui.h"
+#include "src/midi/midi_out_destination.h"
 #include "src/platform/cardputer_midi_settings_session.h"
 #include "src/platform/cardputer_midi_song_export.h"
 #include "src/platform/cardputer_usb_host_midi.h"
@@ -121,7 +122,7 @@ void sectionRange(int section, int& first, int& last) {
       return;
     case 3: // midi
       first = (int)ProjectPage::MainFocus::UsbRole;
-      last = (int)ProjectPage::MainFocus::MidiInputTarget;
+      last = (int)ProjectPage::MainFocus::MidiOutDest;
       return;
     default:
       first = 0;
@@ -924,7 +925,7 @@ void ProjectPage::ensureSelectionVisible(int visibleRows) {
 void ProjectPage::ensureMainFocusVisible(int visibleRows) {
   if (visibleRows < 1) visibleRows = 1;
   const int focus = static_cast<int>(main_focus_);
-  const int maxFocus = static_cast<int>(MainFocus::MidiInputTarget);
+  const int maxFocus = static_cast<int>(MainFocus::MidiOutDest);
   if (main_scroll_ < 0) main_scroll_ = 0;
   if (main_scroll_ > maxFocus) main_scroll_ = maxFocus;
   if (focus < main_scroll_) {
@@ -1284,6 +1285,20 @@ bool ProjectPage::adjustMidiInput(int delta) {
     else return false;
     if (!GroovePuterPlatform::setCardputerMidiInputRoutingConfig(next))
         UI::showToast("MIDI input save failed", 1400);
+    return true;
+}
+
+// PROJECT -> MIDI OUT. Stored in the project (Save keeps it); the MIDI
+// dispatcher applies it and silences the wire that is switched off.
+bool ProjectPage::stepMidiOutDestination(int delta) {
+    auto& scenes = mini_acid_.sceneManager();
+    const auto current =
+        GroovePuterMidi::midiOutDestinationFromStored(scenes.midiOutDestination());
+    const auto next = delta < 0
+        ? GroovePuterMidi::previousMidiOutDestination(current)
+        : GroovePuterMidi::nextMidiOutDestination(current);
+    scenes.setMidiOutDestination(static_cast<int>(next));
+    GroovePuterState::markSceneMutated();
     return true;
 }
 
@@ -1652,6 +1667,9 @@ bool ProjectPage::handleEvent(UIEvent& ui_event) {
                 return true;
             }
             auto& led = mini_acid_.sceneManager().currentScene().led;
+            if (main_focus_ == MainFocus::MidiOutDest) {
+                return stepMidiOutDestination(right ? 1 : -1);
+            }
             if (main_focus_ == MainFocus::MidiInputEnabled ||
                 main_focus_ == MainFocus::MidiInputChannel ||
                 main_focus_ == MainFocus::MidiInputTarget) {
@@ -1779,6 +1797,7 @@ bool ProjectPage::handleEvent(UIEvent& ui_event) {
     }
 
     if (key == '\n' || key == '\r') {
+        if (main_focus_ == MainFocus::MidiOutDest) return stepMidiOutDestination(1);
         if (main_focus_ == MainFocus::MidiInputEnabled ||
             main_focus_ == MainFocus::MidiInputChannel ||
             main_focus_ == MainFocus::MidiInputTarget) return adjustMidiInput(1);
@@ -2091,8 +2110,11 @@ void ProjectPage::draw(IGfx& gfx) {
   }
   const int rowBase = 1;
   const int visibleRows = 6;
+  section_row_offset_ = ProjectUx::windowStart(
+      static_cast<int>(main_focus_) - firstFocus, lastFocus - firstFocus + 1,
+      visibleRows, section_row_offset_);
   for (int row = 0; row < visibleRows; ++row) {
-    const int focusIdx = firstFocus + row;
+    const int focusIdx = firstFocus + section_row_offset_ + row;
     if (focusIdx > lastFocus) break;
     const MainFocus focus = static_cast<MainFocus>(focusIdx);
     const bool selected = focus == main_focus_;
@@ -2118,6 +2140,7 @@ void ProjectPage::draw(IGfx& gfx) {
       case MainFocus::MidiInputEnabled: label = "MIDI Input"; break;
       case MainFocus::MidiInputChannel: label = "Input Channel"; break;
       case MainFocus::MidiInputTarget: label = "Input Route"; break;
+      case MainFocus::MidiOutDest: label = "MIDI OUT:"; break;
     }
     char line[48];
     switch (focus) {
@@ -2205,6 +2228,12 @@ void ProjectPage::draw(IGfx& gfx) {
         std::snprintf(line, sizeof(line), "<%s>", InputUi::targetName(input.target));
         break;
       }
+      case MainFocus::MidiOutDest:
+        std::snprintf(line, sizeof(line), "<%s>",
+                      GroovePuterMidi::midiOutDestinationName(
+                          GroovePuterMidi::midiOutDestinationFromStored(
+                              mini_acid_.sceneManager().midiOutDestination())));
+        break;
     }
     const int rowY = LayoutManager::lineY(rowBase + row);
     const bool available = !((focus == MainFocus::LedSource || focus == MainFocus::LedFlash)
@@ -2283,6 +2312,8 @@ void ProjectPage::draw(IGfx& gfx) {
                                : "INTERNAL SOUND IS ALWAYS ACTIVE")));
     } else if (main_focus_ == MainFocus::MidiInputChannel) {
       std::snprintf(hint, sizeof(hint), "INPUT FILTER: OMNI OR CH1..16");
+    } else if (main_focus_ == MainFocus::MidiOutDest) {
+      std::snprintf(hint, sizeof(hint), "NOTES+CLOCK OUT; SAVE KEEPS IT");
     } else {
       std::snprintf(hint, sizeof(hint), "PERFORM ROUTE FOLLOWS PERFORM TARGET");
     }
@@ -2318,7 +2349,7 @@ int ProjectPage::lastFocusInSection(int sectionIdx) {
   if (sectionIdx == 0) return (int)ProjectPage::MainFocus::ClearProject;
   if (sectionIdx == 1) return (int)ProjectPage::MainFocus::Volume;
   if (sectionIdx == 2) return (int)ProjectPage::MainFocus::LedTest;
-  if (sectionIdx == 3) return (int)ProjectPage::MainFocus::MidiInputTarget;
+  if (sectionIdx == 3) return (int)ProjectPage::MainFocus::MidiOutDest;
   return 0;
 }
 
@@ -2327,7 +2358,7 @@ bool ProjectPage::focusInSection(int sectionIdx, int focusIdx) {
   if (sectionIdx == 0) return f >= ProjectPage::MainFocus::Load && f <= ProjectPage::MainFocus::ClearProject;
   if (sectionIdx == 1) return f >= ProjectPage::MainFocus::VisualStyle && f <= ProjectPage::MainFocus::Volume;
   if (sectionIdx == 2) return f >= ProjectPage::MainFocus::LedMode && f <= ProjectPage::MainFocus::LedTest;
-  if (sectionIdx == 3) return f >= ProjectPage::MainFocus::UsbRole && f <= ProjectPage::MainFocus::MidiInputTarget;
+  if (sectionIdx == 3) return f >= ProjectPage::MainFocus::UsbRole && f <= ProjectPage::MainFocus::MidiOutDest;
   return false;
 }
 

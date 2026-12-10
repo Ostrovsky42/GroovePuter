@@ -873,10 +873,10 @@ bash "${ROOT_DIR}/tests/run_performance_macro_engine_tests.sh"
   -Wextra \
   -Werror \
   -I"${ROOT_DIR}" \
-  "${ROOT_DIR}/tests/test_din_enable_request.cpp" \
-  -o "${BUILD_DIR}/test_din_enable_request"
+  "${ROOT_DIR}/tests/test_midi_out_destination.cpp" \
+  -o "${BUILD_DIR}/test_midi_out_destination"
 
-"${BUILD_DIR}/test_din_enable_request"
+"${BUILD_DIR}/test_midi_out_destination"
 
 "${CXX}" \
   -std=c++17 \

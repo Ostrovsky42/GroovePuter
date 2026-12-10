@@ -25,7 +25,7 @@
 #include "src/midi/midi_input_parser.h"
 #include "src/midi/midi_input_queue.h"
 #include "src/midi/midi_io_state.h"
-#include "src/midi/din_enable_request.h"
+#include "src/midi/midi_out_destination.h"
 #include "src/midi/cutoff_sweep.h"
 #include "src/midi/external_midi_transport_event_queue.h"
 #include "src/midi/pattern_drum_gate_scheduler.h"
@@ -397,7 +397,12 @@ void enterSmfTransportStall() {
 // SMF note on an unplug, which proves nothing about the endpoint.
 void leaveSmfTransportStall() {
     if (!g_smfTransportStalled) return;
-    if (!g_transport.mounted()) return;
+    // With USB selected, only a mounted USB interface proves the endpoint.
+    // In DIN-only output USB is not part of the path: the open DIN port is
+    // the whole proof, so a missing host cannot hold playback in USB WAIT.
+    if (g_wire.primaryEnabled() ? !g_transport.mounted() : !g_wire.mounted()) {
+        return;
+    }
     g_smfTransportStalled = false;
     g_smfQueue->reportTransportRecovery();
     ++g_diagnostics.smfTransportRecoveries;
@@ -750,11 +755,13 @@ bool musicalBeforeSmf(const ScheduledMusicalEvent& musical,
     return true;
 }
 
+// Clock and transport follow PROJECT -> MIDI OUT like the notes: the tee sends
+// them only to the selected wires.
 bool dispatchTransportEvent(const ScheduledMidiTransportEvent& event) {
     bool sent = false;
     switch (event.type) {
         case MidiTransportEventType::Clock:
-            sent = g_transport.sendTimingClock();
+            sent = g_wire.sendTimingClock();
             if (sent) {
                 ++g_diagnostics.clockSent;
             } else {
@@ -762,7 +769,7 @@ bool dispatchTransportEvent(const ScheduledMidiTransportEvent& event) {
             }
             break;
         case MidiTransportEventType::Start:
-            sent = g_transport.sendStart();
+            sent = g_wire.sendStart();
             if (sent) {
                 ++g_diagnostics.startSent;
             } else {
@@ -770,7 +777,7 @@ bool dispatchTransportEvent(const ScheduledMidiTransportEvent& event) {
             }
             break;
         case MidiTransportEventType::Continue:
-            sent = g_transport.sendContinue();
+            sent = g_wire.sendContinue();
             if (sent) {
                 ++g_diagnostics.continueSent;
             } else {
@@ -778,7 +785,7 @@ bool dispatchTransportEvent(const ScheduledMidiTransportEvent& event) {
             }
             break;
         case MidiTransportEventType::Stop:
-            sent = g_transport.sendStop();
+            sent = g_wire.sendStop();
             if (sent) {
                 ++g_diagnostics.stopSent;
             } else {
@@ -891,7 +898,7 @@ void logDiagnosticsIfDue() {
         // because they are what strands a note on the synth.
         "din=%u dinQ=%u dinMaxQ=%u dinSent=%u dinDropOn=%u dinDropOff=%u "
         "dinDefer=%u dinPanic=%u dinRt=%u dinTeeRej=%u "
-        "usbStallRej=%u usbDemoted=%u\n",
+        "usbStallRej=%u usbDemoted=%u usbOut=%u usbOffPanic=%u/%u/%u\n",
         static_cast<unsigned>(scheduledDepth),
         static_cast<unsigned>(transportDepth),
         static_cast<unsigned>(smfDepth),
@@ -951,7 +958,11 @@ void logDiagnosticsIfDue() {
         static_cast<unsigned>(dinDiag.droppedRealtime),
         static_cast<unsigned>(g_wire.diagnostics().secondaryRejected),
         static_cast<unsigned>(g_wire.diagnostics().primaryConsecutiveRejects),
-        static_cast<unsigned>(g_wire.diagnostics().primaryStallDemotions));
+        static_cast<unsigned>(g_wire.diagnostics().primaryStallDemotions),
+        static_cast<unsigned>(g_wire.primaryEnabled() ? 1 : 0),
+        static_cast<unsigned>(g_wire.primaryDisablePanicPending()),
+        static_cast<unsigned>(g_wire.diagnostics().primaryDisablePanicsSent),
+        static_cast<unsigned>(g_wire.diagnostics().primaryDisablePanicsAbandoned));
 
     const auto clock = GroovePuterMidi::transportClockRuntime().snapshot();
     Serial.printf(
@@ -1026,15 +1037,18 @@ enum class PendingKind : uint8_t {
     Smf,
 };
 
-void applyCardputerDinEnableRequest();
+void applyCardputerMidiOutDestination(bool panicSwitchedOffWires);
+void serviceUsbOutputDisablePanic();
 void serviceCutoffAutomation();
 
 void midiDispatchTask(void*) {
-    // Keep the DIN secondary available, but apply the persisted external MIDI
-    // output switch to the shared owner before dispatching any notes. With DIN
-    // on, mounted() remains true even when output is disabled and no USB host
-    // exists; UsbMidiOutput's enabled gate also covers SMF and generated notes.
-    g_wire.setSecondaryEnabled(true);
+    // Apply the project's MIDI OUT destination (default USB+DIN) before the
+    // owner begins, so the first mounted() already describes the selected
+    // wires. Nothing has sounded yet, so no all-notes-off is needed. With DIN
+    // selected, mounted() remains true even when output is disabled and no USB
+    // host exists; UsbMidiOutput's enabled gate also covers SMF and generated
+    // notes.
+    applyCardputerMidiOutDestination(false);
     if (!g_output.begin()) {
         Serial.println("[MIDI-DISPATCH] USB MIDI begin failed");
     }
@@ -1087,11 +1101,14 @@ void midiDispatchTask(void*) {
                 vTaskDelay(1);
             }
         }
+        // MIDI OUT first, so pollConnection() below already sees the selected
+        // wires' mounted state before anything is sent in this pass.
+        applyCardputerMidiOutDestination(true);
+        serviceUsbOutputDisablePanic();
         g_output.pollConnection();
         // D5: retry NoteOffs the wire refused, without waiting for another event
         // on the same lane. Bounded to a 5 ms cadence inside the output object.
         (void)g_output.servicePendingReleases(static_cast<uint32_t>(micros()));
-        applyCardputerDinEnableRequest();
         serviceCutoffAutomation();
         g_transport.pollSuspendState();
         // Bounded per iteration: the DIN wire moves 320 us per byte, so the
@@ -1512,24 +1529,51 @@ void midiDispatchTask(void*) {
     }
 }
 
-// D1: the DIN enable toggle is requested from UI/control code and applied only by
-// midiDispatchTask. That task is the single writer of the DIN ring and of the
-// tee's secondary flag; see din_enable_request.h.
-GroovePuterMidi::DinEnableRequest g_dinEnable;
+// PROJECT -> MIDI OUT is requested from scene/UI code and applied only by
+// midiDispatchTask. That task is the single writer of the DIN ring, the USB
+// endpoint and the tee's wire flags; see midi_out_destination.h.
+GroovePuterMidi::MidiOutDestinationRequest g_midiOutDestination;
+uint32_t g_nextUsbOffPanicAttemptMs = 0;
 
-void applyCardputerDinEnableRequest() {
-    bool enabled = false;
-    if (!g_dinEnable.takeChange(enabled)) return;
-    if (!enabled && g_wire.secondaryEnabled()) {
-        // Turning the wire off must not leave notes sounding on it. Only channels
-        // that hold a wire note are cut, so other owners' notes on the same
-        // physical receiver keep sounding. The request is queued on the UART owner
-        // and retried by its service(), so a full ring cannot drop it.
-        GroovePuterMidi::cardputerUartMidiTransport().requestChannelPanics(
-            g_output.wireOwnedChannelMask());
+void applyCardputerMidiOutDestination(bool panicSwitchedOffWires) {
+    using GroovePuterMidi::MidiOutDestination;
+    MidiOutDestination destination = GroovePuterMidi::kDefaultMidiOutDestination;
+    if (!g_midiOutDestination.takeChange(destination)) {
+        if (panicSwitchedOffWires) return;
+        // Boot without a request yet: the default stays in force.
     }
-    g_wire.setSecondaryEnabled(enabled);
-    g_dinEnable.markApplied(enabled);
+    const bool usb = GroovePuterMidi::midiOutUsesUsb(destination);
+    const bool din = GroovePuterMidi::midiOutUsesDin(destination);
+    if (panicSwitchedOffWires && !din && g_wire.secondaryEnabled()) {
+        // Turning the wire off must not leave notes sounding on it. The owner's
+        // NoteOffs will no longer reach DIN, so every channel is cut. The
+        // request is queued on the UART owner and retried by its service(),
+        // which runs whether or not the wire is enabled, so a full ring cannot
+        // drop it.
+        GroovePuterMidi::cardputerUartMidiTransport().requestChannelPanics(0xffffu);
+    }
+    // Switching USB off queues the same all-notes-off for the USB endpoint inside
+    // the tee (serviceUsbOutputDisablePanic below). It is sent the way the tee's
+    // USB cleanup-debt recovery sends CC123: directly to the USB transport from
+    // this task, the only USB writer. At boot nothing has sounded.
+    g_wire.setPrimaryEnabled(usb, panicSwitchedOffWires);
+    g_wire.setSecondaryEnabled(din);
+    g_nextUsbOffPanicAttemptMs = 0;
+    g_midiOutDestination.markApplied(destination);
+}
+
+// Paced like SMF cleanup (10 ms x kPrimaryDisablePanicAttemptLimit), so a host
+// that never reads the endpoint gives up after about 320 ms instead of
+// retrying forever.
+void serviceUsbOutputDisablePanic() {
+    if (g_wire.primaryEnabled() || g_wire.primaryDisablePanicPending() == 0u) return;
+    const uint32_t nowMs = millis();
+    if (g_nextUsbOffPanicAttemptMs != 0 &&
+        static_cast<int32_t>(nowMs - g_nextUsbOffPanicAttemptMs) < 0) {
+        return;
+    }
+    g_wire.servicePrimaryDisablePanic();
+    g_nextUsbOffPanicAttemptMs = nowMs + kSmfCleanupRetryDelayMs;
 }
 
 // CUTOFF / AUTO SWEEP per synth voice. Each voice has one selected controller
@@ -2122,6 +2166,8 @@ CardputerUsbMidiStatusSnapshot snapshotCardputerUsbMidiStatus() {
     snapshot.cdcOnBoot = true;
 #endif
     snapshot.mounted = g_transport.mounted();
+    snapshot.usbOutputEnabled = GroovePuterMidi::midiOutUsesUsb(
+        g_midiOutDestination.appliedOr(GroovePuterMidi::kDefaultMidiOutDestination));
     snapshot.suspended = g_transport.suspended();
     snapshot.stalled = g_endpointHealth.isFreshlyStalled(nowMs, kUsbBlockedFreshMs);
     snapshot.txAccepted = usb.txAccepted;
@@ -2133,12 +2179,9 @@ CardputerUsbMidiStatusSnapshot snapshotCardputerUsbMidiStatus() {
     return snapshot;
 }
 
-void setCardputerDinMidiEnabled(bool enabled) {
-    g_dinEnable.request(enabled);
-}
-
-bool cardputerDinMidiEnabled() {
-    return g_dinEnable.appliedOr(g_wire.secondaryEnabled());
+void requestCardputerMidiOutDestination(uint8_t storedValue) {
+    g_midiOutDestination.request(
+        GroovePuterMidi::midiOutDestinationFromStored(storedValue));
 }
 
 GroovePuterMidi::ExternalNoteQueue& cardputerExternalNoteQueue() {

@@ -6,6 +6,8 @@
 #include "src/phrase/phrase_core.h"
 #include "src/state/generated_phrase_product_state.h"
 #include "src/state/melody_promotion.h"
+#include "src/midi/midi_out_destination.h"
+#include "src/platform/cardputer_usb_midi_service.h"
 #ifdef ARDUINO
 #include <SD.h>
 #endif
@@ -129,6 +131,7 @@ void clearSceneData(Scene& scene) {
   for (int16_t& mark : scene.songMarks) mark = -1;
   scene.mode = GrooveboxMode::Minimal;
   scene.grooveFlavor = 0;
+  scene.midiOutDest = static_cast<uint8_t>(GroovePuterMidi::kDefaultMidiOutDestination);
 }
 
 void serializeDrumPattern(const DrumPattern& pattern, ArduinoJson::JsonObject obj) {
@@ -1224,6 +1227,14 @@ void SceneJsonObserver::handlePrimitiveNumber(double value, bool isInteger) {
     return;
   }
   if (path == Path::State) {
+    if (lastKey_ == "midiOutDest") {
+      // Only an exact known value is kept; anything else is USB+DIN.
+      const int stored = static_cast<int>(value);
+      target_.midiOutDest = static_cast<uint8_t>(
+          GroovePuterMidi::midiOutDestinationFromStored(
+              static_cast<double>(stored) == value ? stored : -1));
+      return;
+    }
     if (lastKey_ == "bpm") {
       bpm_ = static_cast<float>(value);
       return;
@@ -1664,6 +1675,7 @@ void SceneManager::loadDefaultScene() {
   grooveFlavor_ = 0;
   currentPageIndex_ = 0;
   scene_->grooveFlavor = 0;
+  setMidiOutDestination(static_cast<int>(GroovePuterMidi::kDefaultMidiOutDestination));
   applyNewSceneMix(*scene_);  // mix C, new scenes only (loaders keep 1.0)
   scene_->activeSongSlot = 0;
   for (int16_t& mark : scene_->songMarks) mark = -1;
@@ -1874,6 +1886,7 @@ void SceneManager::wipeToZero() {
   grooveFlavor_ = 0;
   currentPageIndex_ = 0;
   scene_->grooveFlavor = 0;
+  setMidiOutDestination(static_cast<int>(GroovePuterMidi::kDefaultMidiOutDestination));
   applyNewSceneMix(*scene_);  // mix C, new scenes only (loaders keep 1.0)
   scene_->activeSongSlot = 0;
   for (int16_t& mark : scene_->songMarks) mark = -1;
@@ -2132,6 +2145,16 @@ void SceneManager::setMode(GrooveboxMode mode) {
 
 GrooveboxMode SceneManager::getMode() const {
   return mode_;
+}
+
+void SceneManager::setMidiOutDestination(int storedValue) {
+  scene_->midiOutDest = static_cast<uint8_t>(
+      GroovePuterMidi::midiOutDestinationFromStored(storedValue));
+  requestCardputerMidiOutDestination(scene_->midiOutDest);
+}
+
+uint8_t SceneManager::midiOutDestination() const {
+  return scene_->midiOutDest;
 }
 
 void SceneManager::setGrooveFlavor(int flavor) {
@@ -2507,6 +2530,7 @@ void SceneManager::buildSceneDocument(ArduinoJson::JsonDocument& doc) const {
   state["songMode"] = songMode_;
   state["songPosition"] = clampSongPosition(songPosition_);
   state["activeSongSlot"] = scene_->activeSongSlot;
+  state["midiOutDest"] = scene_->midiOutDest;
   state["loopMode"] = loopMode_;
   state["loopStart"] = loopStartRow_;
   state["loopEnd"] = loopEndRow_;
@@ -2775,6 +2799,13 @@ bool SceneManager::applySceneDocument(const ArduinoJson::JsonDocument& doc) {
   }
 
   ArduinoJson::JsonObjectConst state = obj["state"].as<ArduinoJson::JsonObjectConst>();
+  // Missing state or key, or any value that is not a known integer: USB+DIN.
+  {
+    ArduinoJson::JsonVariantConst outDest = state["midiOutDest"];
+    loaded->midiOutDest = static_cast<uint8_t>(
+        GroovePuterMidi::midiOutDestinationFromStored(
+            outDest.is<int>() ? outDest.as<int>() : -1));
+  }
   if (!state.isNull()) {
     drumPatternIndex = valueToInt(state["drumPatternIndex"], drumPatternIndex);
     bpm = valueToFloat(state["bpm"], bpm);
@@ -3098,6 +3129,7 @@ bool SceneManager::applySceneDocument(const ArduinoJson::JsonDocument& doc) {
   setBpm(bpm);
   setMode(scene_->mode);
   setGrooveFlavor(scene_->grooveFlavor);
+  setMidiOutDestination(scene_->midiOutDest);
   return true;
 }
 
@@ -3427,6 +3459,7 @@ bool SceneManager::loadSceneEventedWithReader(JsonVisitor::NextChar nextChar,
   setBpm(observer.bpm());
   setMode(observer.mode());
   setGrooveFlavor(scene_->grooveFlavor);
+  setMidiOutDestination(scene_->midiOutDest);
 
   // Restore Sampler/Tape from observer target (the loaded scene)
   // Observer target was 'loaded' unique_ptr, which we copied to scene_ at 1397.
