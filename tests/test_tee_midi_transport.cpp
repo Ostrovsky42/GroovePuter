@@ -600,11 +600,14 @@ void aPrimarySwitchedOnWhilePlayingWaitsForStart() {
     assert(tee.sendStart());
     tee.setPrimaryEnabled(true, true);  // USB back on, mid-song
     assert(tee.primaryRealtimeHeld());
+    assert(!tee.realtimeHeldOnEveryLiveWire());  // DIN still takes clock
+    const uint32_t secondaryOnlyBefore = tee.diagnostics().secondaryOnlyDelivered;
     for (int i = 0; i < 100; ++i) assert(tee.sendTimingClock());
-    assert(usb.sent.empty());
-    // Holding is not backpressure: no stall, no demotion.
-    assert(!tee.primaryStalled());
+    assert(usb.attempts == 0 && usb.sent.empty());
     assert(din.sent.size() == 101);
+    // A held primary was never asked, so DIN delivery is not "secondary only".
+    assert(tee.diagnostics().secondaryOnlyDelivered == secondaryOnlyBefore);
+    assert(tee.diagnostics().realtimeHeldSkips == 0);
     // A Start refused by USB keeps the hold; an accepted one releases it.
     usb.accept = false;
     assert(!tee.sendStart());
@@ -614,6 +617,86 @@ void aPrimarySwitchedOnWhilePlayingWaitsForStart() {
     assert(!tee.primaryRealtimeHeld());
     assert(tee.sendTimingClock());
     assert(usb.sent.size() == 2 && usb.sent[1].status == 0xF8);
+}
+
+void aHeldPrimaryIsNeutralForTheStallCounter() {
+    // Held clock must neither reset nor advance USB's consecutive rejects.
+    FakeTransport usb;
+    FakeTransport din(MidiTransportLink::Unverifiable);
+    TeeMidiTransport tee(usb, din);
+    tee.setSecondaryEnabled(true);
+    tee.setPrimaryEnabled(false, false);
+    tee.setPrimaryEnabled(true, true);
+    usb.accept = false;
+    for (int i = 0; i < 10; ++i) assert(!tee.sendNoteOn(0, 60, 100));
+    assert(tee.diagnostics().primaryConsecutiveRejects == 10);
+    for (int i = 0; i < 100; ++i) assert(tee.sendTimingClock());
+    assert(tee.diagnostics().primaryConsecutiveRejects == 10);
+    usb.accept = true;
+    for (int i = 0; i < 100; ++i) assert(tee.sendTimingClock());
+    assert(tee.diagnostics().primaryConsecutiveRejects == 10);
+    assert(usb.attempts == 10);
+}
+
+void aHeldNonReadingUsbIsStillDemotedSoDinKeepsPlaying() {
+    // Review scenario: DIN-only, USB attached to a host that never reads; the
+    // user switches to USB+DIN during playback. Clock runs 24 per quarter and
+    // must not keep the refusing USB authoritative.
+    FakeTransport usb;
+    FakeTransport din(MidiTransportLink::Unverifiable);
+    TeeMidiTransport tee(usb, din);
+    tee.setSecondaryEnabled(true);
+    tee.setPrimaryEnabled(false, false);
+    assert(tee.sendStart());
+    usb.accept = false;
+    tee.setPrimaryEnabled(true, true);  // USB+DIN mid-song
+
+    unsigned notesOnDin = 0;
+    for (int note = 0; note < 200; ++note) {
+        for (int tick = 0; tick < 24; ++tick) assert(tee.sendTimingClock());
+        const std::size_t before = din.sent.size();
+        tee.sendNoteOn(0, 60, 100);
+        tee.sendNoteOff(0, 60, 0);
+        for (std::size_t i = before; i < din.sent.size(); ++i) {
+            if (din.sent[i].status == 0x90) ++notesOnDin;
+        }
+    }
+    assert(tee.primaryStalled());
+    assert(tee.diagnostics().primaryStallDemotions == 1);
+    // Notes reach DIN once the 64-reject threshold demotes USB: NoteOn and
+    // NoteOff each count, so DIN plays from the 33rd note on.
+    assert(notesOnDin >= 200 - 33);
+}
+
+void heldDinOnlyClockIsNeitherSentNorSecondaryOnly() {
+    // DIN-only with DIN held: Clock reaches nothing. It is reported as handled
+    // (the owner must not retry) and counted as a held skip, not as delivery.
+    FakeTransport usb;
+    FakeTransport din(MidiTransportLink::Unverifiable);
+    TeeMidiTransport tee(usb, din);
+    tee.setPrimaryEnabled(false, false);
+    tee.setSecondaryEnabled(true, true);
+    assert(tee.realtimeHeldOnEveryLiveWire());
+    assert(tee.sendTimingClock());
+    assert(tee.sendContinue());
+    assert(din.sent.empty() && din.attempts == 0);
+    assert(tee.diagnostics().realtimeHeldSkips == 2);
+    assert(tee.diagnostics().secondaryOnlyDelivered == 0);
+    assert(tee.sendStart());
+    assert(!tee.realtimeHeldOnEveryLiveWire());
+    assert(tee.sendTimingClock());
+    assert(din.sent.size() == 2);
+}
+
+void noLiveWireIsStillAFailureNotAHold() {
+    // USB-only without a host: nothing is held, so Clock is a real drop.
+    FakeTransport usb;
+    FakeTransport din(MidiTransportLink::Unverifiable);
+    TeeMidiTransport tee(usb, din);
+    usb.mountedFlag = false;
+    assert(!tee.realtimeHeldOnEveryLiveWire());
+    assert(!tee.sendTimingClock());
+    assert(tee.diagnostics().realtimeHeldSkips == 0);
 }
 
 }  // namespace
@@ -649,5 +732,9 @@ int main() {
     switchingAWireBackOnInvalidatesControllerLevels();
     aWireSwitchedOnWhilePlayingWaitsForStart();
     aPrimarySwitchedOnWhilePlayingWaitsForStart();
+    aHeldPrimaryIsNeutralForTheStallCounter();
+    aHeldNonReadingUsbIsStillDemotedSoDinKeepsPlaying();
+    heldDinOnlyClockIsNeitherSentNorSecondaryOnly();
+    noLiveWireIsStillAFailureNotAHold();
     return 0;
 }

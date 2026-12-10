@@ -196,6 +196,10 @@ struct MidiDispatchDiagnostics {
     uint32_t patternDrumGateFailures{0};
     uint32_t controlPanics{0};
     uint32_t clockSent{0};
+    // Clock / Continue that went to no wire because every live wire was held
+    // after a MIDI OUT switch during playback (released by the next Start).
+    uint32_t clockHeld{0};
+    uint32_t continueHeld{0};
     uint32_t clockLate{0};
     uint32_t clockDropped{0};
     uint32_t clockStaleGenerationDrops{0};
@@ -761,6 +765,14 @@ bool dispatchTransportEvent(const ScheduledMidiTransportEvent& event) {
     bool sent = false;
     switch (event.type) {
         case MidiTransportEventType::Clock:
+            // Held everywhere: nothing went out and nothing failed. Counted on
+            // its own and reported as handled, so it is neither "sent" nor a
+            // drop, and the owner does not retry it.
+            if (g_wire.realtimeHeldOnEveryLiveWire()) {
+                ++g_diagnostics.clockHeld;
+                sent = true;
+                break;
+            }
             sent = g_wire.sendTimingClock();
             if (sent) {
                 ++g_diagnostics.clockSent;
@@ -777,6 +789,11 @@ bool dispatchTransportEvent(const ScheduledMidiTransportEvent& event) {
             }
             break;
         case MidiTransportEventType::Continue:
+            if (g_wire.realtimeHeldOnEveryLiveWire()) {
+                ++g_diagnostics.continueHeld;
+                sent = true;
+                break;
+            }
             sent = g_wire.sendContinue();
             if (sent) {
                 ++g_diagnostics.continueSent;
@@ -889,7 +906,7 @@ void logDiagnosticsIfDue() {
         "smfSent=%u smfStale=%u smfPanic=%u smfRetry=%u smfDrop=%u "
         "smfLateDrop=%u smfLateSent=%u smfMaxLateOnUs=%u smfLateOff=%u "
         "smfEpochDrop=%u smfMissDrop=%u smfCleanRetry=%u smfStall=%u/%u smfMaxBlockUs=%u "
-        "clockSent=%u clockLate=%u clockDropped=%u start=%u continue=%u stop=%u "
+        "clockSent=%u clockHeld=%u/%u clockLate=%u clockDropped=%u start=%u continue=%u stop=%u "
         "transportFail=%u tsRetry=%u late=%u maxLateUs=%u stale=%u/%u badFrame=%u "
         "drop=%u/%u transportDrop=%u overflow=%u recovery=%u "
         "liveDrop=%u/%u suppressed=%u panic=%u/%u "
@@ -925,6 +942,8 @@ void logDiagnosticsIfDue() {
         static_cast<unsigned>(g_diagnostics.smfTransportRecoveries),
         static_cast<unsigned>(g_diagnostics.smfMaxSendBlockUs),
         static_cast<unsigned>(g_diagnostics.clockSent),
+        static_cast<unsigned>(g_diagnostics.clockHeld),
+        static_cast<unsigned>(g_diagnostics.continueHeld),
         static_cast<unsigned>(g_diagnostics.clockLate),
         static_cast<unsigned>(g_diagnostics.clockDropped),
         static_cast<unsigned>(g_diagnostics.startSent),

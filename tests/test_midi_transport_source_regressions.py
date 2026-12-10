@@ -203,6 +203,14 @@ def main() -> None:
             "g_wire.sendStop()" in transport,
             "MidiDispatchTask translation unit must own all realtime writes, "
             "through the tee so PROJECT > MIDI OUT selects their wires")
+    dispatch_transport = transport[
+        transport.index("bool dispatchTransportEvent(const ScheduledMidiTransportEvent& event) {"):
+        transport.index("bool dispatchSmfEvent(")]
+    require(dispatch_transport.count("g_wire.realtimeHeldOnEveryLiveWire()") == 2 and
+            "++g_diagnostics.clockHeld;" in dispatch_transport and
+            "++g_diagnostics.continueHeld;" in dispatch_transport,
+            "Clock/Continue held on every live wire must be counted as held, "
+            "not as sent or dropped, and must not be retried")
     require("g_transport.sendTimingClock()" not in transport and
             "g_transport.sendStart()" not in transport,
             "realtime must not bypass the MIDI OUT selection")

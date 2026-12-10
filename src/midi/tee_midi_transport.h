@@ -39,6 +39,8 @@ public:
         uint32_t primaryRecoveryCleanupRejects{0};
         uint32_t primaryDisablePanicsSent{0};
         uint32_t primaryDisablePanicsAbandoned{0};
+        // Clock/Continue that reached no wire because every live wire was held.
+        uint32_t realtimeHeldSkips{0};
     };
 
     TeeMidiTransport(IMidiTransport& primary, IMidiTransport& secondary)
@@ -195,12 +197,14 @@ public:
     }
 
     // A wire switched on while running is held (see setPrimaryEnabled): Clock
-    // and Continue are skipped on it and count as handled, so the hold never
-    // looks like backpressure. Start releases the hold on the wire it reaches.
+    // and Continue are not sent to it, and the send is decided as if that wire
+    // were absent for this one message. A held wire is neutral: it neither
+    // succeeds nor fails, so it cannot reset or advance the primary's stall
+    // counter, keep USB authoritative, or count as secondary-only delivery.
+    // Start releases the hold on the wire it reaches.
     bool sendTimingClock() override {
-        return dispatch([&](IMidiTransport& t) {
-            return realtimeHeld(t) ? true : t.sendTimingClock();
-        }, 0, false);
+        return dispatch([](IMidiTransport& t) { return t.sendTimingClock(); },
+                        0, false, primaryRealtimeHeld_, secondaryRealtimeHeld_);
     }
     bool sendStart() override {
         return dispatch([&](IMidiTransport& t) {
@@ -210,9 +214,21 @@ public:
         }, 0, false);
     }
     bool sendContinue() override {
-        return dispatch([&](IMidiTransport& t) {
-            return realtimeHeld(t) ? true : t.sendContinue();
-        }, 0, false);
+        return dispatch([](IMidiTransport& t) { return t.sendContinue(); },
+                        0, false, primaryRealtimeHeld_, secondaryRealtimeHeld_);
+    }
+
+    // True when Clock/Continue would reach no wire only because every wire that
+    // could take it is held. The owner counts that as held, not as sent or
+    // dropped, and does not retry it.
+    bool realtimeHeldOnEveryLiveWire() const {
+        const bool primaryLive = primaryActive();
+        const bool secondaryLive = secondaryEnabled_ && secondary_.mounted();
+        const bool anyFree = (primaryLive && !primaryRealtimeHeld_) ||
+                             (secondaryLive && !secondaryRealtimeHeld_);
+        const bool anyHeld = (primaryLive && primaryRealtimeHeld_) ||
+                             (secondaryLive && secondaryRealtimeHeld_);
+        return anyHeld && !anyFree;
     }
     bool sendStop() override {
         return dispatch([](IMidiTransport& t) { return t.sendStop(); }, 0, false);
@@ -229,9 +245,6 @@ public:
     }
 
 private:
-    bool realtimeHeld(const IMidiTransport& t) const {
-        return &t == &primary_ ? primaryRealtimeHeld_ : secondaryRealtimeHeld_;
-    }
     void releaseRealtimeHold(const IMidiTransport& t) {
         if (&t == &primary_) primaryRealtimeHeld_ = false;
         else secondaryRealtimeHeld_ = false;
@@ -275,12 +288,27 @@ private:
         return true;
     }
 
+    // `holdPrimary` / `holdSecondary`: this message is not for that wire (its
+    // realtime is held). A held wire is left out of the decision entirely - no
+    // send, no counters, no authority - as if it were absent for this message,
+    // except that its stall episode is not ended the way a real unmount ends it.
     template <typename SendFn>
-    bool dispatch(SendFn&& send, uint8_t channel, bool cleanupCritical) {
+    bool dispatch(SendFn&& send, uint8_t channel, bool cleanupCritical,
+                  bool holdPrimary = false, bool holdSecondary = false) {
         // A switched-off primary is treated exactly like an absent one, so its
         // state can never decide the owner's answer or trigger retries.
         const bool primaryMounted = primaryActive();
-        if (primaryMounted && primaryStopDebt_) {
+        const bool primaryLive = primaryMounted && !holdPrimary;
+        const bool secondaryLive =
+            secondaryEnabled_ && !holdSecondary && secondary_.mounted();
+        if (!primaryLive && !secondaryLive &&
+            ((primaryMounted && holdPrimary) ||
+             (secondaryEnabled_ && holdSecondary && secondary_.mounted()))) {
+            // Only held wires: nothing to send, nothing failed.
+            ++diagnostics_.realtimeHeldSkips;
+            return true;
+        }
+        if (primaryLive && primaryStopDebt_) {
             // Stop that did not reach USB before it was switched back on. One
             // attempt only: it is a courtesy to a follower, and retrying it on
             // every send would put a refused write in front of all traffic.
@@ -295,14 +323,14 @@ private:
         }
 
         bool wasStalled = primaryStalled();
-        if (primaryMounted && primaryCleanupDebtMask_ != 0u) {
+        if (primaryLive && primaryCleanupDebtMask_ != 0u) {
             // Do not use a normal NoteOn/clock as the recovery probe while the
             // recovered USB endpoint may still hold notes that DIN already
             // released. Reconcile USB first, and only then permit application
             // traffic to make it authoritative again.
             if (!recoverPrimaryCleanupDebt()) {
                 bool secondaryResult = false;
-                if (secondaryEnabled_ && secondary_.mounted()) {
+                if (secondaryLive) {
                     secondaryResult = send(secondary_);
                     if (!secondaryResult) ++diagnostics_.secondaryRejected;
                 }
@@ -317,8 +345,8 @@ private:
             wasStalled = false;
         }
 
-        const bool primaryResult = primaryMounted ? send(primary_) : false;
-        if (primaryMounted) {
+        const bool primaryResult = primaryLive ? send(primary_) : false;
+        if (primaryLive) {
             if (primaryResult) {
                 diagnostics_.primaryConsecutiveRejects = 0;
             } else if (diagnostics_.primaryConsecutiveRejects <
@@ -329,26 +357,30 @@ private:
         }
 
         const bool primaryAuthoritative =
-            primaryMounted && !(wasStalled || primaryStalled());
+            primaryLive && !(wasStalled || primaryStalled());
         const bool skipSecondary = primaryAuthoritative && !primaryResult;
 
         bool secondaryResult = false;
         if (skipSecondary) {
             ++diagnostics_.secondarySkipped;
-        } else if (secondaryEnabled_ && secondary_.mounted()) {
+        } else if (secondaryLive) {
             secondaryResult = send(secondary_);
             if (!secondaryResult) ++diagnostics_.secondaryRejected;
         }
 
-        if (primaryEnabled_ && !primaryResult && secondaryResult &&
-            cleanupCritical) {
+        if (primaryEnabled_ && !holdPrimary && !primaryResult &&
+            secondaryResult && cleanupCritical) {
             // A switched-off primary already got (or is getting) its own
             // all-notes-off, so DIN-only releases leave it no debt.
             primaryCleanupDebtMask_ |= channelMask(channel);
         }
 
         if (primaryAuthoritative) return primaryResult;
-        if (secondaryResult) ++diagnostics_.secondaryOnlyDelivered;
+        // Secondary-only means the primary could have taken it and did not; a
+        // held primary was never asked.
+        if (secondaryResult && !(primaryMounted && holdPrimary)) {
+            ++diagnostics_.secondaryOnlyDelivered;
+        }
         return primaryResult || secondaryResult;
     }
 
