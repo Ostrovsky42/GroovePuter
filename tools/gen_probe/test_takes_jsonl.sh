@@ -122,3 +122,21 @@ PY
 "$BIN" --emit-takes-jsonl "$WORK/gl_warm.jsonl" --mode house --recipes 0 --takes 1 --p-level p3 --g-path genre --warmup techno,ukgarage,acid >/dev/null 2>&1
 cmp "$WORK/gl_fresh.jsonl" "$WORK/gl_warm.jsonl"
 echo "PASS 10: GENRE House k=0 is the same after Techno, UKG, Acid in the same process"
+
+# 11. --with-lead (issue #516): adds events.lead (Synth B), changes nothing else, MATERIAL and GENRE.
+for path in material genre; do
+  if [ "$path" = genre ]; then P=(--g-path genre); else P=(--phrase-bars 4 --pattern-address 0xFFFF); fi
+  "$BIN" --emit-takes-jsonl "$WORK/l0_$path.jsonl" --mode house --recipes 0 --takes 2 --p-level p3 "${P[@]}" >/dev/null 2>&1
+  "$BIN" --emit-takes-jsonl "$WORK/l1_$path.jsonl" --mode house --recipes 0 --takes 2 --p-level p3 "${P[@]}" --with-lead >/dev/null 2>&1
+  python3 - "$WORK/l0_$path.jsonl" "$WORK/l1_$path.jsonl" "$path" <<'PY'
+import json, sys
+a = [json.loads(l) for l in open(sys.argv[1], encoding="utf-8")]
+b = [json.loads(l) for l in open(sys.argv[2], encoding="utf-8")]
+lead = [r["events"].pop("lead", []) for r in b]
+if a != b:
+    print(f"FAIL 11: {sys.argv[3]}: --with-lead changed something besides events.lead"); sys.exit(1)
+if not any(lead) or any(len(e) != 6 for l in lead for e in l):
+    print(f"FAIL 11: {sys.argv[3]}: no lead, or lead events are not [pos,vel,pitch,dur,accent,slide]"); sys.exit(1)
+print(f"PASS 11: {sys.argv[3]}: --with-lead adds only events.lead ({sum(map(len, lead))} notes)")
+PY
+done

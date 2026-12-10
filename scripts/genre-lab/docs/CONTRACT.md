@@ -22,8 +22,9 @@
 | take | int | **только у дублей**; отсутствие = корпус |
 | events.<role> для ударных | `[pos, vel]` | роли kick / snare / hat / ohat (ключи по ролям, как в схеме; «events.drum» здесь = любая ударная роль). pos — шаг 0..16 (float, можно −0.4 для ранних ударов), vel 0..1 |
 | events.bass | `[pos, vel, pitch, dur]` | pitch — MIDI, dur — длина в шагах |
+| events.lead | `[pos, vel, pitch, dur]` или `[pos, vel, pitch, dur, accent, slide]` | **необязательная** роль (Synth B, #516). accent/slide — флаги 0/1 шага атаки. Не входит в `ROLES`: профили, валидация, расстояния и codegen её не видят. Метрики — `gplab lead` (`src/gplab/lead.py`). gen_probe пишет её только с флагом `--with-lead`, без флага вывод байт в байт прежний |
 
-Неизвестные роли → ошибка разбора. Пустые роли можно не писать.
+Неизвестные роли (кроме lead) → ошибка разбора. Пустые роли можно не писать.
 
 ## Что должен выдавать GroovePuter (`gen_probe --emit-takes-jsonl`)
 
