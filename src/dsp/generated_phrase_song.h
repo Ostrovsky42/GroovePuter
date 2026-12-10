@@ -1359,8 +1359,14 @@ inline bool appendGraphRoute(
 inline void offsetGraphExecutionOrdinals(
     GroovePuterRhythm::PreparedPhraseExecution& execution,
     uint8_t offset) {
+  // The clock keeps eventRange.firstOrdinal == harmonicRhythm.phraseHarmonicPosition
+  // (projectPhraseHarmonicClock), and the graph pattern projector checks that
+  // equality. Moving only one of them made every idiom bar of the second cycle
+  // section fail with GraphHarmonyProjectionFailed.
   for (uint8_t bar = 0; bar < execution.length.effectivePhraseBars; ++bar) {
-    execution.harmonicClock.bars[bar].eventRange.firstOrdinal += offset;
+    auto& clockBar = execution.harmonicClock.bars[bar];
+    clockBar.eventRange.firstOrdinal += offset;
+    clockBar.harmonicRhythm.phraseHarmonicPosition += offset;
   }
 }
 

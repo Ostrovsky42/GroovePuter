@@ -84,6 +84,10 @@ struct Fixture {
         graphHarmony ? GenerativeMode::Broken : GenerativeMode::Techno);
     scene.genre.recipe = graphHarmony ? 2 : 0;
     scene.genre.harmonicStrategy = graphHarmony ? 1 : 0;
+    // The fixture chooses the strategy explicitly. A new scene starts on HARMONY
+    // AUTO, which would override harmonicStrategy (AUTO resolves to GRAPH for
+    // every genre on the default scene), so AUTO is switched off here.
+    scene.genre.harmonicAuto = false;
     scene.genre.morphTarget = 0;
     scene.genre.morphAmount = 0;
     scene.genre.regenerateOnApply = false;
@@ -197,6 +201,35 @@ void testGraphHarmonyCycleContinuesAndUndoes() {
   CHECK(!GeneratedPhraseSong::loadGraphSongHarmonicStateAt(
       f.engine, f.scene(), 0, cycleStart, cycleBars, cycleState));
   CHECK(f.cycle() == CycleStatus::CommittedNow);
+}
+
+// GRAPH cycle with both sections in genres whose idiom rewrites Synth A: the BREAK section's
+// harmonic clock is shifted past the DEVELOP events, and the idiom's graph projection checks
+// phraseHarmonicPosition against that shifted ordinal. Shifting only eventRange.firstOrdinal
+// failed every such cycle with GraphHarmonyProjectionFailed (typed Failed), although the same
+// genres cycle fine on LEGACY.
+void testGraphCycleBreakSectionInIdiomGenres() {
+  const GenerativeMode modes[] = {GenerativeMode::Electro, GenerativeMode::Chip,
+                                  GenerativeMode::Techno, GenerativeMode::LoFi};
+  for (const GenerativeMode mode : modes) {
+    Fixture f("p0-graph-idiom-cycle", R::RealizationLevel::P3Transformation, true);
+    f.scene().genre.generativeMode = static_cast<uint8_t>(mode);
+    f.scene().genre.recipe = 0;
+    f.engine.genreManager().setGenerativeMode(mode);
+    f.engine.genreManager().setRecipe(0);
+    CHECK(f.generateKept());
+    const auto* kept = f.engine.generatedPhraseRecipe();
+    CHECK(kept != nullptr && kept->genre.harmonicStrategy == 1);
+    const auto result = GeneratedPhraseSong::generateCycle(f.engine, kGuard);
+    if (result.status != CycleStatus::CommittedNow) {
+      std::fprintf(stderr, "graph idiom cycle mode=%d status=%d\n",
+                   static_cast<int>(mode), static_cast<int>(result.status));
+    }
+    CHECK(result.status == CycleStatus::CommittedNow);
+    CHECK(!result.developSkipped && !result.breakSkipped && result.bars == 8);
+    CHECK(f.scene().songs[0].length == 12);
+  }
+  std::puts("P0 cycle: GRAPH two-section cycle in idiom genres: PASS");
 }
 
 void testPublishUndoRepeat() {
@@ -649,6 +682,7 @@ void testSaveKeepsCycleUndo() {
 int main() {
   testNoRecipe();
   testGraphHarmonyCycleContinuesAndUndoes();
+  testGraphCycleBreakSectionInIdiomGenres();
   testPublishUndoRepeat();
   testRefusals();
   testOriginOfLaterCycleDoesNotJudgeKeptPhrase();
