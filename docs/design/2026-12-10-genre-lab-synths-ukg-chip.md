@@ -92,6 +92,7 @@ P1 NORMAL, CALM), кроме LIVELY (отклонение 7). Проверки `
 Пробник: `tools/gen_probe/genrefeatures.cpp` из main (#531, `--with-lead`) плюс новый флаг
 `--liveliness calm|normal|lively` (по умолчанию вывод не меняется). P3 NORMAL; MATERIAL —
 `--phrase-bars 4 --pattern-address 0xFFFF`, GENRE — `--g-path genre --g-address 0`; 16 взятий.
+Таблица — HARMONY LEGACY (пробник закрепляет её сам, #530), ниже — `--graph`.
 Взятие — все такты; «различных» — разных партий (ноты, длины, громкость) среди первых N взятий.
 
 | Режим | Рецепт | Путь | N | бас | Synth B | пара |
@@ -117,11 +118,25 @@ P1 NORMAL, CALM), кроме LIVELY (отклонение 7). Проверки `
 4 Synth B): гармония там статична, семейству бочки доступны 2–3 бас-ячейки, а C-S1 и C-S2 на одном
 аккорде отличаются только порядком нот. Порог не подгонялся.
 
+С `--graph` (его же выбирает `AUTO`, стандарт новых проектов) на MATERIAL 8 из 8 даёт каждый
+рецепт, и BASE тоже: высоты меняет гармония графа. Поэтому польза Corpus+ там видна только по
+ритму (разные наборы шагов и тактов, высоты не считаются; LEGACY и GRAPH дают одно и то же):
+
+| Рецепт, MATERIAL P3 NORMAL | бас 8 / 16 | Synth B 8 / 16 |
+|---|---|---|
+| UKG 0 BASE | 2 / 4 | 3 / 5 |
+| UKG 38 | 7 / 9 | 7 / 12 |
+| Chip 0 BASE | 2 / 3 | 3 / 4 |
+| Chip 39 | 4 / 5 | 3 / 4 |
+
+У Chip Synth B по ритму не разнообразнее BASE: прибавились только высоты. На GENRE `G` вывод с
+`--graph` байт-в-байт равен LEGACY: граф действует только на фразы MATERIAL.
+
 ### Индекс чётности PI = sim(2) − sim(1) (`gplab lead`, 16 взятий)
 
 24 прогона: 38 и 39 × MATERIAL/GENRE × CALM/NORMAL/LIVELY × P1/P3. Ни один не «заметный»
-(PI ≥ 0,10 и p_perm ≤ 0,01). PI < 0,10 по басу, Synth B и `all` в 22 из 24. Исключения — UKG 38 на
-GENRE:
+(PI ≥ 0,10 и p_perm ≤ 0,01). PI < 0,10 по басу, Synth B и `all` в 21 из 24. Исключения — три
+прогона UKG 38 на GENRE:
 
 | Прогон | PI бас | PI Synth B | p_perm |
 |---|---|---|---|
@@ -134,10 +149,13 @@ GENRE:
 хоста) PI < 0,075 во всех режимах для обоих рецептов. Барабаны Chip (Corpus 33, не менялись):
 PI = +0,135 при p = 0,035 на MATERIAL P3 — это барабаны Corpus, они видны и в `all`.
 
+С `--graph` ещё 24 прогона: на MATERIAL PI по басу и Synth B не выше +0,044, GENRE — те же
+числа, что выше.
+
 ## Байтовое сравнение старых рецептов
 
-`tools/gen_probe/compare_takes_between_builds.sh`: база `af7ad2f3` против этой ветки (с #531 и
-флагом `--liveliness`) — PASS, 32 набора режим/путь (16 режимов × MATERIAL/GENRE, 8 взятий,
+`tools/gen_probe/compare_takes_between_builds.sh`: база `af7ad2f3` против этой ветки (с #530,
+#531 и флагом `--liveliness`; HARMONY LEGACY) — PASS, 32 набора режим/путь (16 режимов × MATERIAL/GENRE, 8 взятий,
 рецепты 0..37) байт-в-байт.
 
 ## Тесты
@@ -153,9 +171,14 @@ PI = +0,135 при p = 0,035 на MATERIAL P3 — это барабаны Corpus
   - UKG: корень E, бочка на UI 12, U-B2 — атака на UI 12 сохраняется, слайда нет.
 - `tests/test_genre_lab_corpus_plus_migration.cpp` (`tests/run_genre_lab_corpus_plus_tests.sh`):
   `harmonicEventForStep`, `stepChordFromEvent` (BorrowedLift → F#maj7, Dominant7 в миноре → G7,
-  трезвучие без септимы), сборка legacy и GRAPH; через `migrateStrongRhythmMaterial` —
+  трезвучие без септимы), сборка legacy и GRAPH, тоны аккорда шага разрешены проектору графа для
+  всех 10 качеств × 12 корней × 7-ступенных ладов; через `migrateStrongRhythmMaterial` —
   бас на бочке при `DRUMS: KEEP`, бас на бочке слота при `idiomKickSource`, Synth B мимо
   играющего баса при `idiomBassSource`, Chip 39.
+- GRAPH на настоящем движке: `test_genre_lab_graph_coverage.cpp` — 38 и 39, 7 ладов × 4 зерна,
+  56 фраз без отказов; `test_0_9_14_p0_cycle.cpp` — цикл DEVELOP + BREAK в LEGACY и GRAPH на 8
+  зёрнах отвечает так же, как Corpus 36 / 33 (обе секции: 38 — 5 и 3 зерна из 8, 39 — 8 и 8;
+  `NotAdmitted` у 38 — 1 и 2 зерна, как у 36).
 - Source-гейты `tests/test_genre_lab_*_synths_source.py`, каталожные тесты
   (`test_gf2_0r_recipe_catalog.cpp`, `test_hgs_genre_policy.cpp`).
 
@@ -163,10 +186,6 @@ PI = +0,135 при p = 0,035 на MATERIAL P3 — это барабаны Corpus
 
 - На слух — ничего: ни рендер, ни устройство. Звучит ли лучше, чем BASE, — НЕ ПРОВЕРЕНО.
 - На железе — НЕ ПРОВЕРЕНО (прошивка не заливалась).
-- Путь GRAPH для Chip: ветка с GRAPH для Chip (#530) сюда не входит. Сборка аккордов из графа
-  проверена тестом с подставленным `PreparedGraphHarmony`; с реальным графом — НЕ ПРОВЕРЕНО.
-- Как `projectPatternToGraphHarmony` обходится с 9-й и 4-й у Synth B при активном графе — НЕ
-  ПРОВЕРЕНО на реальных фразах.
 - `DRUMS: KEEP`, Melody A/B и `G` на Synth B проверены на уровне `migrateStrongRhythmMaterial` с
   `idiomKickSource` / `idiomBassSource`. Сквозной путь UI (страница GEN, Melody, квантованный `G`
   на Synth B) — НЕ ПРОВЕРЕНО. Для Melody бочка и бас берутся из текущих паттернов слота

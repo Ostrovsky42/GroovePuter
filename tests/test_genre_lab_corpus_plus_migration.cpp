@@ -7,6 +7,8 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "src/generation/harmony/harmonic_quality.h"
+#include "src/generation/harmony/harmonic_scale.h"
 #include "src/generation/idiom/genre_idiom.h"
 #include "src/generation/migration/step_chord_builder.h"
 #include "src/generation/migration/strong_rhythm_migration.h"
@@ -113,12 +115,40 @@ void buildLegacyAndGraph() {
   check(!out.valid, "a failed build is not valid");
 }
 
+// HARMONY GRAPH re-pitches the finished bar (projectPatternToGraphHarmony): the bass to the
+// chord tones, Synth B to the scale and the chord. Every tone the step chords can name must
+// already be allowed there, so the projection changes no note of these recipes (and cannot
+// fold a slide onto its own pitch).
+void graphProjectionHasNothingToMove() {
+  namespace H = GroovePuterHarmony;
+  for (uint16_t q = 0; q < H::kBootstrapQualityCount; ++q) {
+    const auto* quality = H::qualityDefinition(static_cast<H::QualityId>(q));
+    for (uint16_t sc = 0; sc < H::kBootstrapScaleCount; ++sc) {
+      const uint16_t scale = H::scaleDefinition(static_cast<H::ScaleId>(sc))->intervalMask;
+      if (__builtin_popcount(scale) != 7) continue;  // GRAPH knows seven-note scales only
+      for (uint8_t root = 0; root < 12; ++root) {
+        const uint16_t chord = H::transposePitchSet(quality->intervalMask, root);
+        const auto c = step_chords::stepChordFromSets(root, chord, scale);
+        auto in = [](uint16_t set, uint8_t pc) { return (set >> pc & 1u) != 0; };
+        check(in(chord, c.rootPc) && in(chord, c.thirdPc) && in(chord, c.fifthPc),
+              "graph: root, third and fifth are chord tones");
+        check(c.seventhPc == GenreIdiom::kNoPc || in(chord, c.seventhPc),
+              "graph: the seventh is a chord tone");
+        check(in(chord | scale, c.ninthPc) && in(chord | scale, c.fourthPc),
+              "graph: ninth and fourth are in the scale or the chord");
+      }
+    }
+  }
+}
+
 GenreSettings settingsFor(uint8_t mode, uint8_t recipe) {
   GenreSettings settings{};
   settings.generativeMode = mode;
   settings.recipe = recipe;
   settings.morphTarget = recipe;
   settings.morphAmount = 0;
+  settings.harmonicStrategy = 0;  // LEGACY, pinned: this test calls the migration directly
+  settings.harmonicAuto = false;
   return settings;
 }
 
@@ -202,6 +232,7 @@ int main() {
   eventIndex();
   declaredQuality();
   buildLegacyAndGraph();
+  graphProjectionHasNothingToMove();
   migrationHandsTheIdiomWhatIsKept();
   if (failures != 0) {
     std::printf("genre-lab Corpus+ migration: %d FAIL\n", failures);

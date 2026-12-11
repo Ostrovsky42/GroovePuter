@@ -232,6 +232,76 @@ void testGraphCycleBreakSectionInIdiomGenres() {
   std::puts("P0 cycle: GRAPH two-section cycle in idiom genres: PASS");
 }
 
+// Genre-lab Corpus+ (UK garage 38, Chip 39) write both synths from the chord of each step over
+// the drums of Corpus 36 / 33. On every seed the DEVELOP + BREAK cycle must answer exactly as it
+// does for that Corpus recipe, on LEGACY and on GRAPH (a rhythm that admits no evolution stays
+// NotAdmitted), and at least one seed per case must publish both sections. Which chord each note
+// follows is checked in test_genre_lab_corpus_plus_migration.cpp.
+GeneratedPhraseSong::CycleResult corpusCycle(GenerativeMode mode, GenreRecipeId recipe, bool graph,
+                                             uint32_t seed) {
+  Fixture f("p0-corpus-plus-cycle", R::RealizationLevel::P3Transformation, true);
+  f.scene().genre.generativeMode = static_cast<uint8_t>(mode);
+  f.scene().genre.recipe = recipe;
+  f.scene().genre.harmonicStrategy = graph ? 1 : 0;
+  f.engine.genreManager().setGenerativeMode(mode);
+  f.engine.genreManager().setRecipe(recipe);
+  f.engine.modeManager().setGenerationSeed(seed);
+  CHECK(f.generateKept());
+  const auto* kept = f.engine.generatedPhraseRecipe();
+  CHECK(kept != nullptr && kept->genre.harmonicStrategy == (graph ? 1 : 0));
+  const auto result = GeneratedPhraseSong::generateCycle(f.engine, kGuard);
+  const int bars = result.status == CycleStatus::CommittedNow ? result.bars : 0;
+  CHECK(f.scene().songs[0].length == 4 + bars);
+  if (bars > 0) {
+    GroovePuterHarmony::SongHarmonicState state{};
+    CHECK(GeneratedPhraseSong::loadGraphSongHarmonicStateAt(f.engine, f.scene(), 0, 4, bars,
+                                                            state) == graph);
+  }
+  for (int row = 0; row < 4 + bars; ++row) {
+    const int pattern =
+        f.scene().songs[0].positions[row].patterns[static_cast<int>(SongTrack::SynthA)];
+    const int local = pattern % kPatternsPerPage;
+    const auto& bass = f.scene().synthABanks[local / Bank<SynthPattern>::kPatterns]
+                           .patterns[local % Bank<SynthPattern>::kPatterns];
+    int notes = 0;
+    for (const auto& step : bass.steps) notes += step.note >= 0;
+    CHECK(notes > 0);
+  }
+  return result;
+}
+
+void testCorpusPlusCycleOnBothHarmonies() {
+  struct Case { GenerativeMode mode; GenreRecipeId plus, corpus; };
+  for (const Case& c : {Case{GenerativeMode::UkGarage, kUkGarageCorpusPlusRecipeId,
+                             kUkGarageCorpusRecipeId},
+                        Case{GenerativeMode::Chip, kChipCorpusPlusRecipeId,
+                             kChipCorpusRecipeId}}) {
+    for (const bool graph : {false, true}) {
+      int both = 0, breakOnly = 0, notAdmitted = 0;
+      for (uint32_t seed = 1; seed <= 8; ++seed) {
+        const auto plus = corpusCycle(c.mode, c.plus, graph, seed);
+        const auto corpus = corpusCycle(c.mode, c.corpus, graph, seed);
+        if (plus.status != corpus.status || plus.bars != corpus.bars) {
+          std::fprintf(stderr, "corpus+ cycle recipe=%u graph=%d seed=%u: %d/%u bars, corpus %d/%u\n",
+                       c.plus, graph ? 1 : 0, static_cast<unsigned>(seed),
+                       static_cast<int>(plus.status), plus.bars,
+                       static_cast<int>(corpus.status), corpus.bars);
+        }
+        CHECK(plus.status == corpus.status && plus.bars == corpus.bars);
+        CHECK(plus.status == CycleStatus::CommittedNow ||
+              plus.status == CycleStatus::NotAdmitted);
+        both += plus.bars == 8;
+        breakOnly += plus.bars == 4;
+        notAdmitted += plus.status == CycleStatus::NotAdmitted;
+      }
+      std::printf("P0 cycle: Corpus+ recipe=%u %s: both=%d one=%d not-admitted=%d of 8 seeds\n",
+                  c.plus, graph ? "GRAPH" : "LEGACY", both, breakOnly, notAdmitted);
+      CHECK(both > 0);
+    }
+  }
+  std::puts("P0 cycle: Corpus+ 38/39 DEVELOP + BREAK on LEGACY and GRAPH: PASS");
+}
+
 void testPublishUndoRepeat() {
   Fixture f("p0-cycle-publish", R::RealizationLevel::P3Transformation);
   CHECK(generateKeptFullCycle(f));
@@ -683,6 +753,7 @@ int main() {
   testNoRecipe();
   testGraphHarmonyCycleContinuesAndUndoes();
   testGraphCycleBreakSectionInIdiomGenres();
+  testCorpusPlusCycleOnBothHarmonies();
   testPublishUndoRepeat();
   testRefusals();
   testOriginOfLaterCycleDoesNotJudgeKeptPhrase();
