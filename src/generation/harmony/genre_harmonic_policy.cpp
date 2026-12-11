@@ -52,6 +52,8 @@ bool mapRecipe(uint8_t recipe, HarmonicStyleId& out) {
     case 11:
       out = HarmonicStyleId::DubTechno;
       return true;
+    case 4:  // Psytrance (Rave): static phrygian drone
+    case 6:  // Chicago Jack (Acid)
     case 7:
       out = HarmonicStyleId::Acid;
       return true;
@@ -59,6 +61,9 @@ bool mapRecipe(uint8_t recipe, HarmonicStyleId& out) {
     case 13:
     case 15:
       out = HarmonicStyleId::LoFi;
+      return true;
+    case 14:  // LoFi House
+      out = HarmonicStyleId::DeepHouse;
       return true;
     case 16:
     case 17:
@@ -77,11 +82,36 @@ bool mapBaseMode(uint8_t mode, HarmonicStyleId& out) {
     case 1:
       out = HarmonicStyleId::Synthwave;
       return true;
+    case 2:  // Darksynth: minor, chromatic, no ninths
+      out = HarmonicStyleId::EBM;
+      return true;
     case 3:
       out = HarmonicStyleId::Electro;
       return true;
+    case 4:  // Rave: hardcore -> jungle lineage, static minor stabs
+      out = HarmonicStyleId::Jungle;
+      return true;
+    case 5:   // Reggae: same style as its recipes 5/10/11
+    case 10:  // Techno: one or two chords, modal
+      out = HarmonicStyleId::DubTechno;
+      return true;
+    case 6:  // TripHop: downtempo minor
+      out = HarmonicStyleId::Chillout;
+      return true;
+    case 7:  // Broken: same style as its recipes 1/8/9
+      out = HarmonicStyleId::UkGarage;
+      return true;
+    case 8:  // Chip: diatonic 80s pop
+      out = HarmonicStyleId::Synthwave;
+      return true;
+    case 9:  // House: m7/m9 stab vamps
+      out = HarmonicStyleId::DeepHouse;
+      return true;
     case 11:
       out = HarmonicStyleId::HipHop;
+      return true;
+    case 12:  // FunkSoul: functional, dominant sevenths allowed
+      out = HarmonicStyleId::Salsa;
       return true;
     case 13:
       out = HarmonicStyleId::UkGarage;

@@ -1287,6 +1287,9 @@ bash "${ROOT_DIR}/tests/run_s1_synth_engine_switch_tests.sh"
 # 0.9.19 S1: Synth page restores the MORE tab before its components exist.
 bash "${ROOT_DIR}/tests/run_s1_synth_page_restore_tests.sh"
 
+# Genre-lab: HARMONY=GRAPH in every genre (BASE, Corpus, Psytrance/Chicago Jack/LoFi House).
+bash "${ROOT_DIR}/tests/run_genre_lab_graph_coverage_tests.sh"
+
 # 0.9.23 T13: pure key-header / EUCLID step helpers (no SDL).
 "${CXX}" \
   -std=c++17 \

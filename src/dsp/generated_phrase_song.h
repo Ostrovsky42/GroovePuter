@@ -1359,8 +1359,14 @@ inline bool appendGraphRoute(
 inline void offsetGraphExecutionOrdinals(
     GroovePuterRhythm::PreparedPhraseExecution& execution,
     uint8_t offset) {
+  // The clock keeps eventRange.firstOrdinal == harmonicRhythm.phraseHarmonicPosition
+  // (projectPhraseHarmonicClock), and the graph pattern projector checks that
+  // equality. Moving only one of them made every idiom bar of the second cycle
+  // section fail with GraphHarmonyProjectionFailed.
   for (uint8_t bar = 0; bar < execution.length.effectivePhraseBars; ++bar) {
-    execution.harmonicClock.bars[bar].eventRange.firstOrdinal += offset;
+    auto& clockBar = execution.harmonicClock.bars[bar];
+    clockBar.eventRange.firstOrdinal += offset;
+    clockBar.harmonicRhythm.phraseHarmonicPosition += offset;
   }
 }
 
@@ -1422,7 +1428,10 @@ CycleResult generateCycle(MiniAcid& engine, Guard&& guard) {
   if (graphRequested && !loadGraphSongHarmonicStateAt(
           engine, scene, recipe.songSlot, recipe.songStart, recipe.bars,
           keptGraphState)) {
-    return refuse(CycleStatus::ContextChanged);
+    // R1 above already refused every context change. The stored GRAPH state is keyed by
+    // the kept rows' MaterialId + version, so a miss here means the kept phrase was edited
+    // (or its rows re-pointed): the same R0 answer LEGACY gives, not "sound changed".
+    return refuse(CycleStatus::EditedSinceGeneration);
   }
 
   // R0 uses the BREAK slot as scratch; it is rebuilt below.
