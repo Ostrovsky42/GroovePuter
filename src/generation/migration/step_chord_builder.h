@@ -92,16 +92,15 @@ inline GenreIdiom::StepChord stepChordFromEvent(const HarmonicEvent& event, uint
 inline bool build(const GroovePuterHarmony::PreparedGraphHarmony* graph, uint32_t firstOrdinal,
                   const HarmonicRhythmPlan& rhythm, const ChordProgressionPlan& progression,
                   uint8_t tonicPc, ScaleTypeValue scale, GenreIdiom::StepChords& out) {
-  out = GenreIdiom::StepChords{};
+  // Readers look at the steps only when `valid` is set. Assigning a StepChords{} temporary here
+  // crashes the Xtensa GCC of the device build (gimple_add_tmp_var).
+  out.valid = false;
   const uint8_t eventCount = graph != nullptr ? rhythm.eventCount : progression.eventCount;
   for (uint8_t step = 0; step < kStepsPerBar; ++step) {
     const uint8_t index = harmonicEventForStep(rhythm.onsets, eventCount, step);
     if (graph != nullptr) {
       const uint32_t ordinal = firstOrdinal + index;
-      if (eventCount == 0 || ordinal >= graph->eventCount) {
-        out = GenreIdiom::StepChords{};
-        return false;
-      }
+      if (eventCount == 0 || ordinal >= graph->eventCount) return false;
       const auto& event = graph->events[ordinal];
       out.steps[step] = stepChordFromSets(static_cast<uint8_t>(event.state.rootPc % 12u),
                                           event.state.pitchMask, event.tonal.scaleMask);
