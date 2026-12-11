@@ -55,6 +55,12 @@ struct Fixture {
     scene.genre.recipe = 0;
     scene.genre.rhythmSelectionMode = static_cast<uint8_t>(R::RhythmSelectionMode::Manual);
     scene.genre.rhythmArchetypeId = 404;
+    // HARMONY pinned to LEGACY: a new scene starts on AUTO, which resolves to GRAPH here.
+    // GRAPH reserves a fresh Synth B MaterialId per bar, so "no Synth B id after reuse"
+    // below is the LEGACY contract; under GRAPH the planted id is replaced by a fresh one.
+    scene.genre.harmonicAuto = false;
+    scene.genre.harmonicStrategy =
+        static_cast<uint8_t>(GroovePuterHarmony::HarmonicStrategy::Legacy);
     scene.activeSongSlot = 0;
     scene.songs[0] = Song{};
     scene.songs[1] = Song{};

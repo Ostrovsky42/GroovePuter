@@ -32,11 +32,19 @@ int main() {
   capabilitySettings.harmonicStrategy = 1;
   assert(graphRouteCapability(capabilitySettings, 0) ==
          PhraseGraphRouteBuildStatus::Ready);
-  capabilitySettings.generativeMode = 2;
-  capabilitySettings.recipe = 0;
+  // Every BASE mode has a harmonic style; a genre-lab Corpus recipe outside
+  // its own mode (House Corpus 22 in Acid) remains unsupported.
+  capabilitySettings.generativeMode = 0;
+  capabilitySettings.recipe = 22;
   assert(graphRouteCapability(capabilitySettings, 0) ==
          PhraseGraphRouteBuildStatus::UnsupportedGenre);
-  capabilitySettings.generativeMode = 0;
+  capabilitySettings.recipe = 7;
+  for (uint8_t mode = 0; mode < 16; ++mode) {
+    GenreSettings base{};
+    base.generativeMode = mode;
+    base.harmonicStrategy = 1;
+    assert(graphRouteCapability(base, 0) == PhraseGraphRouteBuildStatus::Ready);
+  }
   assert(graphRouteCapability(capabilitySettings, 31) ==
          PhraseGraphRouteBuildStatus::UnsupportedScale);
 
@@ -115,7 +123,8 @@ int main() {
 
   GenreSettings unsupported{};
   unsupported.harmonicStrategy = 1;
-  unsupported.generativeMode = 2;  // no shipped harmonic style mapping
+  unsupported.generativeMode = 0;
+  unsupported.recipe = 22;  // House Corpus outside House: no harmonic style
   assert(build(unsupported, 0, 0, graphA, metadataA) ==
          PhraseGraphRouteBuildStatus::UnsupportedGenre);
 

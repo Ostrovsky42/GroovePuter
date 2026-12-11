@@ -1645,12 +1645,17 @@ GrooveboxMode SceneJsonObserver::mode() const { return target_.mode; }
 
 // Main processing scene (static to avoid heap fragmentation)
 static Scene g_mainScene;
+static uint8_t g_sceneReplaceGeneration = 0;
+
+uint8_t SceneManager::replaceGeneration() { return g_sceneReplaceGeneration; }
+void SceneManager::markSceneReplaced() { ++g_sceneReplaceGeneration; }
 
 SceneManager::SceneManager() : scene_(&g_mainScene) {
   PatternPagingService::ensureDirectory();
 }
 
 void SceneManager::loadDefaultScene() {
+  markSceneReplaced();
   drumPatternIndex_ = 0;
   drumBankIndex_ = 0;
   synthPatternIndex_[0] = 0;
@@ -1683,6 +1688,7 @@ void SceneManager::loadDefaultScene() {
   scene_->grooveFlavor = 0;
   setMidiOutDestination(static_cast<int>(GroovePuterMidi::kDefaultMidiOutDestination));
   applyNewSceneMix(*scene_);  // mix C, new scenes only (loaders keep 1.0)
+  applyNewSceneHarmony(*scene_);  // HARMONY AUTO, new scenes only (loaders keep the file)
   scene_->activeSongSlot = 0;
   for (int16_t& mark : scene_->songMarks) mark = -1;
   PhraseCore::reset(scene_->phraseBank);
@@ -1855,6 +1861,7 @@ void SceneManager::loadDefaultScene() {
 }
 
 void SceneManager::wipeToZero() {
+  markSceneReplaced();
   // New/Clear removes the project's Melody payloads. Clear their descriptors
   // and identities as well, so the saved blank page has no dangling material.
   for (int voice = 0; voice < Scene::kMaterialVoices; ++voice) {
@@ -1894,6 +1901,7 @@ void SceneManager::wipeToZero() {
   scene_->grooveFlavor = 0;
   setMidiOutDestination(static_cast<int>(GroovePuterMidi::kDefaultMidiOutDestination));
   applyNewSceneMix(*scene_);  // mix C, new scenes only (loaders keep 1.0)
+  applyNewSceneHarmony(*scene_);  // HARMONY AUTO, new scenes only (loaders keep the file)
   scene_->activeSongSlot = 0;
   for (int16_t& mark : scene_->songMarks) mark = -1;
   PhraseCore::reset(scene_->phraseBank);
@@ -3100,6 +3108,7 @@ bool SceneManager::applySceneDocument(const ArduinoJson::JsonDocument& doc) {
   loaded->grooveFlavor = static_cast<uint8_t>(loadedFlavor);
 
   *scene_ = *loaded;
+  markSceneReplaced();
   // loadedSong is struct Song, scene_->songs is array.
   // We loaded into loadedSongs[2] array above. 
   // *scene_ = *loaded copy should cover it if we put loadedSongs back into loaded->songs?
@@ -3394,6 +3403,7 @@ bool SceneManager::loadSceneEventedWithReader(JsonVisitor::NextChar nextChar,
   }
 
   *scene_ = *loaded;
+  markSceneReplaced();
   currentPageIndex_ = 0;
   PatternPagingService::resetLoadedPageIndex();
   // Songs are already in *loaded (target_.songs populated by observer)

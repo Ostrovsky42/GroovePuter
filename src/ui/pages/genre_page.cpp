@@ -144,8 +144,8 @@ void GenrePage::openScalePopup() {
 
 void GenrePage::openHarmonyPopup() {
   harmonyPopupCount_ = 0;
-  const uint8_t choices[] = {0, 2, 1}; // GENRE, AUTO, explicit GRAPH
-  const char* labels[] = {"GENRE", "AUTO", "GRAPH"};
+  const uint8_t choices[] = {0, 2, 1}; // LEGACY, AUTO, explicit GRAPH
+  const char* labels[] = {"LEGACY", "AUTO", "GRAPH"};
   const auto& project = mini_acid_.sceneManager().currentScene().generatorParams;
   for (uint8_t i = 0; i < 3; ++i) {
     if (choices[i] == 1 &&
@@ -195,7 +195,7 @@ bool GenrePage::handleSelectionPopup(UIEvent& event) {
       pendingHarmonyStrategy_ = harmonyPopupValues_[selected];
       UI::showToast(pendingHarmonyStrategy_ == 2 ? "AUTO ON NEXT PHRASE"
                     : pendingHarmonyStrategy_ == 1 ? "GRAPH ON NEXT PHRASE"
-                    : "GENRE ON NEXT PHRASE", 1100);
+                    : "LEGACY ON NEXT PHRASE", 1100);
     }
     popupKind_ = PopupKind::None;
   } else if (result == UI::SelectionPopupResult::Cancelled) {
@@ -450,7 +450,7 @@ void GenrePage::updateFromEngine() {
   const GenerativeMode genre = sceneGenerativeMode(settings);
   genre_index_ = static_cast<int>(genre);
   recipeIndex_ = static_cast<int>(normalizeRecipeForGenre(genre, sceneRecipe(settings)));
-  pendingHarmonyStrategy_ = settings.harmonicAuto ? 2 : settings.harmonicStrategy;
+  syncHarmonyFromScene(true);
   rhythmMode_ = settings.rhythmSelectionMode == static_cast<uint8_t>(
                     GroovePuterRhythm::RhythmSelectionMode::Manual)
                     ? GroovePuterRhythm::RhythmSelectionMode::Manual
@@ -459,14 +459,41 @@ void GenrePage::updateFromEngine() {
   rhythmFallbackPending_ = normalizePendingRhythm(false);
 }
 
+void GenrePage::syncHarmonyFromScene(bool force) {
+  const uint8_t generation = SceneManager::replaceGeneration();
+  if (!force && generation == sceneGeneration_) return;
+  sceneGeneration_ = generation;
+  const GenreSettings& settings = mini_acid_.sceneManager().currentScene().genre;
+  pendingHarmonyStrategy_ = settings.harmonicAuto ? 2 : (settings.harmonicStrategy == 1 ? 1 : 0);
+}
+
+// GENRE/RECIPE stay pending across pages on purpose (see onExit); HARMONY does not.
+void GenrePage::onEnter(int context) {
+  (void)context;
+  syncHarmonyFromScene(true);
+}
+
 // Leaving with a GENRE/RECIPE choice that was never applied: every other page
 // generates in the active genre, so say which one that is. Nothing is applied
-// or discarded here; the choice stays pending on this page.
+// or discarded here; the choice stays pending on this page. An unapplied HARMONY
+// choice is dropped (onEnter re-reads the scene), so it is named too.
 void GenrePage::onExit() {
   const GenreSettings& active = mini_acid_.sceneManager().currentScene().genre;
   const GenreSettings pending = pendingSettings();
   if (active.generativeMode == pending.generativeMode &&
       active.recipe == pending.recipe) {
+    const auto strategy = [](const GenreSettings& settings) -> uint8_t {
+      return settings.harmonicAuto ? 2 : (settings.harmonicStrategy == 1 ? 1 : 0);
+    };
+    static constexpr const char* kHarmonyNames[] = {"LEGACY", "GRAPH", "AUTO"};
+    const uint8_t shown = strategy(pending);
+    const uint8_t current = strategy(active);
+    if (shown != current) {
+      char toast[48];
+      std::snprintf(toast, sizeof(toast), "H:%s NOT APPLIED: STILL %s",
+                    kHarmonyNames[shown], kHarmonyNames[current]);
+      UI::showToast(toast, 1600);
+    }
     return;
   }
   char selected[20];
@@ -610,6 +637,7 @@ void GenrePage::startSoundSend() {
 }
 
 void GenrePage::draw(IGfx& gfx) {
+  syncHarmonyFromScene(false);
   soundSender_.pump(GroovePuterMidi::gCutoffControl);  // one step per frame, after confirmation
   if (rhythmFallbackPending_) {
     UI::showToast("RHYTHM RESET TO AUTO", 1200);
@@ -672,7 +700,7 @@ void GenrePage::draw(IGfx& gfx) {
   std::snprintf(keyValue, sizeof(keyValue), "%s %s  H:%s",
       ProjectKey::rootName(project.scaleRoot),
       ProjectKey::scaleShortName(static_cast<ProjectKey::ScaleTypeValue>(project.scale)),
-      effective.harmonicAuto ? "AUTO" : effective.harmonicStrategy == 1 ? "GRAPH" : "GENRE");
+      effective.harmonicAuto ? "AUTO" : effective.harmonicStrategy == 1 ? "GRAPH" : "LEGACY");
   AxisUI::drawValueRow(gfx, x, LayoutManager::lineY(5), width, "KEY",
       keyValue, focus_ == FocusRow::Key, axisColor, palette);
 
@@ -749,6 +777,7 @@ void GenrePage::draw(IGfx& gfx) {
 }
 
 bool GenrePage::handleEvent(UIEvent& event) {
+  syncHarmonyFromScene(false);
   if (event.event_type == GROOVEPUTER_APPLICATION_EVENT &&
       event.app_event_type == GROOVEPUTER_APP_EVENT_UNDO) {
     auto& owner = GroovePuterUndo::undoOwner();

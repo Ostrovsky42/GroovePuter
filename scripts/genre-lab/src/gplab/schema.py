@@ -14,10 +14,17 @@ from typing import Iterable, Iterator
 STEPS = 16
 DRUM_ROLES = ("kick", "snare", "hat", "ohat")
 ROLES = DRUM_ROLES + ("bass",)
+# Optional roles: read and written, but not part of ROLES, so features / profile /
+# distance / validate / codegen ignore them and old numbers do not change (#516).
+OPTIONAL_ROLES = ("lead",)
+KNOWN_ROLES = ROLES + OPTIONAL_ROLES
 
 # Event layouts (lists keep JSONL small):
 #   drum role: [pos, vel]
 #   bass:      [pos, vel, pitch, dur]
+#   lead:      [pos, vel, pitch, dur] or [pos, vel, pitch, dur, accent, slide]
+#              (Synth B; accent/slide are 0/1 flags of the attack step; slide = the
+#              note is slid into from the previous note; optional)
 # pos  = float step position inside the bar, 0.0 <= pos < 16 (may be slightly
 #        negative for early hits: they quantize to step 0)
 # vel  = 0..1
@@ -48,7 +55,7 @@ class Bar:
 
     @classmethod
     def from_json(cls, d: dict) -> "Bar":
-        unknown = set(d.get("events", {})) - set(ROLES)
+        unknown = set(d.get("events", {})) - set(KNOWN_ROLES)
         if unknown:
             raise ValueError(f"unknown roles {sorted(unknown)} in {d.get('src')}")
         return cls(src=d["src"], variant=d["variant"],

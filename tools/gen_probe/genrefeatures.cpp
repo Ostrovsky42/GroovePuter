@@ -344,10 +344,17 @@ struct Options {
   int gAddress = -1;
   // --print-grid: ASCII grid of every emitted bar (for comparison with the device screen).
   bool printGrid = false;
+  // --graph: HARMONY=GRAPH (scene.genre.harmonicStrategy = 1) for A/B listening.
+  // Without it HARMONY is pinned to LEGACY (strategy 0, AUTO off), not the new-project
+  // default AUTO, so the default output stays byte-identical across builds.
+  bool graph = false;
   // warmup: modes whose BASE is pressed once in this process before the measured
   // recipes (checks state that survives a genre change).
   std::vector<int> warmup;
   std::map<int, std::string> variantOverride;
+  // --with-lead: also write Synth B as events.lead (issue #516). Off by default, so the
+  // default output stays byte-identical to builds without this flag.
+  bool withLead = false;
 };
 
 std::string lowerCopy(std::string s) {
@@ -472,6 +479,8 @@ bool parseArgs(int argc, char** argv, Options& o, std::string& err) {
         o.warmup.push_back(m);
         p = c + 1;
       }
+    } else if (a == "--with-lead") {
+      o.withLead = true;
     } else if (a == "--g-path") {
       if (!value()) return false;
       if (v != "material" && v != "genre") {
@@ -486,6 +495,8 @@ bool parseArgs(int argc, char** argv, Options& o, std::string& err) {
       }
     } else if (a == "--print-grid") {
       o.printGrid = true;
+    } else if (a == "--graph") {
+      o.graph = true;
     } else if (a == "--variant-name") {
       // "<recipe>=<label>[,<recipe>=<label>...]", e.g. "0=house.base,9=house.deep"
       if (!value()) return false;
@@ -555,7 +566,34 @@ std::string num(double v) {
 // Contract events from patterns (shared by MATERIAL rows and GENRE slots).
 // Grid time only: pos is the step index. vel = MIDI velocity / 127. Bass dur is in grid
 // steps (a slide-tied step continues the note, as in the audit), not the sounding gate.
-std::string eventsJsonFromPatterns(const DrumPatternSet* d, const SynthPattern* p) {
+// Attacks of one synth pattern: [pos, vel, pitch, dur] (bass) or, with `flags`,
+// [pos, vel, pitch, dur, accent, slide] (lead). accent/slide are the 0/1 flags of the
+// attack step as stored (slide = this note is slid INTO from the previous one, as in
+// genre_idiom.h connectSlides and runtime_synth_events.cpp); ghost/fx/timing are not written.
+std::string synthEventList(const SynthPattern& p, bool flags, int& n) {
+  std::string list;
+  n = 0;
+  for (int s = 0; s < 16; ++s) {
+    const SynthStep& st = p.steps[s];
+    if (st.note < 0) continue;
+    if (s > 0 && st.slide && p.steps[s - 1].note == st.note) continue;  // tied, not an attack
+    int dur = 1;
+    for (int j = s + 1; j < 16; ++j) {
+      const SynthStep& nx = p.steps[j];
+      if (nx.note < 0 || !nx.slide || nx.note != p.steps[j - 1].note) break;
+      ++dur;
+    }
+    if (n++) list += ",";
+    list += "[" + num(s) + "," + num(std::min(1.0, st.velocity / 127.0)) + "," +
+            std::to_string(static_cast<int>(st.note)) + "," + std::to_string(dur);
+    if (flags) list += std::string(",") + (st.accent ? "1" : "0") + "," + (st.slide ? "1" : "0");
+    list += "]";
+  }
+  return list;
+}
+
+std::string eventsJsonFromPatterns(const DrumPatternSet* d, const SynthPattern* p,
+                                   const SynthPattern* lead = nullptr) {
   std::string out = "{";
   bool firstRole = true;
 
@@ -593,32 +631,27 @@ std::string eventsJsonFromPatterns(const DrumPatternSet* d, const SynthPattern* 
   }
 
   if (p != nullptr) {
-    std::string list;
     int n = 0;
-    for (int s = 0; s < 16; ++s) {
-      const SynthStep& st = p->steps[s];
-      if (st.note < 0) continue;
-      if (s > 0 && st.slide && p->steps[s - 1].note == st.note) continue;  // tied, not an attack
-      int dur = 1;
-      for (int j = s + 1; j < 16; ++j) {
-        const SynthStep& nx = p->steps[j];
-        if (nx.note < 0 || !nx.slide || nx.note != p->steps[j - 1].note) break;
-        ++dur;
-      }
-      if (n++) list += ",";
-      list += "[" + num(s) + "," + num(std::min(1.0, st.velocity / 127.0)) + "," +
-              std::to_string(static_cast<int>(st.note)) + "," + std::to_string(dur) + "]";
-    }
+    const std::string list = synthEventList(*p, false, n);
     if (n > 0) {
       if (!firstRole) out += ",";
+      firstRole = false;
       out += "\"bass\":[" + list + "]";
+    }
+  }
+  if (lead != nullptr) {  // only with --with-lead
+    int n = 0;
+    const std::string list = synthEventList(*lead, true, n);
+    if (n > 0) {
+      if (!firstRole) out += ",";
+      out += "\"lead\":[" + list + "]";
     }
   }
   return out + "}";
 }
 
 // MATERIAL: the bar at `row` of the active Song.
-std::string barEventsJson(const Scene& scene, int row) {
+std::string barEventsJson(const Scene& scene, int row, bool withLead) {
   const int songSlot = std::clamp(scene.activeSongSlot, 0, 1);
   const SongPosition& pos = scene.songs[songSlot].positions[row];
   const DrumPatternSet* d = nullptr;
@@ -629,7 +662,11 @@ std::string barEventsJson(const Scene& scene, int row) {
   const int bassCell = pos.patterns[static_cast<int>(SongTrack::SynthA)];
   if (bassCell >= 0)
     p = &scene.synthABanks[songPatternBank(bassCell)].patterns[songPatternIndexInBank(bassCell)];
-  return eventsJsonFromPatterns(d, p);
+  const SynthPattern* l = nullptr;
+  const int leadCell = withLead ? pos.patterns[static_cast<int>(SongTrack::SynthB)] : -1;
+  if (leadCell >= 0)
+    l = &scene.synthBBanks[songPatternBank(leadCell)].patterns[songPatternIndexInBank(leadCell)];
+  return eventsJsonFromPatterns(d, p, l);
 }
 
 // ASCII grid of one bar: drums as x/., bass as note name + octave per step.
@@ -700,7 +737,7 @@ void appendTakeLines(const Options& o, int recipe, int k, const Scene& scene, fl
     lines.push_back("{\"src\":\"take:" + variant + ":" + std::to_string(k) + "\",\"variant\":\"" +
                     variant + "\",\"bar_idx\":" + std::to_string(b) + ",\"take\":" +
                     std::to_string(k) + ",\"bpm\":" + num(bpm) + ",\"events\":" +
-                    barEventsJson(scene, row) + ",\"recipe_id\":" + std::to_string(recipe) +
+                    barEventsJson(scene, row, o.withLead) + ",\"recipe_id\":" + std::to_string(recipe) +
                     ",\"mode\":\"" + modeName + "\",\"p_level\":\"" + levelCode +
                     "\",\"pattern_address\":" + std::to_string(o.patternAddress) +
                     ",\"g_path\":\"material\",\"build_sha\":\"" + GP_BUILD_SHA + "\",\"timing\":\"grid\"}");
@@ -765,6 +802,8 @@ bool sequentialRecipe(const Options& o, int recipe, std::vector<std::string>& li
   engine.genreManager().setGenerativeMode(static_cast<GenerativeMode>(o.mode));
   engine.genreManager().setRecipe(static_cast<GenreRecipeId>(recipe));
   auto& scene = engine.sceneManager().currentScene();
+  scene.genre.harmonicAuto = false;
+  scene.genre.harmonicStrategy = o.graph ? 1 : 0;
   const auto profile = GroovePuterRhythm::generationProfileFor(scene.genre);
   if (profile.corridor.suggestedBpm > 0) engine.setBpm(profile.corridor.suggestedBpm);
 
@@ -843,6 +882,8 @@ bool pressTake(const Options& o, int recipe, int k, std::vector<std::string>& li
   engine.genreManager().setGenerativeMode(static_cast<GenerativeMode>(o.mode));
   engine.genreManager().setRecipe(static_cast<GenreRecipeId>(recipe));
   auto& scene = engine.sceneManager().currentScene();
+  scene.genre.harmonicAuto = false;
+  scene.genre.harmonicStrategy = o.graph ? 1 : 0;
   const auto profile = GroovePuterRhythm::generationProfileFor(scene.genre);
   if (profile.corridor.suggestedBpm > 0) engine.setBpm(profile.corridor.suggestedBpm);
 
@@ -935,6 +976,8 @@ std::unique_ptr<World> makeWorld(const Options& o, int recipe, int k, bool fresh
   w->engine->setSongMode(false);
   w->engine->genreManager().setGenerativeMode(static_cast<GenerativeMode>(o.mode));
   w->engine->genreManager().setRecipe(static_cast<GenreRecipeId>(recipe));
+  w->engine->sceneManager().currentScene().genre.harmonicAuto = false;
+  w->engine->sceneManager().currentScene().genre.harmonicStrategy = o.graph ? 1 : 0;
   const auto profile = GroovePuterRhythm::generationProfileFor(w->engine->sceneManager().currentScene().genre);
   if (profile.corridor.suggestedBpm > 0) w->engine->setBpm(profile.corridor.suggestedBpm);
   w->keyboard = std::make_unique<PerformanceKeyboard>(w->router);
@@ -957,6 +1000,13 @@ void undoLast(World& w) {
   for (int i = 0; i < 2; ++i) w.display->update();
 }
 
+// Synth B working slot of the target (lead), or nullptr when the target has none.
+const SynthPattern* leadSlot(const Scene& scene,
+                             const GroovePuterRhythm::QuantizedGenerationDetail::PatternTarget& t) {
+  if (t.synthBank[1] < 0 || t.synthSlot[1] < 0) return nullptr;
+  return &scene.synthBBanks[t.synthBank[1]].patterns[t.synthSlot[1]];
+}
+
 // One bar: the current working slots of the target.
 void appendGenreLine(const Options& o, int recipe, int k, World& w, int address,
                      std::vector<std::string>& lines) {
@@ -974,7 +1024,7 @@ void appendGenreLine(const Options& o, int recipe, int k, World& w, int address,
   }
   lines.push_back("{\"src\":\"take:" + variant + ":" + std::to_string(k) + "\",\"variant\":\"" +
                   variant + "\",\"bar_idx\":0,\"take\":" + std::to_string(k) + ",\"bpm\":" +
-                  num(w.engine->bpm()) + ",\"events\":" + eventsJsonFromPatterns(&drums, &bass) +
+                  num(w.engine->bpm()) + ",\"events\":" + eventsJsonFromPatterns(&drums, &bass, o.withLead ? leadSlot(scene, t) : nullptr) +
                   ",\"recipe_id\":" + std::to_string(recipe) + ",\"mode\":\"" +
                   std::string(kFamilyName[o.mode]) + "\",\"p_level\":\"" + levelCode +
                   "\",\"pattern_address\":" + std::to_string(address) +
