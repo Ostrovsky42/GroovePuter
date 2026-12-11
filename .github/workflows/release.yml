@@ -34,7 +34,7 @@ jobs:
     timeout-minutes: 45
     env:
       FQBN: m5stack:esp32:m5stack_cardputer:PSRAM=disabled,PartitionScheme=huge_app,USBMode=default,CDCOnBoot=default,UploadMode=cdc
-      GROOVEPUTER_BUILD_EXTRA_CPP_FLAGS: ""
+      GROOVEPUTER_BUILD_EXTRA_CPP_FLAGS: "-DGROOVEPUTER_TILT=1"
     steps:
       - uses: actions/checkout@v4
         with:

@@ -1,6 +1,6 @@
 # GroovePuter — First Five Minutes
 
-This guide follows the internal 0.9.33–0.9.35 development line. It is not a published release or a claim of hardware acceptance. Use it for a first session on an M5Stack Cardputer ADV. The goal is simple:
+This guide follows v0.9.38. Use it for a first session on an M5Stack Cardputer ADV. The goal is simple:
 hear a groove, make a take, develop it, recover from a bad choice, and know where to
 ask for help without learning GroovePuter's internal architecture first.
 
@@ -80,7 +80,7 @@ arrangement return, then make and save one more edit to prove the session can co
 ## Export and sharing
 
 Stop playback, open **PROJECT → SCENES**, select **Export MIDI**, and press `Enter`.
-GroovePuter writes the selected committed Song to the SD card's `/midi` folder as a
+GroovePuter writes the selected committed Song to the SD card's `/grooveputer/midi` folder as a
 Standard MIDI File. If a file with that name exists, export chooses a new name.
 
 The file contains tempo and separate Synth A, Synth B and Drums tracks. Temporary

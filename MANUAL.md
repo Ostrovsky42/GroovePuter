@@ -1,6 +1,6 @@
-# GroovePuter Manual — Internal 0.9.33–0.9.35 Development Line
+# GroovePuter Manual — v0.9.38
 
-This manual describes the internal 0.9.33–0.9.35 development line. It is not a published release, and the current candidate has not been accepted on Cardputer ADV hardware. The latest published package remains **v0.9.19**; **v0.9.16 — Foundation Freeze** is the earlier hardware-accepted foundation.
+This manual describes **v0.9.38**. Read the [release notes](docs/releases/0_9_38_RELEASE.md) before you update from v0.9.24 or earlier: the data folders on the SD card have moved to `/grooveputer`. **v0.9.16 — Foundation Freeze** is the earlier hardware-accepted foundation.
 
 If this is your first session, do **not** start by reading the whole manual. Use [`docs/user/QUICKSTART.md`](docs/user/QUICKSTART.md) first. Its first-session vocabulary is deliberately small: `Space`, `Fn+M`, `G`, `D`, `Ctrl+Z` and `Alt+H`.
 
@@ -442,10 +442,11 @@ PERFORM is a standalone live instrument: Cardputer keys work without a connected
 
 KEY sets the live note range, scale, velocity and target. CHORD configures voicing and chord memory. ARP configures its pitch source (held notes, chord memory, current harmony or role), order, octave range, latch and behavior when harmony changes. RHYTHM configures the shared clock, gate, ratchet, Euclidean rhythm and chord strum. A row marked `N/A` is not active in the current configuration; the hint line explains the requirement.
 
-LOOP holds the whole looper, nine rows (six visible, a scroll bar on the right): `LOOPER`, `REC`, `LOOP BARS`, `LOOP CH`, `NOTE LENGTH`, `HOLD LAYER`, `LAYER`, `MUTE LAYER`, `TO MELODY` (the last row). INPUT is one scrollable list (a scroll bar appears on the right when it is longer than the screen) with two groups, from top to bottom; the headings are not selectable:
+LOOP holds the whole looper, nine rows (six visible, a scroll bar on the right): `LOOPER`, `REC`, `LOOP BARS`, `LOOP CH`, `NOTE LENGTH`, `HOLD LAYER`, `LAYER`, `MUTE LAYER`, `TO MELODY` (the last row). INPUT is one scrollable list (a scroll bar appears on the right when it is longer than the screen) with three groups, from top to bottom; the headings are not selectable:
 
 - `--- MIDI IN ---`: `MIDI IN`, `LISTEN CH`, `SEND TO`, `PLAY AS`, `LEAD STYLE`. RAW plays incoming pitches unchanged; BASS, LEAD and CHORD interpret new notes using the current performance context. These choices transform newly played live notes; they do not rewrite a Pattern or an already-playing Song. `PLAY AS` and `LEAD STYLE` act only while `SEND TO` is PERFORM: with SYN A, SYN B or DRUMS they read `N/A` and the hint says `N/A: SET SEND TO TO PERFORM`. Without a published harmony, BASS and LEAD (SCALE, CHORD, VOICE) pull notes to the KEY scale (ROOT and SCALE set in KEY) and the hint reads `NO HARMONY: USING KEY SCALE`; a published harmony always takes priority.
 - `--- HELPER ---`: `HELPER`, `REPLY BARS`, `REPLY CH`, `FREEZE RIFF`, `VARIATION`, `NEW RIFF IF`.
+- `--- TILT ---`: motion control, see TILT below.
 
 ### LOOPER
 
@@ -480,18 +481,17 @@ PERFORM > MACRO has four temporary macros and two rows: `CC LINK` and `RESET ALL
 
 `CC LINK` (`OFF` / `A` / `B` / `ALL`, arrows or `Enter`) sends a bounded part of the macros to the synths as CC, off by default: `TENSION` moves CUTOFF (and RESO when positive), `SPACE` moves REVERB and DELAY (SYNTH B in full, SYNTH A half on ALL), negative `ENERGY` lowers EXPRESSION toward 84. `RESET ALL` resets the four macros only, not the link.
 
-### TILT (experimental, PERFORM > INPUT)
+### TILT (PERFORM > INPUT)
 
-Built only with the `GROOVEPUTER_TILT` experiment. `'` (apostrophe) on PERFORM switches tilt on and off on any page; the first switch-on takes the current pose as zero. A quick flick (about 26 degrees and back within 0.3 s) cycles the target `A` / `B` / `ALL`; `TILT FLICK` turns that off so the target changes only from its row.
+TILT turns the motion of the device into MIDI CC. `'` (apostrophe) switches it on and off from any page that does not use the key itself; the pose at switch-on is zero. It is always off after a restart. The offsets go to the synths on the wires chosen by `MIDI OUT`, over the value each controller already has, and the value returns when TILT is switched off.
 
 The `--- TILT ---` group, below the HELPER group:
 - `TILT TARGET`: which synth the offsets reach (A, B or ALL).
 - `TILT SENS`: degrees of tilt for full scale (60 / 45 / 30 / 20 / 12; default 30).
 - `TILT X`, `TILT Y`, `TILT Z`: the controller each axis drives (none, CUTOFF, REVERB, DELAY, ATTACK, RELEASE, VOLUME, PAN; default X = CUTOFF, Y and Z = none). Z is the yaw of the device from the gyroscope.
-- `TILT FLICK`: flick changes the target (ON) or not (OFF).
 - `TILT ZERO`: makes the current pose the zero of X, Y and Z.
 
-Target, zero and TILT on/off are per session. `SENS`, the axis choices and `FLICK` are kept in `/grooveputer_tilt.txt` on the SD card and shared by all projects.
+Target, zero and TILT on/off are per session. `SENS` and the axis choices are kept in `/grooveputer/grooveputer_tilt.txt` on the SD card and shared by all projects.
 
 ### Words on the screen
 
@@ -544,6 +544,14 @@ GRAB uses the player's A-B loop when present; otherwise it takes the current GEN
 
 Route changes invalidate stale queued events from the previous destination and perform scoped cleanup rather than forcing a global panic.
 
+### MIDI OUT: USB, DIN or both
+
+PROJECT > MIDI > `MIDI OUT` chooses which wires carry GroovePuter's outgoing MIDI: `USB`, `DIN` or `USB+DIN`. `Right` and `Enter` step forward USB -> DIN -> USB+DIN -> USB; `Left` steps back. The default is `USB+DIN`, for a new project, after Clear Project and for older project files that do not have the setting. The choice is part of the project: Save or Save As keeps it, and loading a project applies it.
+
+The Grove port (DIN) carries the same stream as USB: the same notes on the same channels (Synth A on channel 8, Synth B on channel 9), plus clock and Start/Stop/Continue. The choice affects only outgoing MIDI; MIDI input and clock follow over USB or DIN work in every mode. When a wire is switched off, it receives Stop and then All Notes Off (CC123) on all 16 channels, so a synced device stops and no note is left sounding. A wire switched on during playback gets notes at once, but no clock or Continue until GroovePuter's next Start: a synced device on it starts in time with the next Start instead of running from an unknown position. In `DIN` mode a missing USB host is not a wait state: the MIDI Player keeps playing to DIN.
+
+To play an FM-1 or another synth with a DIN or TRS MIDI input, plug an M5Stack Unit MIDI (or a similar Grove UART-to-MIDI adapter) into the Grove port and connect its MIDI OUT to the synth with a DIN cable or the TRS adapter that the synth expects.
+
 ## 11. Save and Undo
 
 Project Save/Load lives on PROJECT. It is distinct from Synth `Alt+Enter`, which ACCEPTs working material.
@@ -556,7 +564,7 @@ After a meaningful first session, save and reload once to confirm that the proje
 
 Open **PROJECT → SCENES**, select **Export MIDI**, and press `Enter`. Stop playback
 before exporting. GroovePuter writes the selected committed Song and saved project
-tempo to a uniquely named Standard MIDI File in the SD card's `/midi` folder.
+tempo to a uniquely named Standard MIDI File in the SD card's `/grooveputer/midi` folder.
 
 The file contains separate conductor, Synth A, Synth B and Drums tracks. It uses the
 currently applied MIDI profile's Pattern role routes; changes marked for the next
@@ -585,13 +593,12 @@ The goal is that a musician reaches a first useful result before needing levels 
 
 ## 14. Build / install boundary
 
-The 0.9.35 image is being prepared as a hardware candidate. It is not a published
-binary, and its install path has not been accepted on a physical device. Do not treat
-an arbitrary development build as a released image.
+The released image is the one attached to the GitHub Release `v0.9.38`. Its files, install
+steps and known limits are in the [release notes](docs/releases/0_9_38_RELEASE.md). Do not treat an arbitrary
+development build as a released image.
 
-The latest published package is `v0.9.19`. The earlier hardware-accepted foundation
-is `v0.9.16`. Candidate firmware hashes, flash addresses and owner acceptance results
-will be recorded in `docs/implementation/0.9.25-0.9.35/` before handoff.
+The product build enables TILT (`-DGROOVEPUTER_TILT=1`) and the selectable USB role
+(`CDCOnBoot=default`); `.github/workflows/release.yml` holds the exact settings.
 
 ## 15. Product boundary
 

@@ -169,6 +169,68 @@ private:
     UartMidiDiagnostics diagnostics_{};
 };
 
+// How many bytes may sit below the core, in the UART driver's ring and the
+// hardware FIFO, at once. Everything already handed to the driver is in front
+// of the next Clock byte, so this depth is the worst-case extra Clock delay on
+// the DIN wire: 32 bytes x 320 us = 10.24 ms (the driver ring of 256 plus a
+// 128 byte FIFO would be 123 ms). It does not reduce throughput as long as the
+// dispatcher refills more often than every 10 ms; its longest wait is 2 ms
+// (blockFor), so the line stays saturated with a 5x margin.
+constexpr std::size_t kUartMidiDriverDepthBytes = 32;
+
+// Estimates the driver-held depth from wire time. The driver offers no portable
+// count of bytes still in the hardware FIFO, but the wire drains at exactly one
+// byte per kUartMidiByteMicros, so bytes handed over minus elapsed byte times is
+// an upper bound for what is still queued below us. Pure arithmetic, so the
+// policy is testable off target.
+class UartMidiWireDepthLimiter {
+public:
+    explicit constexpr UartMidiWireDepthLimiter(
+        std::size_t maxDepth = kUartMidiDriverDepthBytes)
+        : maxDepth_(maxDepth) {}
+
+    void reset() {
+        inFlight_ = 0;
+        anchorUs_ = 0;
+    }
+
+    // Bytes that may be handed to the driver now.
+    std::size_t room(uint32_t nowUs) {
+        settle(nowUs);
+        return inFlight_ >= maxDepth_ ? 0 : maxDepth_ - inFlight_;
+    }
+
+    void commit(std::size_t bytes, uint32_t nowUs) {
+        if (bytes == 0) return;
+        settle(nowUs);
+        if (inFlight_ == 0) anchorUs_ = nowUs;  // wire was idle: starts now
+        inFlight_ += bytes;
+    }
+
+    std::size_t inFlight(uint32_t nowUs) {
+        settle(nowUs);
+        return inFlight_;
+    }
+
+private:
+    void settle(uint32_t nowUs) {
+        if (inFlight_ == 0) return;
+        const uint32_t elapsed = nowUs - anchorUs_;
+        const uint32_t drained = elapsed / kUartMidiByteMicros;
+        if (drained >= inFlight_) {
+            inFlight_ = 0;
+            return;
+        }
+        inFlight_ -= drained;
+        // Keep the fraction of the byte that is still on the wire.
+        anchorUs_ += drained * kUartMidiByteMicros;
+    }
+
+    std::size_t maxDepth_;
+    std::size_t inFlight_{0};
+    uint32_t anchorUs_{0};
+};
+
 static_assert(sizeof(UartMidiTransportCore) <= 384,
               "the DIN transport queue must stay inside the DRAM headroom "
               "freed by sparse note ownership");

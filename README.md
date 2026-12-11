@@ -1,6 +1,6 @@
 # GroovePuter
 
-[![Status](https://img.shields.io/badge/status-v0.9.19%20release-blue)](#current-status)
+[![Status](https://img.shields.io/badge/status-v0.9.38%20release-blue)](#current-status)
 [![Platform](https://img.shields.io/badge/platform-M5Stack%20Cardputer%20ADV-blue)](#hardware)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
@@ -56,13 +56,13 @@ The development workflow is built around a different question from ordinary rand
 
 ## Current status
 
-**v0.9.19** remains the latest published and packaged release. The internal development line is integrating `.33` committed-Song MIDI export, `.34` productization and `.35` as the first hardware candidate. The `.33` export implementation is in place; its complete host-suite gate is still pending. No `.35` candidate has been accepted or published. See [`docs/implementation/0.9.25-0.9.35/RELEASE_READINESS.md`](docs/implementation/0.9.25-0.9.35/RELEASE_READINESS.md) for the current software-only packaging status.
+**v0.9.38** is the latest published and packaged release: new drums in every genre, graph harmony, a USB/DIN `MIDI OUT` switch and TILT control. Read the [release notes](docs/releases/0_9_38_RELEASE.md) before you update from v0.9.24 or earlier: the data folders on the SD card have moved.
 
-**v0.9.16 — Foundation Freeze** is the earlier hardware-accepted foundation for ownership, persistence, MIDI, generation, memory and hardware validation. For the exact v0.9.19 binary, build provenance and acceptance boundary, use its release notes.
+**v0.9.16 — Foundation Freeze** is the earlier hardware-accepted foundation for ownership, persistence, MIDI, generation, memory and hardware validation.
 
 The first-user goal remains deliberately small: a new owner should be able to start GroovePuter, choose a musical direction, generate a result, make a TAKE, develop it, recover from a mistake and save without first learning the internal architecture.
 
-The 0.9.19 GENERATE workflow still has **two workflow pages**:
+The GENERATE workflow has **two workflow pages**:
 
 ```text
 GENRE -> FEEL
@@ -70,7 +70,7 @@ GENRE -> FEEL
 
 Inside GENRE, `Tab` opens the `GEN 2/3` local panel; another `Tab` continues to FEEL. **GEN is the optional middle local panel** for generation target and phrase-shape choices. The default settings are sufficient for the First Five Minutes path, so it is discoverable without becoming mandatory beginner vocabulary.
 
-Latest packaged GitHub Release: [`v0.9.19`](https://github.com/Ostrovsky42/GroovePuter/releases/tag/v0.9.19). Internal `.33–.35` builds are not download or installation targets.
+Latest packaged GitHub Release: [`v0.9.38`](https://github.com/Ostrovsky42/GroovePuter/releases/tag/v0.9.38).
 Earlier hardware-accepted foundation: [`v0.9.16`](https://github.com/Ostrovsky42/GroovePuter/releases/tag/v0.9.16).
 
 ## First musical win

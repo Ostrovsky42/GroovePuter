@@ -447,6 +447,9 @@ struct Scene {
   int16_t songMarks[4] = {-1, -1, -1, -1};
   GrooveboxMode mode = GrooveboxMode::Minimal;
   uint8_t grooveFlavor = 0;
+  // PROJECT -> MIDI OUT: 0 = USB, 1 = DIN, 2 = USB+DIN (default, also for files
+  // without the key). Encoding of GroovePuterMidi::MidiOutDestination.
+  uint8_t midiOutDest = 2;
   float masterVolume = 0.6f;  // Default volume
   GeneratorParams generatorParams; 
   VocalSettings vocal;
@@ -763,6 +766,10 @@ public:
   GrooveboxMode getMode() const;
   void setGrooveFlavor(int flavor);
   int getGrooveFlavor() const;
+  // PROJECT -> MIDI OUT. Unknown values become USB+DIN. Stores the value in the
+  // scene and hands it to the MIDI dispatcher (no-op off target).
+  void setMidiOutDestination(int storedValue);
+  uint8_t midiOutDestination() const;
   void setBpm(float bpm);
   float getBpm() const;
 
@@ -1157,6 +1164,8 @@ bool SceneManager::writeSceneJson(TWriter&& writer) const {
   if (!writeInt(clampSongPosition(songPosition_))) return false;
   if (!writeLiteral(",\"activeSongSlot\":")) return false;
   if (!writeInt(scene_->activeSongSlot)) return false;
+  if (!writeLiteral(",\"midiOutDest\":")) return false;
+  if (!writeInt(scene_->midiOutDest)) return false;
   static const char* const kSongMarkKeys[4] = {
       ",\"songMark0\":", ",\"songMark1\":", ",\"songMark2\":", ",\"songMark3\":"};
   for (int i = 0; i < 4; ++i) {

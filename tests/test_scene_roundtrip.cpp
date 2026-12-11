@@ -260,7 +260,83 @@ void verifyRoundTrip(const SceneManager& manager) {
 
 }  // namespace
 
+// PROJECT -> MIDI OUT: 0 = USB, 1 = DIN, 2 = USB+DIN. Both writers put the key
+// in "state"; both loaders read it from there. Missing or unknown -> USB+DIN.
+std::string withMidiOutValue(const std::string& json, const std::string& value) {
+  const std::string key = "\"midiOutDest\":";
+  const size_t keyPos = json.find(key);
+  assert(keyPos != std::string::npos);
+  const size_t valueBegin = keyPos + key.size();
+  const size_t valueEnd = json.find_first_of(",}", valueBegin);
+  std::string edited = json;
+  if (value.empty()) {
+    // Drop the whole ",\"midiOutDest\":N" member: an older project file.
+    assert(edited[keyPos - 1] == ',');
+    edited.erase(keyPos - 1, valueEnd - keyPos + 1);
+  } else {
+    edited.replace(valueBegin, valueEnd - valueBegin, value);
+  }
+  return edited;
+}
+
+void loadBoth(SceneManager& manager, const std::string& json, int expected) {
+  manager.setMidiOutDestination(expected == 0 ? 1 : 0);  // anything else first
+  assert(manager.loadScene(json));
+  assert(manager.midiOutDestination() == expected);
+  assert(manager.currentScene().midiOutDest == expected);
+  manager.setMidiOutDestination(expected == 0 ? 1 : 0);
+  assert(manager.loadSceneJson(json));  // DOM loader
+  assert(manager.midiOutDestination() == expected);
+}
+
+void midiOutDestinationRoundTrip() {
+  SceneManager manager;
+  manager.loadDefaultScene();
+  assert(manager.midiOutDestination() == 2);
+  std::string json = manager.dumpCurrentScene();
+  const size_t statePos = json.find("\"state\":{");
+  const size_t keyPos = json.find("\"midiOutDest\":2");
+  assert(statePos != std::string::npos && keyPos != std::string::npos);
+  assert(keyPos > statePos);  // inside "state", where both loaders read it
+  assert(json.find("\"midiOutDest\"", keyPos + 1) == std::string::npos);
+
+  for (int value = 0; value <= 2; ++value) {
+    manager.setMidiOutDestination(value);
+    assert(manager.midiOutDestination() == value);
+    json = manager.dumpCurrentScene();
+    assert(json.find("\"midiOutDest\":" + std::to_string(value)) != std::string::npos);
+    loadBoth(manager, json, value);
+    // Save after load writes the same value back.
+    assert(manager.dumpCurrentScene().find(
+               "\"midiOutDest\":" + std::to_string(value)) != std::string::npos);
+  }
+
+  manager.setMidiOutDestination(1);
+  json = manager.dumpCurrentScene();
+  loadBoth(manager, withMidiOutValue(json, ""), 2);    // old file: no key
+  loadBoth(manager, withMidiOutValue(json, "3"), 2);   // out of range
+  loadBoth(manager, withMidiOutValue(json, "-1"), 2);
+  loadBoth(manager, withMidiOutValue(json, "255"), 2);
+  loadBoth(manager, withMidiOutValue(json, "1.5"), 2); // not an integer
+  loadBoth(manager, withMidiOutValue(json, "1e300"), 2); // beyond int range
+  loadBoth(manager, withMidiOutValue(json, "-1e300"), 2);
+  loadBoth(manager, withMidiOutValue(json, "\"DIN\""), 2);
+
+  // Setter sanitizes like the loaders.
+  manager.setMidiOutDestination(9);
+  assert(manager.midiOutDestination() == 2);
+
+  // New project, Clear Project.
+  manager.setMidiOutDestination(0);
+  manager.loadDefaultScene();
+  assert(manager.midiOutDestination() == 2);
+  manager.setMidiOutDestination(1);
+  manager.wipeToZero();
+  assert(manager.midiOutDestination() == 2);
+}
+
 int main() {
+  midiOutDestinationRoundTrip();
   SceneManager manager;
   populateNonDefaultScene(manager);
 

@@ -1,6 +1,6 @@
 # GroovePuter Key Map — Cardputer ADV
 
-This is the canonical key reference for the internal 0.9.33–0.9.35 development line. The latest published package is v0.9.19; this candidate is not hardware-accepted. `Alt+H` opens page-aware on-device help; this file is the full expert reference.
+This is the canonical key reference for v0.9.38. `Alt+H` opens page-aware on-device help; this file is the full expert reference.
 
 ## First Five Minutes
 
@@ -91,6 +91,7 @@ PLAYER, `Fn+1..9` mute tracks, so use `Alt+digit` to leave it.
 | `Z` / `C` / `V` / `B` / `Del` | LOOPER: REC-DUB / PLAY-STOP / UNDO / HOLD / CLEAR (see LOOPER below) |
 | `M` | LOOPER: active layer 1 / 2 (REC-DUB, HOLD, CLEAR, MUTE act on it) |
 | `X` | Panic: live notes off, HELPER silenced, the LOOPER stops (its notes are kept) |
+| `'` | TILT on / off: device motion as CC to the synths (works from any page that does not use the key; off after a restart; settings in INPUT) |
 | `Ctrl+Z` | LOOPER undo while it has something to undo (it takes the key first); otherwise the usual `UNDO: EMPTY / NOT HERE` |
 
 ### LOOPER
@@ -188,8 +189,8 @@ scancode.
 Performance velocity is bounded to `10..120`. Receiver MONO/POLY is external-MIDI
 ownership; internal Synth A/B remain sequencer/pattern instruments.
 
-The scrollable INPUT list on PERFORM has two groups, top to bottom: `--- MIDI IN ---`,
-`--- HELPER ---`. The heading lines are skipped by
+The scrollable INPUT list on PERFORM has three groups, top to bottom: `--- MIDI IN ---`,
+`--- HELPER ---`, `--- TILT ---`. The heading lines are skipped by
 `Up/Down` (the cursor never rests on them). A scroll bar on the right edge shows when the list is longer than the screen.
 
 - MIDI IN: `MIDI IN` (external MIDI input ON/OFF), `LISTEN CH` (OMNI or
@@ -206,6 +207,8 @@ The scrollable INPUT list on PERFORM has two groups, top to bottom: `--- MIDI IN
   `VARIATION` EXACT/ENDING/DEVELOP/FREE, `NEW RIFF IF` 1 NOTE/3 NOTES/HALF
   (how much you play to start a new riff). Session only; replies go to
   external MIDI, so confirm the destination before turning HELPER on. While HELPER is not OFF the LOOPER is blocked (`LOOP: HELPER OFF FIRST`).
+- TILT: `TILT TARGET` (A/B/ALL), `TILT SENS` (degrees for full scale), `TILT X`/`TILT Y`/`TILT Z` (the
+  controller of each axis, or none; X = CUTOFF by default), `TILT ZERO` (the current pose becomes zero).
 
 ## Words on the screen
 
@@ -671,6 +674,14 @@ or GENERIC). `External MIDI` selects `INTERNAL` or `INT + MIDI`; the built-in
 sound remains active in both modes, and MIDI input remains independently
 configured. The selection is marked with `*` until `Enter` saves it and takes
 effect after reboot. Changing the profile does not turn external output back on.
+
+`MIDI OUT` (last row of PROJECT > MIDI) selects the wires for outgoing notes,
+clock and transport: `USB`, `DIN` (Grove port) or `USB+DIN`. `Right` or
+`Enter` step forward USB -> DIN -> USB+DIN -> USB; `Left` steps back. The
+default is `USB+DIN` for new projects, after Clear Project and for older files.
+It is saved with the project. A wire that is switched off gets Stop and All
+Notes Off on all channels. A wire switched on during playback gets no clock
+until the next Start. MIDI input is not affected.
 
 PROJECT > SCENES includes **Export MIDI**. Select it and press `Enter` while
 playback is stopped. Temporary Performance macros are omitted; conditional steps

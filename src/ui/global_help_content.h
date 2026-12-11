@@ -370,6 +370,9 @@ constexpr const char* kProjectLines[] = {
     "A           Save As (Save row)",
     "R           Rename (Load list)",
     "Import: Tab Open MIDI matrix",
+    "MIDI OUT    USB / DIN / USB+DIN",
+    "  R/Enter next, L back; saved",
+    "  Wire on in PLAY: clock at Start",
 };
 
 constexpr const char* kPerformLines[] = {
@@ -387,6 +390,7 @@ constexpr const char* kPerformLines[] = {
     "B           Loop HOLD layer",
     "Del         Loop CLEAR (V undo)",
     "Ctrl+Z      Undo loop or synth",
+    "'           TILT to CC ON/OFF",
     "M           Loop layer 1/2",
     "Loop: MIDI only (DX ROUTE)",
     "REC: KEYS / SOUND (LOOP)",

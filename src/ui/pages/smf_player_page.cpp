@@ -766,10 +766,15 @@ void SmfPlayerPage::drawNowPlaying(IGfx& gfx) {
     gfx.drawText(Layout::COL_1, LayoutManager::lineY(5), line);
 
     const CardputerUsbMidiStatusSnapshot usb = snapshotCardputerUsbMidiStatus();
-    const char* usbState = !usb.registered || !usb.mounted
-        ? "WAIT"
-        : (usb.suspended ? "SLEEP" : (usb.stalled ? "BLOCKED" : "READY"));
-    gfx.setTextColor(usb.stalled || !usb.mounted ? COLOR_DANGER : COLOR_TEXT);
+    // DIN-only output (PROJECT -> MIDI OUT) does not use USB, so a missing
+    // host is not a wait state there.
+    const char* usbState = !usb.usbOutputEnabled
+        ? "OFF"
+        : (!usb.registered || !usb.mounted
+            ? "WAIT"
+            : (usb.suspended ? "SLEEP" : (usb.stalled ? "BLOCKED" : "READY")));
+    gfx.setTextColor(usb.usbOutputEnabled && (usb.stalled || !usb.mounted)
+                         ? COLOR_DANGER : COLOR_TEXT);
     std::snprintf(line, sizeof(line), "USB %s M%u OK%lu NO%lu B%lu H%lu Q%u",
                   usbState,
                   static_cast<unsigned>(usb.mounted),
