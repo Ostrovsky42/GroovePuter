@@ -79,9 +79,14 @@ public:
             primaryDisablePanicFailures_ = 0;
             primaryCleanupDebtMask_ = 0;
             diagnostics_.primaryConsecutiveRejects = 0;
+            primaryProbation_ = false;
             return;
         }
         primaryRealtimeHeld_ = runtimeSwitch;
+        // The host may not be reading the port. Until it takes one message the
+        // primary is offered everything but decides nothing, so switching it on
+        // cannot silence a secondary that is already playing.
+        primaryProbation_ = runtimeSwitch;
         // Back on before the panic finished: the existing debt path reconciles
         // the remaining channels on USB before any application traffic, and an
         // undelivered Stop is tried once ahead of it.
@@ -97,6 +102,8 @@ public:
     }
     bool primaryDisableStopPending() const { return primaryDisableStopPending_; }
     bool primaryRealtimeHeld() const { return primaryRealtimeHeld_; }
+    // Switched on at runtime and has not accepted a message yet.
+    bool primaryOnProbation() const { return primaryProbation_; }
     bool secondaryRealtimeHeld() const { return secondaryRealtimeHeld_; }
 
     // Call periodically while the primary is off. One message per call - Stop
@@ -288,16 +295,29 @@ private:
         return true;
     }
 
+    void countPrimaryReject() {
+        if (primaryStalled()) return;
+        ++diagnostics_.primaryConsecutiveRejects;
+        if (primaryStalled()) ++diagnostics_.primaryStallDemotions;
+    }
+
     // `holdPrimary` / `holdSecondary`: this message is not for that wire (its
-    // realtime is held). A held wire is left out of the decision entirely - no
-    // send, no counters, no authority - as if it were absent for this message,
-    // except that its stall episode is not ended the way a real unmount ends it.
+    // realtime is held). A held wire is left out of the decision - no send, no
+    // authority - as if it were absent for this message, except that its stall
+    // episode is not ended the way a real unmount ends it. A held message also
+    // never clears the primary's reject counter; see below for when it advances.
     template <typename SendFn>
     bool dispatch(SendFn&& send, uint8_t channel, bool cleanupCritical,
                   bool holdPrimary = false, bool holdSecondary = false) {
         // A switched-off primary is treated exactly like an absent one, so its
         // state can never decide the owner's answer or trigger retries.
         const bool primaryMounted = primaryActive();
+        if (!primaryMounted) {
+            diagnostics_.primaryConsecutiveRejects = 0;
+            // Disconnect ends the stall episode, not the cleanup obligation.
+            // USB must reconcile any DIN-only releases before it regains
+            // authority after reconnect.
+        }
         const bool primaryLive = primaryMounted && !holdPrimary;
         const bool secondaryLive =
             secondaryEnabled_ && !holdSecondary && secondary_.mounted();
@@ -315,11 +335,16 @@ private:
             primaryStopDebt_ = false;
             if (primary_.sendStop()) primary_.flush();
         }
-        if (!primaryMounted) {
-            diagnostics_.primaryConsecutiveRejects = 0;
-            // Disconnect ends the stall episode, not the cleanup obligation.
-            // USB must reconcile any DIN-only releases before it regains
-            // authority after reconnect.
+        if (primaryMounted && holdPrimary && secondaryLive &&
+            diagnostics_.primaryConsecutiveRejects > 0u) {
+            // The primary's last answer was a refusal. Without the hold this
+            // Clock would have been refused too, and Clock is what makes the
+            // stall threshold a matter of about a second. The owner does not
+            // retry a refused NoteOn, so notes alone could take minutes. If
+            // USB has in fact recovered, the next message it accepts clears the
+            // counter, and nothing is lost: a stalled primary is still offered
+            // every message.
+            countPrimaryReject();
         }
 
         bool wasStalled = primaryStalled();
@@ -344,20 +369,22 @@ private:
             }
             wasStalled = false;
         }
+        // Accepted cleanup does not end probation: 16 CC123 can fit into the
+        // endpoint buffer of a host that never reads.
+        const bool onProbation = primaryProbation_;
 
         const bool primaryResult = primaryLive ? send(primary_) : false;
         if (primaryLive) {
             if (primaryResult) {
                 diagnostics_.primaryConsecutiveRejects = 0;
-            } else if (diagnostics_.primaryConsecutiveRejects <
-                       kPrimaryStallRejects) {
-                ++diagnostics_.primaryConsecutiveRejects;
-                if (primaryStalled()) ++diagnostics_.primaryStallDemotions;
+                primaryProbation_ = false;
+            } else {
+                countPrimaryReject();
             }
         }
 
         const bool primaryAuthoritative =
-            primaryLive && !(wasStalled || primaryStalled());
+            primaryLive && !(onProbation || wasStalled || primaryStalled());
         const bool skipSecondary = primaryAuthoritative && !primaryResult;
 
         bool secondaryResult = false;
@@ -394,6 +421,7 @@ private:
     bool primaryStopDebt_{false};
     bool primaryRealtimeHeld_{false};
     bool secondaryRealtimeHeld_{false};
+    bool primaryProbation_{false};
     bool primaryEnabled_{true};
     bool secondaryEnabled_{false};
     mutable uint32_t primaryControllerStateEpoch_{0};

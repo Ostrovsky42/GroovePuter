@@ -609,8 +609,11 @@ void aPrimarySwitchedOnWhilePlayingWaitsForStart() {
     assert(tee.diagnostics().secondaryOnlyDelivered == secondaryOnlyBefore);
     assert(tee.diagnostics().realtimeHeldSkips == 0);
     // A Start refused by USB keeps the hold; an accepted one releases it.
+    // USB has not taken anything yet, so its refusal does not make DIN miss it.
     usb.accept = false;
-    assert(!tee.sendStart());
+    const std::size_t dinBefore = din.sent.size();
+    assert(tee.sendStart());
+    assert(din.sent.size() == dinBefore + 1);
     assert(tee.primaryRealtimeHeld());
     usb.accept = true;
     assert(tee.sendStart());
@@ -619,53 +622,155 @@ void aPrimarySwitchedOnWhilePlayingWaitsForStart() {
     assert(usb.sent.size() == 2 && usb.sent[1].status == 0xF8);
 }
 
-void aHeldPrimaryIsNeutralForTheStallCounter() {
-    // Held clock must neither reset nor advance USB's consecutive rejects.
+void heldClockContinuesAStallEpisodeButNeverStartsOrEndsOne() {
     FakeTransport usb;
     FakeTransport din(MidiTransportLink::Unverifiable);
     TeeMidiTransport tee(usb, din);
     tee.setSecondaryEnabled(true);
     tee.setPrimaryEnabled(false, false);
     tee.setPrimaryEnabled(true, true);
+    assert(tee.sendNoteOn(0, 60, 100));  // USB took it: authoritative again
+    assert(!tee.primaryOnProbation());
+
+    // Last answer was "accepted": held Clock does not count against USB.
+    for (int i = 0; i < 100; ++i) assert(tee.sendTimingClock());
+    assert(tee.diagnostics().primaryConsecutiveRejects == 0);
+
+    // Last answer was a refusal: held Clock stands in for the Clock that USB
+    // would have refused, so demotion takes about a second, not 64 notes.
     usb.accept = false;
-    for (int i = 0; i < 10; ++i) assert(!tee.sendNoteOn(0, 60, 100));
-    assert(tee.diagnostics().primaryConsecutiveRejects == 10);
-    for (int i = 0; i < 100; ++i) assert(tee.sendTimingClock());
-    assert(tee.diagnostics().primaryConsecutiveRejects == 10);
+    assert(!tee.sendNoteOn(0, 61, 100));
+    for (unsigned i = 1; i < TeeMidiTransport::kPrimaryStallRejects; ++i) {
+        assert(!tee.primaryStalled());
+        assert(tee.sendTimingClock());
+    }
+    assert(tee.primaryStalled());
+    assert(tee.diagnostics().primaryStallDemotions == 1);
+    assert(tee.sendNoteOn(0, 62, 100));  // DIN plays alone
+
+    // Held Clock is no proof of recovery; an accepted message is.
     usb.accept = true;
+    const unsigned attempts = usb.attempts;
     for (int i = 0; i < 100; ++i) assert(tee.sendTimingClock());
-    assert(tee.diagnostics().primaryConsecutiveRejects == 10);
-    assert(usb.attempts == 10);
+    assert(tee.primaryStalled());
+    assert(tee.diagnostics().primaryStallDemotions == 1);
+    assert(usb.attempts == attempts);
+    const std::size_t dinBefore = din.sent.size();
+    assert(tee.sendNoteOn(0, 63, 100));
+    assert(!tee.primaryStalled());
+    assert(usb.sent.back().status == 0x90);
+    assert(din.sent.size() == dinBefore + 1 && din.sent.back().status == 0x90);
 }
 
-void aHeldNonReadingUsbIsStillDemotedSoDinKeepsPlaying() {
-    // Review scenario: DIN-only, USB attached to a host that never reads; the
-    // user switches to USB+DIN during playback. Clock runs 24 per quarter and
-    // must not keep the refusing USB authoritative.
+void aHeldClockWithoutALiveSecondaryDoesNotCount() {
+    // Both wires held: Clock goes nowhere and says nothing about USB.
+    FakeTransport usb;
+    FakeTransport din(MidiTransportLink::Unverifiable);
+    TeeMidiTransport tee(usb, din);
+    tee.setPrimaryEnabled(false, false);
+    tee.setPrimaryEnabled(true, true);
+    tee.setSecondaryEnabled(true, true);
+    assert(tee.sendNoteOn(0, 60, 100));
+    usb.accept = false;
+    assert(!tee.sendNoteOn(0, 61, 100));
+    for (int i = 0; i < 100; ++i) assert(tee.sendTimingClock());
+    assert(tee.diagnostics().primaryConsecutiveRejects == 1);
+    assert(tee.diagnostics().realtimeHeldSkips == 100);
+    // Unplugging USB ends the episode even if only held messages follow.
+    usb.mountedFlag = false;
+    assert(tee.sendTimingClock());
+    assert(tee.diagnostics().primaryConsecutiveRejects == 0);
+}
+
+void aNonReadingUsbSwitchedOnMidSongNeverSilencesDin() {
+    // DIN-only, USB attached to a host that never reads; the user switches to
+    // USB+DIN during playback. The owner sends no NoteOff for a refused NoteOn,
+    // so here it sends one only when the NoteOn was accepted. USB has taken
+    // nothing since the switch, so no note is lost at all.
     FakeTransport usb;
     FakeTransport din(MidiTransportLink::Unverifiable);
     TeeMidiTransport tee(usb, din);
     tee.setSecondaryEnabled(true);
     tee.setPrimaryEnabled(false, false);
     assert(tee.sendStart());
+    assert(tee.sendNoteOn(0, 59, 100));  // sounding on DIN across the switch
     usb.accept = false;
     tee.setPrimaryEnabled(true, true);  // USB+DIN mid-song
+    assert(tee.primaryOnProbation());
+    const std::size_t dinBefore = din.sent.size();
+    assert(tee.sendNoteOff(0, 59, 0));
+    assert(din.sent.size() == dinBefore + 1 && din.sent.back().status == 0x80);
 
     unsigned notesOnDin = 0;
     for (int note = 0; note < 200; ++note) {
         for (int tick = 0; tick < 24; ++tick) assert(tee.sendTimingClock());
-        const std::size_t before = din.sent.size();
-        tee.sendNoteOn(0, 60, 100);
-        tee.sendNoteOff(0, 60, 0);
-        for (std::size_t i = before; i < din.sent.size(); ++i) {
-            if (din.sent[i].status == 0x90) ++notesOnDin;
-        }
+        if (!tee.sendNoteOn(0, 60, 100)) continue;
+        assert(din.sent.back().status == 0x90);
+        ++notesOnDin;
+        assert(tee.sendNoteOff(0, 60, 0));
+        assert(din.sent.back().status == 0x80);
     }
-    assert(tee.primaryStalled());
-    assert(tee.diagnostics().primaryStallDemotions == 1);
-    // Notes reach DIN once the 64-reject threshold demotes USB: NoteOn and
-    // NoteOff each count, so DIN plays from the 33rd note on.
-    assert(notesOnDin >= 200 - 33);
+    assert(notesOnDin == 200);
+    assert(usb.sent.empty());
+}
+
+void aHealthyUsbSwitchedOnMidSongGetsTheFirstNote() {
+    FakeTransport usb;
+    FakeTransport din(MidiTransportLink::Unverifiable);
+    TeeMidiTransport tee(usb, din);
+    tee.setSecondaryEnabled(true);
+    tee.setPrimaryEnabled(false, false);
+    assert(tee.sendStart());
+    tee.setPrimaryEnabled(true, true);
+    assert(tee.sendNoteOn(2, 60, 100));
+    assert(usb.sent.size() == 1 && usb.sent[0].status == 0x92);
+    assert(din.sent.back().status == 0x92);
+    assert(!tee.primaryOnProbation());
+    // From its first accepted message on, USB decides as before.
+    usb.accept = false;
+    const std::size_t dinBefore = din.sent.size();
+    assert(!tee.sendNoteOn(2, 62, 100));
+    assert(din.sent.size() == dinBefore);
+}
+
+void aPrimaryEnabledAtBootIsAuthoritativeAtOnce() {
+    FakeTransport usb;
+    FakeTransport din(MidiTransportLink::Unverifiable);
+    TeeMidiTransport tee(usb, din);
+    tee.setSecondaryEnabled(true);
+    tee.setPrimaryEnabled(false, false);
+    tee.setPrimaryEnabled(true, false);
+    assert(!tee.primaryOnProbation() && !tee.primaryRealtimeHeld());
+    usb.accept = false;
+    assert(!tee.sendNoteOn(0, 60, 100));
+    assert(din.sent.empty());
+    assert(tee.diagnostics().secondarySkipped == 1);
+}
+
+void startReachesDinAfterAFullCircleWithANonReadingUsb() {
+    // USB's switch-off panic gave up, then MIDI OUT went USB+DIN -> USB -> DIN
+    // -> USB+DIN while stopped: both wires are held, and the only Start of the
+    // next Play must not be lost to USB's refusals.
+    FakeTransport usb;
+    FakeTransport din(MidiTransportLink::Unverifiable);
+    TeeMidiTransport tee(usb, din);
+    tee.setSecondaryEnabled(true);
+    usb.accept = false;
+    tee.setSecondaryEnabled(false, true);  // USB
+    tee.setSecondaryEnabled(true, true);   // DIN
+    tee.setPrimaryEnabled(false, true);
+    for (int i = 0; i < 64; ++i) tee.servicePrimaryDisablePanic();
+    assert(tee.diagnostics().primaryDisablePanicsAbandoned > 0);
+    assert(tee.primaryDisablePanicPending() == 0);
+    tee.setPrimaryEnabled(true, true);     // USB+DIN
+    assert(tee.realtimeHeldOnEveryLiveWire());
+
+    assert(tee.sendStart());  // first attempt: no retry needed
+    assert(!tee.secondaryRealtimeHeld());
+    for (int i = 0; i < 960; ++i) assert(tee.sendTimingClock());
+    assert(din.sent.size() == 961);
+    assert(din.sent[0].status == 0xFA);
+    assert(usb.sent.empty());
 }
 
 void heldDinOnlyClockIsNeitherSentNorSecondaryOnly() {
@@ -732,8 +837,12 @@ int main() {
     switchingAWireBackOnInvalidatesControllerLevels();
     aWireSwitchedOnWhilePlayingWaitsForStart();
     aPrimarySwitchedOnWhilePlayingWaitsForStart();
-    aHeldPrimaryIsNeutralForTheStallCounter();
-    aHeldNonReadingUsbIsStillDemotedSoDinKeepsPlaying();
+    heldClockContinuesAStallEpisodeButNeverStartsOrEndsOne();
+    aHeldClockWithoutALiveSecondaryDoesNotCount();
+    aNonReadingUsbSwitchedOnMidSongNeverSilencesDin();
+    aHealthyUsbSwitchedOnMidSongGetsTheFirstNote();
+    aPrimaryEnabledAtBootIsAuthoritativeAtOnce();
+    startReachesDinAfterAFullCircleWithANonReadingUsb();
     heldDinOnlyClockIsNeitherSentNorSecondaryOnly();
     noLiveWireIsStillAFailureNotAHold();
     return 0;

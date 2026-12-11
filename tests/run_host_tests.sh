@@ -869,6 +869,19 @@ bash "${ROOT_DIR}/tests/run_performance_macro_engine_tests.sh"
 
 "${CXX}" \
   -std=c++17 \
+  -O1 \
+  -Wall \
+  -Wextra \
+  -Werror \
+  -I"${ROOT_DIR}" \
+  "${ROOT_DIR}/tests/test_midi_out_switch_din_gap.cpp" \
+  "${ROOT_DIR}/src/midi/usb_midi_output.cpp" \
+  -o "${BUILD_DIR}/test_midi_out_switch_din_gap"
+
+"${BUILD_DIR}/test_midi_out_switch_din_gap"
+
+"${CXX}" \
+  -std=c++17 \
   -Wall \
   -Wextra \
   -Werror \
