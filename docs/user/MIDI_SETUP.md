@@ -29,7 +29,7 @@ next-start settings are not exported as though they were active.
 1. Stop playback.
 2. Open **PROJECT → SCENES**.
 3. Select **Export MIDI** and press `Enter`.
-4. Find the uniquely named `.mid` file in `/midi` on the SD card.
+4. Find the uniquely named `.mid` file in `/grooveputer/midi` on the SD card.
 
 The Standard MIDI File contains a conductor track and separate Synth A, Synth B
 and Drums tracks. It represents the selected committed Song, its saved project
