@@ -425,8 +425,8 @@ bool parseArgs(int argc, char** argv, Options& o, std::string& err) {
         p = c + 1;
       }
     } else if (a == "--takes") {
-      if (!value() || !parseInt(v, o.takes) || o.takes < 1 || o.takes > 16) {
-        err = "--takes must be 1..16";
+      if (!value() || !parseInt(v, o.takes) || o.takes < 1 || o.takes > 128) {
+        err = "--takes must be 1..128";
         return false;
       }
     } else if (a == "--phrase-bars") {

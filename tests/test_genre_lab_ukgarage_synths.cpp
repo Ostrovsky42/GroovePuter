@@ -210,6 +210,23 @@ void slideNeverEatsAnAttack() {
   check(seen > 0, "U-B2 is dealt");
 }
 
+void leadIsNeverSilenced() {
+  // Synth B alone over a bass the user keeps: around its attacks, but a bass on every step leaves
+  // no room, and then the figure is played as it is.
+  for (uint32_t press = 0; press < 32; ++press) {
+    auto r = request(kCorpusPlus, press, 0, 0, 4, 1, 1);
+    r.keptKickMask = 0x0401;
+    r.hasKeptBass = true;
+    r.keptBassMask = 0x1249;
+    SynthPattern bass{}, lead{};
+    GenreIdiom::apply(r, bass, lead, nullptr, nullptr);
+    check(onsets(lead) != 0 && (onsets(lead) & 0x1249) == 0, "Synth B goes around the kept bass");
+    r.keptBassMask = 0xFFFF;
+    GenreIdiom::apply(r, bass, lead, nullptr, nullptr);
+    check(onsets(lead) != 0, "a bass on every step does not silence Synth B");
+  }
+}
+
 void canonicalCells() {
   // P1 NORMAL: U-B1 (1, 8, 11, 15) over the 2-step kick (1, 11) and U-S1 (3, 6, 10, 14) moved off
   // the bass. CALM: U-B4 (1, 11) and U-S3 (pad on 1 -> moved to 2, and 9).
@@ -226,46 +243,44 @@ void canonicalCells() {
 }
 
 void reachabilityAndVariety() {
-  // Every liveliness at P1 (level 0) and P3 (level 1), every kick, presses in a row (MATERIAL,
-  // steps G) and odd presses alone (Song TAKE); deckSeed moves with the press as on the MATERIAL
-  // phrase path. Fixed cells (P1 NORMAL, CALM) give one take; dealt cells give distinct takes
-  // in every window of 8 presses (NORMAL at least 7 in a row and 5 of odd presses; LIVELY has
-  // 8 or 9 pairs: at least 4, a window across a cycle boundary can repeat pairs) and no
-  // hidden A/B alternation: the gplab parity index
-  // PI = sim(2) - sim(1) over 384 presses stays under 0.10 for bass, Synth B and both.
+  // Every liveliness at P1 (level 0) and P3 (level 1) over 384 presses in a row: that is how G on
+  // MATERIAL, GENRE and PHRASE (TAKE) numbers them. First with the drums each press really
+  // writes (kick 0 below), then over one kept kick (DRUMS: KEEP). Dealt cells: at least 7
+  // different takes in every 8 presses, no press repeats the take before it, and no hidden A/B
+  // alternation: PI = sim(2) - sim(1) < 0.10 for bass, Synth B and both. Fixed cells (P1 NORMAL,
+  // CALM) are the canon of the recipe and do not vary here: one take per kick.
   namespace u = corpus_plus_test;
   std::set<uint16_t> bassShapes, leadShapes;
   double worstPi = -1;
   for (uint8_t live = 0; live < 3; ++live)
     for (uint8_t level = 0; level < 2; ++level)
-      for (uint16_t kick : {static_cast<uint16_t>(0x0401), static_cast<uint16_t>(0x4401)})
-        for (uint32_t stride = 1; stride <= 2; ++stride) {
-          std::vector<u::Take> takes(384);
-          for (uint32_t n = 0; n < takes.size(); ++n) {
-            const uint32_t press = stride == 1 ? n : 2 * n + 1;
-            auto r = request(kCorpusPlus, press, press, 0, 4, live, level);
-            r.keptKickMask = kick;
-            GenreIdiom::apply(r, takes[n].bass, takes[n].lead, nullptr, nullptr);
-            bassShapes.insert(onsets(takes[n].bass));
-            leadShapes.insert(onsets(takes[n].lead));
-          }
-          int worst = 99;
-          for (size_t start = 0; start + 8 <= takes.size(); ++start) {
-            const int d = u::distinct(takes, start, 8);
-            if (d < worst) worst = d;
-          }
-          const bool fixedCells = live == 0 || (live == 1 && level == 0);
-          const int want = fixedCells ? 1 : live == 2 ? 4 : (stride == 1 ? 7 : 5);
-          if (fixedCells) check(worst == 1, "P1 NORMAL and CALM: the same cells on every press");
-          else check(worst >= want, "distinct takes in every window of 8 presses");
-          const u::Parity pi = u::parityIndex(takes);
-          for (double v : {pi.bass, pi.lead, pi.all}) {
-            if (v > worstPi) worstPi = v;
-            check(v < 0.10, "parity index PI = sim(2) - sim(1) < 0.10");
-          }
-          std::printf("live %u level %u kick %04x stride %u: worst distinct %d, PI bass %.3f lead %.3f all %.3f\n",
-                      live, level, kick, stride, worst, pi.bass, pi.lead, pi.all);
+      for (uint16_t kick : {static_cast<uint16_t>(0), static_cast<uint16_t>(0x0401), static_cast<uint16_t>(0x4401)}) {
+        const bool fixedCells = live == 0 || (live == 1 && level == 0);
+        std::vector<u::Take> takes(384);
+        for (uint32_t press = 0; press < takes.size(); ++press) {
+          auto r = request(kCorpusPlus, press, press, 0, 4, live, level);
+          r.keptKickMask = kick;
+          DrumPatternSet drums{};
+          GenreIdiom::apply(r, takes[press].bass, takes[press].lead, nullptr,
+                            kick == 0 ? &drums : nullptr);
+          bassShapes.insert(onsets(takes[press].bass));
+          leadShapes.insert(onsets(takes[press].lead));
         }
+        const u::Variety v = u::varietyOf(takes);
+        if (fixedCells) {
+          if (kick != 0) check(v.worst == 1, "P1 NORMAL and CALM: the same cells on every press");
+        } else {
+          check(v.worst >= 7, "at least 7 different takes in every 8 presses");
+          check(v.repeats == 0, "no press repeats the take before it");
+        }
+        for (double pi : {v.pi.bass, v.pi.lead, v.pi.all}) {
+          if (pi > worstPi) worstPi = pi;
+          check(pi < 0.10, "parity index PI = sim(2) - sim(1) < 0.10");
+        }
+        std::printf("live %u level %u kick %04x: worst distinct %d, repeats %d, PI bass %.3f lead %.3f "
+                    "all %.3f\n",
+                    live, level, kick, v.worst, v.repeats, v.pi.bass, v.pi.lead, v.pi.all);
+      }
   // Five bass cells (U-B3 and U-B5 share no shape with the others) and four lead cells.
   check(bassShapes.size() >= 5, "every bass cell is reachable");
   check(leadShapes.size() >= 4, "every Synth B cell is reachable");
@@ -291,6 +306,7 @@ int main() {
   invariantsOverTheMatrix();
   keptKick();
   canonicalCells();
+  leadIsNeverSilenced();
   slideNeverEatsAnAttack();
   reachabilityAndVariety();
   otherRecipesUntouched();

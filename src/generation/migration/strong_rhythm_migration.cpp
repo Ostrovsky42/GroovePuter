@@ -1432,9 +1432,9 @@ StrongRhythmMigrationResult migrateStrongRhythmMaterial(
       idiom.keptKickMask = GenreIdiom::genre_lab::cells::kickMaskOf(
           context.idiomKickSource != nullptr ? *context.idiomKickSource : drums);
       idiom.kickFromKept = context.idiomKickSource != nullptr;
-      if (context.idiomBassSource != nullptr) {
+      if (context.idiomBassMask != nullptr) {
         idiom.hasKeptBass = true;
-        idiom.keptBassMask = GenreIdiom::genre_lab::cells::onsetMask(*context.idiomBassSource);
+        idiom.keptBassMask = *context.idiomBassMask;
       }
     }
     // DnB writes its drum grammar too, but only when this G replaces drums.

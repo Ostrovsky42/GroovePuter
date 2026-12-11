@@ -2,7 +2,7 @@
 // (step_chord_builder.h: harmonicEventForStep, stepChordFromEvent with the declared chord
 // quality, the legacy and Graph builds) and what migrateStrongRhythmMaterial hands the idiom:
 // the kick of the kept drums (DRUMS: KEEP), the kick of the drums a Melody keeps
-// (idiomKickSource) and the bass a regenerated Synth B steps around (idiomBassSource).
+// (idiomKickSource) and the bass a regenerated Synth B steps around (idiomBassMask).
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -205,7 +205,8 @@ void migrationHandsTheIdiomWhatIsKept() {
     SynthPattern playingBass{};
     for (int s : {1, 2, 5, 9, 13}) playingBass.steps[s].note = 36;
     auto leadOnly = contextFor(press);
-    leadOnly.idiomBassSource = &playingBass;
+    const uint16_t playingMask = onsets(playingBass);
+    leadOnly.idiomBassMask = &playingMask;
     DrumPatternSet leadDrums = drumsWithKick(keptKick);
     SynthPattern lBass{}, lLead{};
     const auto leadBar = migrateStrongRhythmSynths(settingsFor(13, 38), leadOnly, leadDrums, lBass,

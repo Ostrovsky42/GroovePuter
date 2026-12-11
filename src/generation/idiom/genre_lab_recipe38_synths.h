@@ -86,6 +86,12 @@ inline constexpr Cell kLeadLively[] = {
 };
 #undef GP_CELL1
 #undef GP_CELL_AB
+// LIVELY plays its nine pairs in this order: {kBassLively, kLeadLively}. No pair repeats within
+// nine presses, neither part keeps one cell for three presses, and no distance between presses
+// (two least of all) matches more often than its neighbours.
+inline constexpr cells::Pair kLivelyOrder[] = {
+    {0, 0}, {0, 1}, {1, 0}, {0, 2}, {2, 1}, {1, 1}, {1, 2}, {2, 2}, {2, 0}};
+inline constexpr uint8_t kLivelySlots[1][3] = {{0, 1, 2}};
 constexpr uint8_t kLeadCanonical = 0;  // kLeadCells[0] = P1 NORMAL: U-S1
 constexpr uint8_t kLeadCalm = 2;  // kLeadCells[2] = CALM: U-S3
 
@@ -109,9 +115,10 @@ static_assert(weightSum(kBassCells) == 100 && weightSum(kBassLively) == 100 &&
 static_assert(cellsValid(kBassCells, true) && cellsValid(kBassLively, true),
               "bass cells: steps in order, never on UI 5 or 13");
 static_assert(cellsValid(kLeadCells, false) && cellsValid(kLeadLively, false), "lead cells");
-static_assert(sizeof(kBassLively) / sizeof(kBassLively[0]) >= 3 &&
-                  sizeof(kLeadLively) / sizeof(kLeadLively[0]) >= 3,
-              "no two-cell deck: it would alternate by press parity");
+static_assert(cells::everyPairOnce(kLivelyOrder, sizeof(kBassLively) / sizeof(kBassLively[0]),
+                                   sizeof(kLeadLively) / sizeof(kLeadLively[0])) &&
+                  cells::worstRepeats(kLivelyOrder, kLivelySlots) == 0,
+              "LIVELY: eight presses in a row are eight different pairs");
 
 }  // namespace recipe38
 
@@ -129,24 +136,29 @@ inline void applyRecipe38Synths(const Request& request, SynthPattern& bass, Synt
   const bool lively = request.liveliness == 2;
   const bool canonical = request.level == 0 && !calm && !lively;  // P1 at NORMAL
 
-  // CALM and P1 NORMAL play their fixed cells; otherwise each press deals a (bass,
-  // Synth B) pair from the pair deck.
+  // CALM and P1 NORMAL play their fixed cells; otherwise each press takes the next
+  // (bass, Synth B) pair of its deck.
   const cells::Cell* bassCell = &r::kBassCells[canonical ? r::kBassCanonical : r::kBassCalm];
   const cells::Cell* leadCell = &r::kLeadCells[canonical ? r::kLeadCanonical : r::kLeadCalm];
   if (lively) {
-    cells::dealPair(r::kBassLively, r::kLeadLively, 0, request, kTagCells, bassCell,
-                    leadCell);
+    const cells::Pair& pair = cells::fixedPair(r::kLivelyOrder, request.press);
+    bassCell = &r::kBassLively[r::kLivelySlots[0][pair.slot]];
+    leadCell = &r::kLeadLively[pair.lead];
   } else if (!calm && !canonical) {
-    cells::dealPair(r::kBassCells, r::kLeadCells, 0, request, kTagCells, bassCell,
-                    leadCell);
+    cells::dealPair(r::kBassCells, r::kLeadCells, request.press, kTagCells, bassCell, leadCell);
   }
   const uint8_t role = cells::roleOf(request);
   const uint16_t bassOnsets = cells::writePart(
       request, bassCell->notes[role], bassCell->counts[role], true, r::kBassRegister,
       r::kBassForbidden, static_cast<uint16_t>(kick & ~r::kBassForbidden), r::kKickLockVelocity,
       false, bass);
-  cells::writePart(request, leadCell->notes[role], leadCell->counts[role], false, r::kLeadRegister,
-                   request.hasKeptBass ? request.keptBassMask : bassOnsets, 0, 0, false, lead);
+  const uint16_t avoid = request.hasKeptBass ? request.keptBassMask : bassOnsets;
+  const uint16_t written = cells::writePart(request, leadCell->notes[role], leadCell->counts[role],
+                                            false, r::kLeadRegister, avoid, 0, 0, false, lead);
+  // A bass the user keeps may leave no free step near any note: play the figure, not silence.
+  if (written == 0)
+    cells::writePart(request, leadCell->notes[role], leadCell->counts[role], false,
+                     r::kLeadRegister, 0, 0, 0, false, lead);
 }
 
 }  // namespace genre_lab

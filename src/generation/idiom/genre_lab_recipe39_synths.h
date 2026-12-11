@@ -127,6 +127,23 @@ inline constexpr Cell kLeadLively[] = {
     {GP_CELL1(kS1), 15, 0xFF},
 };
 #undef GP_CELL1
+
+// ---- Which pair a press plays. The kick family changes from press to press, so the place in the
+// order may not depend on it: the order names bass slots, and each family fills every slot with a
+// cell it allows ({rock, four, half} x slot -> index in the bass table).
+// NORMAL: slots 0 and 1 are the figures of the family, slot 2 the walking bass. Half-time has
+// only two cells, so C-B5 fills both of its slots; the same Synth B cell comes back on slots 0
+// and 1 seven presses apart, so even then eight presses hold at least seven different pairs.
+inline constexpr uint8_t kNormalSlots[3][3] = {{0, 1, 2}, {0, 3, 2}, {4, 4, 2}};
+inline constexpr cells::Pair kNormalOrder[] = {
+    {0, 0}, {2, 1}, {0, 2}, {0, 3}, {1, 0}, {1, 4}, {2, 2}, {2, 0},
+    {1, 3}, {1, 1}, {2, 4}, {1, 2}, {0, 4}, {0, 1}, {2, 3}};
+// LIVELY: slot 0 is the figure of the family, slot 1 the walking bass.
+// Both orders are laid out so that takes two presses apart are no more alike than neighbours,
+// counting the notes the cells share (C-S1, C-S2 and C-S4 begin alike): no hidden A/B.
+inline constexpr uint8_t kLivelySlots[3][2] = {{0, 3}, {1, 3}, {2, 3}};
+inline constexpr cells::Pair kLivelyOrder[] = {
+    {0, 0}, {0, 2}, {0, 1}, {1, 2}, {0, 3}, {1, 1}, {1, 3}, {1, 0}};
 constexpr uint8_t kLeadCanonical = 0;  // kLeadCells[0] = P1 NORMAL: C-S1
 constexpr uint8_t kLeadCalm = 4;  // kLeadCells[4] = CALM: C-S5
 
@@ -159,8 +176,22 @@ static_assert(cells::weightSum(kBassCells) == 100 && cells::weightSum(kBassLivel
 static_assert(cellsValid(kBassCells, true) && cellsValid(kBassLively, true),
               "bass cells: steps in order, the root on the downbeat");
 static_assert(cellsValid(kLeadCells, false) && cellsValid(kLeadLively, false), "lead cells");
-static_assert(sizeof(kLeadLively) / sizeof(kLeadLively[0]) >= 3,
-              "no two-cell deck: it would alternate by press parity");
+template <unsigned N, unsigned S>
+constexpr bool slotsFitTheFamilies(const Cell (&table)[N], const uint8_t (&slots)[3][S]) {
+  for (unsigned f = 0; f < 3; ++f)
+    for (unsigned s = 0; s < S; ++s)
+      if (slots[f][s] >= N || !(table[slots[f][s]].familyMask >> f & 1u)) return false;
+  return true;
+}
+static_assert(slotsFitTheFamilies(kBassCells, kNormalSlots) &&
+                  slotsFitTheFamilies(kBassLively, kLivelySlots),
+              "every slot holds a bass cell its kick family allows");
+static_assert(cells::everyPairOnce(kNormalOrder, 3, sizeof(kLeadCells) / sizeof(kLeadCells[0])) &&
+                  cells::worstRepeats(kNormalOrder, kNormalSlots) <= 1,
+              "NORMAL: at least seven different pairs in eight presses, whatever the kicks");
+static_assert(cells::everyPairOnce(kLivelyOrder, 2, sizeof(kLeadLively) / sizeof(kLeadLively[0])) &&
+                  cells::worstRepeats(kLivelyOrder, kLivelySlots) == 0,
+              "LIVELY: eight different pairs in eight presses, whatever the kicks");
 static_assert(everyFamilyCovered(kBassCells) && everyFamilyCovered(kBassLively),
               "every kick family has a bass cell");
 
@@ -170,7 +201,6 @@ static_assert(everyFamilyCovered(kBassCells) && everyFamilyCovered(kBassLively),
 inline void applyRecipe39Synths(const Request& request, SynthPattern& bass, SynthPattern& lead,
                                 DrumPatternSet* drums) {
   namespace r = recipe39;
-  enum : uint32_t { kTagCells = 391 };
   uint16_t kick = request.keptKickMask;
   if (drums != nullptr) {
     applyRecipe33Drums(request, *drums);
@@ -182,17 +212,19 @@ inline void applyRecipe39Synths(const Request& request, SynthPattern& bass, Synt
   const bool canonical = request.level == 0 && !calm && !lively;  // P1 at NORMAL
 
   // CALM and P1 NORMAL play their fixed cells (under a half-time kick the canonical octave
-  // eighths give way to the half-time cell C-B5, also fixed); otherwise each press deals a
-  // (bass, Synth B) pair from the pair deck (the bass among the cells of the kick family).
+  // eighths give way to the half-time cell C-B5, also fixed); otherwise each press
+  // takes the next (bass, Synth B) pair of its order, the bass from the cells of the kick family.
   auto allowed = [&](const cells::Cell& cell) { return (cell.familyMask >> family & 1u) != 0; };
   const cells::Cell* bassCell = &r::kBassCells[canonical ? r::kBassCanonical : r::kBassCalm];
   const cells::Cell* leadCell = &r::kLeadCells[canonical ? r::kLeadCanonical : r::kLeadCalm];
   if (lively) {
-    cells::dealPair(r::kBassLively, r::kLeadLively, family, request, kTagCells, bassCell,
-                    leadCell);
+    const cells::Pair& pair = cells::fixedPair(r::kLivelyOrder, request.press);
+    bassCell = &r::kBassLively[r::kLivelySlots[family][pair.slot]];
+    leadCell = &r::kLeadLively[pair.lead];
   } else if (!calm && !canonical) {
-    cells::dealPair(r::kBassCells, r::kLeadCells, family, request, kTagCells, bassCell,
-                    leadCell);
+    const cells::Pair& pair = cells::fixedPair(r::kNormalOrder, request.press);
+    bassCell = &r::kBassCells[r::kNormalSlots[family][pair.slot]];
+    leadCell = &r::kLeadCells[pair.lead];
   } else if (!allowed(*bassCell)) {
     bassCell = &r::kBassCells[r::kBassCanonicalHalf];
   }

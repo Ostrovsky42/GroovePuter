@@ -6,9 +6,8 @@
 // to the kick of the bar. Tables live in genre_lab_recipeNN_synths.h; this header is the one
 // writer they share. Proposal: docs/design/2026-12-10-genre-lab-synths-ukg-chip.md.
 //
-// Steps are 0-based (the UI shows step + 1). Deterministic: the cells walk a fixed deck by press
-// (dealPair), a fallback pick is a hash of (deckSeed, press, tag); no heap, no mutable statics,
-// the tables live in flash. Included at the end of genre_idiom.h after the drums (it reuses
+// Steps are 0-based (the UI shows step + 1). Deterministic: the cells walk a deck by press
+// (dealPair, fixedPair); no heap, no mutable statics, the tables live in flash. Included at the end of genre_idiom.h after the drums (it reuses
 // GenreIdiom::genre_lab::draw).
 
 #include <cstdint>
@@ -64,46 +63,34 @@ constexpr unsigned weightSum(const Cell (&table)[N]) {
   return sum;
 }
 
-// One (bass cell, Synth B cell) pair per press from a pair deck. A cycle holds every pair of a
-// bass cell the kick `family` allows with a Synth B cell once (C = A x NL pairs, C presses), in
-// an order drawn by weight (pair weight = bass weight x Synth B weight: heavier pairs tend to
-// come first). A deck of at least kHalvedDeck pairs is split once into two fixed halves and
-// every cycle plays the first half, then the second, so a cycle boundary always goes from the
-// second half to the first and no pair comes back right after it. The deck is seeded by the
-// cycle number and `tag`, not by deckSeed: on the MATERIAL phrase path deckSeed changes with
-// every press, so a deck seeded by it would not walk (the Corpus drum decks walk by press for
-// the same reason). Every deck dealt here holds at least 8 pairs and every Synth B table at
-// least 3 cells: a shuffled pair deck has no period of two presses, so no hidden A/B
-// alternation (checked by the parity index in the host tests). Over a cycle every pair sounds
-// once; the weights order the cycle, they do not make a pair repeat.
+// Which (bass cell, Synth B cell) pair a press plays. Two decks, both walked by the press alone
+// (deckSeed changes with every press on the MATERIAL phrase path, so it cannot seed a deck), and
+// both keep any 8 presses in a row on at least 7 different pairs.
+//
+// Large tables: dealPair. A cycle holds every pair once (NB x NL presses) in an order drawn by
+// weight (bass weight x Synth B weight: heavier pairs tend to come first). The deck is split once
+// into two fixed halves of at least 8 pairs and every cycle plays the first, then the second, so
+// no pair comes back within 8 presses, across a cycle boundary either.
+//
+// Small tables: fixedPair, a written-out order that repeats as it is. Shuffling 8 or 9 pairs anew
+// every cycle brings pairs back right after the boundary (4 or 5 different of 8), so these decks
+// keep one order; the cell weights do not act there.
 constexpr unsigned kMaxDeck = 8;
 constexpr unsigned kMaxPairs = 32;
-constexpr unsigned kHalvedDeck = 10;  // decks of at least this many pairs play in two halves
+constexpr unsigned kWindow = 8;  // presses in a row that must differ
 
 template <unsigned NB, unsigned NL>
-inline void dealPair(const Cell (&bassTable)[NB], const Cell (&leadTable)[NL], uint8_t family,
-                     const Request& request, uint32_t tag, const Cell*& bassOut,
-                     const Cell*& leadOut) {
-  static_assert(NB <= kMaxDeck && NL <= kMaxDeck && NB * NL <= kMaxPairs,
+inline void dealPair(const Cell (&bassTable)[NB], const Cell (&leadTable)[NL], uint32_t press,
+                     uint32_t tag, const Cell*& bassOut, const Cell*& leadOut) {
+  constexpr unsigned count = NB * NL;
+  static_assert(NB <= kMaxDeck && NL <= kMaxDeck && count <= kMaxPairs,
                 "a pair deck fits its stack arrays");
-  bassOut = &bassTable[0];
-  leadOut = &leadTable[0];
-  uint8_t bass[kMaxPairs];
-  uint8_t lead[kMaxPairs];
-  uint16_t weight[kMaxPairs];
-  unsigned count = 0;
-  for (unsigned i = 0; i < NB; ++i) {
-    if (!(bassTable[i].familyMask & (1u << family))) continue;
-    for (unsigned j = 0; j < NL; ++j) {
-      bass[count] = static_cast<uint8_t>(i);
-      lead[count] = static_cast<uint8_t>(j);
-      weight[count] = static_cast<uint16_t>(bassTable[i].weight * leadTable[j].weight);
-      ++count;
-    }
-  }
-  if (count == 0) return;
+  static_assert(count / 2 >= kWindow, "a half holds a whole window: use fixedPair");
+  auto weightOf = [&](unsigned pair) {
+    return static_cast<uint32_t>(bassTable[pair / NL].weight * leadTable[pair % NL].weight);
+  };
   // The fixed halves: a shuffle that does not depend on the cycle.
-  uint8_t order[kMaxPairs];
+  uint8_t order[count];
   for (unsigned k = 0; k < count; ++k) order[k] = static_cast<uint8_t>(k);
   for (unsigned k = count - 1; k > 0; --k) {
     const unsigned j = mix(tag * 0x2545F491u + k * 0x27D4EB2Fu + count) % (k + 1u);
@@ -111,35 +98,81 @@ inline void dealPair(const Cell (&bassTable)[NB], const Cell (&leadTable)[NL], u
     order[k] = order[j];
     order[j] = swap;
   }
-  const uint32_t cycle = request.press / count;
-  const uint32_t position = request.press % count;
-  // Small decks (LIVELY) are one block: halves of three or four pairs would give the deck a
-  // short period of their own.
-  const unsigned firstHalf = count >= kHalvedDeck ? (count + 1) / 2 : count;
+  const uint32_t cycle = press / count;
+  const uint32_t position = press % count;
+  constexpr unsigned firstHalf = (count + 1) / 2;
   const unsigned begin = position < firstHalf ? 0 : firstHalf;
   const unsigned end = position < firstHalf ? firstHalf : count;
   // Weighted draw without replacement inside the half, up to `position`.
-  bool used[kMaxPairs] = {};
+  bool used[count] = {};
   uint32_t seed = mix(cycle * 0x85EBCA77u + tag * 0x9E3779B1u + begin);
   for (unsigned slot = begin; slot <= position; ++slot) {
     uint32_t total = 0;
     for (unsigned k = begin; k < end; ++k)
-      if (!used[k]) total += weight[order[k]];
+      if (!used[k]) total += weightOf(order[k]);
     seed = mix(seed + 0x9E3779B9u);
     uint32_t ticket = total == 0 ? 0 : seed % total;
     for (unsigned k = begin; k < end; ++k) {
       if (used[k]) continue;
-      if (total == 0 || ticket < weight[order[k]]) {
+      if (total == 0 || ticket < weightOf(order[k])) {
         used[k] = true;
         if (slot == position) {
-          bassOut = &bassTable[bass[order[k]]];
-          leadOut = &leadTable[lead[order[k]]];
+          bassOut = &bassTable[order[k] / NL];
+          leadOut = &leadTable[order[k] % NL];
         }
         break;
       }
-      ticket -= weight[order[k]];
+      ticket -= weightOf(order[k]);
     }
   }
+}
+
+// One place of a written-out order. `slot` names a bass cell through a [kick family][slot] table,
+// so a kick that changes its family from press to press changes the cell, never the place.
+struct Pair {
+  uint8_t slot;
+  uint8_t lead;
+};
+
+template <unsigned N>
+constexpr const Pair& fixedPair(const Pair (&order)[N], uint32_t press) {
+  return order[press % N];
+}
+
+// Every (slot, Synth B cell) pair stands in the order once.
+template <unsigned N>
+constexpr bool everyPairOnce(const Pair (&order)[N], unsigned slots, unsigned leads) {
+  if (N != slots * leads || N < kWindow) return false;
+  for (unsigned a = 0; a < N; ++a) {
+    if (order[a].slot >= slots || order[a].lead >= leads) return false;
+    for (unsigned b = a + 1; b < N; ++b)
+      if (order[a].slot == order[b].slot && order[a].lead == order[b].lead) return false;
+  }
+  return true;
+}
+
+// The most pairs of equal takes in any window of kWindow presses, whatever the kick family of each
+// press: two places can meet when they share the Synth B cell and some families give both slots
+// the same bass cell.
+template <unsigned N, unsigned F, unsigned S>
+constexpr unsigned worstRepeats(const Pair (&order)[N], const uint8_t (&cellOf)[F][S]) {
+  unsigned worst = 0;
+  for (unsigned start = 0; start < N; ++start) {
+    unsigned repeats = 0;
+    for (unsigned a = 0; a < kWindow; ++a)
+      for (unsigned b = a + 1; b < kWindow; ++b) {
+        const Pair& x = order[(start + a) % N];
+        const Pair& y = order[(start + b) % N];
+        if (x.lead != y.lead) continue;
+        bool meet = false;
+        for (unsigned f = 0; f < F; ++f)
+          for (unsigned g = 0; g < F; ++g)
+            if (cellOf[f][x.slot] == cellOf[g][y.slot]) meet = true;
+        if (meet) ++repeats;
+      }
+    if (repeats > worst) worst = repeats;
+  }
+  return worst;
 }
 
 // The pitch class of a chord function at one step (0xFF: the chord has no such tone).

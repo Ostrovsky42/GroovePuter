@@ -10,6 +10,7 @@
 #include "../../phrase/runtime_pattern_event_bank.h"
 #include "../../state/generation_request_state.h"
 #include "../../state/scene_revision.h"
+#include "../idiom/genre_idiom.h"
 #include "strong_rhythm_live_bridge.h"
 #include "strong_rhythm_migration.h"
 
@@ -555,6 +556,28 @@ inline bool preparePlayingCandidate(
          targetStillActive(scenes, target);
 }
 
+// Steps (bit s = step s) the Synth A that keeps playing attacks: its Melody when it plays one,
+// otherwise `pattern`. `bar` picks one bar of a longer Melody; -1 joins all its bars, for a
+// one-bar Synth B Pattern that loops under them.
+inline uint16_t playingBassAttacks(const MiniAcid& engine, const SynthPattern& pattern, int bar) {
+  const auto* melody = engine.readableWorkingMelody(0);
+  if (melody == nullptr) return GenreIdiom::genre_lab::cells::onsetMask(pattern);
+  constexpr unsigned kStepTicks = PhraseRuntime::kTicksPerBar / SynthPattern::kSteps;
+  const unsigned bars = melody->lengthTicks < PhraseRuntime::kTicksPerBar
+      ? 1u
+      : melody->lengthTicks / PhraseRuntime::kTicksPerBar;
+  uint16_t mask = 0;
+  for (uint16_t i = 0; i < melody->count; ++i) {
+    // Swing puts an attack up to half a step late: round down, but let a note played slightly
+    // early count for the step it leads into.
+    const unsigned step = (melody->events[i].startTick + kStepTicks / 4) / kStepTicks;
+    const unsigned noteBar = step / SynthPattern::kSteps % bars;
+    if (bar >= 0 && noteBar != static_cast<unsigned>(bar) % bars) continue;
+    mask = static_cast<uint16_t>(mask | (1u << (step % SynthPattern::kSteps)));
+  }
+  return mask;
+}
+
 inline bool prepareSynthCandidate(
     MiniAcid& engine,
     const GenreSettings& requestedGenre,
@@ -592,9 +615,12 @@ inline bool prepareSynthCandidate(
   context.generationAttemptOrdinal = generationAttemptOrdinal;
   // Only Synth B is kept from this run: it steps around the bass that keeps
   // playing, not around the bass this run writes and throws away.
-  if (voice == 1)
-    context.idiomBassSource =
-        &scene.synthABanks[target.synthBank[0]].patterns[target.synthSlot[0]];
+  uint16_t playingBass = 0;
+  if (voice == 1) {
+    playingBass = playingBassAttacks(
+        engine, scene.synthABanks[target.synthBank[0]].patterns[target.synthSlot[0]], -1);
+    context.idiomBassMask = &playingBass;
+  }
   const StrongRhythmMigrationResult migration = migrateStrongRhythmSynths(
       requestedGenre,
       context,

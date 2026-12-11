@@ -83,6 +83,25 @@ inline int distinct(const std::vector<Take>& takes, size_t begin, size_t count) 
   return static_cast<int>(seen.size());
 }
 
+// What a listener gets from pressing G again and again: the fewest different takes in any 8
+// presses in a row, presses that repeat the take before them, and the parity index.
+struct Variety {
+  int worst = 99;
+  int repeats = 0;
+  Parity pi{};
+};
+
+inline Variety varietyOf(const std::vector<Take>& takes) {
+  Variety v;
+  for (size_t start = 0; start + 8 <= takes.size(); ++start) {
+    const int d = distinct(takes, start, 8);
+    if (d < v.worst) v.worst = d;
+  }
+  for (size_t k = 1; k < takes.size(); ++k) v.repeats += distinct(takes, k - 1, 2) == 1;
+  v.pi = parityIndex(takes);
+  return v;
+}
+
 }  // namespace corpus_plus_test
 
 #endif  // GROOVEPUTER_TESTS_GENRE_LAB_SYNTHS_TEST_UTIL_H
