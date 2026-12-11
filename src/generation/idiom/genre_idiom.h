@@ -57,10 +57,15 @@ struct Request {
   uint32_t salt = 0;
   uint32_t press = 0;     // successive presses walk the idea deck
   uint32_t deckSeed = 0;  // the deck's order (stable for one slot / one Melody)
-  // Genre-lab "Corpus+" (38, 39) only: the harmony of each step (nullptr = the key's tonic) and
-  // the kick of the drums this G keeps (bit s = step s), read when no drums are written.
+  // Genre-lab "Corpus+" (38, 39) only: the harmony of each step (nullptr = the key's tonic);
+  // the kick of the drums this G keeps (bit s = step s), read when no drums are written or when
+  // kickFromKept says the written drums are thrown away (Melody); the onsets of the bass that
+  // keeps playing when only Synth B is regenerated (hasKeptBass).
   const StepChords* chords = nullptr;
   uint16_t keptKickMask = 0;
+  bool kickFromKept = false;
+  bool hasKeptBass = false;
+  uint16_t keptBassMask = 0;
 };
 
 namespace detail {

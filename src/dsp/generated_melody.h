@@ -119,12 +119,18 @@ inline Status generateAt(MiniAcid& engine, int voice, uint8_t bars,
   settings.swingEnabled =
       (scene.feel.swingMask & (1u << static_cast<int>(voiceId))) != 0;
 
+  // A Melody keeps the slot's drums (DRUMS: KEEP (MELODY)) and the other
+  // synth: genre-lab Corpus+ locks its bass to that kick and steps Synth B
+  // around that bass, not around the bar it rebuilds and throws away.
+  const DrumPatternSet& keptDrums = engine.sceneManager().getCurrentDrumPattern();
+  const SynthPattern* keptBass =
+      voice == 1 ? &engine.sceneManager().getCurrentSynthPattern(0) : nullptr;
   out = PhraseRuntime::RuntimeSynthEventBuffer{};
   out.lengthTicks = lengthTicks;
   for (int index = 0; index < bars; ++index) {
     if (!GeneratedPhraseSong::materializeLegacyBar(engine, scene, *prepared,
                                                    index, *bar, coordinate,
-                                                   salt)) {
+                                                   salt, &keptDrums, keptBass)) {
       return Status::BarFailed;
     }
     const SynthPattern& part = voice == 0 ? bar->synthA : bar->synthB;

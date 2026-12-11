@@ -156,6 +156,15 @@ struct StrongRhythmMigrationContext {
   // P1R appends this optional seam so all ordinary aggregate/default callers
   // retain the legacy path when no prepared phrase execution is supplied.
   const StrongRhythmPhraseExecutionOverride* phraseExecutionOverride = nullptr;
+
+  // Genre-lab "Corpus+" (recipes whose synths read the step chords): what the
+  // kept voices really play when only part of the material is regenerated.
+  // idiomKickSource: the drums the new bass locks to (Melody keeps the slot's
+  // drums although the bar is rebuilt with drums). idiomBassSource: the bass
+  // Synth B steps around when only Synth B is regenerated. Null: the drums and
+  // bass of this generation.
+  const DrumPatternSet* idiomKickSource = nullptr;
+  const SynthPattern* idiomBassSource = nullptr;
 };
 
 // Bounded migration-owned phrase selection. This is deliberately the existing

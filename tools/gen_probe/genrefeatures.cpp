@@ -41,6 +41,7 @@
 #include "src/input/performance_keyboard.h"
 #include "src/platform/cardputer_material_publication_session.h"
 #include "src/state/generation_request_state.h"
+#include "src/state/generation_shape_state.h"
 #include "src/state/phrase_generation_request_state.h"
 #include "src/generation/migration/quantized_generation_commit_impl.h"
 #include <memory>
@@ -351,6 +352,9 @@ struct Options {
   // --with-lead: also write Synth B as events.lead (issue #516). Off by default, so the
   // default output stays byte-identical to builds without this flag.
   bool withLead = false;
+  // --liveliness calm|normal|lively: the GEN LIVELY row for every take (-1 = leave the
+  // default NORMAL; the default output stays byte-identical).
+  int liveliness = -1;
 };
 
 std::string lowerCopy(std::string s) {
@@ -477,6 +481,15 @@ bool parseArgs(int argc, char** argv, Options& o, std::string& err) {
       }
     } else if (a == "--with-lead") {
       o.withLead = true;
+    } else if (a == "--liveliness") {
+      if (!value()) return false;
+      if (v == "calm") o.liveliness = 0;
+      else if (v == "normal") o.liveliness = 1;
+      else if (v == "lively") o.liveliness = 2;
+      else {
+        err = "--liveliness must be calm, normal or lively";
+        return false;
+      }
     } else if (a == "--g-path") {
       if (!value()) return false;
       if (v != "material" && v != "genre") {
@@ -1071,6 +1084,9 @@ int emitTakesJsonl(int argc, char** argv) {
     std::fprintf(stderr, "gen_probe --emit-takes-jsonl: %s\n", err.c_str());
     return 2;
   }
+  if (o.liveliness >= 0)
+    GroovePuterState::setGenerationLiveliness(
+        static_cast<GroovePuterState::GenerationLiveliness>(o.liveliness));
   for (int recipe : o.recipes) {
     // Refuse instead of falling back to BASE: the file must say what was measured.
     if (!GroovePuterRhythm::isRecipeAvailable(static_cast<GenerativeMode>(o.mode),

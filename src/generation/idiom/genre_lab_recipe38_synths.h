@@ -79,8 +79,10 @@ inline constexpr Cell kLeadCells[] = {
     {GP_CELL1(kS1), 35, 0xFF}, {GP_CELL_AB(kS2a, kS2b), 25, 0xFF},
     {GP_CELL1(kS3), 20, 0xFF}, {GP_CELL1(kS4), 20, 0xFF},
 };
+// LIVELY: call and answer, vocal chop and the 2-step stab (three cells: a two-cell deck would
+// alternate A/B from press to press).
 inline constexpr Cell kLeadLively[] = {
-    {GP_CELL_AB(kS2a, kS2b), 50, 0xFF}, {GP_CELL1(kS4), 50, 0xFF},
+    {GP_CELL_AB(kS2a, kS2b), 40, 0xFF}, {GP_CELL1(kS4), 40, 0xFF}, {GP_CELL1(kS1), 20, 0xFF},
 };
 #undef GP_CELL1
 #undef GP_CELL_AB
@@ -107,6 +109,9 @@ static_assert(weightSum(kBassCells) == 100 && weightSum(kBassLively) == 100 &&
 static_assert(cellsValid(kBassCells, true) && cellsValid(kBassLively, true),
               "bass cells: steps in order, never on UI 5 or 13");
 static_assert(cellsValid(kLeadCells, false) && cellsValid(kLeadLively, false), "lead cells");
+static_assert(sizeof(kBassLively) / sizeof(kBassLively[0]) >= 3 &&
+                  sizeof(kLeadLively) / sizeof(kLeadLively[0]) >= 3,
+              "no two-cell deck: it would alternate by press parity");
 
 }  // namespace recipe38
 
@@ -114,10 +119,11 @@ static_assert(cellsValid(kLeadCells, false) && cellsValid(kLeadLively, false), "
 inline void applyRecipe38Synths(const Request& request, SynthPattern& bass, SynthPattern& lead,
                                 DrumPatternSet* drums) {
   namespace r = recipe38;
+  enum : uint32_t { kTagCells = 381 };
   uint16_t kick = request.keptKickMask;
   if (drums != nullptr) {
     applyRecipe36Drums(request, *drums);
-    kick = cells::kickMaskOf(*drums);
+    if (!request.kickFromKept) kick = cells::kickMaskOf(*drums);
   }
   const bool calm = request.liveliness == 0;
   const bool lively = request.liveliness == 2;
@@ -128,9 +134,11 @@ inline void applyRecipe38Synths(const Request& request, SynthPattern& bass, Synt
   const cells::Cell* bassCell = &r::kBassCells[canonical ? r::kBassCanonical : r::kBassCalm];
   const cells::Cell* leadCell = &r::kLeadCells[canonical ? r::kLeadCanonical : r::kLeadCalm];
   if (lively) {
-    cells::dealPair(r::kBassLively, r::kLeadLively, 0, request, bassCell, leadCell);
+    cells::dealPair(r::kBassLively, r::kLeadLively, 0, request, kTagCells, bassCell,
+                    leadCell);
   } else if (!calm && !canonical) {
-    cells::dealPair(r::kBassCells, r::kLeadCells, 0, request, bassCell, leadCell);
+    cells::dealPair(r::kBassCells, r::kLeadCells, 0, request, kTagCells, bassCell,
+                    leadCell);
   }
   const uint8_t role = cells::roleOf(request);
   const uint16_t bassOnsets = cells::writePart(
@@ -138,7 +146,7 @@ inline void applyRecipe38Synths(const Request& request, SynthPattern& bass, Synt
       r::kBassForbidden, static_cast<uint16_t>(kick & ~r::kBassForbidden), r::kKickLockVelocity,
       false, bass);
   cells::writePart(request, leadCell->notes[role], leadCell->counts[role], false, r::kLeadRegister,
-                   bassOnsets, 0, 0, false, lead);
+                   request.hasKeptBass ? request.keptBassMask : bassOnsets, 0, 0, false, lead);
 }
 
 }  // namespace genre_lab

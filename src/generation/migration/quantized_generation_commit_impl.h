@@ -590,6 +590,11 @@ inline bool prepareSynthCandidate(
   StrongRhythmMigrationContext context = migrationContextFor(scene, target);
   context.level = requestLevel;
   context.generationAttemptOrdinal = generationAttemptOrdinal;
+  // Only Synth B is kept from this run: it steps around the bass that keeps
+  // playing, not around the bass this run writes and throws away.
+  if (voice == 1)
+    context.idiomBassSource =
+        &scene.synthABanks[target.synthBank[0]].patterns[target.synthSlot[0]];
   const StrongRhythmMigrationResult migration = migrateStrongRhythmSynths(
       requestedGenre,
       context,

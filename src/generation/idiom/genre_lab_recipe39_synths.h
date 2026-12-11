@@ -66,14 +66,17 @@ inline constexpr Cell kBassCells[] = {
     {GP_CELL1(kB4), 15, kFourBit},
     {GP_CELL1(kB5), 15, kHalfBit},
 };
-// LIVELY: gallop, sixteenth drive (and half-time when the kick is half-time).
+// LIVELY: gallop, sixteenth drive, half-time, plus the walking bass for every kick family, so
+// every family has two cells (one alone never changes, two are dealt as pairs with three leads).
 inline constexpr Cell kBassLively[] = {
-    {GP_CELL1(kB2), 40, kRockBit},
-    {GP_CELL1(kB4), 40, kFourBit},
+    {GP_CELL1(kB2), 30, kRockBit},
+    {GP_CELL1(kB4), 30, kFourBit},
     {GP_CELL1(kB5), 20, kHalfBit},
+    {GP_CELL1(kB3), 20, kRockBit | kFourBit | kHalfBit},
 };
 constexpr uint8_t kBassCanonical = 0;  // kBassCells[0] = P1 NORMAL: C-B1
 constexpr uint8_t kBassCalm = 2;  // kBassCells[2] = CALM: C-B3
+constexpr uint8_t kBassCanonicalHalf = 4;  // kBassCells[4] = P1 NORMAL, half-time kick: C-B5
 
 // ---- Synth B cells.
 // C-S1 up arpeggio in sixteenths: R b3 5 8 on every beat.
@@ -115,9 +118,13 @@ inline constexpr Cell kLeadCells[] = {
     {GP_CELL1(kS4), 20, 0xFF},
     {GP_CELL1(kS5), 15, 0xFF},
 };
+// LIVELY: hook, arpeggio then hold, both sixteenth arpeggios (a two-cell deck would alternate
+// A/B from press to press; four cells give eight pairs per kick family).
 inline constexpr Cell kLeadLively[] = {
-    {{kS3a, kS3b, kS3a, kS3c}, {kCount3a, kCount3a, kCount3a, kCount3a}, 60, 0xFF},
-    {GP_CELL1(kS4), 40, 0xFF},
+    {{kS3a, kS3b, kS3a, kS3c}, {kCount3a, kCount3a, kCount3a, kCount3a}, 40, 0xFF},
+    {GP_CELL1(kS4), 30, 0xFF},
+    {GP_CELL1(kS2), 15, 0xFF},
+    {GP_CELL1(kS1), 15, 0xFF},
 };
 #undef GP_CELL1
 constexpr uint8_t kLeadCanonical = 0;  // kLeadCells[0] = P1 NORMAL: C-S1
@@ -152,6 +159,8 @@ static_assert(cells::weightSum(kBassCells) == 100 && cells::weightSum(kBassLivel
 static_assert(cellsValid(kBassCells, true) && cellsValid(kBassLively, true),
               "bass cells: steps in order, the root on the downbeat");
 static_assert(cellsValid(kLeadCells, false) && cellsValid(kLeadLively, false), "lead cells");
+static_assert(sizeof(kLeadLively) / sizeof(kLeadLively[0]) >= 3,
+              "no two-cell deck: it would alternate by press parity");
 static_assert(everyFamilyCovered(kBassCells) && everyFamilyCovered(kBassLively),
               "every kick family has a bass cell");
 
@@ -161,29 +170,31 @@ static_assert(everyFamilyCovered(kBassCells) && everyFamilyCovered(kBassLively),
 inline void applyRecipe39Synths(const Request& request, SynthPattern& bass, SynthPattern& lead,
                                 DrumPatternSet* drums) {
   namespace r = recipe39;
-  enum : uint32_t { kTagBass = 393 };
+  enum : uint32_t { kTagCells = 391 };
   uint16_t kick = request.keptKickMask;
   if (drums != nullptr) {
     applyRecipe33Drums(request, *drums);
-    kick = cells::kickMaskOf(*drums);
+    if (!request.kickFromKept) kick = cells::kickMaskOf(*drums);
   }
   const uint8_t family = r::familyOf(kick);
   const bool calm = request.liveliness == 0;
   const bool lively = request.liveliness == 2;
   const bool canonical = request.level == 0 && !calm && !lively;  // P1 at NORMAL
 
-  // CALM and P1 NORMAL play their fixed cells (a canonical bass the kick family does not allow
-  // gives way to a drawn one); otherwise each press deals a (bass, Synth B)
-  // pair from the pair deck (the bass among the cells of the kick family).
+  // CALM and P1 NORMAL play their fixed cells (under a half-time kick the canonical octave
+  // eighths give way to the half-time cell C-B5, also fixed); otherwise each press deals a
+  // (bass, Synth B) pair from the pair deck (the bass among the cells of the kick family).
   auto allowed = [&](const cells::Cell& cell) { return (cell.familyMask >> family & 1u) != 0; };
   const cells::Cell* bassCell = &r::kBassCells[canonical ? r::kBassCanonical : r::kBassCalm];
   const cells::Cell* leadCell = &r::kLeadCells[canonical ? r::kLeadCanonical : r::kLeadCalm];
   if (lively) {
-    cells::dealPair(r::kBassLively, r::kLeadLively, family, request, bassCell, leadCell);
+    cells::dealPair(r::kBassLively, r::kLeadLively, family, request, kTagCells, bassCell,
+                    leadCell);
   } else if (!calm && !canonical) {
-    cells::dealPair(r::kBassCells, r::kLeadCells, family, request, bassCell, leadCell);
+    cells::dealPair(r::kBassCells, r::kLeadCells, family, request, kTagCells, bassCell,
+                    leadCell);
   } else if (!allowed(*bassCell)) {
-    bassCell = &cells::pickCell(r::kBassCells, family, draw(request, kTagBass));
+    bassCell = &r::kBassCells[r::kBassCanonicalHalf];
   }
   const uint8_t role = cells::roleOf(request);
   cells::writePart(request, bassCell->notes[role], bassCell->counts[role], true, r::kBassRegister,

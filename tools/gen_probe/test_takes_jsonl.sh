@@ -140,3 +140,15 @@ if not any(lead) or any(len(e) != 6 for l in lead for e in l):
 print(f"PASS 11: {sys.argv[3]}: --with-lead adds only events.lead ({sum(map(len, lead))} notes)")
 PY
 done
+
+# 12. --liveliness: "normal" is the default (byte-identical), "calm" and "lively" reach the
+# generator (genre-lab Corpus+ UK garage 38 writes other synths).
+P=(--phrase-bars 4 --pattern-address 0xFFFF)
+"$BIN" --emit-takes-jsonl "$WORK/lv_default.jsonl" --mode ukgarage --recipes 38 --takes 2 --p-level p3 "${P[@]}" --with-lead >/dev/null 2>&1
+for live in normal calm lively; do
+  "$BIN" --emit-takes-jsonl "$WORK/lv_$live.jsonl" --mode ukgarage --recipes 38 --takes 2 --p-level p3 "${P[@]}" --with-lead --liveliness "$live" >/dev/null 2>&1
+done
+cmp "$WORK/lv_default.jsonl" "$WORK/lv_normal.jsonl"
+! cmp -s "$WORK/lv_normal.jsonl" "$WORK/lv_calm.jsonl"
+! cmp -s "$WORK/lv_normal.jsonl" "$WORK/lv_lively.jsonl"
+echo "PASS 12: --liveliness normal is the default; calm and lively change the Corpus+ synths"

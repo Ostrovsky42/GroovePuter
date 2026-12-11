@@ -193,11 +193,15 @@ inline void applyCurrentMigration(
     uint8_t phraseBarOrdinal,
     PhraseGenerator::PhraseBar& bar,
     uint32_t ideaPress = 0,
-    uint8_t ideaPhraseBars = 0) {
+    uint8_t ideaPhraseBars = 0,
+    const DrumPatternSet* idiomKickSource = nullptr,
+    const SynthPattern* idiomBassSource = nullptr) {
   auto context = migrationContextFor(
       scene, variationCoordinate, phraseBarOrdinal);
   context.ideaPress = ideaPress;
   context.ideaPhraseBars = ideaPhraseBars;
+  context.idiomKickSource = idiomKickSource;
+  context.idiomBassSource = idiomBassSource;
   (void)GroovePuterRhythm::migrateStrongRhythmMaterial(
       genre, context, bar.drums, bar.synthA, bar.synthB);
 }
@@ -218,7 +222,9 @@ inline bool materializeLegacyBar(
     int barIndex,
     PhraseGenerator::PhraseBar& bar,
     int legacyMigrationCoordinate = 0,
-    uint32_t ideaPress = 0) {
+    uint32_t ideaPress = 0,
+    const DrumPatternSet* idiomKickSource = nullptr,
+    const SynthPattern* idiomBassSource = nullptr) {
   // The phrase idea of a genre idiom follows the TAKE seed unless the caller
   // (Melody G) counts presses itself.
   if (ideaPress == 0) ideaPress = prepared.request.seed | 1u;
@@ -235,7 +241,7 @@ inline bool materializeLegacyBar(
       return false;
     }
     applyCurrentMigration(scene, genre, variation, phraseBarOrdinal, bar, ideaPress,
-                          prepared.request.bars);
+                          prepared.request.bars, idiomKickSource, idiomBassSource);
     return true;
   }
 
@@ -251,7 +257,8 @@ inline bool materializeLegacyBar(
       bar.drums, prepared.legacyParams, prepared.legacyBehavior);
 
   applyCurrentMigration(scene, genre, legacyMigrationCoordinate,
-                        phraseBarOrdinal, bar, ideaPress, prepared.request.bars);
+                        phraseBarOrdinal, bar, ideaPress, prepared.request.bars,
+                        idiomKickSource, idiomBassSource);
   PhraseGenerator::deriveBar(bar, role, prepared.request.seed, barIndex, bar);
   return true;
 }

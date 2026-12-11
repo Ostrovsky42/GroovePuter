@@ -1,9 +1,9 @@
 #include "strong_rhythm_migration.h"
 
-#include <initializer_list>
 
 #include "graph_harmony_pattern_projector.h"
 #include "../idiom/genre_idiom.h"
+#include "step_chord_builder.h"
 #include "../../state/generation_shape_state.h"
 #include "../roles/bar_function_roles.h"
 
@@ -803,97 +803,24 @@ void rebuildBassEvidenceFromPattern(const SynthPattern& bass,
   result.bassPitchClassWitnessAvailable = true;
 }
 
-// Genre-lab "Corpus+" synths: the chord of every step of this bar, from the Graph route when
-// it is active, otherwise from the bar's progression events (the recipe's own progression).
-// Fixed-size output, no allocation.
-uint8_t harmonicEventForStep(StepMask onsets, uint8_t eventCount, uint8_t step) {
-  if (eventCount <= 1) return 0;
-  uint8_t started = 0;
-  for (uint8_t s = 0; s <= step && s < kStepsPerBar; ++s)
-    if ((onsets & stepBit(s)) != 0) ++started;
-  const uint8_t index = started == 0 ? 0 : static_cast<uint8_t>(started - 1);
-  return index < eventCount ? index : static_cast<uint8_t>(eventCount - 1);
-}
-
-uint8_t pcOf(int value) { return static_cast<uint8_t>(((value % 12) + 12) % 12); }
-
-// A chord from its root and pitch-class set; colours (second, fourth) come from the scale set.
-GenreIdiom::StepChord stepChordFromSets(uint8_t rootPc, uint16_t chordPcs, uint16_t scalePcs) {
-  auto has = [](uint16_t set, int pc) { return (set >> pcOf(pc) & 1u) != 0; };
-  auto first = [&](uint16_t set, std::initializer_list<int> intervals, uint8_t fallback) {
-    for (int interval : intervals)
-      if (has(set, rootPc + interval)) return pcOf(rootPc + interval);
-    return fallback;
-  };
-  GenreIdiom::StepChord chord{};
-  chord.rootPc = rootPc;
-  chord.chordPcs = chordPcs;
-  chord.fourthPc = first(scalePcs | chordPcs, {5, 6, 4}, pcOf(rootPc + 5));
-  chord.thirdPc = first(chordPcs, {3, 4, 5, 2}, first(scalePcs, {3, 4}, pcOf(rootPc + 3)));
-  chord.fifthPc = first(chordPcs, {7, 6, 8}, pcOf(rootPc + 7));
-  chord.seventhPc = first(chordPcs, {10, 11, 9}, GenreIdiom::kNoPc);
-  chord.ninthPc = first(chordPcs | scalePcs, {2, 1, 3}, pcOf(rootPc + 2));
-  return chord;
-}
-
-// A progression event (scale degree) as a chord stacked in thirds over the project scale; a
-// five-note or chromatic scale stacks over its parent major or minor scale.
-GenreIdiom::StepChord stepChordFromEvent(const HarmonicEvent& event, uint8_t tonicPc,
-                                         ScaleTypeValue scale) {
-  const int rootPc = pcOf(tonicPc + scaleDegreeToSemitone(scale, event.degree) +
-                          event.rootOffsetSemitones);
-  ScaleDefinitionView parent = scaleDefinitionFor(scale);
-  if (parent.intervals == nullptr || parent.count != 7)
-    parent = scaleDefinitionFor(scale == kScalePentatonicMajor ? kScaleMajor : kScaleMinor);
-  uint16_t scalePcs = 0;
-  int rootIndex = -1;
-  for (uint8_t i = 0; i < parent.count; ++i) {
-    const uint8_t pc = pcOf(tonicPc + parent.intervals[i]);
-    scalePcs = static_cast<uint16_t>(scalePcs | (1u << pc));
-    if (pc == rootPc) rootIndex = i;
-  }
-  uint16_t chordPcs = 0;
-  if (rootIndex >= 0) {
-    for (int stack : {0, 2, 4, 6})
-      chordPcs = static_cast<uint16_t>(
-          chordPcs | (1u << pcOf(tonicPc + parent.intervals[(rootIndex + stack) % 7])));
-  } else {
-    for (int interval : {0, 3, 7, 10})  // a borrowed root: a minor seventh chord over it
-      chordPcs = static_cast<uint16_t>(chordPcs | (1u << pcOf(rootPc + interval)));
-  }
-  return stepChordFromSets(static_cast<uint8_t>(rootPc), chordPcs, scalePcs);
-}
-
+// Genre-lab "Corpus+" synths: the chord of every step of this bar (step_chord_builder.h).
 bool buildStepChords(const StrongRhythmMigrationContext& context,
                      GroovePuterHarmony::HarmonicStrategy strategy,
                      const HarmonicRhythmPlan& rhythm, const ChordProgressionPlan& progression,
                      uint8_t tonicPc, ScaleTypeValue scale, GenreIdiom::StepChords& out) {
-  out = GenreIdiom::StepChords{};
   const GroovePuterHarmony::PreparedGraphHarmony* graph = nullptr;
+  uint32_t firstOrdinal = 0;
   if (strategy == GroovePuterHarmony::HarmonicStrategy::Graph) {
     const StrongRhythmPhraseExecutionOverride* execution = context.phraseExecutionOverride;
     if (execution == nullptr || execution->harmonicSourceView == nullptr ||
-        execution->harmonicSourceView->graphSource == nullptr)
+        execution->harmonicSourceView->graphSource == nullptr) {
+      out = GenreIdiom::StepChords{};
       return false;
-    graph = execution->harmonicSourceView->graphSource;
-  }
-  const uint8_t eventCount = graph != nullptr ? rhythm.eventCount : progression.eventCount;
-  for (uint8_t step = 0; step < kStepsPerBar; ++step) {
-    const uint8_t index = harmonicEventForStep(rhythm.onsets, eventCount, step);
-    if (graph != nullptr) {
-      const uint32_t ordinal =
-          static_cast<uint32_t>(context.phraseExecutionOverride->firstGlobalHarmonicOrdinal) + index;
-      if (eventCount == 0 || ordinal >= graph->eventCount) return false;
-      const auto& event = graph->events[ordinal];
-      out.steps[step] = stepChordFromSets(static_cast<uint8_t>(event.state.rootPc % 12u),
-                                          event.state.pitchMask, event.tonal.scaleMask);
-    } else {
-      const HarmonicEvent event = eventCount == 0 ? HarmonicEvent{} : progression.events[index];
-      out.steps[step] = stepChordFromEvent(event, tonicPc, scale);
     }
+    graph = execution->harmonicSourceView->graphSource;
+    firstOrdinal = static_cast<uint32_t>(execution->firstGlobalHarmonicOrdinal);
   }
-  out.valid = true;
-  return true;
+  return step_chords::build(graph, firstOrdinal, rhythm, progression, tonicPc, scale, out);
 }
 
 StrongRhythmMigrationResult migrateStrongRhythmMaterial(
@@ -1502,7 +1429,13 @@ StrongRhythmMigrationResult migrateStrongRhythmMaterial(
       if (buildStepChords(context, harmonicStrategy, harmonic.plan, progression.plan,
                           idiom.rootPitchClass, idiom.scale, stepChords))
         idiom.chords = &stepChords;
-      idiom.keptKickMask = GenreIdiom::genre_lab::cells::kickMaskOf(drums);
+      idiom.keptKickMask = GenreIdiom::genre_lab::cells::kickMaskOf(
+          context.idiomKickSource != nullptr ? *context.idiomKickSource : drums);
+      idiom.kickFromKept = context.idiomKickSource != nullptr;
+      if (context.idiomBassSource != nullptr) {
+        idiom.hasKeptBass = true;
+        idiom.keptBassMask = GenreIdiom::genre_lab::cells::onsetMask(*context.idiomBassSource);
+      }
     }
     // DnB writes its drum grammar too, but only when this G replaces drums.
     idiomApplied = GenreIdiom::apply(idiom, nextSynthA, nextSynthB, nullptr,

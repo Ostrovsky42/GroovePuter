@@ -474,11 +474,11 @@ constexpr ProfileDefinition kProfiles[] = {
     profile(GenerativeMode::FunkSoul, kFunkSoulCorpusRecipeId, view(kFeelSwingDrive), view(kBassBoomBap), view(kChordLoFi), view(kProgressionFunk), view(kMelodicFunk), view(kMotifLoFi), view(kPhraseBroken), {88,116,102,16,4,11}, CompositionSecondaryRole::Melodic),
     // Genre-lab UkGarage Corpus: the UkGarage BASE row with its own recipe (drums-only Corpus).
     profile(GenerativeMode::UkGarage, kUkGarageCorpusRecipeId, view(kFeelSwingDrive), view(kBassMachine), view(kChordBroken), view(kProgressionBroken), view(kMelodicUkg), view(kMotifAnswer), view(kPhraseBroken), {126,140,132,16,5,13}, CompositionSecondaryRole::Melodic),
-    // Genre-lab LoFi Corpus: the LoFi BASE row with its own recipe (drums-only Corpus).
     // Genre-lab UkGarage Corpus+: the UkGarage BASE row with its own recipe (Corpus drums, cell synths).
     profile(GenerativeMode::UkGarage, kUkGarageCorpusPlusRecipeId, view(kFeelSwingDrive), view(kBassMachine), view(kChordBroken), view(kProgressionBroken), view(kMelodicUkg), view(kMotifAnswer), view(kPhraseBroken), {126,140,132,16,5,13}, CompositionSecondaryRole::Melodic),
     // Genre-lab Chip Corpus+: the Chip BASE row with its own recipe (Corpus drums, cell synths).
     profile(GenerativeMode::Chip, kChipCorpusPlusRecipeId, view(kFeelStraightDrive), view(kBassChip), view(kChordDrive), view(kProgressionChip), view(kMelodicChip), view(kMotifDrive), view(kPhraseCompact), {96,170,128,16,5,15}, CompositionSecondaryRole::Melodic),
+    // Genre-lab LoFi Corpus: the LoFi BASE row with its own recipe (drums-only Corpus).
     profile(GenerativeMode::LoFi, kLoFiCorpusRecipeId, view(kFeelLoFiPocket), view(kBassLoFi), view(kChordLoFi), view(kProgressionLoFi), view(kMelodicLoFiPair), view(kMotifLoFi), view(kPhraseSlow), {54,90,72,16,2,8}, CompositionSecondaryRole::Melodic),
 };
 

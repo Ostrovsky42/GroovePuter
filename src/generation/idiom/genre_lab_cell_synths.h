@@ -64,60 +64,82 @@ constexpr unsigned weightSum(const Cell (&table)[N]) {
   return sum;
 }
 
-// Weighted pick among the cells allowed for `family`; the weights of the allowed cells are
-// renormalised. Returns the first allowed cell when the hash lands nowhere.
-template <unsigned N>
-inline const Cell& pickCell(const Cell (&table)[N], uint8_t family, uint32_t hash) {
-  unsigned total = 0;
-  for (unsigned i = 0; i < N; ++i)
-    if (table[i].familyMask & (1u << family)) total += table[i].weight;
-  if (total == 0) return table[0];
-  unsigned ticket = hash % total;
-  for (unsigned i = 0; i < N; ++i) {
-    if (!(table[i].familyMask & (1u << family))) continue;
-    if (ticket < table[i].weight) return table[i];
-    ticket -= table[i].weight;
-  }
-  return table[0];
-}
-
-// Deck order of a table: heaviest cell first, ties in table order.
+// One (bass cell, Synth B cell) pair per press from a pair deck. A cycle holds every pair of a
+// bass cell the kick `family` allows with a Synth B cell once (C = A x NL pairs, C presses), in
+// an order drawn by weight (pair weight = bass weight x Synth B weight: heavier pairs tend to
+// come first). A deck of at least kHalvedDeck pairs is split once into two fixed halves and
+// every cycle plays the first half, then the second, so a cycle boundary always goes from the
+// second half to the first and no pair comes back right after it. The deck is seeded by the
+// cycle number and `tag`, not by deckSeed: on the MATERIAL phrase path deckSeed changes with
+// every press, so a deck seeded by it would not walk (the Corpus drum decks walk by press for
+// the same reason). Every deck dealt here holds at least 8 pairs and every Synth B table at
+// least 3 cells: a shuffled pair deck has no period of two presses, so no hidden A/B
+// alternation (checked by the parity index in the host tests). Over a cycle every pair sounds
+// once; the weights order the cycle, they do not make a pair repeat.
 constexpr unsigned kMaxDeck = 8;
-template <unsigned N>
-inline void weightOrder(const Cell (&table)[N], uint8_t (&order)[kMaxDeck]) {
-  static_assert(N <= kMaxDeck, "a cell deck fits its stack arrays");
-  for (unsigned i = 0; i < N; ++i) order[i] = static_cast<uint8_t>(i);
-  for (unsigned i = 1; i < N; ++i)
-    for (unsigned k = i; k > 0 && table[order[k]].weight > table[order[k - 1]].weight; --k) {
-      const uint8_t swap = order[k];
-      order[k] = order[k - 1];
-      order[k - 1] = swap;
-    }
-}
+constexpr unsigned kMaxPairs = 32;
+constexpr unsigned kHalvedDeck = 10;  // decks of at least this many pairs play in two halves
 
-// One (bass cell, Synth B cell) pair per press, walked by press like the Corpus drum decks
-// (the MATERIAL phrase path changes deckSeed with every press, so a deck seeded by it would not
-// walk). Bass: slot (2 * press + press / 6) % A over the A cells the kick `family` allows, in
-// weight order. Synth B: slot (3 * press + press / 6) % NL in weight order. The walk was chosen by
-// enumerating every window of 8 presses, consecutive (MATERIAL, steps G) and odd only (Song
-// TAKE), for every table size used here: at least 7 of 8 pairs differ in each window for 5 x 4,
-// 3 x 5 and 2 x 5 cells. The weights set the order of the deck, not how often a cell sounds.
-// No parity alternation.
 template <unsigned NB, unsigned NL>
 inline void dealPair(const Cell (&bassTable)[NB], const Cell (&leadTable)[NL], uint8_t family,
-                     const Request& request, const Cell*& bassOut, const Cell*& leadOut) {
-  uint8_t bassOrder[kMaxDeck];
-  uint8_t leadOrder[kMaxDeck];
-  weightOrder(bassTable, bassOrder);
-  weightOrder(leadTable, leadOrder);
-  uint8_t allowed[kMaxDeck];
-  unsigned allowedCount = 0;
-  for (unsigned k = 0; k < NB; ++k)
-    if (bassTable[bassOrder[k]].familyMask & (1u << family)) allowed[allowedCount++] = bassOrder[k];
-  const uint32_t press = request.press;
-  const uint32_t walk = press / 6u;
-  bassOut = &bassTable[allowedCount == 0 ? 0 : allowed[(2u * press + walk) % allowedCount]];
-  leadOut = &leadTable[leadOrder[(3u * press + walk) % NL]];
+                     const Request& request, uint32_t tag, const Cell*& bassOut,
+                     const Cell*& leadOut) {
+  static_assert(NB <= kMaxDeck && NL <= kMaxDeck && NB * NL <= kMaxPairs,
+                "a pair deck fits its stack arrays");
+  bassOut = &bassTable[0];
+  leadOut = &leadTable[0];
+  uint8_t bass[kMaxPairs];
+  uint8_t lead[kMaxPairs];
+  uint16_t weight[kMaxPairs];
+  unsigned count = 0;
+  for (unsigned i = 0; i < NB; ++i) {
+    if (!(bassTable[i].familyMask & (1u << family))) continue;
+    for (unsigned j = 0; j < NL; ++j) {
+      bass[count] = static_cast<uint8_t>(i);
+      lead[count] = static_cast<uint8_t>(j);
+      weight[count] = static_cast<uint16_t>(bassTable[i].weight * leadTable[j].weight);
+      ++count;
+    }
+  }
+  if (count == 0) return;
+  // The fixed halves: a shuffle that does not depend on the cycle.
+  uint8_t order[kMaxPairs];
+  for (unsigned k = 0; k < count; ++k) order[k] = static_cast<uint8_t>(k);
+  for (unsigned k = count - 1; k > 0; --k) {
+    const unsigned j = mix(tag * 0x2545F491u + k * 0x27D4EB2Fu + count) % (k + 1u);
+    const uint8_t swap = order[k];
+    order[k] = order[j];
+    order[j] = swap;
+  }
+  const uint32_t cycle = request.press / count;
+  const uint32_t position = request.press % count;
+  // Small decks (LIVELY) are one block: halves of three or four pairs would give the deck a
+  // short period of their own.
+  const unsigned firstHalf = count >= kHalvedDeck ? (count + 1) / 2 : count;
+  const unsigned begin = position < firstHalf ? 0 : firstHalf;
+  const unsigned end = position < firstHalf ? firstHalf : count;
+  // Weighted draw without replacement inside the half, up to `position`.
+  bool used[kMaxPairs] = {};
+  uint32_t seed = mix(cycle * 0x85EBCA77u + tag * 0x9E3779B1u + begin);
+  for (unsigned slot = begin; slot <= position; ++slot) {
+    uint32_t total = 0;
+    for (unsigned k = begin; k < end; ++k)
+      if (!used[k]) total += weight[order[k]];
+    seed = mix(seed + 0x9E3779B9u);
+    uint32_t ticket = total == 0 ? 0 : seed % total;
+    for (unsigned k = begin; k < end; ++k) {
+      if (used[k]) continue;
+      if (total == 0 || ticket < weight[order[k]]) {
+        used[k] = true;
+        if (slot == position) {
+          bassOut = &bassTable[bass[order[k]]];
+          leadOut = &leadTable[lead[order[k]]];
+        }
+        break;
+      }
+      ticket -= weight[order[k]];
+    }
+  }
 }
 
 // The pitch class of a chord function at one step (0xFF: the chord has no such tone).
@@ -255,19 +277,25 @@ inline uint16_t writePart(const Request& request, const Note* notes, uint8_t cou
     }
     planned[b] = value;
   }
-  uint8_t slideOut[16] = {};
+  int pitch[16];
   uint8_t lastRoot = kNoPc;
   for (uint8_t i = 0; i < plannedCount; ++i) {
-    Planned p = planned[i];
+    Planned& p = planned[i];
     const uint8_t rootHere = chordAt(request, fallback, p.step).rootPc;
     if (rootOnChordChange && rootHere != lastRoot && p.tone != kOctave) p.tone = kRoot;
     lastRoot = rootHere;
+    pitch[i] = tonePitch(chordAt(request, fallback, p.step), p.tone, bass, reg);
+  }
+  uint8_t slideOut[16] = {};
+  for (uint8_t i = 0; i < plannedCount; ++i) {
+    const Planned& p = planned[i];
     const uint8_t next = i + 1 < plannedCount ? planned[i + 1].step : 16;
     uint8_t len = p.len == 0 ? 1 : p.len;
     if (p.step + len > next) len = static_cast<uint8_t>(next - p.step);
-    const int pitch = tonePitch(chordAt(request, fallback, p.step), p.tone, bass, reg);
-    detail::place(pattern, p.step, pitch, len, p.velocity, (p.flags & kAccent) != 0);
-    if ((p.flags & kSlide) && next < 16) slideOut[p.step] = 1;
+    detail::place(pattern, p.step, pitch[i], len, p.velocity, (p.flags & kAccent) != 0);
+    // A slide into the same pitch would tie the two notes and eat the second attack (an
+    // octave folded back onto the root): slide only into another pitch.
+    if ((p.flags & kSlide) && next < 16 && pitch[i + 1] != pitch[i]) slideOut[p.step] = 1;
   }
   detail::connectSlides(pattern, slideOut);
   return used;

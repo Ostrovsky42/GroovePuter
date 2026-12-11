@@ -355,6 +355,9 @@ python3 -B "${ROOT_DIR}/tests/test_genre_lab_chip_synths_source.py"
 
 "${BUILD_DIR}/test_genre_lab_chip_synths"
 
+# Genre-lab Corpus+ in the rhythm migration: step chords, kept drums and kept bass.
+bash "${ROOT_DIR}/tests/run_genre_lab_corpus_plus_tests.sh"
+
 # H2: Acid and Techno variants alternate with the G press; UK garage stays salt-selected.
 "${CXX}" \
   -std=c++17 \
