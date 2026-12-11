@@ -343,11 +343,14 @@ void testDistinctGrowMessages() {
     // message names the genre and points to where it can be changed.
     CHECK(toastText(page, gfx) == "HOUSE CAN'T GROW: SONG F FORM");
   }
-  {
-    Fixture f("pmle-msg-edit", GenerativeMode::Techno, 404);
+  for (const uint8_t strategy : {uint8_t{0}, uint8_t{1}}) {   // LEGACY, then GRAPH
+    Fixture f(strategy ? "pmle-msg-edit-graph" : "pmle-msg-edit", GenerativeMode::Techno, 404);
+    f.scene().genre.harmonicAuto = false;
+    f.scene().genre.harmonicStrategy = strategy;
     UiGfx gfx;
     PhrasePage page(gfx, f.engine, AudioGuard{}, false);
     CHECK(f.take(4, 0));
+    CHECK(f.engine.generatedPhraseRecipe()->genre.harmonicStrategy == strategy);
     f.scene().synthABanks[0].patterns[1].steps[3].velocity ^= 0x21;
     CHECK(press(page, key('d')));
     CHECK(toastText(page, gfx) == "EDITED TAKE: PRESS G");           // EditedSinceGeneration

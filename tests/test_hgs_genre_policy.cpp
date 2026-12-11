@@ -15,8 +15,9 @@ bool expectedRecipe(uint8_t recipe, HarmonicStyleId& style) {
     case 2: case 18: case 19: case 20: case 21: style = HarmonicStyleId::DnB; return true;
     case 3: style = HarmonicStyleId::Footwork; return true;
     case 5: case 10: case 11: style = HarmonicStyleId::DubTechno; return true;
-    case 7: style = HarmonicStyleId::Acid; return true;
+    case 4: case 6: case 7: style = HarmonicStyleId::Acid; return true;
     case 12: case 13: case 15: style = HarmonicStyleId::LoFi; return true;
+    case 14: style = HarmonicStyleId::DeepHouse; return true;
     case 16: case 17: style = HarmonicStyleId::HipHop; return true;
     default: return false;
   }
@@ -26,8 +27,16 @@ bool expectedBase(uint8_t mode, HarmonicStyleId& style) {
   switch (mode) {
     case 0: style = HarmonicStyleId::Acid; return true;
     case 1: style = HarmonicStyleId::Synthwave; return true;
+    case 2: style = HarmonicStyleId::EBM; return true;
     case 3: style = HarmonicStyleId::Electro; return true;
+    case 4: style = HarmonicStyleId::Jungle; return true;
+    case 5: case 10: style = HarmonicStyleId::DubTechno; return true;
+    case 6: style = HarmonicStyleId::Chillout; return true;
+    case 7: style = HarmonicStyleId::UkGarage; return true;
+    case 8: style = HarmonicStyleId::Synthwave; return true;
+    case 9: style = HarmonicStyleId::DeepHouse; return true;
     case 11: style = HarmonicStyleId::HipHop; return true;
+    case 12: style = HarmonicStyleId::Salsa; return true;
     case 13: style = HarmonicStyleId::UkGarage; return true;
     case 14: style = HarmonicStyleId::DnB; return true;
     case 15: style = HarmonicStyleId::LoFi; return true;

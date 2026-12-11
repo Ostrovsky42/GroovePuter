@@ -21,6 +21,7 @@ class GenrePage : public IPage {
   bool handleEvent(UIEvent& ui_event) override;
   const std::string& getTitle() const override { return title_; }
   void setVisualStyle(VisualStyle style) override { style_ = style; }
+  void onEnter(int context) override;
   void onExit() override;
 
  private:
@@ -64,6 +65,11 @@ class GenrePage : public IPage {
   }
 
   void updateFromEngine();
+  // HARMONY follows the scene: re-read on enter (force) and whenever the scene was
+  // replaced under the page (PROJECT RESET, new project, project load), told by
+  // SceneManager::replaceGeneration(). Otherwise an unapplied choice stays, also when
+  // the page's own G/APPLY wrote the GRAPH->LEGACY fallback into the scene.
+  void syncHarmonyFromScene(bool force);
   void moveFocus(int delta);
   void shiftGenre(int delta);
   void cycleRecipeSelection(int delta);
@@ -109,6 +115,7 @@ class GenrePage : public IPage {
   GroovePuterRhythm::RhythmArchetypeId rhythmArchetypeId_ =
       GroovePuterRhythm::kNoArchetypeId;
   uint8_t pendingHarmonyStrategy_ = 0;
+  uint8_t sceneGeneration_ = 0;  // SceneManager::replaceGeneration() at the last sync
   bool rhythmFallbackPending_ = false;
   enum class PopupKind : uint8_t { None = 0, Recipe, Scale, Harmony };
   PopupKind popupKind_{PopupKind::None};

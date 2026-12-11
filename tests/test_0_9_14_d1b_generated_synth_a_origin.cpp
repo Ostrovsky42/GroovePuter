@@ -42,6 +42,13 @@ void configureScene(MiniAcid& engine, GenerativeMode mode, GenreRecipeId recipe)
   scene.genre.morphAmount = 0;
   scene.genre.regenerateOnApply = false;
   scene.genre.applyTempoOnApply = false;
+  // HARMONY pinned to LEGACY. These contracts cover the Legacy/P1R preparer:
+  // prepare() and prepareWithGenerationAttempt() without graph outputs fail
+  // closed on a GRAPH strategy by design. A new scene starts on AUTO, and AUTO
+  // resolves to GRAPH for every genre, so the fixture states LEGACY explicitly.
+  scene.genre.harmonicAuto = false;
+  scene.genre.harmonicStrategy =
+      static_cast<uint8_t>(GroovePuterHarmony::HarmonicStrategy::Legacy);
   scene.activeSongSlot = 0;
   scene.songs[0] = Song{};
   scene.songs[1] = Song{};
