@@ -21,6 +21,9 @@ struct CardputerUsbMidiStatusSnapshot {
     bool started{false};
     bool cdcOnBoot{false};
     bool mounted{false};
+    // PROJECT -> MIDI OUT includes USB. False in DIN-only output, where a
+    // missing USB host is expected and is not a wait state.
+    bool usbOutputEnabled{true};
     bool suspended{false};
     bool stalled{false};
     uint32_t txAccepted{0};
@@ -80,8 +83,13 @@ bool snapshotCardputerUsbMidiBlockAnchor(uint32_t& blockSequence,
 
 #if defined(ARDUINO)
 CardputerUsbMidiStatusSnapshot snapshotCardputerUsbMidiStatus();
+// PROJECT -> MIDI OUT. Any task; the MIDI dispatcher applies it (and sends the
+// all-notes-off to a wire that is switched off). `storedValue` uses the project
+// encoding of GroovePuterMidi::MidiOutDestination; unknown values mean USB+DIN.
+void requestCardputerMidiOutDestination(uint8_t storedValue);
 #else
 inline CardputerUsbMidiStatusSnapshot snapshotCardputerUsbMidiStatus() {
     return {};
 }
+inline void requestCardputerMidiOutDestination(uint8_t) {}
 #endif

@@ -35,6 +35,8 @@ bool CardputerUartMidiTransport::begin() {
     core_.reset();
     deferredCount_ = 0;
     panicChannels_ = 0;
+    stopPending_ = false;
+    driverDepth_.reset();
 #if defined(ARDUINO_M5STACK_CARDPUTER)
     // service() paces itself with availableForWrite(), which is only
     // meaningful when the driver owns a TX buffer. Sizing it explicitly keeps
@@ -201,20 +203,29 @@ void CardputerUartMidiTransport::service() {
     // Recovery first: a NoteOff that lost the race for the reserve must reach
     // the wire ahead of new musical traffic, otherwise a saturated link keeps
     // deferring it indefinitely.
+    if (stopPending_ && core_.enqueueRealtime(kStatusStop)) stopPending_ = false;
     retryDeferredNoteOffs();
     retryChannelPanics();
     if (core_.empty()) return;
 #if defined(ARDUINO_M5STACK_CARDPUTER)
     core_.drain(
-        [](const uint8_t* data, std::size_t length) -> std::size_t {
+        [this](const uint8_t* data, std::size_t length) -> std::size_t {
             // Never offer more than the driver can take without blocking:
             // write() blocks once its own buffer is full, and blocking here
-            // would stall the dispatcher on a 320 us-per-byte wire.
+            // would stall the dispatcher on a 320 us-per-byte wire. Also keep
+            // the driver shallow, so the core's realtime lane (Clock) is never
+            // more than kUartMidiDriverDepthBytes of wire time behind.
+            const uint32_t nowUs = micros();
             const int room = uart().availableForWrite();
             if (room <= 0) return 0;
             std::size_t writable = static_cast<std::size_t>(room);
+            const std::size_t depthRoom = driverDepth_.room(nowUs);
+            if (writable > depthRoom) writable = depthRoom;
             if (writable > length) writable = length;
-            return uart().write(data, writable);
+            if (writable == 0) return 0;
+            const std::size_t written = uart().write(data, writable);
+            driverDepth_.commit(written, nowUs);
+            return written;
         },
         kCardputerUartMidiDrainBudget);
 #else

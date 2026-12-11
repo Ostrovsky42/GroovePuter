@@ -197,11 +197,49 @@ def main() -> None:
     require("clockStaleGenerationDrops" in transport and
             transport.count("scheduledMidiTransportEventGenerationIsCurrent") >= 2,
             "queued Clock must be invalidated before and after deadline waits")
-    require("g_transport.sendTimingClock()" in transport and
-            "g_transport.sendStart()" in transport and
-            "g_transport.sendContinue()" in transport and
-            "g_transport.sendStop()" in transport,
-            "MidiDispatchTask translation unit must own all realtime USB writes")
+    require("g_wire.sendTimingClock()" in transport and
+            "g_wire.sendStart()" in transport and
+            "g_wire.sendContinue()" in transport and
+            "g_wire.sendStop()" in transport,
+            "MidiDispatchTask translation unit must own all realtime writes, "
+            "through the tee so PROJECT > MIDI OUT selects their wires")
+    dispatch_transport = transport[
+        transport.index("bool dispatchTransportEvent(const ScheduledMidiTransportEvent& event) {"):
+        transport.index("bool dispatchSmfEvent(")]
+    require(dispatch_transport.count("g_wire.realtimeHeldOnEveryLiveWire()") == 2 and
+            "++g_diagnostics.clockHeld;" in dispatch_transport and
+            "++g_diagnostics.continueHeld;" in dispatch_transport,
+            "Clock/Continue held on every live wire must be counted as held, "
+            "not as sent or dropped, and must not be retried")
+    require("g_transport.sendTimingClock()" not in transport and
+            "g_transport.sendStart()" not in transport,
+            "realtime must not bypass the MIDI OUT selection")
+    apply_dest = transport[
+        transport.index("void applyCardputerMidiOutDestination(bool panicSwitchedOffWires) {"):
+        transport.index("void serviceUsbOutputDisablePanic() {")]
+    require(apply_dest.index("requestStop()") < apply_dest.index("requestChannelPanics(0xffffu)"),
+            "DIN switched off must get Stop ahead of the CC123 panic")
+    require("setSecondaryEnabled(din, panicSwitchedOffWires)" in apply_dest,
+            "a DIN wire switched on at runtime must hold clock until Start")
+    uart_cpp = (ROOT / "src/platform/cardputer_uart_midi_transport.cpp").read_text()
+    uart_service = uart_cpp[uart_cpp.index("void CardputerUartMidiTransport::service()"):
+                            uart_cpp.index("bool CardputerUartMidiTransport::readByte")]
+    require("driverDepth_.room(nowUs)" in uart_service and
+            "driverDepth_.commit(written, nowUs)" in uart_service and
+            "stopPending_" in uart_service,
+            "DIN service() must keep the UART driver shallow so Clock stays "
+            "near the wire, and must retry a requested Stop")
+    require("requestChannelPanics(0xffffu)" in apply_dest and
+            "setPrimaryEnabled(usb, panicSwitchedOffWires)" in apply_dest and
+            "markApplied(destination)" in apply_dest,
+            "switching a MIDI OUT wire off must silence all 16 channels on it, "
+            "applied by the dispatcher")
+    require("applyCardputerMidiOutDestination(true);" in transport and
+            "serviceUsbOutputDisablePanic();" in transport and
+            "applyCardputerMidiOutDestination(false);" in transport,
+            "the dispatcher loop applies MIDI OUT and services the USB panic")
+    require("g_wire.setSecondaryEnabled(true);" not in transport,
+            "DIN must follow MIDI OUT, not be forced on at task start")
     require("kControlDrainBudget" in transport,
             "live controls must be bounded so they cannot starve Clock deadlines")
 

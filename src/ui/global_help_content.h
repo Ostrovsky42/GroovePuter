@@ -370,6 +370,9 @@ constexpr const char* kProjectLines[] = {
     "A           Save As (Save row)",
     "R           Rename (Load list)",
     "Import: Tab Open MIDI matrix",
+    "MIDI OUT    USB / DIN / USB+DIN",
+    "  R/Enter next, L back; saved",
+    "  Wire on in PLAY: clock at Start",
 };
 
 constexpr const char* kPerformLines[] = {

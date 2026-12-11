@@ -180,8 +180,6 @@ private:
 // the local synth sound whatever goes to DIN OUT.
 //
 // The link is write-only: enabling it is not evidence that anything is
-// listening.
-void setCardputerDinMidiEnabled(bool enabled);
-
-bool cardputerDinMidiEnabled();
+// listening. Which wires are on is PROJECT -> MIDI OUT, see
+// requestCardputerMidiOutDestination() in cardputer_usb_midi_service.h.
 
