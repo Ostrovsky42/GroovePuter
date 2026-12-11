@@ -558,16 +558,21 @@ inline bool preparePlayingCandidate(
 
 // Steps (bit s = step s) the Synth A that keeps playing attacks: its Melody when it plays one,
 // otherwise `pattern`. `bar` picks one bar of a longer Melody; -1 joins all its bars, for a
-// one-bar Synth B Pattern that loops under them.
+// one-bar Synth B Pattern that loops under them. Read without the audio guard: the audio thread
+// may be replacing the Melody (a Song row change), so count and length are taken once and bounded;
+// the worst case is a step mask of mixed notes, never a read past the buffer.
 inline uint16_t playingBassAttacks(const MiniAcid& engine, const SynthPattern& pattern, int bar) {
   const auto* melody = engine.readableWorkingMelody(0);
   if (melody == nullptr) return GenreIdiom::genre_lab::cells::onsetMask(pattern);
   constexpr unsigned kStepTicks = PhraseRuntime::kTicksPerBar / SynthPattern::kSteps;
-  const unsigned bars = melody->lengthTicks < PhraseRuntime::kTicksPerBar
-      ? 1u
-      : melody->lengthTicks / PhraseRuntime::kTicksPerBar;
+  const unsigned storedCount = melody->count;
+  const unsigned count =
+      storedCount < PhraseRuntime::kMaxSynthEvents ? storedCount : PhraseRuntime::kMaxSynthEvents;
+  const unsigned lengthTicks = melody->lengthTicks;
+  const unsigned bars =
+      lengthTicks < PhraseRuntime::kTicksPerBar ? 1u : lengthTicks / PhraseRuntime::kTicksPerBar;
   uint16_t mask = 0;
-  for (uint16_t i = 0; i < melody->count; ++i) {
+  for (unsigned i = 0; i < count; ++i) {
     // Swing puts an attack up to half a step late: round down, but let a note played slightly
     // early count for the step it leads into.
     const unsigned step = (melody->events[i].startTick + kStepTicks / 4) / kStepTicks;
