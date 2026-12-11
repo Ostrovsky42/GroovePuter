@@ -1,4 +1,4 @@
-"""Shared source gate for the genre-lab "Corpus+" synth headers (recipes 38 and 39): no heap, no
+"""Shared source gate for the genre-lab "Corpus+" synth headers (recipes 38..43): no heap, no
 mutable statics, tables constexpr and not from the corpus header, no genre names in identifiers,
 one wiring point in genre_idiom.h and the step chords built only for these recipes."""
 import re
@@ -40,6 +40,10 @@ def check_recipe(recipe, mode, corpus, require):
     for table in ("kBassCells", "kBassLively", "kLeadCells", "kLeadLively"):
         require(re.search(rf"inline constexpr (cells::)?Cell {table}\[\]", code) is not None,
                 f"{name}: {table} is an inline constexpr table (flash)")
+    check_wiring(recipe, mode, corpus, name, body, require)
+
+
+def check_wiring(recipe, mode, corpus, name, body, require):
     require(f"applyRecipe{corpus}Drums(request, *drums);" in body,
             f"{name}: the drums are those of Corpus {corpus}, written first")
     idiom = (IDIOM_DIR / "genre_idiom.h").read_text(encoding="utf-8")

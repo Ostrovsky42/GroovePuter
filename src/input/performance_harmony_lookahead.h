@@ -127,7 +127,7 @@ inline bool patternHarmonyAhead(
 // keeps its own (unchanged) harmony source. Same position rules as the
 // Legacy lookahead (shiftHarmonyPosition: participants, Song/loop end, at
 // most maxRowsAhead rows). Phrase bars were written with phraseBars 0 (the
-// P1R execution never passes ideaPhraseBars), so roles are ordinal % 4.
+// P1R execution passes ideaPhraseBars only for motif recipes, which have no template), so roles are ordinal % 4.
 inline bool idiomChordAhead(
     const GroovePuterMaterial::GeneratedSynthAOrigin& origin,
     const GroovePuterMaterial::GeneratedPhraseRecipe& recipe,

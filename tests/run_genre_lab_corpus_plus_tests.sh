@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Genre-lab "Corpus+" (recipes 38 and 39) inside the rhythm migration: step chords and what the
+# Genre-lab "Corpus+" (recipes 38..43) inside the rhythm migration: step chords and what the
 # idiom is handed when drums or a voice are kept.
 set -euo pipefail
 

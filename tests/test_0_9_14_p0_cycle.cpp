@@ -232,13 +232,14 @@ void testGraphCycleBreakSectionInIdiomGenres() {
   std::puts("P0 cycle: GRAPH two-section cycle in idiom genres: PASS");
 }
 
-// Genre-lab Corpus+ (UK garage 38, Chip 39) write both synths from the chord of each step over
-// the drums of Corpus 36 / 33. On every seed the DEVELOP + BREAK cycle must answer exactly as it
+// Genre-lab Corpus+ (38..43) write both synths from the chord of each step over
+// the drums of their Corpus recipe. On every seed the DEVELOP + BREAK cycle must answer exactly as it
 // does for that Corpus recipe, on LEGACY and on GRAPH (a rhythm that admits no evolution stays
-// NotAdmitted), and at least one seed per case must publish both sections. Which chord each note
+// NotAdmitted), and at least one seed per case must publish both sections (a rare case takes more
+// seeds). A Corpus bass may rest for a bar (Trip-Hop 31); a Corpus+ bass never does. Which chord each note
 // follows is checked in test_genre_lab_corpus_plus_migration.cpp.
 GeneratedPhraseSong::CycleResult corpusCycle(GenerativeMode mode, GenreRecipeId recipe, bool graph,
-                                             uint32_t seed) {
+                                             uint32_t seed, bool bassMayRest) {
   Fixture f("p0-corpus-plus-cycle", R::RealizationLevel::P3Transformation, true);
   f.scene().genre.generativeMode = static_cast<uint8_t>(mode);
   f.scene().genre.recipe = recipe;
@@ -265,7 +266,7 @@ GeneratedPhraseSong::CycleResult corpusCycle(GenerativeMode mode, GenreRecipeId 
                            .patterns[local % Bank<SynthPattern>::kPatterns];
     int notes = 0;
     for (const auto& step : bass.steps) notes += step.note >= 0;
-    CHECK(notes > 0);
+    CHECK(notes > 0 || bassMayRest);
   }
   return result;
 }
@@ -275,12 +276,21 @@ void testCorpusPlusCycleOnBothHarmonies() {
   for (const Case& c : {Case{GenerativeMode::UkGarage, kUkGarageCorpusPlusRecipeId,
                              kUkGarageCorpusRecipeId},
                         Case{GenerativeMode::Chip, kChipCorpusPlusRecipeId,
-                             kChipCorpusRecipeId}}) {
+                             kChipCorpusRecipeId},
+                        Case{GenerativeMode::LoFi, kLoFiCorpusPlusRecipeId,
+                             kLoFiCorpusRecipeId},
+                        Case{GenerativeMode::TripHop, kTripHopCorpusPlusRecipeId,
+                             kTripHopCorpusRecipeId},
+                        Case{GenerativeMode::HipHop, kHipHopCorpusPlusRecipeId,
+                             kHipHopCorpusRecipeId},
+                        Case{GenerativeMode::Outrun, kOutrunCorpusPlusRecipeId,
+                             kOutrunCorpusRecipeId}}) {
     for (const bool graph : {false, true}) {
       int both = 0, breakOnly = 0, notAdmitted = 0;
-      for (uint32_t seed = 1; seed <= 8; ++seed) {
-        const auto plus = corpusCycle(c.mode, c.plus, graph, seed);
-        const auto corpus = corpusCycle(c.mode, c.corpus, graph, seed);
+      uint32_t seed = 1;
+      for (; seed <= 8 || (both == 0 && seed <= 48); ++seed) {
+        const auto plus = corpusCycle(c.mode, c.plus, graph, seed, false);
+        const auto corpus = corpusCycle(c.mode, c.corpus, graph, seed, true);
         if (plus.status != corpus.status || plus.bars != corpus.bars) {
           std::fprintf(stderr, "corpus+ cycle recipe=%u graph=%d seed=%u: %d/%u bars, corpus %d/%u\n",
                        c.plus, graph ? 1 : 0, static_cast<unsigned>(seed),
@@ -294,12 +304,13 @@ void testCorpusPlusCycleOnBothHarmonies() {
         breakOnly += plus.bars == 4;
         notAdmitted += plus.status == CycleStatus::NotAdmitted;
       }
-      std::printf("P0 cycle: Corpus+ recipe=%u %s: both=%d one=%d not-admitted=%d of 8 seeds\n",
-                  c.plus, graph ? "GRAPH" : "LEGACY", both, breakOnly, notAdmitted);
+      std::printf("P0 cycle: Corpus+ recipe=%u %s: both=%d one=%d not-admitted=%d of %u seeds\n",
+                  c.plus, graph ? "GRAPH" : "LEGACY", both, breakOnly, notAdmitted,
+                  static_cast<unsigned>(seed - 1));
       CHECK(both > 0);
     }
   }
-  std::puts("P0 cycle: Corpus+ 38/39 DEVELOP + BREAK on LEGACY and GRAPH: PASS");
+  std::puts("P0 cycle: Corpus+ 38..43 DEVELOP + BREAK on LEGACY and GRAPH: PASS");
 }
 
 void testPublishUndoRepeat() {

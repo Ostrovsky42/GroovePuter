@@ -259,7 +259,15 @@ inline bool materializeLegacyBar(
   applyCurrentMigration(scene, genre, legacyMigrationCoordinate,
                         phraseBarOrdinal, bar, ideaPress, prepared.request.bars,
                         idiomKickSource, idiomBassMask);
+  // Motif recipes already wrote the form of the phrase: only their drums develop by bar role.
+  const bool ownForm = GenreIdiom::writesMotifSynths(genre.generativeMode, genre.recipe);
+  const SynthPattern synthA = bar.synthA;
+  const SynthPattern synthB = bar.synthB;
   PhraseGenerator::deriveBar(bar, role, prepared.request.seed, barIndex, bar);
+  if (ownForm) {
+    bar.synthA = synthA;
+    bar.synthB = synthB;
+  }
   return true;
 }
 

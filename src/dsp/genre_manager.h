@@ -87,6 +87,12 @@ static constexpr GenreRecipeId kLoFiCorpusRecipeId = 37;      // GenerativeMode:
 // as Corpus does, so harmony and drums are those of Corpus. Append-only.
 static constexpr GenreRecipeId kUkGarageCorpusPlusRecipeId = 38;  // GenerativeMode::UkGarage (13)
 static constexpr GenreRecipeId kChipCorpusPlusRecipeId = 39;      // GenerativeMode::Chip (8)
+// Corpus+ 40..43 (2026-12-11): drums of Corpus 37 / 31 / 34 / 29, Synth B as one phrase line
+// (docs/superpowers/plans/2026-12-11-lofi-corpus-plus.md).
+static constexpr GenreRecipeId kLoFiCorpusPlusRecipeId = 40;      // GenerativeMode::LoFi (15)
+static constexpr GenreRecipeId kTripHopCorpusPlusRecipeId = 41;   // GenerativeMode::TripHop (6)
+static constexpr GenreRecipeId kHipHopCorpusPlusRecipeId = 42;    // GenerativeMode::HipHop (11)
+static constexpr GenreRecipeId kOutrunCorpusPlusRecipeId = 43;    // GenerativeMode::Outrun (1)
 
 struct GenerativeParams {
     int minNotes = 4;
@@ -162,7 +168,7 @@ struct DrumGenreTemplate;
 
 namespace GenreCatalog {
 
-// The mode a Corpus recipe 29..37 or a Corpus+ recipe 38..39 belongs to (each seeds like BASE of
+// The mode a Corpus recipe 29..37 or a Corpus+ recipe 38..43 belongs to (each seeds like BASE of
 // that mode), or kGenerativeModeCount for any other recipe.
 constexpr uint8_t seedsLikeBaseCorpusMode(GenreRecipeId recipe) {
     return recipe == kOutrunCorpusRecipeId     ? static_cast<uint8_t>(GenerativeMode::Outrun)
@@ -176,6 +182,10 @@ constexpr uint8_t seedsLikeBaseCorpusMode(GenreRecipeId recipe) {
            : recipe == kLoFiCorpusRecipeId     ? static_cast<uint8_t>(GenerativeMode::LoFi)
            : recipe == kUkGarageCorpusPlusRecipeId ? static_cast<uint8_t>(GenerativeMode::UkGarage)
            : recipe == kChipCorpusPlusRecipeId     ? static_cast<uint8_t>(GenerativeMode::Chip)
+           : recipe == kLoFiCorpusPlusRecipeId     ? static_cast<uint8_t>(GenerativeMode::LoFi)
+           : recipe == kTripHopCorpusPlusRecipeId  ? static_cast<uint8_t>(GenerativeMode::TripHop)
+           : recipe == kHipHopCorpusPlusRecipeId   ? static_cast<uint8_t>(GenerativeMode::HipHop)
+           : recipe == kOutrunCorpusPlusRecipeId   ? static_cast<uint8_t>(GenerativeMode::Outrun)
                                                : static_cast<uint8_t>(kGenerativeModeCount);
 }
 
@@ -189,6 +199,10 @@ constexpr GenreRecipeId generationSeedRecipe(uint8_t generativeMode, GenreRecipe
                ? kBaseRecipeId
                : recipe;
 }
+
+// The genre-lab recipes ("Corpus" 22..37 and "Corpus+" 38 on in code and docs; on screen each has a
+// musical name) stand first in the RECIPE list of their genre.
+constexpr bool recipeListedFirst(GenreRecipeId recipe) { return recipe >= kHouseCorpusRecipeId; }
 
 uint8_t recipeCount();
 const char* recipeName(GenreRecipeId id);

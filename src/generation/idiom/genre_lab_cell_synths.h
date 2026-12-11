@@ -27,6 +27,7 @@ enum Tone : uint8_t {
   kSeventh,   // falls back to the fifth when the chord has no seventh
   kNinth,     // the second an octave up
   kApproach,  // the chord tone under the octave: the seventh, else the fifth
+  kNextRootApproach,
   kToneCount,
 };
 
@@ -211,6 +212,31 @@ inline int tonePitch(const StepChord& chord, uint8_t tone, bool bass, Register r
   return pitch;
 }
 
+inline uint16_t scaleMask(const Request& request) {
+  const auto scale = GroovePuterRhythm::scaleDefinitionFor(request.scale);
+  uint16_t mask = 0;
+  for (uint8_t i = 0; i < scale.count; ++i)
+    mask |= 1u << ((request.rootPitchClass + scale.intervals[i]) % 12);
+  return mask;
+}
+
+// The nearest scale degree in the given direction, exclusive of the target.
+inline int scaleNeighbor(int target, int direction, uint16_t scalePcs) {
+  for (int distance = 1; distance < 12; ++distance) {
+    const int pitch = target + direction * distance;
+    if (scalePcs >> ((pitch % 12 + 12) % 12) & 1u) return pitch;
+  }
+  return target;
+}
+
+inline int approachPitch(const Request& request, const StepChord& chord, Register reg) {
+  if (request.nextRootPc >= 12) return tonePitch(chord, kFifth, true, reg);
+  const int target = reg.low + (request.nextRootPc - reg.low % 12 + 12) % 12;
+  int pitch = scaleNeighbor(target, -1, scaleMask(request));
+  if (pitch < reg.low) pitch += 12;
+  return pitch;
+}
+
 inline uint16_t onsetMask(const SynthPattern& pattern) {
   uint16_t mask = 0;
   for (int s = 0; s < SynthPattern::kSteps; ++s) {
@@ -317,7 +343,9 @@ inline uint16_t writePart(const Request& request, const Note* notes, uint8_t cou
     const uint8_t rootHere = chordAt(request, fallback, p.step).rootPc;
     if (rootOnChordChange && rootHere != lastRoot && p.tone != kOctave) p.tone = kRoot;
     lastRoot = rootHere;
-    pitch[i] = tonePitch(chordAt(request, fallback, p.step), p.tone, bass, reg);
+    const StepChord& chord = chordAt(request, fallback, p.step);
+    pitch[i] = p.tone == kNextRootApproach ? approachPitch(request, chord, reg)
+                                          : tonePitch(chord, p.tone, bass, reg);
   }
   uint8_t slideOut[16] = {};
   for (uint8_t i = 0; i < plannedCount; ++i) {

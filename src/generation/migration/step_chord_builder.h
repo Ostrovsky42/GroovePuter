@@ -43,6 +43,7 @@ inline GenreIdiom::StepChord stepChordFromSets(uint8_t rootPc, uint16_t chordPcs
   GenreIdiom::StepChord chord{};
   chord.rootPc = rootPc;
   chord.chordPcs = chordPcs;
+  chord.scalePcs = scalePcs;
   chord.fourthPc = first(scalePcs | chordPcs, {5, 6, 4}, pcOf(rootPc + 5));
   chord.thirdPc = first(chordPcs, {3, 4, 5, 2}, first(scalePcs, {3, 4}, pcOf(rootPc + 3)));
   chord.fifthPc = first(chordPcs, {7, 6, 8}, pcOf(rootPc + 7));

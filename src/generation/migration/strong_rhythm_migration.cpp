@@ -436,6 +436,7 @@ StrongRhythmRoute selectStrongRhythmRoute(const GenreSettings& settings) {
       // Genre-lab Darksynth: the Darksynth BASE route below (TechnoBase); the Darksynth idiom
       // keeps bass and Synth B and writes the drums from the genre tables.
       break;
+    case kOutrunCorpusPlusRecipeId:
     case kOutrunCorpusRecipeId:
       // Genre-lab Outrun Corpus: same route as Outrun BASE (Stage 7), only in its own mode.
       if (mode == GenerativeMode::Outrun)
@@ -446,6 +447,7 @@ StrongRhythmRoute selectStrongRhythmRoute(const GenreSettings& settings) {
       if (mode == GenerativeMode::Reggae)
         return StrongRhythmRoute::Stage7Composition;
       break;
+    case kTripHopCorpusPlusRecipeId:
     case kTripHopCorpusRecipeId:
       // Genre-lab TripHop Corpus: same route as TripHop BASE (Stage 7), only in its own mode.
       if (mode == GenerativeMode::TripHop)
@@ -461,6 +463,7 @@ StrongRhythmRoute selectStrongRhythmRoute(const GenreSettings& settings) {
       if (mode == GenerativeMode::Chip)
         return StrongRhythmRoute::Stage7Composition;
       break;
+    case kHipHopCorpusPlusRecipeId:
     case kHipHopCorpusRecipeId:
       // Genre-lab HipHop Corpus: same route as HipHop BASE (Stage 7), only in its own mode.
       if (mode == GenerativeMode::HipHop)
@@ -476,6 +479,7 @@ StrongRhythmRoute selectStrongRhythmRoute(const GenreSettings& settings) {
       if (mode == GenerativeMode::UkGarage)
         return StrongRhythmRoute::Stage7Composition;
       break;
+    case kLoFiCorpusPlusRecipeId:
     case kLoFiCorpusRecipeId:
       // Genre-lab LoFi Corpus: same route as LoFi BASE (Stage 7), only in its own mode.
       if (mode == GenerativeMode::LoFi)
@@ -814,7 +818,7 @@ bool buildStepChords(const StrongRhythmMigrationContext& context,
     const StrongRhythmPhraseExecutionOverride* execution = context.phraseExecutionOverride;
     if (execution == nullptr || execution->harmonicSourceView == nullptr ||
         execution->harmonicSourceView->graphSource == nullptr) {
-      out = GenreIdiom::StepChords{};
+      out.valid = false;
       return false;
     }
     graph = execution->harmonicSourceView->graphSource;
@@ -1385,6 +1389,7 @@ StrongRhythmMigrationResult migrateStrongRhythmMaterial(
 
   bool idiomApplied = false;
   bool stepChordSynths = false;
+  StepMask bassApproach = 0;
   // 0.9.18 genre idioms: for the genres that have one, bass and lead come from
   // a paired template instead of the role vocabulary (drums, harmony and feel
   // above are kept).
@@ -1401,6 +1406,10 @@ StrongRhythmMigrationResult migrateStrongRhythmMaterial(
     if (liveliness == GroovePuterState::GenerationLiveliness::Calm) idiom.level = 2;
     if (liveliness == GroovePuterState::GenerationLiveliness::Lively) idiom.level = 1;
     idiom.liveliness = static_cast<uint8_t>(liveliness);
+    if (GenreIdiom::writesMotifSynths(idiom.generativeMode, idiom.recipe)) {
+      // Liveliness selects the cells independently of passing-note eligibility.
+      idiom.level = context.level == RealizationLevel::P1Canonical ? 0 : 1;
+    }
     idiom.barOrdinal = context.phraseBarOrdinal == kUnspecifiedPhraseBarOrdinal
         ? GenreIdiom::kNoBarOrdinal
         : context.phraseBarOrdinal;
@@ -1429,6 +1438,18 @@ StrongRhythmMigrationResult migrateStrongRhythmMaterial(
       if (buildStepChords(context, harmonicStrategy, harmonic.plan, progression.plan,
                           idiom.rootPitchClass, idiom.scale, stepChords))
         idiom.chords = &stepChords;
+      if (GenreIdiom::writesMotifSynths(idiom.generativeMode, idiom.recipe) &&
+          harmonicStrategy == GroovePuterHarmony::HarmonicStrategy::Graph) {
+        const auto& execution = *context.phraseExecutionOverride;
+        const auto& graph = *execution.harmonicSourceView->graphSource;
+        const uint32_t next = static_cast<uint32_t>(execution.firstGlobalHarmonicOrdinal) +
+                              harmonic.plan.eventCount;
+        if (next < graph.eventCount) {
+          idiom.nextRootPc = graph.events[next].state.rootPc;
+          // The approach anticipates the next event and may be outside this chord.
+          bassApproach = stepBit(GenreIdiom::genre_lab::motif::kApproachStep);
+        }
+      }
       idiom.keptKickMask = GenreIdiom::genre_lab::cells::kickMaskOf(
           context.idiomKickSource != nullptr ? *context.idiomKickSource : drums);
       idiom.kickFromKept = context.idiomKickSource != nullptr;
@@ -1481,7 +1502,7 @@ StrongRhythmMigrationResult migrateStrongRhythmMaterial(
             nextSynthA, *execution->harmonicRhythm,
             *execution->harmonicSourceView->graphSource,
             execution->firstGlobalHarmonicOrdinal,
-            GroovePuterHarmony::HarmonicRole::Bass) !=
+            GroovePuterHarmony::HarmonicRole::Bass, 0, bassApproach) !=
             GroovePuterHarmony::HarmonyStatus::Ready ||
         projectPatternToGraphHarmony(
             nextSynthB, *execution->harmonicRhythm,

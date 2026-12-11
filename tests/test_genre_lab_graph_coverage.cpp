@@ -6,8 +6,10 @@
 // commit a phrase with a stored graph harmonic state of the expected style.
 #include <cstdio>
 #include <cstring>
+#include <string>
 #include <vector>
 
+#include "src/dsp/generated_melody.h"
 #include "src/dsp/miniacid_engine.h"
 #include "platform_sdl/scene_storage_sdl.h"
 #include "src/audio/pattern_paging.h"
@@ -57,6 +59,7 @@ constexpr Case kCases[] = {
     {GenerativeMode::Acid, 6, H::HarmonicStyleId::Acid},  // Chicago Jack
     {GenerativeMode::Outrun, 0, H::HarmonicStyleId::Synthwave},
     {GenerativeMode::Outrun, kOutrunCorpusRecipeId, H::HarmonicStyleId::Synthwave},
+    {GenerativeMode::Outrun, kOutrunCorpusPlusRecipeId, H::HarmonicStyleId::Synthwave},
     {GenerativeMode::Darksynth, 0, H::HarmonicStyleId::EBM},
     {GenerativeMode::Darksynth, kDarksynthCorpusRecipeId, H::HarmonicStyleId::EBM},
     {GenerativeMode::Electro, 0, H::HarmonicStyleId::Electro},
@@ -68,6 +71,7 @@ constexpr Case kCases[] = {
     {GenerativeMode::Reggae, kReggaeCorpusRecipeId, H::HarmonicStyleId::DubTechno},
     {GenerativeMode::TripHop, 0, H::HarmonicStyleId::Chillout},
     {GenerativeMode::TripHop, kTripHopCorpusRecipeId, H::HarmonicStyleId::Chillout},
+    {GenerativeMode::TripHop, kTripHopCorpusPlusRecipeId, H::HarmonicStyleId::Chillout},
     {GenerativeMode::Broken, 0, H::HarmonicStyleId::UkGarage},
     {GenerativeMode::Broken, kBrokenCorpusRecipeId, H::HarmonicStyleId::UkGarage},
     {GenerativeMode::Chip, 0, H::HarmonicStyleId::Synthwave},
@@ -79,6 +83,7 @@ constexpr Case kCases[] = {
     {GenerativeMode::Techno, kTechnoCorpusRecipeId, H::HarmonicStyleId::DubTechno},
     {GenerativeMode::HipHop, 0, H::HarmonicStyleId::HipHop},
     {GenerativeMode::HipHop, kHipHopCorpusRecipeId, H::HarmonicStyleId::HipHop},
+    {GenerativeMode::HipHop, kHipHopCorpusPlusRecipeId, H::HarmonicStyleId::HipHop},
     {GenerativeMode::FunkSoul, 0, H::HarmonicStyleId::Salsa},
     {GenerativeMode::FunkSoul, kFunkSoulCorpusRecipeId, H::HarmonicStyleId::Salsa},
     {GenerativeMode::UkGarage, 0, H::HarmonicStyleId::UkGarage},
@@ -88,6 +93,7 @@ constexpr Case kCases[] = {
     {GenerativeMode::DrumAndBass, kDnbCorpusRecipeId, H::HarmonicStyleId::DnB},
     {GenerativeMode::LoFi, 0, H::HarmonicStyleId::LoFi},
     {GenerativeMode::LoFi, kLoFiCorpusRecipeId, H::HarmonicStyleId::LoFi},
+    {GenerativeMode::LoFi, kLoFiCorpusPlusRecipeId, H::HarmonicStyleId::LoFi},
     {GenerativeMode::LoFi, kLoFiHouseRecipeId, H::HarmonicStyleId::DeepHouse},
 };
 
@@ -229,9 +235,97 @@ void runCase(const Case& c, Totals& modeTotals) {
   modeTotals.changes += caseChanges;
 }
 
+// The motif recipes 40..43 on the product paths: an eight-bar TAKE gets the second half of the
+// form (bar 5 is bar 1 turned upside down), a two-bar TAKE is phrase and cadence like a two-bar
+// Melody, and an eight-bar Melody keeps the line inside its register. Which of the two lengths a
+// genre takes in Song is its phrase profile, the same as for its Corpus recipe.
+void motifForms() {
+  struct Motif { GenerativeMode mode; GenreRecipeId recipe; int low, high, bars; };
+  for (const Motif& m : {Motif{GenerativeMode::LoFi, kLoFiCorpusPlusRecipeId, 60, 79, 8},
+                         Motif{GenerativeMode::TripHop, kTripHopCorpusPlusRecipeId, 55, 74, 8},
+                         Motif{GenerativeMode::HipHop, kHipHopCorpusPlusRecipeId, 60, 77, 2},
+                         Motif{GenerativeMode::Outrun, kOutrunCorpusPlusRecipeId, 64, 84, 2}}) {
+    CHECK(PatternPagingService::setProjectName("motif-forms"), "project");
+    SceneStorageSdl storage;
+    MiniAcid engine{kSampleRate, &storage};
+    engine.init();
+    engine.setSongMode(false);
+    engine.genreManager().setGenerativeMode(m.mode);
+    engine.genreManager().setRecipe(m.recipe);
+    GroovePuterState::setGenerationLevel(R::RealizationLevel::P1Canonical);
+    for (const bool graph : {false, true}) {
+      int takes = 0, changed = 0;
+      for (uint32_t seed = 1; seed <= 40; ++seed) {
+        {
+          const int bars = m.bars;
+          CHECK(PatternPagingService::clearProjectPages(), "clear pages");
+          Scene& scene = engine.sceneManager().currentScene();
+          clearMaterial(scene);
+          scene.genre.generativeMode = static_cast<uint8_t>(m.mode);
+          scene.genre.recipe = m.recipe;
+          scene.genre.harmonicStrategy = graph ? 1 : 0;
+          scene.genre.harmonicAuto = false;
+          scene.generatorParams.scale = static_cast<ScaleType>(0);
+          engine.modeManager().setGenerationSeed(seed * 2654435761u);
+          const auto result = GeneratedPhraseSong::generate(engine, bars, 0, kGuard);
+          if (result.status != LifecycleStatus::CommittedNow) continue;
+          const auto lead = [&](int row) -> const SynthPattern& {
+            const int local = scene.songs[0].positions[row].patterns[static_cast<int>(
+                                  SongTrack::SynthB)] % kPatternsPerPage;
+            return scene.synthBBanks[local / Bank<SynthPattern>::kPatterns]
+                .patterns[local % Bank<SynthPattern>::kPatterns];
+          };
+          for (int row = 0; row < bars; ++row)
+            for (const auto& step : lead(row).steps)
+              CHECK(step.note < 0 || (step.note >= m.low && step.note <= m.high),
+                    "recipe %u: TAKE note %d outside its register", m.recipe, step.note);
+          ++takes;
+          const int other = bars == 8 ? 4 : 1;
+          for (int s = 0; s < 16; ++s)
+            if (lead(0).steps[s].note != lead(other).steps[s].note) {
+              ++changed;
+              break;
+            }
+        }
+      }
+      std::printf("MOTIF recipe=%u %s: %d-bar takes=%d, second half differs in %d\n", m.recipe,
+                  graph ? "GRAPH" : "LEGACY", m.bars, takes, changed);
+      CHECK(takes == 40 && changed * 10 >= takes * 9, "recipe %u: second half repeats the first",
+            m.recipe);
+    }
+    for (uint32_t press = 1; press <= 16; ++press) {
+      PhraseRuntime::RuntimeSynthEventBuffer melody{};
+      CHECK(GeneratedMelody::generate(engine, 1, 8, press, melody) ==
+                GeneratedMelody::Status::Ready, "recipe %u: 8-bar Melody", m.recipe);
+      for (uint16_t i = 0; i < melody.count; ++i)
+        CHECK(melody.events[i].note >= m.low && melody.events[i].note <= m.high,
+              "recipe %u: Melody note %d outside its register", m.recipe, melody.events[i].note);
+    }
+  }
+}
+
 }  // namespace
 
 int main() {
+  motifForms();
+  {
+    SceneManager scenes;
+    auto& genre = scenes.currentScene().genre;
+    genre.generativeMode = static_cast<uint8_t>(GenerativeMode::LoFi);
+    genre.recipe = kLoFiCorpusPlusRecipeId;
+    genre.morphTarget = kLoFiCorpusPlusRecipeId;
+    const std::string saved = scenes.dumpCurrentScene();
+    scenes.wipeToZero();
+    CHECK(scenes.loadScene(saved) &&
+              scenes.currentScene().genre.recipe == kLoFiCorpusPlusRecipeId &&
+              scenes.currentScene().genre.morphTarget == kLoFiCorpusPlusRecipeId,
+          "recipe 40 survives streaming scene load");
+    scenes.wipeToZero();
+    CHECK(scenes.loadSceneJson(saved) &&
+              scenes.currentScene().genre.recipe == kLoFiCorpusPlusRecipeId &&
+              scenes.currentScene().genre.morphTarget == kLoFiCorpusPlusRecipeId,
+          "recipe 40 survives document scene load");
+  }
   bool modeSeen[kGenerativeModeCount] = {};
   Totals all{};
   for (const Case& c : kCases) {

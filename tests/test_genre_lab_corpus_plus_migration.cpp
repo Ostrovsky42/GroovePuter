@@ -1,4 +1,4 @@
-// Genre-lab "Corpus+" (recipes 38 and 39) inside the rhythm migration: the step chords
+// Genre-lab "Corpus+" (recipes 38..43) inside the rhythm migration: the step chords
 // (step_chord_builder.h: harmonicEventForStep, stepChordFromEvent with the declared chord
 // quality, the legacy and Graph builds) and what migrateStrongRhythmMaterial hands the idiom:
 // the kick of the kept drums (DRUMS: KEEP), the kick of the drums a Melody keeps
@@ -227,6 +227,50 @@ void migrationHandsTheIdiomWhatIsKept() {
   check(applied == 12, "every UK garage 38 KEEP bar applied");
 }
 
+void nextBarApproach() {
+  namespace H = GroovePuterHarmony;
+  H::PreparedGraphHarmony graph{};
+  graph.materialId = 1;
+  graph.publicationGeneration = 1;
+  graph.modelVersion = 1;
+  graph.authority = H::HarmonicAuthority::Graph;
+  graph.eventCount = 3;
+  const auto scaleMask = H::scaleDefinition(kScaleMajor)->intervalMask;
+  const uint8_t roots[] = {0, 5, 9};  // C and F this bar, A next bar
+  for (uint8_t i = 0; i < graph.eventCount; ++i) {
+    auto& event = graph.events[i];
+    event.state.rootPc = roots[i];
+    event.state.qualityId = H::kQualityMajor;
+    event.state.pitchMask = H::transposePitchSet(
+        H::qualityDefinition(H::kQualityMajor)->intervalMask, roots[i]);
+    event.tonal.scaleId = event.tonal.homeScaleId = kScaleMajor;
+    event.tonal.scaleMask = event.tonal.homeScaleMask = scaleMask;
+  }
+  H::HarmonicSourceView source{H::HarmonicStrategy::Graph, nullptr, &graph};
+  HarmonicRhythmPlan rhythm{};
+  rhythm.eventCount = 2;
+  rhythm.onsets = stepBit(0) | stepBit(8);
+  StrongRhythmPhraseExecutionOverride execution{};
+  execution.harmonicRhythm = &rhythm;
+  execution.harmonicSourceView = &source;
+  auto settings = settingsFor(15, 40);
+  settings.harmonicStrategy = 1;
+  auto context = contextFor(2);  // B3
+  context.scaleTypeValue = kScaleMajor;
+  context.phraseExecutionOverride = &execution;
+  DrumPatternSet drums{};
+  SynthPattern bass{}, lead{};
+  auto result = migrateStrongRhythmSynths(settings, context, drums, bass, lead);
+  check(result.status == StrongRhythmMigrationStatus::Applied, "recipe 40 GRAPH bar applied");
+  check(bass.steps[14].note % 12 == 7 && bass.steps[15].slide,
+        "bass anticipates A with G, outside the current F chord");
+  graph.eventCount = 2;
+  result = migrateStrongRhythmSynths(settings, context, drums, bass, lead);
+  check(result.status == StrongRhythmMigrationStatus::Applied, "recipe 40 final GRAPH bar applied");
+  check(bass.steps[14].note % 12 == 0 && bass.steps[15].slide,
+        "without a following event, bass uses the fifth of F");
+}
+
 }  // namespace
 
 int main() {
@@ -235,6 +279,7 @@ int main() {
   buildLegacyAndGraph();
   graphProjectionHasNothingToMove();
   migrationHandsTheIdiomWhatIsKept();
+  nextBarApproach();
   if (failures != 0) {
     std::printf("genre-lab Corpus+ migration: %d FAIL\n", failures);
     return 1;

@@ -21,7 +21,7 @@ namespace GenreIdiom {
 
 constexpr uint8_t kNoBarOrdinal = 0xFF;
 
-// Genre-lab "Corpus+" synths (recipes 38, 39): the chord of each step as absolute pitch
+// Genre-lab "Corpus+" synths (recipes 38..43): the chord of each step as absolute pitch
 // classes, resolved by the caller from the current harmony (the Graph route when it is active,
 // otherwise the recipe's progression). kNoPc: the chord has no such tone.
 constexpr uint8_t kNoPc = 0xFF;
@@ -33,16 +33,25 @@ struct StepChord {
   uint8_t seventhPc = kNoPc;
   uint8_t ninthPc = 2;
   uint16_t chordPcs = 0;  // bit n = pitch class n
+  uint16_t scalePcs = 0;
 };
 struct StepChords {
   bool valid = false;
   StepChord steps[16]{};
 };
 
+// The "Corpus+" recipes 40..43 whose Synth B is one line built from phrase tables
+// (genre_lab_motif.h); their bass may lead into the root of the next bar.
+constexpr bool writesMotifSynths(uint8_t generativeMode, uint8_t recipe) {
+  return (generativeMode == 15 && recipe == 40) || (generativeMode == 6 && recipe == 41) ||
+         (generativeMode == 11 && recipe == 42) || (generativeMode == 1 && recipe == 43);
+}
+
 // The recipes whose bass and Synth B are written as chord functions of each step (they read
 // Request::chords and Request::keptKickMask).
 constexpr bool writesStepChordSynths(uint8_t generativeMode, uint8_t recipe) {
-  return (generativeMode == 13 && recipe == 38) || (generativeMode == 8 && recipe == 39);
+  return (generativeMode == 13 && recipe == 38) || (generativeMode == 8 && recipe == 39) ||
+         writesMotifSynths(generativeMode, recipe);
 }
 
 struct Request {
@@ -57,7 +66,7 @@ struct Request {
   uint32_t salt = 0;
   uint32_t press = 0;     // successive presses walk the idea deck
   uint32_t deckSeed = 0;  // the deck's order (stable for one slot / one Melody)
-  // Genre-lab "Corpus+" (38, 39) only: the harmony of each step (nullptr = the key's tonic);
+  // Genre-lab "Corpus+" (38..43) only: the harmony of each step (nullptr = the key's tonic);
   // the kick of the drums this G keeps (bit s = step s), read when no drums are written or when
   // kickFromKept says the written drums are thrown away (Melody); the onsets of the bass that
   // keeps playing when only Synth B is regenerated (hasKeptBass).
@@ -66,6 +75,7 @@ struct Request {
   bool kickFromKept = false;
   bool hasKeptBass = false;
   uint16_t keptBassMask = 0;
+  uint8_t nextRootPc = kNoPc;  // motif recipes: the root of the next bar, when it is known
 };
 
 namespace detail {
@@ -637,6 +647,16 @@ inline void applyRecipe38Synths(const Request& request, SynthPattern& bass, Synt
 // tables of genre_lab_recipe39_synths.h over the harmony of each step.
 inline void applyRecipe39Synths(const Request& request, SynthPattern& bass, SynthPattern& lead,
                                 DrumPatternSet* drums);
+// Genre-lab recipes 40..43 ("Corpus+"): Corpus drums, then bass and a Synth B line from the
+// phrase tables of genre_lab_recipeNN_synths.h (writer: genre_lab_motif.h).
+inline void applyRecipe40Synths(const Request& request, SynthPattern& bass, SynthPattern& lead,
+                                DrumPatternSet* drums);
+inline void applyRecipe41Synths(const Request& request, SynthPattern& bass, SynthPattern& lead,
+                                DrumPatternSet* drums);
+inline void applyRecipe42Synths(const Request& request, SynthPattern& bass, SynthPattern& lead,
+                                DrumPatternSet* drums);
+inline void applyRecipe43Synths(const Request& request, SynthPattern& bass, SynthPattern& lead,
+                                DrumPatternSet* drums);
 }  // namespace genre_lab
 
 // Writes Synth A (bass) and Synth B (lead) for one bar of the phrase. False
@@ -665,6 +685,22 @@ inline bool apply(const Request& request, SynthPattern& bass, SynthPattern& lead
   }
   if (request.generativeMode == 8 && request.recipe == 39) {
     genre_lab::applyRecipe39Synths(request, bass, lead, drums);
+    return true;
+  }
+  if (request.generativeMode == 15 && request.recipe == 40) {
+    genre_lab::applyRecipe40Synths(request, bass, lead, drums);
+    return true;
+  }
+  if (request.generativeMode == 6 && request.recipe == 41) {
+    genre_lab::applyRecipe41Synths(request, bass, lead, drums);
+    return true;
+  }
+  if (request.generativeMode == 11 && request.recipe == 42) {
+    genre_lab::applyRecipe42Synths(request, bass, lead, drums);
+    return true;
+  }
+  if (request.generativeMode == 1 && request.recipe == 43) {
+    genre_lab::applyRecipe43Synths(request, bass, lead, drums);
     return true;
   }
   // Genre-lab Rave recipe 24: Rave has no bass/lead idiom; only the drums are written and
@@ -1161,5 +1197,9 @@ inline bool idiomChordAt(const IdiomVariant& variant, uint8_t level, uint8_t roo
 #include "genre_lab_recipe37_drums.h"
 #include "genre_lab_recipe38_synths.h"
 #include "genre_lab_recipe39_synths.h"
+#include "genre_lab_recipe40_synths.h"
+#include "genre_lab_recipe41_synths.h"
+#include "genre_lab_recipe42_synths.h"
+#include "genre_lab_recipe43_synths.h"
 
 #endif  // GROOVEPUTER_GENERATION_IDIOM_GENRE_IDIOM_H

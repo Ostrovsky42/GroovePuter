@@ -355,6 +355,9 @@ python3 -B "${ROOT_DIR}/tests/test_genre_lab_chip_synths_source.py"
 
 "${BUILD_DIR}/test_genre_lab_chip_synths"
 
+# Genre-lab Corpus+ 40..43: phrase, answer, return, cadence and space.
+bash "${ROOT_DIR}/tests/run_genre_lab_motif_synths_tests.sh"
+
 # Genre-lab Corpus+ in the rhythm migration: step chords, kept drums and kept bass.
 bash "${ROOT_DIR}/tests/run_genre_lab_corpus_plus_tests.sh"
 
