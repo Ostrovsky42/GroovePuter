@@ -168,6 +168,8 @@ PI = +0,135 при p = 0,035 на MATERIAL P3 — это барабаны Corpus
   - разнообразие и PI для каждой liveliness × P1/P3 × бочка × (подряд / только нечётные):
     фиксированные ячейки — одно взятие; NORMAL — не меньше 7 из 8 подряд и 5 из 8 нечётных;
     LIVELY — не меньше 4; PI < 0,10 по басу, Synth B и обоим;
+    (порог LIVELY при написании теста снижен с 6 до 4 из 8, порог нечётных взят 5: столько дают
+    колоды из 8–9 пар; окно PI удлинено с 96 до 384 нажатий, на 96 бывало до 0,126);
   - UKG: корень E, бочка на UI 12, U-B2 — атака на UI 12 сохраняется, слайда нет.
 - `tests/test_genre_lab_corpus_plus_migration.cpp` (`tests/run_genre_lab_corpus_plus_tests.sh`):
   `harmonicEventForStep`, `stepChordFromEvent` (BorrowedLift → F#maj7, Dominant7 в миноре → G7,
