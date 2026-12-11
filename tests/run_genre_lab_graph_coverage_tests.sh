@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Genre-lab GRAPH coverage: 16 modes x (BASE + own Corpus + Psytrance/Chicago Jack/LoFi House)
+# Genre-lab GRAPH coverage: 16 modes x (BASE + own Corpus and Corpus+ + Psytrance/Chicago Jack/LoFi House)
 # x 7 scales x 4 seeds, MATERIAL G with HARMONY=GRAPH on the product engine path.
 set -euo pipefail
 

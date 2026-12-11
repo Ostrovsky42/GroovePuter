@@ -9,6 +9,7 @@
 // plus manifest_<tag>.tsv (without sha256; render_ab.sh adds those).
 //
 // Usage: genreab --tag <tag> --out <dir> [--takes N] [--genres a,b,c]
+//   [--recipe N] [--liveliness 0|1|2] [--harmony legacy|graph]
 //   defaults: takes 4, genres house,uk_garage,techno,acid,dub,trip_hop
 //   a genre key is one of the names in kGenreKeys below
 //
@@ -20,6 +21,7 @@
 // Velocity: 100 base, +kPatternMidiAccentVelocityBoost on accent, clamp 1..127.
 // The engine's own event.velocity is not read here.
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -40,6 +42,7 @@
 #include "src/midi/cutoff_sweep.h"
 #include "src/platform/cardputer_material_publication_session.h"
 #include "src/state/generation_request_state.h"
+#include "src/state/generation_shape_state.h"
 #include "src/ui/miniacid_display.h"
 #include "src/ui/workflow_mode.h"
 
@@ -268,10 +271,15 @@ static void writeFile(const std::string& path, const std::vector<uint8_t>& bytes
   std::fclose(f);
 }
 
+struct GenerationOptions {
+  int recipe = 0;
+  int harmony = -1;
+};
+
 // --- one take -------------------------------------------------------------
 
 static bool renderTake(const GenreKey& g, int k, const std::string& tag, const std::string& out,
-                       const std::string& workRoot, FILE* manifest) {
+                       const std::string& workRoot, FILE* manifest, const GenerationOptions& options) {
   const std::filesystem::path work = std::filesystem::path(workRoot) /
                                      (std::string(g.key) + "_t" + std::to_string(k));
   std::error_code ec;
@@ -287,8 +295,12 @@ static bool renderTake(const GenreKey& g, int k, const std::string& tag, const s
   engine.init();
   engine.setSongMode(false);
   engine.genreManager().setGenerativeMode(static_cast<GenerativeMode>(g.mode));
-  engine.genreManager().setRecipe(0);
+  engine.genreManager().setRecipe(static_cast<GenreRecipeId>(options.recipe));
   auto& scene = engine.sceneManager().currentScene();
+  if (options.harmony >= 0) {
+    scene.genre.harmonicAuto = false;
+    scene.genre.harmonicStrategy = static_cast<uint8_t>(options.harmony);
+  }
   const auto profile = GroovePuterRhythm::generationProfileFor(scene.genre);
   if (profile.corridor.suggestedBpm > 0) engine.setBpm(profile.corridor.suggestedBpm);
 
@@ -383,16 +395,37 @@ static bool renderTake(const GenreKey& g, int k, const std::string& tag, const s
   return true;
 }
 
+static bool parseChoice(const char* arg, int count, int& value) {
+  const char* end = arg + std::strlen(arg);
+  const auto parsed = std::from_chars(arg, end, value);
+  return parsed.ec == std::errc{} && parsed.ptr == end && value >= 0 && value < count;
+}
+
 int main(int argc, char** argv) {
   std::string tag, out, genresArg = kDefaultGenres;
   int takes = 4;
+  int liveliness = 1;
+  GenerationOptions options;
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
     if (a == "--tag" && i + 1 < argc) tag = argv[++i];
     else if (a == "--out" && i + 1 < argc) out = argv[++i];
     else if (a == "--takes" && i + 1 < argc) takes = std::atoi(argv[++i]);
     else if (a == "--genres" && i + 1 < argc) genresArg = argv[++i];
-    else { std::fprintf(stderr, "usage: genreab --tag T --out DIR [--takes N] [--genres a,b]\n"); return 2; }
+    else if (a == "--recipe" && i + 1 < argc &&
+             parseChoice(argv[++i], GenreCatalog::recipeCount(), options.recipe)) {}
+    else if (a == "--liveliness" && i + 1 < argc && parseChoice(argv[++i], 3, liveliness)) {}
+    else if (a == "--harmony" && i + 1 < argc) {
+      const std::string harmony = argv[++i];
+      if (harmony == "legacy") options.harmony = 0;
+      else if (harmony == "graph") options.harmony = 1;
+      else { std::fprintf(stderr, "genreab: --harmony requires legacy or graph\n"); return 2; }
+    } else {
+      std::fprintf(stderr, "usage: genreab --tag T --out DIR [--takes N] [--genres a,b] "
+                           "[--recipe N] [--liveliness 0|1|2] "
+                           "[--harmony legacy|graph]\n");
+      return 2;
+    }
   }
   if (tag.empty() || out.empty() || takes < 1) {
     std::fprintf(stderr, "genreab: --tag and --out are required, --takes >= 1\n");
@@ -411,6 +444,9 @@ int main(int argc, char** argv) {
     p = q + 1;
   }
 
+  GroovePuterState::setGenerationLiveliness(
+      static_cast<GroovePuterState::GenerationLiveliness>(liveliness));
+
   FILE* quiet = std::freopen("/dev/null", "w", stderr);
   (void)quiet;
   const std::string manifestPath = out + "/manifest_" + tag + ".tsv";
@@ -419,7 +455,7 @@ int main(int argc, char** argv) {
   int failures = 0;
   for (const auto& g : genres)
     for (int k = 0; k < takes; ++k)
-      if (!renderTake(g, k, tag, out, workRoot, manifest)) ++failures;
+      if (!renderTake(g, k, tag, out, workRoot, manifest, options)) ++failures;
   std::fclose(manifest);
   std::error_code ec;
   std::filesystem::remove_all(workRoot, ec);

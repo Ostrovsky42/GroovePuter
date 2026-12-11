@@ -1,6 +1,7 @@
 #include "phrase_execution.h"
 
 #include "../composition/phrase_evolution_admission.h"
+#include "../idiom/genre_idiom.h"
 #include "../rhythm/bar_evolution.h"
 #include "../rhythm/reference_phrase_vocabulary.h"
 
@@ -34,6 +35,10 @@ StrongRhythmMigrationContext makeExecutionContext(
       prepared.materialization.tonalMaterializationEnabled;
   context.rootPitchClass = prepared.materialization.rootPitchClass;
   context.scaleTypeValue = prepared.materialization.scaleTypeValue;
+  // Motif recipes shape the whole phrase (two and eight bars have their own form). Every other
+  // recipe keeps reading 0 here: its roles are ordinal % 4.
+  if (GenreIdiom::writesMotifSynths(prepared.settings.generativeMode, prepared.settings.recipe))
+    context.ideaPhraseBars = prepared.length.effectivePhraseBars;
   return context;
 }
 

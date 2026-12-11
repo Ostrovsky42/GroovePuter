@@ -53,11 +53,31 @@ GenreRecipeId normalizeRecipeForGenre(GenerativeMode genre,
              : kBaseRecipeId;
 }
 
+// The RECIPE list as the page shows it: the genre-lab recipes first, then the others, each group in
+// catalog order.
+bool listedRecipeAt(GenerativeMode genre, uint8_t position, GenreRecipeId& out) {
+  const uint8_t count = GroovePuterRhythm::availableRecipeCount(genre);
+  for (const bool first : {true, false}) {
+    for (uint8_t index = 0; index < count; ++index) {
+      GenreRecipeId candidate = kBaseRecipeId;
+      if (!GroovePuterRhythm::availableRecipeAt(genre, index, candidate) ||
+          GenreCatalog::recipeListedFirst(candidate) != first) {
+        continue;
+      }
+      if (position-- == 0) {
+        out = candidate;
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 int recipeChoiceIndex(GenerativeMode genre, GenreRecipeId recipe) {
   const uint8_t count = GroovePuterRhythm::availableRecipeCount(genre);
   for (uint8_t index = 0; index < count; ++index) {
     GenreRecipeId candidate = kBaseRecipeId;
-    if (GroovePuterRhythm::availableRecipeAt(genre, index, candidate) &&
+    if (listedRecipeAt(genre, index, candidate) &&
         candidate == recipe) {
       return static_cast<int>(index);
     }
@@ -106,7 +126,7 @@ void GenrePage::openRecipePopup() {
   if (recipePopupCount_ == 0 || recipePopupCount_ > kMaxPopupItems) return;
   for (uint8_t i = 0; i < recipePopupCount_; ++i) {
     GenreRecipeId recipe = kBaseRecipeId;
-    if (!GroovePuterRhythm::availableRecipeAt(genre, i, recipe)) {
+    if (!listedRecipeAt(genre, i, recipe)) {
       recipePopupCount_ = i;
       break;
     }
@@ -241,9 +261,14 @@ void GenrePage::moveFocus(int delta) {
 
 void GenrePage::shiftGenre(int delta) {
   genre_index_ = wrapIndex(genre_index_ + delta, kGenerativeModeCount);
-  recipeIndex_ = static_cast<int>(normalizeRecipeForGenre(
-      static_cast<GenerativeMode>(genre_index_),
-      static_cast<GenreRecipeId>(recipeIndex_)));
+  // A newly chosen genre starts on the first recipe of its list; the genre of the scene comes back
+  // with the recipe it plays.
+  const auto genre = static_cast<GenerativeMode>(genre_index_);
+  const GenreSettings& active = mini_acid_.sceneManager().currentScene().genre;
+  GenreRecipeId recipe = kBaseRecipeId;
+  if (sceneGenerativeMode(active) == genre) recipe = sceneRecipe(active);
+  else listedRecipeAt(genre, 0, recipe);
+  recipeIndex_ = static_cast<int>(normalizeRecipeForGenre(genre, recipe));
   normalizePendingRhythm(true);
 }
 
@@ -255,7 +280,7 @@ void GenrePage::cycleRecipeSelection(int delta) {
       genre, static_cast<GenreRecipeId>(recipeIndex_));
   const int currentIndex = recipeChoiceIndex(genre, current);
   GenreRecipeId next = kBaseRecipeId;
-  if (GroovePuterRhythm::availableRecipeAt(
+  if (listedRecipeAt(
           genre, static_cast<uint8_t>(wrapIndex(currentIndex + delta, count)),
           next)) {
     recipeIndex_ = static_cast<int>(next);

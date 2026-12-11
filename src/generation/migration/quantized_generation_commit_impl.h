@@ -10,6 +10,7 @@
 #include "../../phrase/runtime_pattern_event_bank.h"
 #include "../../state/generation_request_state.h"
 #include "../../state/scene_revision.h"
+#include "../idiom/genre_idiom.h"
 #include "strong_rhythm_live_bridge.h"
 #include "strong_rhythm_migration.h"
 
@@ -555,6 +556,33 @@ inline bool preparePlayingCandidate(
          targetStillActive(scenes, target);
 }
 
+// Steps (bit s = step s) the Synth A that keeps playing attacks: its Melody when it plays one,
+// otherwise `pattern`. `bar` picks one bar of a longer Melody; -1 joins all its bars, for a
+// one-bar Synth B Pattern that loops under them. Read without the audio guard: the audio thread
+// may be replacing the Melody (a Song row change), so count and length are taken once and bounded;
+// the worst case is a step mask of mixed notes, never a read past the buffer.
+inline uint16_t playingBassAttacks(const MiniAcid& engine, const SynthPattern& pattern, int bar) {
+  const auto* melody = engine.readableWorkingMelody(0);
+  if (melody == nullptr) return GenreIdiom::genre_lab::cells::onsetMask(pattern);
+  constexpr unsigned kStepTicks = PhraseRuntime::kTicksPerBar / SynthPattern::kSteps;
+  const unsigned storedCount = melody->count;
+  const unsigned count =
+      storedCount < PhraseRuntime::kMaxSynthEvents ? storedCount : PhraseRuntime::kMaxSynthEvents;
+  const unsigned lengthTicks = melody->lengthTicks;
+  const unsigned bars =
+      lengthTicks < PhraseRuntime::kTicksPerBar ? 1u : lengthTicks / PhraseRuntime::kTicksPerBar;
+  uint16_t mask = 0;
+  for (unsigned i = 0; i < count; ++i) {
+    // Swing puts an attack up to half a step late: round down, but let a note played slightly
+    // early count for the step it leads into.
+    const unsigned step = (melody->events[i].startTick + kStepTicks / 4) / kStepTicks;
+    const unsigned noteBar = step / SynthPattern::kSteps % bars;
+    if (bar >= 0 && noteBar != static_cast<unsigned>(bar) % bars) continue;
+    mask = static_cast<uint16_t>(mask | (1u << (step % SynthPattern::kSteps)));
+  }
+  return mask;
+}
+
 inline bool prepareSynthCandidate(
     MiniAcid& engine,
     const GenreSettings& requestedGenre,
@@ -590,6 +618,14 @@ inline bool prepareSynthCandidate(
   StrongRhythmMigrationContext context = migrationContextFor(scene, target);
   context.level = requestLevel;
   context.generationAttemptOrdinal = generationAttemptOrdinal;
+  // Only Synth B is kept from this run: it steps around the bass that keeps
+  // playing, not around the bass this run writes and throws away.
+  uint16_t playingBass = 0;
+  if (voice == 1) {
+    playingBass = playingBassAttacks(
+        engine, scene.synthABanks[target.synthBank[0]].patterns[target.synthSlot[0]], -1);
+    context.idiomBassMask = &playingBass;
+  }
   const StrongRhythmMigrationResult migration = migrateStrongRhythmSynths(
       requestedGenre,
       context,

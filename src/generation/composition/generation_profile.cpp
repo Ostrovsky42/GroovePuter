@@ -474,8 +474,17 @@ constexpr ProfileDefinition kProfiles[] = {
     profile(GenerativeMode::FunkSoul, kFunkSoulCorpusRecipeId, view(kFeelSwingDrive), view(kBassBoomBap), view(kChordLoFi), view(kProgressionFunk), view(kMelodicFunk), view(kMotifLoFi), view(kPhraseBroken), {88,116,102,16,4,11}, CompositionSecondaryRole::Melodic),
     // Genre-lab UkGarage Corpus: the UkGarage BASE row with its own recipe (drums-only Corpus).
     profile(GenerativeMode::UkGarage, kUkGarageCorpusRecipeId, view(kFeelSwingDrive), view(kBassMachine), view(kChordBroken), view(kProgressionBroken), view(kMelodicUkg), view(kMotifAnswer), view(kPhraseBroken), {126,140,132,16,5,13}, CompositionSecondaryRole::Melodic),
+    // Genre-lab UkGarage Corpus+: the UkGarage BASE row with its own recipe (Corpus drums, cell synths).
+    profile(GenerativeMode::UkGarage, kUkGarageCorpusPlusRecipeId, view(kFeelSwingDrive), view(kBassMachine), view(kChordBroken), view(kProgressionBroken), view(kMelodicUkg), view(kMotifAnswer), view(kPhraseBroken), {126,140,132,16,5,13}, CompositionSecondaryRole::Melodic),
+    // Genre-lab Chip Corpus+: the Chip BASE row with its own recipe (Corpus drums, cell synths).
+    profile(GenerativeMode::Chip, kChipCorpusPlusRecipeId, view(kFeelStraightDrive), view(kBassChip), view(kChordDrive), view(kProgressionChip), view(kMelodicChip), view(kMotifDrive), view(kPhraseCompact), {96,170,128,16,5,15}, CompositionSecondaryRole::Melodic),
     // Genre-lab LoFi Corpus: the LoFi BASE row with its own recipe (drums-only Corpus).
     profile(GenerativeMode::LoFi, kLoFiCorpusRecipeId, view(kFeelLoFiPocket), view(kBassLoFi), view(kChordLoFi), view(kProgressionLoFi), view(kMelodicLoFiPair), view(kMotifLoFi), view(kPhraseSlow), {54,90,72,16,2,8}, CompositionSecondaryRole::Melodic),
+    // Genre-lab Corpus+ 40..43: the Corpus row of the same mode with its own recipe.
+    profile(GenerativeMode::LoFi, kLoFiCorpusPlusRecipeId, view(kFeelLoFiPocket), view(kBassLoFi), view(kChordLoFi), view(kProgressionLoFi), view(kMelodicLoFiPair), view(kMotifLoFi), view(kPhraseSlow), {54,90,72,16,2,8}, CompositionSecondaryRole::Melodic),
+    profile(GenerativeMode::TripHop, kTripHopCorpusPlusRecipeId, view(kFeelSlowPocket), view(kBassSlow), view(kChordSlow), view(kProgressionTrip), view(kMelodicSlow), view(kMotifSparse), view(kPhraseSlow), {66,98,80,16,2,9}, CompositionSecondaryRole::Chord),
+    profile(GenerativeMode::HipHop, kHipHopCorpusPlusRecipeId, view(kFeelLoFiPocket), view(kBassBoomBap), view(kChordLoFi), view(kProgressionHipHop), view(kMelodicHipHop), view(kMotifLoFi), view(kPhraseBroken), {76,104,90,16,3,10}, CompositionSecondaryRole::Melodic),
+    profile(GenerativeMode::Outrun, kOutrunCorpusPlusRecipeId, view(kFeelStraightDrive), view(kBassChip), view(kChordSlow), view(kProgressionPop), view(kMelodicDriveDense), view(kMotifDrive), view(kPhraseDrive), {88,125,108,16,4,11}, CompositionSecondaryRole::Melodic),
 };
 
 const ProfileDefinition* definitionFor(const GenreSettings& settings) {

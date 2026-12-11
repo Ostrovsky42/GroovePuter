@@ -80,6 +80,19 @@ void expectShown(const TextGfx& gfx, const std::string& needle, const char* what
   ++failures;
 }
 
+// The value of the RECIPE row itself: the status line can name the active recipe too.
+void expectRecipe(const TextGfx& gfx, const std::string& name, const char* what) {
+  for (std::size_t i = 0; i + 1 < gfx.texts.size(); ++i) {
+    if (gfx.texts[i] != "RECIPE") continue;
+    if (gfx.texts[i + 1] == name) return;
+    std::printf("FAIL %s: RECIPE is \"%s\", expected \"%s\"\n", what, gfx.texts[i + 1].c_str(),
+                name.c_str());
+    ++failures;
+    return;
+  }
+  expect(false, what);
+}
+
 UIEvent key(char c) {
   UIEvent e{};
   e.event_type = GROOVEPUTER_KEY_DOWN;
@@ -193,6 +206,33 @@ int main() {
          "leaving GENRE keeps the pattern");
   expect(std::lround(engine.bpm()) == 134, "leaving GENRE keeps the tempo");
   expectShown(gfx, "TECHNO 134 BPM (124-146)", "MATERIAL names the active genre and tempo");
+
+  // --- RECIPE list: the new recipes first; a newly chosen genre starts on the first one, the
+  // genre of the scene comes back with the recipe it plays.
+  scene.genre = GenreSettings{};
+  scene.genre.generativeMode = static_cast<uint8_t>(GenerativeMode::LoFi);
+  scene.genre.recipe = kMinimalSleepRecipeId;
+  display.goToPage(WorkflowPages::kPhrase);
+  frame(display, gfx);
+  MiniAcidDisplay lofi(gfx, engine, keyboard);
+  lofi.dismissSplash();
+  lofi.goToPage(WorkflowPages::kGenre);
+  frame(lofi, gfx);
+  expectRecipe(gfx, "Minimal Sleep", "the page opens on the recipe of the scene");
+  press(lofi, gfx, nav(GROOVEPUTER_LEFT));
+  press(lofi, gfx, nav(GROOVEPUTER_RIGHT));
+  expectRecipe(gfx, "Minimal Sleep", "the genre of the scene keeps its recipe");
+  scene.genre.generativeMode = static_cast<uint8_t>(GenerativeMode::UkGarage);
+  scene.genre.recipe = kBaseRecipeId;
+  press(lofi, gfx, nav(GROOVEPUTER_LEFT));
+  press(lofi, gfx, nav(GROOVEPUTER_RIGHT));
+  expectRecipe(gfx, "Lazy Beat", "a newly chosen genre starts on its first recipe");
+  press(lofi, gfx, nav(GROOVEPUTER_DOWN));
+  for (const char* name : {"Night Melody", "Original", "Classic Chill", "Drunken Groove",
+                           "Lo-Fi House", "Minimal Sleep", "Lazy Beat"}) {
+    press(lofi, gfx, nav(GROOVEPUTER_RIGHT));
+    expectRecipe(gfx, name, "RECIPE order");
+  }
 
   // --- helper contract: every genre and recipe has a corridor to show.
   for (int mode = 0; mode < kGenerativeModeCount; ++mode) {

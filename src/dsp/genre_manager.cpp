@@ -162,22 +162,28 @@ const GenreRecipeDef kGenreRecipes[] = {
     {kDnbFunkRecipeId, "Funk", {}, false, {}},
     {kDnbDanceRecipeId, "Dance", {}, false, {}},
     {kDnbNeuroRecipeId, "Neuro", {}, false, {}},
-    {kHouseCorpusRecipeId, "Corpus", {}, false, {}},
-    {kTechnoCorpusRecipeId, "Corpus", {}, false, {}},
-    {kRaveCorpusRecipeId, "Corpus", {}, false, {}},
-    {kAcidCorpusRecipeId, "Corpus", {}, false, {}},
-    {kElectroCorpusRecipeId, "Corpus", {}, false, {}},
-    {kDnbCorpusRecipeId, "Corpus", {}, false, {}},
-    {kDarksynthCorpusRecipeId, "Corpus", {}, false, {}},
-    {kOutrunCorpusRecipeId, "Corpus", {}, false, {}},
-    {kReggaeCorpusRecipeId, "Corpus", {}, false, {}},
-    {kTripHopCorpusRecipeId, "Corpus", {}, false, {}},
-    {kBrokenCorpusRecipeId, "Corpus", {}, false, {}},
-    {kChipCorpusRecipeId, "Corpus", {}, false, {}},
-    {kHipHopCorpusRecipeId, "Corpus", {}, false, {}},
-    {kFunkSoulCorpusRecipeId, "Corpus", {}, false, {}},
-    {kUkGarageCorpusRecipeId, "Corpus", {}, false, {}},
-    {kLoFiCorpusRecipeId, "Corpus", {}, false, {}},
+    {kHouseCorpusRecipeId, "Club Groove", {}, false, {}},
+    {kTechnoCorpusRecipeId, "Warehouse", {}, false, {}},
+    {kRaveCorpusRecipeId, "Break Rave", {}, false, {}},
+    {kAcidCorpusRecipeId, "Acid Club", {}, false, {}},
+    {kElectroCorpusRecipeId, "Electro Funk", {}, false, {}},
+    {kDnbCorpusRecipeId, "Two-Step", {}, false, {}},
+    {kDarksynthCorpusRecipeId, "Night Drive", {}, false, {}},
+    {kOutrunCorpusRecipeId, "Retro Drive", {}, false, {}},
+    {kReggaeCorpusRecipeId, "Roots", {}, false, {}},
+    {kTripHopCorpusRecipeId, "Slow Break", {}, false, {}},
+    {kBrokenCorpusRecipeId, "Broken Beat", {}, false, {}},
+    {kChipCorpusRecipeId, "Arcade", {}, false, {}},
+    {kHipHopCorpusRecipeId, "Boom Bap", {}, false, {}},
+    {kFunkSoulCorpusRecipeId, "Pocket", {}, false, {}},
+    {kUkGarageCorpusRecipeId, "2-Step", {}, false, {}},
+    {kLoFiCorpusRecipeId, "Lazy Beat", {}, false, {}},
+    {kUkGarageCorpusPlusRecipeId, "Skippy Stabs", {}, false, {}},
+    {kChipCorpusPlusRecipeId, "Game Theme", {}, false, {}},
+    {kLoFiCorpusPlusRecipeId, "Night Melody", {}, false, {}},
+    {kTripHopCorpusPlusRecipeId, "Smoke", {}, false, {}},
+    {kHipHopCorpusPlusRecipeId, "Sample Loop", {}, false, {}},
+    {kOutrunCorpusPlusRecipeId, "Neon Lead", {}, false, {}},
 };
 
 const GenreRecipeDef* findRecipe(GenreRecipeId id) {
@@ -285,9 +291,9 @@ uint8_t recipeCount() {
 }
 
 const char* recipeName(GenreRecipeId id) {
-    if (id == kBaseRecipeId) return "BASE";
+    if (id == kBaseRecipeId) return "Original";
     const GenreRecipeDef* recipe = findRecipe(id);
-    return recipe ? recipe->name : "BASE";
+    return recipe ? recipe->name : "Original";
 }
 
 const char* generativeModeName(GenerativeMode mode) {
