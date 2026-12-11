@@ -125,19 +125,48 @@ Harmony strategy: the `KEY` row ends with `H:LEGACY`, `H:AUTO` or `H:GRAPH`; `H`
 
 The development host package includes deterministic event traces for all 17 harmonic profiles. These traces are evidence for inspection, not rendered audio or a substitute for listening on the Cardputer.
 
-### House variant `Corpus`
+### Recipes of each genre
 
-House has a second Variant, `Corpus`, next to `BASE` (`Left/Right` on the `RECIPE` row). With `G` on MATERIAL, `G` on GENRE and Song `TAKE`, its bass and Synth B are the same as `BASE` and only the drums differ:
+The `RECIPE` row lists the drum recipe of the genre first, then (in six genres) the melody recipe, then `Original` and the other recipes. A genre you select with `Left/Right` starts on its drum recipe; the genre the scene already plays comes back with its own recipe. Saved projects keep the recipe they were saved with.
+
+- A **drum recipe** changes only the drums; bass and Synth B are those of `Original`.
+- A **melody recipe** plays the drums of the drum recipe and writes its own bass and Synth B.
+- `Original` is the genre without a recipe (it was called `BASE`). With it the Rhythm row chooses the drums; a drum or melody recipe brings its own.
+
+| Genre | Drum recipe | Melody recipe |
+|---|---|---|
+| House | `Club Groove` | — |
+| Techno | `Warehouse` | — |
+| Rave | `Break Rave` | — |
+| Acid | `Acid Club` | — |
+| Electro | `Electro Funk` | — |
+| DnB | `Two-Step` | — |
+| Darksynth | `Night Drive` | — |
+| Synthwave | `Retro Drive` | `Neon Lead` |
+| Dub/Reggae | `Roots` | — |
+| Trip-Hop | `Slow Break` | `Smoke` |
+| Breaks | `Broken Beat` | — |
+| Chip | `Arcade` | `Game Theme` |
+| Hip-Hop | `Boom Bap` | `Sample Loop` |
+| Funk/Soul | `Pocket` | — |
+| UK Garage | `2-Step` | `Skippy Stabs` |
+| Lo-Fi | `Lazy Beat` | `Night Melody` |
+
+Up to 0.9.38 every drum recipe was called `Corpus` and every melody recipe `Corpus+`.
+
+### House: `Club Groove`
+
+With `G` on MATERIAL, `G` on GENRE and Song `TAKE`, its bass and Synth B are the same as `Original` and only the drums differ:
 
 - the kick plays four on the floor in every bar; a take may add a few extra kicks taken from a corpus of real House tracks;
 - the clap (sometimes clap with snare, rarely snare alone) sits on beats 2 and 4, sometimes with a pickup; some phrase ideas end a 4-bar phrase with a short snare roll (never in `CALM`);
 - on MATERIAL and GENRE each `G` picks one of six hi-hat patterns (open off-beat, eighths, sixteenths) and the next `G` picks a different one; Song `TAKE` uses three of them. Exception: P1 at NORMAL liveliness plays the plain pattern (four kicks, open hat on the off-beats, no extra kicks or pickups); CALM never adds kicks.
 
-The kick comes from measurements of real tracks; the clap and hi-hat patterns are written from genre knowledge. On those three paths the Rhythm row does not change `Corpus` drums. `G` on the DRUMS page still builds the usual House drums for any Variant. Keys are the same as for every Variant.
+The kick comes from measurements of real tracks; the clap and hi-hat patterns are written from genre knowledge. On those three paths the Rhythm row does not change these drums. `G` on the DRUMS page still builds the usual House drums for any Variant. Keys are the same as for every Variant.
 
-### Techno variant `Corpus`
+### Techno: `Warehouse`
 
-Techno also has a `Corpus` Variant next to `BASE` (`Left/Right` on the `RECIPE` row). With `G` on MATERIAL, `G` on GENRE and Song `TAKE`, its bass and Synth B are the same as `BASE` and only the drums differ:
+With `G` on MATERIAL, `G` on GENRE and Song `TAKE`, its bass and Synth B are the same as `Original` and only the drums differ:
 
 - the kick plays four on the floor in every bar; a take sometimes adds a pickup on one of the last two sixteenths (steps 15 or 16) or a double kick on the third beat;
 - the clap is not always there: a take plays it on 2 and 4, on 4 only, on 2 and 4 with a pickup, or leaves it out; mostly clap, sometimes clap with snare or snare alone; no fills;
@@ -146,33 +175,52 @@ Techno also has a `Corpus` Variant next to `BASE` (`Left/Right` on the `RECIPE` 
 
 Exception: P1 at NORMAL liveliness plays the plain pattern (four kicks, clap on 2 and 4, open hat on the off-beats, no percussion); CALM plays four kicks and the backbeat on 2 and 4, without percussion.
 
-All Techno `Corpus` drums are written from genre knowledge: the kick of real Techno tracks could not be measured reliably. On those three paths the Rhythm row does not change the drums; `G` on the DRUMS page still builds the usual Techno drums. Keys are the same as for every Variant.
+All `Warehouse` drums are written from genre knowledge: the kick of real Techno tracks could not be measured reliably. On those three paths the Rhythm row does not change the drums; `G` on the DRUMS page still builds the usual Techno drums. Keys are the same as for every Variant.
 
-### `Corpus` in the other genres
+### Drum recipes of the other genres
 
-Rave, Acid, Electro, DnB, Darksynth, Synthwave, Dub/Reggae, Trip-Hop, Breaks, Chip, Hip-Hop, Funk/Soul, UK Garage and Lo-Fi also have a `Corpus` Variant next to their other Variants (`Left/Right` on the `RECIPE` row). It works like Techno `Corpus`: with `G` on MATERIAL, `G` on GENRE and Song `TAKE`, bass and Synth B are the same as `BASE`, only the drums change, and they are written from genre knowledge. Five hi-hat patterns per genre: on MATERIAL and GENRE the next `G` picks a different one; Song `TAKE` uses all five. Percussion goes on the rim track (or is left out); LIVELY always plays it. P1 at NORMAL liveliness plays the plain pattern of the genre; the end-of-phrase roll, fill or pickup still plays there, except in Electro, Breaks and Trip-Hop (Acid has none). CALM plays the plain kick and backbeat without percussion and without fills. LAID BACK and PUSH/PULL do not move these drums.
+The drum recipes of the other genres work like `Warehouse`: with `G` on MATERIAL, `G` on GENRE and Song `TAKE`, bass and Synth B are the same as `Original`, only the drums change, and they are written from genre knowledge. Five hi-hat patterns per genre: on MATERIAL and GENRE the next `G` picks a different one; Song `TAKE` uses all five. Percussion goes on the rim track (or is left out); LIVELY always plays it. P1 at NORMAL liveliness plays the plain pattern of the genre; the end-of-phrase roll, fill or pickup still plays there, except in Electro, Breaks and Trip-Hop (Acid has none). CALM plays the plain kick and backbeat without percussion and without fills. LAID BACK and PUSH/PULL do not move these drums.
 
-- **Rave**: four on the floor, sometimes with a breakbeat kick; snare on 2 and 4, sometimes with a ghost note or a break figure; snare, snare with clap, or clap; a snare roll on the last three sixteenths of a four-bar phrase. Plain pattern: four kicks, snare on 2 and 4, open hat on the off-beats.
-- **Acid**: four on the floor, sometimes with a pickup on step 15, a double kick on step 6 or a syncopation on step 12; clap on 2 and 4, sometimes with a ghost note or a pickup; percussion can play a cowbell figure. Plain pattern: four kicks, clap on 2 and 4, open hat on the off-beats.
-- **Electro**: broken kick (always on step 1, never on the backbeat); snare and clap on 2 and 4 with quiet ghost notes; toms on steps 14–16 in the last bar of a four-bar phrase. Plain pattern: kick on 1, 7 and 11, snare with clap on 2 and 4, sixteenth hats.
-- **DnB**: two-step kick on 1 and 11, snare on 5 and 13, sometimes amen-style extra hits and ghost notes; eighth, sixteenth or shaker hats; a snare roll on steps 14–16 at the end of a four-bar phrase. Plain pattern: kick 1 and 11, snare 5 and 13, eighth hats with an open hat on 15.
-- **Darksynth**: each take picks four on the floor, a rock beat or half-time (snare on 9 only); gated snare and clap; a tom fill on steps 13–16 at the end of a four-bar phrase. Plain pattern: four kicks, snare with clap on 2 and 4, eighth hats.
-- **Synthwave**: four on the floor, a rock kick (1, 9, 11), an 80s pop kick (1, 7, 9) or four on the floor with a pickup on step 15; gated snare and clap on 2 and 4, sometimes with a quiet ghost note or pickup; a tom run on steps 12, 14, 15 and 16 at the end of a four-bar phrase. Plain pattern: four kicks, snare with clap on 2 and 4, sixteenth hats with louder eighths.
-- **Dub/Reggae**: kick and backbeat always meet on step 9 (beat 3); around it the kick plays one drop (step 9 alone), rockers (1 and 9) or steppers (1, 5, 9, 13); the backbeat is a cross-stick on the rim track, a snare, or both; percussion never lands on a backbeat step; a tom fill on steps 13–16 at the end of a four-bar phrase. Plain pattern: one drop with kick and cross-stick on 9, eighth hats. Bass and Synth B come from the `BASE` route.
-- **Trip-Hop**: slow breakbeat, kick always on 1 and never on the backbeat, snare on 5 and 13 with quiet ghost notes (the ghost notes are always on the snare); no half-time (`BASE` can still play it); a snare pickup on 15 and 16 at the end of a four-bar phrase with the hats resting under it. Plain pattern: kick 1, 8, 11, snare 5 and 13, eighth hats. Bass and Synth B come from the `BASE` route.
-- **Breaks**: broken-beat kick (always on step 1, never on 5, 9 or 13); snare on 2 and 4 with quiet ghost notes on 10 or 16; snare, snare with clap, or clap; quiet snares on 14 and 15 and a high tom on 16 at the end of a four-bar phrase. Plain pattern: kick 1, 8, 11, snare with clap on 2 and 4, sixteenth hats with an open hat on 15.
-- **Chip**: each take picks a game-style rock beat (kick 1, 9, 11, sometimes a gallop), four on the floor or half-time (snare on 9 only); a noise snare, sometimes with a clap and quiet ghost notes. As on a chip's single noise channel, a hi-hat never plays on a step where the snare, the clap or the roll plays. A snare roll on steps 13–16 ends a four-bar phrase. Plain pattern: kick 1, 9, 11, snare on 2 and 4, eighth hats.
-- **Hip-Hop**: boom-bap kick on 1 and 11, sometimes with an extra kick on 4, 8 or 16, or a Funky Drummer figure (1, 3, 7, 11, 14); snare on 5 and 13 with quiet ghost notes (always on the snare); a snare pickup on 15 and 16 at the end of a four-bar phrase. Plain pattern: kick 1 and 11, snare 5 and 13, eighth hats.
-- **Funk/Soul**: kick always on 1 and never on 5 or 13; snare on 5 and 13 with quiet ghost notes between them (the clap only doubles or replaces the backbeat); percussion can play a clave figure; a snare pickup on 14–16 at the end of a four-bar phrase. Plain pattern: kick 1, 3, 11, snare 5 and 13 with ghosts on 8 and 10, sixteenth hats with an open hat on 15; CALM plays kick 1 and 9 with a plain backbeat.
-- **UK Garage**: always 2-step: kick on 1 and 11, never on 5, 9 or 13, sometimes a skip on 4, 7, 14 or 15; the backbeat on 5 and 13 is led by the clap, with quiet snare ghosts; hats include the garage skip, speed-garage open off-beats, shuffled sixteenths and a shaker; a snare pickup on 15 and 16 at the end of a four-bar phrase. The shuffle comes from the scene's FEEL swing. Plain pattern: kick 1 and 11, clap 5 and 13, garage skip hats.
-- **Lo-Fi**: lazy boom-bap: kick on 1 and 11 under the bass, snare or clap on 5 and 13, sometimes one more kick and quiet ghost snares; softer than the other genres; a quiet snare pickup on 15 and 16 at the end of a four-bar phrase. Plain pattern: kick 1 and 11, snare 5 and 13, eighth hats.
+- **Rave, `Break Rave`**: four on the floor, sometimes with a breakbeat kick; snare on 2 and 4, sometimes with a ghost note or a break figure; snare, snare with clap, or clap; a snare roll on the last three sixteenths of a four-bar phrase. Plain pattern: four kicks, snare on 2 and 4, open hat on the off-beats.
+- **Acid, `Acid Club`**: four on the floor, sometimes with a pickup on step 15, a double kick on step 6 or a syncopation on step 12; clap on 2 and 4, sometimes with a ghost note or a pickup; percussion can play a cowbell figure. Plain pattern: four kicks, clap on 2 and 4, open hat on the off-beats.
+- **Electro, `Electro Funk`**: broken kick (always on step 1, never on the backbeat); snare and clap on 2 and 4 with quiet ghost notes; toms on steps 14–16 in the last bar of a four-bar phrase. Plain pattern: kick on 1, 7 and 11, snare with clap on 2 and 4, sixteenth hats.
+- **DnB, `Two-Step`**: two-step kick on 1 and 11, snare on 5 and 13, sometimes amen-style extra hits and ghost notes; eighth, sixteenth or shaker hats; a snare roll on steps 14–16 at the end of a four-bar phrase. Plain pattern: kick 1 and 11, snare 5 and 13, eighth hats with an open hat on 15.
+- **Darksynth, `Night Drive`**: each take picks four on the floor, a rock beat or half-time (snare on 9 only); gated snare and clap; a tom fill on steps 13–16 at the end of a four-bar phrase. Plain pattern: four kicks, snare with clap on 2 and 4, eighth hats.
+- **Synthwave, `Retro Drive`**: four on the floor, a rock kick (1, 9, 11), an 80s pop kick (1, 7, 9) or four on the floor with a pickup on step 15; gated snare and clap on 2 and 4, sometimes with a quiet ghost note or pickup; a tom run on steps 12, 14, 15 and 16 at the end of a four-bar phrase. Plain pattern: four kicks, snare with clap on 2 and 4, sixteenth hats with louder eighths.
+- **Dub/Reggae, `Roots`**: kick and backbeat always meet on step 9 (beat 3); around it the kick plays one drop (step 9 alone), rockers (1 and 9) or steppers (1, 5, 9, 13); the backbeat is a cross-stick on the rim track, a snare, or both; percussion never lands on a backbeat step; a tom fill on steps 13–16 at the end of a four-bar phrase. Plain pattern: one drop with kick and cross-stick on 9, eighth hats. Bass and Synth B come from the `Original` route.
+- **Trip-Hop, `Slow Break`**: slow breakbeat, kick always on 1 and never on the backbeat, snare on 5 and 13 with quiet ghost notes (the ghost notes are always on the snare); no half-time (`Original` can still play it); a snare pickup on 15 and 16 at the end of a four-bar phrase with the hats resting under it. Plain pattern: kick 1, 8, 11, snare 5 and 13, eighth hats. Bass and Synth B come from the `Original` route.
+- **Breaks, `Broken Beat`**: broken-beat kick (always on step 1, never on 5, 9 or 13); snare on 2 and 4 with quiet ghost notes on 10 or 16; snare, snare with clap, or clap; quiet snares on 14 and 15 and a high tom on 16 at the end of a four-bar phrase. Plain pattern: kick 1, 8, 11, snare with clap on 2 and 4, sixteenth hats with an open hat on 15.
+- **Chip, `Arcade`**: each take picks a game-style rock beat (kick 1, 9, 11, sometimes a gallop), four on the floor or half-time (snare on 9 only); a noise snare, sometimes with a clap and quiet ghost notes. As on a chip's single noise channel, a hi-hat never plays on a step where the snare, the clap or the roll plays. A snare roll on steps 13–16 ends a four-bar phrase. Plain pattern: kick 1, 9, 11, snare on 2 and 4, eighth hats.
+- **Hip-Hop, `Boom Bap`**: boom-bap kick on 1 and 11, sometimes with an extra kick on 4, 8 or 16, or a Funky Drummer figure (1, 3, 7, 11, 14); snare on 5 and 13 with quiet ghost notes (always on the snare); a snare pickup on 15 and 16 at the end of a four-bar phrase. Plain pattern: kick 1 and 11, snare 5 and 13, eighth hats.
+- **Funk/Soul, `Pocket`**: kick always on 1 and never on 5 or 13; snare on 5 and 13 with quiet ghost notes between them (the clap only doubles or replaces the backbeat); percussion can play a clave figure; a snare pickup on 14–16 at the end of a four-bar phrase. Plain pattern: kick 1, 3, 11, snare 5 and 13 with ghosts on 8 and 10, sixteenth hats with an open hat on 15; CALM plays kick 1 and 9 with a plain backbeat.
+- **UK Garage, `2-Step`**: always 2-step: kick on 1 and 11, never on 5, 9 or 13, sometimes a skip on 4, 7, 14 or 15; the backbeat on 5 and 13 is led by the clap, with quiet snare ghosts; hats include the garage skip, speed-garage open off-beats, shuffled sixteenths and a shaker; a snare pickup on 15 and 16 at the end of a four-bar phrase. The shuffle comes from the scene's FEEL swing. Plain pattern: kick 1 and 11, clap 5 and 13, garage skip hats.
+- **Lo-Fi, `Lazy Beat`**: lazy boom-bap: kick on 1 and 11 under the bass, snare or clap on 5 and 13, sometimes one more kick and quiet ghost snares; softer than the other genres; a quiet snare pickup on 15 and 16 at the end of a four-bar phrase. Plain pattern: kick 1 and 11, snare 5 and 13, eighth hats.
 
-### `Corpus+` in UK Garage and Chip
+### Melody recipes: `Skippy Stabs` (UK Garage) and `Game Theme` (Chip)
 
-UK Garage and Chip have one more Variant, `Corpus+`, after `Corpus` (`Left/Right` on the `RECIPE` row). With `G` on MATERIAL, `G` on GENRE and Song `TAKE` it plays the `Corpus` drums of the same take and writes its own bass and Synth B from short genre figures. Every note is a function of the chord of its step (root, third, fifth, seventh, or the ninth and fourth of the scale): with a harmony graph active the chords come from the graph, otherwise from the genre's progression, with the chord quality it declares. The kick shapes the bass, in each genre in its own way (below); with `DRUMS: KEEP`, and in a Melody (`DRUMS: KEEP (MELODY)`), that is the kick of the drums you keep. P1 at NORMAL liveliness always plays the plain figures of the genre and CALM always the simplest ones, so there another `G` changes only what the harmony and the kick change. At P2 and P3 with NORMAL, and at every level with LIVELY (the busiest figures), each `G` takes the next pair of figures, a bass and a Synth B: one of the two may stay, but not both, and any eight presses in a row give at least seven different pairs (so `G` on one synth alone can play the same figure again). LIVELY has few figures and goes round again after eight (Chip) or nine (UK Garage) presses. Song `TAKE` takes the next pair in the same way. Keys are the same as for every Variant.
+With `G` on MATERIAL, `G` on GENRE and Song `TAKE` a melody recipe plays the drums of the drum recipe, the same take, and writes its own bass and Synth B from short genre figures. Every note is a function of the chord of its step (root, third, fifth, seventh, or the ninth and fourth of the scale): with a harmony graph active the chords come from the graph, otherwise from the genre's progression, with the chord quality it declares. The kick shapes the bass, in each genre in its own way (below); with `DRUMS: KEEP`, and in a Melody (`DRUMS: KEEP (MELODY)`), that is the kick of the drums you keep. P1 at NORMAL liveliness always plays the plain figures of the genre and CALM always the simplest ones, so there another `G` changes only what the harmony and the kick change. At P2 and P3 with NORMAL, and at every level with LIVELY (the busiest figures), each `G` takes the next pair of figures, a bass and a Synth B: one of the two may stay, but not both, and any eight presses in a row give at least seven different pairs (so `G` on one synth alone can play the same figure again). LIVELY has few figures and goes round again after eight (Chip) or nine (UK Garage) presses. Song `TAKE` takes the next pair in the same way. Keys are the same as for every Variant.
 
 - **UK Garage**: a 2-step bass with a note on every kick, except on the backbeat (5 and 13), where it never plays: long roots, octave jumps, a pickup note at the end of the bar. Synth B plays short chord stabs (third, seventh, ninth) between the bass notes. A stab that would land on a bass step moves one step or is left out; only when no stab of the figure finds a free step is the figure played as written, and then it can land on the bass (possible with a kept kick or bass on unusual steps). The bass it goes around is the one written by the same `G`, or, when `G` on Synth B or Melody B writes Synth B alone, the one that keeps playing, Pattern or Melody. `G` on the bass alone keeps Synth B as it is, so the two can then meet. Plain figures: bass on 1, 8, 11 and 15, stabs on 3, 6, 10 and 14. CALM: two long bass roots and a quiet pad on 2 and 9.
 - **Chip**: the bass starts every bar on the chord root and plays the root again under every new chord: octave eighths, a gallop, a walking bass, sixteenth drive or a half-time figure. The kick only decides which of these figures are used (rock beat, four on the floor or half-time); the bass notes are not tied to the kick steps. Synth B plays chip arpeggios (sixteenth runs up or up-down), a four-bar hook that answers itself in bar 4, or an octave ping. Plain figures: octave eighths and a sixteenth arpeggio. CALM: walking quarters and an octave ping.
+
+### Melody recipes: `Night Melody` (Lo-Fi), `Smoke` (Trip-Hop), `Sample Loop` (Hip-Hop), `Neon Lead` (Synthwave)
+
+Each plays the drum recipe of its genre, the same take; Synth B plays one melodic line that remembers itself: a phrase, an answer, the phrase again with another ending, and a cadence on the root or third of the chord. The line follows the chords (the graph when it is active, otherwise the genre's progression). In an eight-bar phrase the second half starts with the phrase turned upside down and takes another answer. At `NORMAL` and `LIVELY` each `G` takes the next rhythm and contour, so a line rarely comes back within eight presses; `CALM` keeps one rhythm and changes only the chord notes.
+
+There is no extra setting. `LIVELY` decides what Synth B plays:
+
+- `CALM`: two long notes a bar that outline the chord, and the simplest bass;
+- `NORMAL`: the phrase, with a long chord note before the answer and the cadence when there is room;
+- `LIVELY`: the phrase alone.
+
+`P1` keeps to chord notes; `P2` and `P3` (the same here) add at most one passing note a bar. With a harmony graph some bass figures lead into the root of the next bar.
+
+- **Lo-Fi**: in `NORMAL` most takes fall silent early somewhere: a shorter return, a one-note answer or an early cadence; in `LIVELY` one take in four.
+- **Trip-Hop**: few, low notes and silence in every phrase.
+- **Hip-Hop**: a loop: the same phrase rhythm three times, then the cadence.
+- **Synthwave**: long notes over a bass of eighths; the two may start together.
+
+The Rhythm row does not change these drums, and keys are the same as for every Variant.
 
 ### Sound presets (SEQTRAK)
 
@@ -190,7 +238,7 @@ Its musician-facing choices are:
 - `TARGET`: `STEPS`, `MELODY A` or `MELODY B`;
 - `DRUMS`: `NEW` or `KEEP`;
 - `LENGTH`: `1/2/4/8` bars for generated Melody/TAKE material;
-- `LIVELY`: `CALM` reads the sparse template level, `LIVELY` the variation level, `NORMAL` follows the style `P`;
+- `LIVELY`: `CALM` reads the sparse template level, `LIVELY` the variation level, `NORMAL` follows the style `P`; in the melody recipes of Lo-Fi, Trip-Hop, Hip-Hop and Synthwave it also decides what Synth B plays (see above);
 - `NOTES`: short/mixed/long note-length intent.
 
 The First Five Minutes path does not require visiting GEN: its defaults are enough for an initial full generation. Use GEN when you want to decide what kind of material the next generation should write, rather than changing the Genre itself.
