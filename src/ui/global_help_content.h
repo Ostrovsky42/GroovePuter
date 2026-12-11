@@ -390,6 +390,7 @@ constexpr const char* kPerformLines[] = {
     "B           Loop HOLD layer",
     "Del         Loop CLEAR (V undo)",
     "Ctrl+Z      Undo loop or synth",
+    "'           TILT to CC ON/OFF",
     "M           Loop layer 1/2",
     "Loop: MIDI only (DX ROUTE)",
     "REC: KEYS / SOUND (LOOP)",

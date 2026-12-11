@@ -42,8 +42,8 @@ require(
     "Release product build must not enable USB acceptance diagnostics",
 )
 require(
-    'GROOVEPUTER_BUILD_EXTRA_CPP_FLAGS: ""' in RELEASE,
-    "Release product build must explicitly clear diagnostic compiler flags",
+    'GROOVEPUTER_BUILD_EXTRA_CPP_FLAGS: "-DGROOVEPUTER_TILT=1"' in RELEASE,
+    "Release product build must enable TILT and no other compiler flag",
 )
 require(
     'GROOVEPUTER_BUILD_EXTRA_CPP_FLAGS="-DGROOVEPUTER_USB_ACCEPT_DIAG"'

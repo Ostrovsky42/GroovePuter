@@ -8,9 +8,10 @@ The distinction matters: a document can be valuable evidence without describing 
 
 ### User
 
-- [`user/QUICKSTART.md`](user/QUICKSTART.md) — first-session guide for the internal `.33–.35` line; not a published release or hardware-acceptance claim.
-- [`../MANUAL.md`](../MANUAL.md) — current internal-line user workflow manual; latest published firmware remains v0.9.19.
-- [`../src/ui/docs/keys.md`](../src/ui/docs/keys.md) — canonical Cardputer ADV key map for the internal `.33–.35` development line.
+- [`user/QUICKSTART.md`](user/QUICKSTART.md) — first-session guide for v0.9.38.
+- [`../MANUAL.md`](../MANUAL.md) — user workflow manual for v0.9.38.
+- [`../src/ui/docs/keys.md`](../src/ui/docs/keys.md) — canonical Cardputer ADV key map for v0.9.38.
+- [`releases/0_9_38_RELEASE.md`](releases/0_9_38_RELEASE.md) — v0.9.38 release notes: SD card move, new features, install, known limits.
 - [`user/MIDI_SETUP.md`](user/MIDI_SETUP.md) — profile boundaries, committed-Song MIDI export and what remains hardware-unverified.
 - [`user/TROUBLESHOOTING.md`](user/TROUBLESHOOTING.md) — export, SD and MIDI routing failure guidance.
 - [`implementation/0.9.25-0.9.35/HARDWARE_TEST_0_9_35.md`](implementation/0.9.25-0.9.35/HARDWARE_TEST_0_9_35.md) — planned owner acceptance checklist; no tests recorded yet.
@@ -18,9 +19,9 @@ The distinction matters: a document can be valuable evidence without describing 
 - [`releases/0.9.15-midi-ui-polish-2026-10-02.md`](releases/0.9.15-midi-ui-polish-2026-10-02.md) — external-keyboard / PERFORM routing and UI behavior incorporated into the accepted foundation.
 - [`releases/0.9.15-hardware-acceptance.md`](releases/0.9.15-hardware-acceptance.md) — USB Host hardware acceptance procedure and evidence.
 
-The latest packaged GitHub Release is **v0.9.19**. The internal development line has implemented committed-Song MIDI export in `.33`; `.34` productization passed the canonical host suite at `fb300ff5`, and `.35` candidate integration is in progress. The final candidate still requires all acceptance lanes on its exact clean SHA. Its current user workflow remains `GENERATE → KEEP/EDIT → DEVELOP → FORM/SONG → PERFORM → SAVE/LOAD → EXPORT`. `GEN` remains a local panel inside GENRE: `Tab` opens it, and the next `Tab` continues to FEEL.
+The latest packaged GitHub Release is **v0.9.38**. The user workflow is `GENERATE → KEEP/EDIT → DEVELOP → FORM/SONG → PERFORM → SAVE/LOAD → EXPORT`. `GEN` remains a local panel inside GENRE: `Tab` opens it, and the next `Tab` continues to FEEL.
 
-**v0.9.16 — Foundation Freeze** is the earlier hardware-accepted foundation. For the exact v0.9.19 binary and acceptance boundary, use the [release notes](https://github.com/Ostrovsky42/GroovePuter/releases/tag/v0.9.19). The `.33–.35` line is unpublished and has not been hardware-accepted.
+**v0.9.16 — Foundation Freeze** is the earlier hardware-accepted foundation. The `.33–.35` documents below record internal candidates that were never published on their own.
 
 `reference/EXTERNAL_MIDI_COMPATIBILITY.md` is preserved compatibility evidence from the USB-MIDI-device line. It does not replace the later USB Host keyboard acceptance evidence.
 

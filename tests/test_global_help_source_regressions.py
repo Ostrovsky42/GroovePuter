@@ -78,13 +78,13 @@ assert "panel_ = Panel::Gen;" in genre_page
 assert "requestPageTransition(WorkflowPages::kFeel);" in genre_page
 assert '"GEN 2/3"' in genre_page
 
-# 0.9.19 first-user documentation contract. v0.9.19 is the tagged product
+# First-user documentation contract. v0.9.38 is the tagged product
 # package; v0.9.16 remains the earlier hardware-accepted foundation.
 assert readme.startswith("# GroovePuter\n")
 assert "M5Stack Cardputer ADV" in readme
 assert "v0.9.16" in readme
-assert "v0.9.19" in readme
-assert "releases/tag/v0.9.19" in readme
+assert "v0.9.38" in readme
+assert "releases/tag/v0.9.38" in readme
 assert "v0.9.16 — Foundation Freeze** remains the latest packaged" not in readme
 assert "docs/user/QUICKSTART.md" in readme
 assert "active **0.9.17" not in readme
@@ -112,13 +112,13 @@ assert "middle **GEN** panel" in quickstart
 assert "You do not need this panel for" in quickstart
 
 assert "../user/QUICKSTART.md" in docs_index or "user/QUICKSTART.md" in docs_index
-assert "first-session guide for the internal `.33–.35` line" in docs_index
-assert "current internal-line user workflow manual" in docs_index
-assert "latest packaged GitHub Release is **v0.9.19**" in docs_index
+assert "first-session guide for v0.9.38" in docs_index
+assert "user workflow manual for v0.9.38" in docs_index
+assert "latest packaged GitHub Release is **v0.9.38**" in docs_index
 assert "latest packaged GitHub Release" in docs_index
 assert "older 0.9.1-era manual" not in docs_index
 
-assert manual.startswith("# GroovePuter Manual — Internal 0.9.33–0.9.35 Development Line")
+assert manual.startswith("# GroovePuter Manual — v0.9.38")
 assert "docs/user/QUICKSTART.md" in manual
 assert "GENERATE: GENRE -> FEEL" in manual
 assert "GEN is the optional local generation-target panel inside GENRE" in manual
