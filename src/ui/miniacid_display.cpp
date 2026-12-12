@@ -1,5 +1,6 @@
 #include "src/ui/save_probe.h"
 #include "miniacid_display.h"
+#include "seqtrak_editor.h"
 #include "src/midi/transport_clock_runtime.h"
 #include "src/dsp/miniacid_engine.h"
 #include "src/state/scene_revision.h"
@@ -587,6 +588,20 @@ void MiniAcidDisplay::dismissSplash() {
 }
 
 bool MiniAcidDisplay::handleEvent(UIEvent event) {
+#if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC)
+    // Consume shortcuts before global save, reset and page navigation.
+    if (seqtrak::editor().open()) {
+        if (event.event_type == GROOVEPUTER_KEY_DOWN && event.key == ' ') {
+            performance_keyboard_.panic();
+            if (mini_acid_.isPlaying()) {
+                withAudioGuard([&]() { mini_acid_.stop(); });
+                performance_keyboard_.setTransportPlaying(false);
+            }
+            return true;
+        }
+        return seqtrak::editor().handle(event);
+    }
+#endif
     if (reset_pending_until_ms_ != 0) {
         // Modifier-only events (no key) must not cancel: Ctrl and Alt arrive before Backspace.
         const bool modifierOnly = event.key == 0;

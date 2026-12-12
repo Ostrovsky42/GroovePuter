@@ -56,6 +56,9 @@ public:
     // Polled from the dispatcher: the Arduino core already owns the TinyUSB
     // suspend/resume callbacks, so edges are detected here instead.
     void pollSuspendState() const;
+#ifdef GROOVEPUTER_SEQTRAK_DIAGNOSTIC
+    bool sendReadFragment(const uint8_t* bytes);
+#endif
     bool readPacket(midiEventPacket_t& packet);
     CardputerUsbMidiTransportDiagnostics diagnostics() const {
         return diagnostics_;

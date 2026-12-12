@@ -1,4 +1,5 @@
 #include "synth_midi_page.h"
+#include "../seqtrak_editor.h"
 
 #include <cstdio>
 
@@ -27,6 +28,13 @@ bool vendorControlsOffered() {
 bool controllerOffered(int index) {
   return index >= 0 && index < GroovePuterMidi::kControllerCount &&
          (!GroovePuterMidi::kControllers[index].vendor || vendorControlsOffered());
+}
+bool remoteOffered() {
+#if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC)
+  return seqtrak::Editor::offered();
+#else
+  return false;
+#endif
 }
 int offeredCount() {
   int count = 0;
@@ -228,11 +236,12 @@ void SynthMidiPage::draw(IGfx& gfx) {
   gfx.drawText(x + 8, rowY(3) + kRowStep + 3, hint);
 
   if (popup_.isOpen()) {
-    const char* names[GroovePuterMidi::kControllerCount];
+    const char* names[GroovePuterMidi::kControllerCount + 1]{};
     int count = 0;
     for (int i = 0; i < GroovePuterMidi::kControllerCount; ++i) {
       if (controllerOffered(i)) names[count++] = GroovePuterMidi::kControllers[i].name;
     }
+    if (remoteOffered()) names[count] = "SEQTRAK MELODY";
     popup_.draw(gfx, names);
   }
 }
@@ -241,6 +250,13 @@ bool SynthMidiPage::handleEvent(UIEvent& ui_event) {
   if (popup_.isOpen()) {
     const auto result = popup_.handleEvent(ui_event);
     if (result == UI::SelectionPopupResult::Confirmed) {
+#if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC)
+      if (remoteOffered() && popup_.selectedIndex() == offeredCount()) {
+        if (mini_acid_.isPlaying()) UI::showToast("STOP FIRST", 900);
+        else seqtrak::editor().enter(mini_acid_,audio_guard_,voice_index_);
+        return true;
+      }
+#endif
       selectController(static_cast<uint8_t>(offeredIndex(popup_.selectedIndex())));
     }
     return true;
@@ -296,7 +312,7 @@ bool SynthMidiPage::handleEvent(UIEvent& ui_event) {
 
 void SynthMidiPage::openControllerList() {
   const uint8_t current = GroovePuterMidi::gCutoffControl[voice_index_].controller();
-  popup_.open("CONTROLLER", offeredCount(),
+  popup_.open("CONTROLLER", offeredCount() + int(remoteOffered()),
               controllerOffered(current) ? offeredPosition(current) : 0);
 }
 

@@ -297,6 +297,8 @@ These tabs own Synth TYPE, engine parameters and supported FX/sound editing. The
 
 ### Controllers on SYNTH A / SYNTH B
 
+Experimental builds add [SEQTRAK MELODY](keys_sheet.md) at the end of the controller list for the SEQTRAK profile. The Cardputer diagnostic reads SYNTH 1 only. The SDL simulator uses synthetic patterns for editing and can save a copy in a free local Melody slot. Check the displayed destination before confirming import.
+
 The MIDI page of each synth edits one controller at a time, chosen from a list: `CUTOFF`, `REVERB`, `DELAY`, `RESO`, `VOLUME`, `ATTACK`, `RELEASE`, `PAN` and `EXPR` (EXPRESSION, CC11). `EQ HI` and `EQ LO` (CC20 and CC21) appear and are sent only with the SEQTRAK device profile. `Ctrl+A` on the controller row sets the selected controller to its own neutral: 64 for the offset controls, 0 for the sends, 127 for EXPRESSION. A controller is sent only after you set it, except for the layers from TILT and CC LINK, which start from the neutral when nothing was set.
 
 ## 5. DRUMS

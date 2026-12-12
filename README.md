@@ -4,6 +4,8 @@
 [![Platform](https://img.shields.io/badge/platform-M5Stack%20Cardputer%20ADV-blue)](#hardware)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
+[Experimental SEQTRAK MELODY builds and tests](docs/research/seqtrak/IMPLEMENTATION.md)
+
 ## Generate a groove. Keep what works. Develop it into a song.
 
 **GroovePuter is a pocket composition groovebox for M5Stack Cardputer ADV.**

@@ -1,3 +1,6 @@
+#ifdef GROOVEPUTER_SEQTRAK_DIAGNOSTIC
+#include "src/midi/seqtrak/reader.h"
+#endif
 #include "cardputer_usb_role_runtime.h"
 #include "src/midi/latency_histogram.h"
 #include "cardputer_usb_host_midi.h"
@@ -600,6 +603,10 @@ void syncUsbMidiInputLifecycle() {
 // Clock, Start, Continue and Stop from any input (USB or DIN) go to the one
 // follower queue. Ignored while GroovePuter owns the clock.
 void pushExternalRealtime(ExternalMidiTransportEventType type) {
+#ifdef GROOVEPUTER_SEQTRAK_DIAGNOSTIC
+    if (type == ExternalMidiTransportEventType::Start ||
+        type == ExternalMidiTransportEventType::Continue) seqtrak::deviceReader().invalidate();
+#endif
     if (GroovePuterMidi::transportClockRuntime().source() !=
         GroovePuterMidi::TransportClockSource::SeqtrakExternal) {
         ++g_diagnostics.externalRxMasterIgnored;
@@ -685,6 +692,15 @@ void drainIncomingMidiPackets() {
             continue;
         }
 
+#ifdef GROOVEPUTER_SEQTRAK_DIAGNOSTIC
+        const uint8_t cin = packet.header & 15;
+        if (!hostRole && cin >= 4 && cin <= 7 && seqtrak::deviceReader().engaged()) {
+            seqtrak::deviceReader().receive(
+                {{packet.header, packet.byte1, packet.byte2, packet.byte3}},
+                millis(), g_midiIoState.usbInputGeneration());
+            continue;
+        }
+#endif
         const uint8_t raw[4] = {
             packet.header, packet.byte1, packet.byte2, packet.byte3};
         const GroovePuterMidi::ParseResult parsed = g_inputParser.usbPacket(raw, micros());
@@ -1161,6 +1177,24 @@ void midiDispatchTask(void*) {
             hasPendingSmf = g_smfQueue->tryPop(pendingSmf);
         }
 
+#ifdef GROOVEPUTER_SEQTRAK_DIAGNOSTIC
+        auto& reader = seqtrak::deviceReader();
+        if (reader.engaged()) {
+            GroovePuterMidi::ProjectTransportBlockSnapshot timeline{};
+            const bool stopped = GroovePuterMidi::projectTransportTimeline().trySnapshot(timeline)
+                && timeline.valid && !timeline.playing;
+            const bool native = GroovePuterMidi::midiTransportCapabilityRuntime().deviceProfile()
+                == GroovePuterMidi::MidiDeviceProfile::SeqtrakNative;
+            reader.service(millis(), g_midiIoState.usbInputGeneration(),
+                !usbHostRole() && g_usbInputMounted && g_externalTransportQueue != nullptr,
+                native && stopped && g_wire.primaryEnabled() && !g_transport.suspended(),
+                !hasPendingTransport && !hasPendingMusical && !hasPendingSmf &&
+                    !g_patternDrumGates.peekEarliest(pendingDrumGate),
+                [](const seqtrak::Packet& packet) {
+                    return g_transport.sendReadFragment(packet.bytes.data());
+                });
+        }
+#endif
         // Drain queued GP-master realtime traffic immediately after a source
         // switch. The second check at the physical write closes the <=1.5 ms
         // deadline-wait race; this early check prevents stale lifecycle packets
@@ -1940,7 +1974,21 @@ void CardputerUsbMidiTransport::observeMountState(bool mounted) const {
     }
 }
 
+#ifdef GROOVEPUTER_SEQTRAK_DIAGNOSTIC
+bool CardputerUsbMidiTransport::sendReadFragment(const uint8_t* bytes) {
+    if (bytes[0] != 4 && bytes[0] != 5) return false;
+    if (txPacer_.waitMicros(micros()) != 0) return false;
+    midiEventPacket_t packet{bytes[0], bytes[1], bytes[2], bytes[3]};
+    return writePacket(packet);
+}
+#endif
+
 bool CardputerUsbMidiTransport::writePacket(midiEventPacket_t& packet) {
+#ifdef GROOVEPUTER_SEQTRAK_DIAGNOSTIC
+    // Interleave only real-time messages with an unfinished request.
+    if (seqtrak::deviceReader().partial() && packet.header != 4 &&
+        packet.header != 5 && packet.header != 15) return false;
+#endif
     // Keep physical TinyUSB FIFO access in the dispatcher task.
     configASSERT(xTaskGetCurrentTaskHandle() == g_dispatchTaskHandle);
     ++diagnostics_.txAttempts;
