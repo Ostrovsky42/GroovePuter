@@ -297,11 +297,15 @@ These tabs own Synth TYPE, engine parameters and supported FX/sound editing. The
 
 ### Controllers on SYNTH A / SYNTH B
 
-Experimental builds add [SEQTRAK MELODY](keys_sheet.md) at the end of the controller list for the SEQTRAK profile. The Cardputer diagnostic reads SYNTH 1 only. The SDL simulator uses synthetic patterns for editing and can save a copy in a free local Melody slot. Check the displayed destination before confirming import.
+Select the SEQTRAK profile, enable USB OUT and stop both transports. On Cardputer, press **Alt+T** from SYNTH A or B to open [SEQTRAK MELODY](keys_sheet.md). The MIDI controller list also has this entry at the bottom. A starts on S1 and B on S2. Use 1/2/3 for S1/S2/DX. Each synth remembers its last part and each part’s cursor during the session. Esc returns to the previous tab.
+
+V switches views. Use F and Alt+Left/Right to edit gate, pitch, velocity or onset. Enter adds a note on an empty step. Alt+Enter adds a chord tone. D duplicates and Backspace deletes. Use Up/Down in Roll or Left/Right in List for pitch. R reads the pattern again. Notifications show CHANGED and leave the cursor in place. After STALE or TIMEOUT the last available pattern stays visible for reference. Enter applies the displayed edit. Duplicate and delete show the target inline first. Keep the project and pattern unchanged until VERIFIED. I previews a local copy. The standalone SDL simulator uses synthetic data.
 
 The MIDI page of each synth edits one controller at a time, chosen from a list: `CUTOFF`, `REVERB`, `DELAY`, `RESO`, `VOLUME`, `ATTACK`, `RELEASE`, `PAN` and `EXPR` (EXPRESSION, CC11). `EQ HI` and `EQ LO` (CC20 and CC21) appear and are sent only with the SEQTRAK device profile. `Ctrl+A` on the controller row sets the selected controller to its own neutral: 64 for the offset controls, 0 for the sends, 127 for EXPRESSION. A controller is sent only after you set it, except for the layers from TILT and CC LINK, which start from the neutral when nothing was set.
 
 ## 5. DRUMS
+
+On Cardputer with the SEQTRAK profile, USB OUT enabled and both transports stopped, press **Alt+T** on any DRUMS tab to inspect a SEQTRAK drum pattern. From SEQTRAK MELODY press **4** or **Alt+T**. Choose a track with 1–7 or Up/Down. Move with Left/Right or jump 16 steps with Ctrl+Left/Right. The orange bars show velocity. R refreshes the track and Esc returns to the previous editor. This view only reads the connected instrument. A track converted to SYNTH cannot be read as drums.
 
 `Tab` cycles the DRUMS sub-pages: GRID / SOUND / AUTO. SOUND (formerly "GLOBAL SETTINGS", now titled "DRUM SOUND"; SOUND means the timbre) is where the drum engine and drum effects are changed. (A SAMPLES sub-page exists only in the SDL emulator, not on the Cardputer.)
 

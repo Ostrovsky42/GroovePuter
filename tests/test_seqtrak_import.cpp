@@ -1,3 +1,4 @@
+#include <cstdlib>
 #include "src/state/seqtrak_import.h"
 #include <cassert>
 #include <cstdio>
@@ -51,6 +52,9 @@ int main() {
   s.raw[0] = {0, 60, 0, 60, 100, 64, 0, 120};
   SeqtrakImport::Buffer b{};
   uint16_t bad = 0;
+  s.localPart = seqtrak::kNoSynth;
+  assert(SeqtrakImport::convert(s, true, 60, b, bad) == SeqtrakImport::Error::InvalidEvent);
+  s.localPart = 0;
   assert(SeqtrakImport::convert(s, true, 60, b, bad) == SeqtrakImport::Error::None);
   assert(b.count == 1 && b.events[0].startTick == 0 && b.events[0].durationSubticks == 384 &&
          b.events[0].velocity == 100);
@@ -66,14 +70,26 @@ int main() {
   s.raw[0][2] = 0;
   s.steps = 13;
   assert(SeqtrakImport::convert(s, true, 60, b, bad) == SeqtrakImport::Error::InvalidLength);
+  for (uint16_t steps : {16,32,64,128}) {
+    s.steps = steps;
+    const unsigned last = (steps - 1) * 120 + 60;
+    s.raw[0] = {uint8_t(last / 128), uint8_t(last % 128), 0, 60, 100, 64, 0, 120};
+    assert(SeqtrakImport::convert(s,true,60,b,bad)==SeqtrakImport::Error::None);
+    assert(b.lengthTicks==steps*24 && b.events[0].startTick==(steps-1)*24);
+    const auto before=b;
+    ++s.raw[0][1];
+    assert(SeqtrakImport::convert(s,true,60,b,bad)==SeqtrakImport::Error::OutOfBounds);
+    assert(MelodyPromotion::sameMelody(before,b));
+  }
   s.steps = 16;
   s.raw[0] = {0, 60, 0, 60, 100, 64, 0, 120};
   s.sessionId = 1;
   s.revision = 1;
   s.usbGeneration = 1;
-  const auto root = std::filesystem::temp_directory_path() /
-                    ("seqtrak_import_test_" + std::to_string(static_cast<long>(getpid())));
-  std::filesystem::create_directories(root);
+  auto dir = (std::filesystem::temp_directory_path() / "gp-seqtrak-XXXXXX").string();
+  const auto* created = mkdtemp(dir.data());
+  assert(created);
+  const std::filesystem::path root(created);
   std::filesystem::current_path(root);
   SD.setRoot(root);
   assert(PatternPagingService::setProjectName("seqtrak_import_test"));
@@ -127,6 +143,21 @@ int main() {
   SeqtrakImport::Buffer loaded{};
   assert(MelodyPromotion::loadMaterial(fs, pv.project, address, loaded));
   assert(MelodyPromotion::sameMelody(loaded, pv.candidate));
+  for (uint16_t steps : {32,64,128}) {
+    s.steps=steps; ++s.revision;
+    SeqtrakImport::Preview next{};
+    assert(SeqtrakImport::preview(engine,guard,0,s,true,60,authority,next)==SeqtrakImport::Error::None);
+    assert(SeqtrakImport::commit(engine,guard,next,s,true,fs)==SeqtrakImport::Error::None);
+    const int nextBank=next.slot / Bank<SynthPattern>::kPatterns;
+    const int nextPattern=next.slot % Bank<SynthPattern>::kPatterns;
+    GroovePuterMaterial::MaterialAddress nextAddress{0,static_cast<uint8_t>(songPatternFromPageBankIndex(next.page,nextBank,nextPattern))};
+    SeqtrakImport::Buffer again{};
+    assert(MelodyPromotion::loadMaterial(fs,next.project,nextAddress,again));
+    assert(MelodyPromotion::sameMelody(again,next.candidate));
+    assert(again.lengthTicks==steps*24);
+    assert(MelodyPromotion::loadMaterial(fs,pv.project,address,loaded));
+    assert(MelodyPromotion::sameMelody(loaded,pv.candidate));
+  }
   Scene reloaded{};
   assert(PatternPagingService::loadPage(pv.page, reloaded, false));
   for (int v = 0; v < Scene::kMaterialVoices; ++v)

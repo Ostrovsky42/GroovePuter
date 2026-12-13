@@ -1,4 +1,5 @@
 #pragma once
+#include "src/midi/seqtrak/config.h"
 
 #include <cstdint>
 

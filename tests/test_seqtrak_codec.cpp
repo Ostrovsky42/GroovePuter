@@ -27,7 +27,10 @@ int main() {
     read.bytes[2] = 0x10;
     assert(!packetizeRead(read, 0, tx) && tx.size == 0);
   }
-  assert(accepted == 2 + 3 * 7 + 3 * 128);
+  assert(accepted == 3 + 10 * 7 + 3 * 128 + 7 * (128 + 1));
+  assert(!validReadAddress(drumTypeAddress(0x10)));
+  assert(!validReadAddress(drumStepAddress(0x40, 0)));
+  assert(!validReadAddress(drumStepAddress(6, 128)));
   Address a{};
   assert(eventAddress(0, 0, a));
   assert((a == Address{0x75, 0, 0}));
@@ -37,7 +40,7 @@ int main() {
   assert(eventAddress(2, 127, a) && (a == Address{0x75, 0x20, 127}));
   assert(slotAddress(7, a) && (a == Address{0x30, 0x57, 0x0f}));
   assert(stepsAddress(7, 5, a) && (a == Address{0x30, 0x57, 0x20}));
-  assert(!stepsAddress(7, 6, a) && !slotAddress(6, a));
+  assert(!stepsAddress(7, 6, a) && !slotAddress(10, a));
   assert(eventAddress(0, 0, a));
   Frame req{};
   assert(encodeRead(a, req));
@@ -111,6 +114,14 @@ int main() {
   assert(rx.consume(packet({4, 0xf0, 1, 2})) == AssembleResult::None);
   rx.reset();
   assert(rx.consume(packet({6, 3, 0xf7, 0})) == AssembleResult::Malformed);
+  // Strict edit mode rejects a nested F0 while ordinary reading recovers.
+  Assembler strict(0);
+  strict.setRejectNested(true);
+  assert(strict.consume(packet({4,0xf0,1,2})) == AssembleResult::None);
+  assert(strict.consume(packet({4,0xf0,0x43,0x10})) == AssembleResult::Malformed);
+  strict.setRejectNested(false);
+  assert(strict.consume(packet({4,0xf0,0x43,0x10})) == AssembleResult::None);
+  assert(strict.consume(packet({7,3,4,0xf7})) == AssembleResult::Complete);
   assert(!packetizeRead(note, 0, packets));
   assert(!encodeRead({0x73, 0, 0}, req));
 }

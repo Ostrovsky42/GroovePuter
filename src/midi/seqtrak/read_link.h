@@ -27,6 +27,7 @@ class ReadLink {
   }
   bool busy() const { return next_ < packets_.size; }
   bool partial() const { return busy() && next_ != 0; }
+  bool receiving() const { return rx_.inProgress(); }
   // A cancelled prefix must be terminated before ordinary MIDI resumes.
   // If it was already nine bytes long this can finish a read, never a write.
   void cancel() {
@@ -59,7 +60,8 @@ class ReadLink {
     }
     return true;
   }
-  AssembleResult receive(const Packet& packet, uint32_t now) {
+  AssembleResult receive(const Packet& packet, uint32_t now, bool rejectNested = false) {
+    rx_.setRejectNested(rejectNested);
     auto result = rx_.consume(packet);
     if (result == AssembleResult::Complete) {
       const auto& f = rx_.frame();

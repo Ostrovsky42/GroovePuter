@@ -296,6 +296,8 @@ variation, repeat cycle `1/2/4/8`, and presets.
 
 ## SYNTH A / SYNTH B
 
+With the SEQTRAK profile and USB OUT enabled, stop both devices. Press `Alt+T` to open [SEQTRAK MELODY](../../../keys_sheet.md). A starts on S1 and B on S2. Select S1/S2/DX with `1/2/3`, switch Roll/List with `V` and exit with `Esc`. The previous local tab stays selected. Enter on an empty step adds one note. R refreshes after CHANGED, STALE or TIMEOUT. Inside SEQTRAK MELODY, 4 or Alt+T opens the drum view.
+
 `Tab` cycles `NOTES -> KNOBS -> MORE`.
 
 ### NOTES
@@ -415,6 +417,8 @@ with an `A FILTER 800Hz` or `B FILTER 800Hz` toast. Other synth engines show
 `FILTER RESET: TB303 ONLY` and keep their parameters.
 
 ## DRUMS
+
+With the same SEQTRAK settings and both transports stopped, `Alt+T` on any DRUMS tab opens the read-only SEQTRAK pattern. Use `1–7` to select a drum track, `Left/Right` for steps, `Ctrl+Left/Right` for groups of 16 and `R` to refresh. `Esc` returns to the previous screen.
 
 Lane labels include their direct mute keys. Default mapping is `3KIK 4SNR 5HH1 6HH2 7PR1 8PR2 9RIM 0CLP`; SP12 follows its global swap as `0RIM 9CLP`. Accent is shown on the individual hit cell; there is no separate aggregate ACC row.
 

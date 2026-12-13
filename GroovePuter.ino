@@ -1,3 +1,4 @@
+#include "src/ui/seqtrak_editor.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_heap_caps.h"
@@ -554,7 +555,9 @@ void setup() {
     M5Cardputer.Display.setCursor(0, 0);
     M5Cardputer.Display.setTextColor(0xffff);
     M5Cardputer.Display.println("BOOT: DISPLAY MEMORY LOW");
-    M5Cardputer.Display.println("See serial startup log");
+    M5Cardputer.Display.printf("Free %u  Max %u",
+        (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+        (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
     while (true) delay(1000);
   }
   markBootStage(31, "after display.begin");
@@ -564,7 +567,8 @@ void setup() {
   g_display.setTextColor(IGfxColor::White());
   logHeapCaps("after-display");
 
-  // The display framebuffer needs one contiguous 64,800-byte allocation.
+  Serial.printf("[DISPLAY] %s\n", g_display.compactBuffer() ? "RGB332" : "RGB565");
+  // Prefer 64,800 bytes, fall back to 32,400 bytes.
   // Allocate it before I2S reserves its internal stereo/DMA buffers, then
   // initialize I2S before creating the audio task as before.
   markBootStage(21, "before direct I2S init");
@@ -1446,6 +1450,7 @@ void loop() {
       AudioMutationScope mutationScope(g_audioMutationGate);
       handled = g_miniDisplay ? g_miniDisplay->handleEvent(evt) : false;
     }
+    seqtrak::editor().serviceImport();
     g_performanceKeyboard.setTransportPlaying(g_miniAcid->isPlaying());
     if (handled) {
       drawUI();
@@ -1721,7 +1726,7 @@ void loop() {
             const bool isLetter =
                 (u >= 'a' && u <= 'z') || (u >= 'A' && u <= 'Z');
             const bool isCtrlChar = u >= 1 && u <= 26;
-            if (isLetter || isCtrlChar) continue;
+            if ((isLetter || isCtrlChar) && !GroovePuterInput::altTWordOnly(ks, u)) continue;
           }
         }
 

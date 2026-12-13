@@ -1,4 +1,6 @@
 #pragma once
+#ifndef GROOVEPUTER_TRANSPORT_CLOCK_RUNTIME_H
+#define GROOVEPUTER_TRANSPORT_CLOCK_RUNTIME_H
 
 #include <cmath>
 #include <cstdint>
@@ -232,3 +234,5 @@ inline const char* toggleFollowOutputMute() {
 }
 
 }  // namespace GroovePuterMidi
+
+#endif  // GROOVEPUTER_TRANSPORT_CLOCK_RUNTIME_H

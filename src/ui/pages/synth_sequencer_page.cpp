@@ -1,6 +1,7 @@
 #include "synth_sequencer_page.h"
 #include "../phrase_notes_view.h"
 #include "../seqtrak_editor.h"
+#include "../seqtrak_drums.h"
 
 #if defined(ARDUINO)
 #include <Arduino.h>
@@ -235,8 +236,8 @@ namespace {
 
 constexpr uint16_t kBeatTicks = PhraseRuntime::kTicksPerBar / 4u;
 
-void formatPhraseLength(uint16_t ticks, char* buf, size_t bufSize) {
-  constexpr uint16_t kEighthOfBeatTicks = kBeatTicks / 8u;
+void formatPhraseLength(uint16_t ticks, char* buf, size_t bufSize, uint16_t beatTicks=kBeatTicks) {
+  const uint16_t kEighthOfBeatTicks = beatTicks / 8u;
   const char* approx = (ticks % kEighthOfBeatTicks) != 0u ? "~" : "";
   const unsigned eighths =
       (ticks + kEighthOfBeatTicks / 2u) / kEighthOfBeatTicks;
@@ -347,6 +348,104 @@ void drawMelodyBlock(IGfx& gfx, int x0, int audibleX, int y, int h, IGfxColor fi
     }
 }
 
+template<class Index, class Top, class NoteAt, class Accent>
+void drawMelodyRows(IGfx& gfx, const Index* order, Top& top, int selectedRow,
+                    int selectedIndex, int count, int cycle, IGfxColor color,
+                    bool mono, bool barSelected, uint32_t focusBarStart,
+                    NoteAt noteAt, Accent accent) {
+  const uint32_t focusBarEnd = focusBarStart + PhraseNotesView::bar;
+  constexpr int kRows = 5;
+  constexpr int kRowH = 11;
+  top = PhraseNotesView::scroll(top, selectedRow, count);
+
+  const auto& bounds = Layout::CONTENT;
+  const int laneX = bounds.x + 62;
+  const int laneW = bounds.w - 62 - 4;
+  const int listTop = bounds.y + 12;
+
+  for (int beat = 0; beat < 4; ++beat) {
+    const int beatX = laneX + (laneW * beat) / 4;
+    gfx.fillRect(beatX, listTop - 2, 1, kRows * kRowH + 2, COLOR_LABEL);
+  }
+
+  for (int row = 0; row < kRows; ++row) {
+    const uint16_t index = static_cast<uint16_t>(top + row);
+    if (index >= count) break;
+    const uint16_t eventIndex = order[index];
+    auto event = noteAt(eventIndex);
+    if (event.start < 0) event.start += cycle;
+    const bool selected = eventIndex == selectedIndex;
+    const bool inBarSelection =
+        barSelected && uint32_t(event.start) >= focusBarStart && uint32_t(event.start) < focusBarEnd;
+    const int y = listTop + row * kRowH;
+
+    drawMelodyListHighlight(gfx, y, selected, inBarSelection);
+
+    char label[16];
+    char name[8];
+    formatNoteName(event.pitch, name, sizeof(name));
+    std::snprintf(label, sizeof(label), "%02u %s",
+                  static_cast<unsigned>(index) + 1u, name);
+    gfx.setTextColor(selected ? COLOR_WHITE : COLOR_LABEL);
+    gfx.drawText(bounds.x + 5, y + 1, label);
+
+    const uint32_t barTicks = PhraseNotesView::bar;
+    const uint32_t start = event.start % barTicks;
+    uint32_t audibleEnd = event.start +
+        event.length;
+    if (mono) for (uint16_t i = 0; i < count; ++i) {
+      const int other = noteAt(i).start;
+      if (other > event.start && uint32_t(other) < audibleEnd) audibleEnd = other;
+    }
+    const uint32_t storedEnd = event.start +
+        event.length;
+
+    const auto toX = [&](uint32_t tick) -> int {
+      const uint32_t clamped = tick > barTicks ? barTicks : tick;
+      return laneX + static_cast<int>(
+          (clamped * static_cast<uint32_t>(laneW)) / barTicks);
+    };
+    const int x0 = toX(start);
+    const int xAudible = toX(audibleEnd % barTicks == 0 && audibleEnd >= barTicks
+                                 ? barTicks
+                                 : audibleEnd - (event.start - start));
+    const int xEnd = toX(storedEnd - (event.start - start));
+    const bool accented = accent(eventIndex);
+    const IGfxColor fill = selected ? COLOR_WHITE : (accented ? COLOR_WARN : color);
+    if (xAudible > x0) gfx.fillRect(x0, y + 2, xAudible - x0, 5, fill);
+    drawMutedTail(gfx, xAudible, xEnd, y + 2, 5, fill);
+    if (accented && selected) {
+      gfx.fillRect(x0, y + 1, std::max(1, xEnd - x0), 1, COLOR_WARN);
+    }
+  }
+
+}
+void drawRollNote(IGfx& gfx, int x0, int audibleX, int endX, int y, int h,
+                  IGfxColor voiceColor, bool selected, bool carried,
+                  bool accented=false, bool slide=false, bool customSet=false,
+                  bool inBarSelection=false) {
+    const IGfxColor fill = selected ? COLOR_WHITE : (accented ? COLOR_WARN : voiceColor);
+    // One pixel short of the audible end so back-to-back notes stay apart.
+    drawMelodyBlock(gfx, x0, audibleX, y, h, fill);
+    drawMutedTail(gfx, audibleX, endX, y, h, fill);
+    if (accented && selected) {
+      gfx.fillRect(x0, y, std::max(1, endX - x0), 1, COLOR_WARN);
+    }
+    if (slide && endX > x0) {
+      gfx.fillRect(std::max(x0, endX - 3), y - 1, std::min(3, endX - x0), 1,
+                   COLOR_WHITE);
+    }
+    if (customSet && audibleX - x0 >= 3) {
+      gfx.fillRect(x0 + 1, y + 1, 2, 2,
+                   selected ? IGfxColor::Black() : COLOR_WHITE);
+    }
+    // A note carried in from the previous bar keeps a voice-coloured edge.
+    if (carried) gfx.fillRect(x0, y, 1, h, voiceColor);
+    if (selected || inBarSelection) {
+      gfx.drawRect(x0 - 1, y - 2, std::max(3, endX - x0 + 2), h + 4,
+                   COLOR_WHITE);
+    }
+}
 }  // namespace
 
 #if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC)
@@ -580,28 +679,8 @@ void SynthSequencerPage::drawPhraseRoll(IGfx& gfx) {
         GroovePuterUndo::StepSettingMarks::melodyNoteHasCustomSettings(phrase.events[i]);
     const bool inBarSelection =
         barSelected && span.startTick >= barStart && span.startTick < barEnd;
-    const IGfxColor fill = selected ? COLOR_WHITE : (accented ? COLOR_WARN : voiceColor);
-
-    // One pixel short of the audible end so back-to-back notes stay apart.
-    drawMelodyBlock(gfx, x0, audibleX, y, h, fill);
-    drawMutedTail(gfx, audibleX, endX, y, h, fill);
-    if (accented && selected) {
-      gfx.fillRect(x0, y, std::max(1, endX - x0), 1, COLOR_WARN);
-    }
-    if (slide && endX > x0) {
-      gfx.fillRect(std::max(x0, endX - 3), y - 1, std::min(3, endX - x0), 1,
-                   COLOR_WHITE);
-    }
-    if (customSet && audibleX - x0 >= 3) {
-      gfx.fillRect(x0 + 1, y + 1, 2, 2,
-                   selected ? IGfxColor::Black() : COLOR_WHITE);
-    }
-    // A note carried in from the previous bar keeps a voice-coloured edge.
-    if (span.startTick < barStart) gfx.fillRect(x0, y, 1, h, voiceColor);
-    if (selected || inBarSelection) {
-      gfx.drawRect(x0 - 1, y - 2, std::max(3, endX - x0 + 2), h + 4,
-                   COLOR_WHITE);
-    }
+    drawRollNote(gfx,x0,audibleX,endX,y,h,voiceColor,selected,span.startTick < barStart,
+                 accented,slide,customSet,inBarSelection);
   }
 
   // How many sounds of this bar lie above / below the window (Alt+Up/Down).
@@ -690,6 +769,11 @@ void SynthSequencerPage::drawPhraseRoll(IGfx& gfx) {
     if (mini_acid_.hasUnsavedWorkingMelody(voice_index_)) {
       UI::publishShellInfo("ALT+ENT SAVE  ALT+BS DISCARD");
     }
+#if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC)
+    else if (seqtrak::Editor::offered()) {
+      UI::publishShellInfo("ALT+T SEQTRAK", "ALT+H HELP");
+    }
+#endif
     UI::drawStandardFooter(gfx,
                            "SPACE LISTEN/STOP  U/D HIGHER LOWER",
                            "L/R GRID  ALT+L/R SHORTER LONGER");
@@ -736,74 +820,11 @@ void SynthSequencerPage::drawPhraseList(IGfx& gfx) {
     if (order[row] == phrase_selection_.eventIndex) selectedRow = row;
   }
 
-  constexpr int kRows = 5;
-  constexpr int kRowH = 11;
-  phrase_list_top_ = PhraseNotesView::scroll(phrase_list_top_, selectedRow, phrase.count);
-
-  const int laneX = bounds.x + 62;
-  const int laneW = bounds.w - 62 - 4;
-  const int listTop = bounds.y + 12;
-
-  for (int beat = 0; beat < 4; ++beat) {
-    const int beatX = laneX + (laneW * beat) / 4;
-    gfx.fillRect(beatX, listTop - 2, 1, kRows * kRowH + 2, COLOR_LABEL);
-  }
-
-  const bool barSelected = melodyBarSelected();
-  const uint8_t focusBar = PhraseNotesCursor::focusBar(phrase_cursor_);
-  const uint32_t focusBarStart =
-      static_cast<uint32_t>(focusBar) * PhraseRuntime::kTicksPerBar;
-  const uint32_t focusBarEnd = focusBarStart + PhraseRuntime::kTicksPerBar;
-
-  for (int row = 0; row < kRows; ++row) {
-    const uint16_t index = static_cast<uint16_t>(phrase_list_top_ + row);
-    if (index >= phrase.count) break;
-    const uint16_t eventIndex = order[index];
-    const auto& event = phrase.events[eventIndex];
-    const bool selected = eventIndex == phrase_selection_.eventIndex;
-    const bool inBarSelection =
-        barSelected && event.startTick >= focusBarStart && event.startTick < focusBarEnd;
-    const int y = listTop + row * kRowH;
-
-    drawMelodyListHighlight(gfx, y, selected, inBarSelection);
-
-    char label[16];
-    char name[8];
-    formatNoteName(event.note, name, sizeof(name));
-    std::snprintf(label, sizeof(label), "%02u %s",
-                  static_cast<unsigned>(index) + 1u, name);
-    gfx.setTextColor(selected ? COLOR_WHITE : COLOR_LABEL);
-    gfx.drawText(bounds.x + 5, y + 1, label);
-
-    const uint32_t barTicks = PhraseRuntime::kTicksPerBar;
-    const uint32_t start = event.startTick % barTicks;
-    uint32_t audibleEnd = event.startTick +
-        event.durationSubticks / PhraseRuntime::kSubticksPerTick;
-    for (uint16_t i = 0; i < phrase.count; ++i) {
-      const uint16_t other = phrase.events[i].startTick;
-      if (other > event.startTick && other < audibleEnd) audibleEnd = other;
-    }
-    const uint32_t storedEnd = event.startTick +
-        event.durationSubticks / PhraseRuntime::kSubticksPerTick;
-
-    const auto toX = [&](uint32_t tick) -> int {
-      const uint32_t clamped = tick > barTicks ? barTicks : tick;
-      return laneX + static_cast<int>(
-          (clamped * static_cast<uint32_t>(laneW)) / barTicks);
-    };
-    const int x0 = toX(start);
-    const int xAudible = toX(audibleEnd % barTicks == 0 && audibleEnd >= barTicks
-                                 ? barTicks
-                                 : audibleEnd - (event.startTick - start));
-    const int xEnd = toX(storedEnd - (event.startTick - start));
-    const bool accented = (event.flags & PhraseRuntime::kEventAccent) != 0;
-    const IGfxColor fill = selected ? COLOR_WHITE : (accented ? COLOR_WARN : COLOR_LABEL);
-    if (xAudible > x0) gfx.fillRect(x0, y + 2, xAudible - x0, 5, fill);
-    drawMutedTail(gfx, xAudible, xEnd, y + 2, 5, fill);
-    if (accented && selected) {
-      gfx.fillRect(x0, y + 1, std::max(1, xEnd - x0), 1, COLOR_WARN);
-    }
-  }
+  drawMelodyRows(gfx, order, phrase_list_top_, selectedRow, phrase_selection_.eventIndex,
+                 phrase.count, phrase.lengthTicks*80, COLOR_LABEL, true, melodyBarSelected(),
+                 PhraseNotesCursor::focusBar(phrase_cursor_)*PhraseNotesView::bar,
+                 [&](int i){ return PhraseNotesView::event(phrase,i); },
+                 [&](int i){ return (phrase.events[i].flags & PhraseRuntime::kEventAccent)!=0; });
 
   char status[64];
   if (phrase_selection_.active) {
@@ -1825,7 +1846,7 @@ bool SynthSequencerPage::handlePhraseNotesEvent(UIEvent& ui_event) {
     return true;
   }
 
-  if (nav == GROOVEPUTER_LEFT || nav == GROOVEPUTER_RIGHT) {
+  if (phrase_view_ != PhraseView::List && (nav == GROOVEPUTER_LEFT || nav == GROOVEPUTER_RIGHT)) {
     melody_bar_selected_ = false;
     chord_focus_event_ = -1;
     phrase_cursor_ = PhraseNotesCursor::move(
@@ -1925,30 +1946,13 @@ bool SynthSequencerPage::handlePhraseNotesEvent(UIEvent& ui_event) {
       (lower == 'h' || ui_event.scancode == GROOVEPUTER_H)) {
     return addChordTone();
   }
-  // Same letters as STEPS: A/Z one note up/down (along the key here), S/X an
-  // octave.
-  if (!ui_event.alt && !ui_event.ctrl && !ui_event.meta) {
-    if (lower == 'a' || ui_event.scancode == GROOVEPUTER_A) return shiftPitch(+1, PitchStep::Key);
-    if (lower == 'z' || ui_event.scancode == GROOVEPUTER_Z) return shiftPitch(-1, PitchStep::Key);
-    if (lower == 's' || ui_event.scancode == GROOVEPUTER_S) return shiftPitch(+1, PitchStep::Octave);
-    if (lower == 'x' || ui_event.scancode == GROOVEPUTER_X) return shiftPitch(-1, PitchStep::Octave);
-  }
+  const int pitch = UIInput::melodyPitch(ui_event, phrase_view_ == PhraseView::List);
+  if (pitch) return shiftPitch(pitch>0 ? 1 : -1, std::abs(pitch)==12 ? PitchStep::Octave : PitchStep::Key);
 
   // G generates here as on every page; the grid step is Aa (Ctrl+G on SDL).
   if (!ui_event.alt && !ui_event.meta &&
       (lower == 'g' || ui_event.scancode == GROOVEPUTER_G)) {
     return ui_event.ctrl ? cycleMelodyGrid() : generateMelodyPhrase();
-  }
-
-  const bool pitchUp = phrase_view_ == PhraseView::List
-      ? nav == GROOVEPUTER_RIGHT
-      : nav == GROOVEPUTER_UP;
-  const bool pitchDown = phrase_view_ == PhraseView::List
-      ? nav == GROOVEPUTER_LEFT
-      : nav == GROOVEPUTER_DOWN;
-
-  if (pitchUp || pitchDown) {
-    return shiftPitch(pitchUp ? 1 : -1, PitchStep::Key);
   }
 
   // K: the key's tonic up a semitone; M: the next scale. Shared with G.
@@ -2093,6 +2097,9 @@ bool SynthSequencerPage::cycleMelodyGrid() {
 }
 
 void SynthSequencerPage::draw(IGfx& gfx) {
+#ifdef GROOVEPUTER_SEQTRAK_DIAGNOSTIC
+  if (seqtrak::drumPatterns().open()) { seqtrak::drumPatterns().draw(gfx); return; }
+#endif
 #if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC)
   if (seqtrak::editor().open()) { seqtrak::editor().draw(gfx); return; }
 #endif
@@ -2109,6 +2116,10 @@ void SynthSequencerPage::draw(IGfx& gfx) {
     return;
   }
   MultiPage::draw(gfx);
+#if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC)
+  if (synth_tab_ == SynthTab::Midi && midi_page_ && !midi_page_->popupOpen() && seqtrak::Editor::offered())
+    UI::publishShellInfo("ALT+T SEQTRAK", "ALT+H HELP");
+#endif
   drawTabIndicator(gfx);
 }
 
@@ -2740,6 +2751,30 @@ bool SynthSequencerPage::toggleSource() {
 }
 
 bool SynthSequencerPage::handleEvent(UIEvent& ui_event) {
+#ifdef GROOVEPUTER_SEQTRAK_DIAGNOSTIC
+  auto& drums = seqtrak::drumPatterns();
+  if (drums.open()) {
+    drums.handle(ui_event);
+    if (!drums.open() && !mini_acid_.isPlaying() && seqtrak::Editor::offered())
+      seqtrak::editor().enter(mini_acid_, audio_guard_, voice_index_);
+    return true;
+  }
+#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+  if (seqtrak::editor().open() && (UIInput::seqtrakShortcut(ui_event) ||
+      (ui_event.event_type==GROOVEPUTER_KEY_DOWN && ui_event.key=='4' &&
+       !ui_event.alt && !ui_event.meta && !ui_event.ctrl && !ui_event.shift))) {
+    if (!seqtrak::editor().canSwitchToDrums()) {
+      UI::showToast("FINISH MELODY EDIT", 1000);
+    } else if (mini_acid_.isPlaying()) {
+      UI::showToast("STOP FIRST", 900);
+    } else {
+      seqtrak::editor().close();
+      drums.enter(false);
+    }
+    return true;
+  }
+#endif
+#endif
 #if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC)
   if (seqtrak::editor().open()) return seqtrak::editor().handle(ui_event);
 #endif
@@ -2747,6 +2782,15 @@ bool SynthSequencerPage::handleEvent(UIEvent& ui_event) {
   if (synth_tab_ == SynthTab::Midi && midi_page_ && midi_page_->popupOpen()) {
     return midi_page_->handleEvent(ui_event);
   }
+#if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC)
+  if (!note_settings_open_ && !(pattern_page_ && pattern_page_->stepSettingsOpen()) &&
+      UIInput::seqtrakShortcut(ui_event)) {
+    if (!seqtrak::Editor::offered()) UI::showToast("SELECT SEQTRAK PROFILE", 1300);
+    else if (mini_acid_.isPlaying()) UI::showToast("STOP FIRST", 900);
+    else seqtrak::editor().enter(mini_acid_, audio_guard_, voice_index_);
+    return true;
+  }
+#endif
   if (ui_event.event_type == GROOVEPUTER_APPLICATION_EVENT &&
       ui_event.app_event_type == GROOVEPUTER_APP_EVENT_TOGGLE_SOURCE) {
     // STEP SETTINGS is modal: Opt is ignored while it is open.
@@ -3144,6 +3188,9 @@ void SynthSequencerPage::extendHeldNote() {
 }
 
 void SynthSequencerPage::onExit() {
+#ifdef GROOVEPUTER_SEQTRAK_DIAGNOSTIC
+  seqtrak::drumPatterns().close();
+#endif
 #if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC)
   seqtrak::editor().close();
 #endif
@@ -3159,6 +3206,12 @@ void SynthSequencerPage::onEnter(int context) {
 }
 
 void SynthSequencerPage::tick() {
+#ifdef GROOVEPUTER_SEQTRAK_DIAGNOSTIC
+  if (seqtrak::drumPatterns().open()) {
+    seqtrak::drumPatterns().tick(mini_acid_.isPlaying(), millis());
+    return;
+  }
+#endif
 #if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC)
   if (seqtrak::editor().open()) { seqtrak::editor().tick(mini_acid_.isPlaying()); return; }
 #endif

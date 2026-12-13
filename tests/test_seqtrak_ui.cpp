@@ -1,42 +1,22 @@
+#include <cstdlib>
 #include "src/ui/pages/synth_sequencer_page.h"
 #include "src/ui/seqtrak_editor.h"
 #include "src/ui/ui_theme.h"
 #include "src/state/undo_owner.h"
 #include "platform_sdl/scene_storage_sdl.h"
-#include "platform_sdl/sdl_display.h"
+#include "seqtrak_ui_screen.h"
 #include <cassert>
 #include <filesystem>
 #include <unistd.h>
 SerialMock Serial;
 SDMock SD;
 
-class Screen final : public SDLDisplay {
- public:
-  Screen() : SDLDisplay(240, 135) {}
-  std::string text;
-  void drawText(int x, int y, const char* t) override {
-    assert(x >= 0 && y >= 0 && x + textWidth(t) <= 240 && y + fontHeight() <= 135);
-    text += t;
-    text += '\n';
-    SDLDisplay::drawText(x, y, t);
-  }
-  void capture(const std::string& path) {
-    auto* renderer = SDL_GetRenderer(SDL_GetWindowFromID(1));
-    assert(renderer && SDL_GetRenderTarget(renderer));
-    auto* surface = SDL_CreateRGBSurfaceWithFormat(0, 240, 135, 32, SDL_PIXELFORMAT_ARGB8888);
-    assert(surface);
-    assert(SDL_RenderReadPixels(renderer, nullptr, surface->format->format, surface->pixels,
-                                surface->pitch) == 0);
-    assert(SDL_SaveBMP(surface, path.c_str()) == 0);
-    SDL_FreeSurface(surface);
-  }
-};
-
 int main() {
   const auto out = std::filesystem::absolute("../build/seqtrak-sdl");
-  const auto root =
-      std::filesystem::temp_directory_path() / ("gp-seqtrak-ui-" + std::to_string(getpid()));
-  std::filesystem::create_directories(root);
+  auto dir = (std::filesystem::temp_directory_path() / "gp-seqtrak-XXXXXX").string();
+  const auto* created = mkdtemp(dir.data());
+  assert(created);
+  const std::filesystem::path root(created);
   std::filesystem::current_path(root);
   SD.setRoot(root);
   assert(PatternPagingService::setProjectName("test"));
@@ -88,6 +68,33 @@ int main() {
   const auto undo = GroovePuterUndo::undoOwner().kind();
   const auto before = engine.currentPhraseBuffer(0);
   auto& editor = seqtrak::editor();
+  auto& profile = GroovePuterMidi::midiDeviceProfileRuntime();
+  profile.applyProfile(GroovePuterMidi::MidiDeviceProfile::GeneralMidi);
+  UIEvent shortcut{}; shortcut.event_type = GROOVEPUTER_KEY_DOWN;
+  shortcut.key = 't'; shortcut.alt = true;
+  page.handleEvent(shortcut);
+  assert(!editor.open());
+  profile.applyProfile(GroovePuterMidi::MidiDeviceProfile::SeqtrakNative);
+  engine.start();
+  assert(page.handleEvent(shortcut));
+  assert(!editor.open());
+  engine.stop();
+  assert(page.handleEvent(shortcut));
+  assert(editor.open() && editor.current()->localPart == 0);
+  send('3');
+  send(27);
+  assert(!editor.open());
+  draw("MEL");
+  assert(RuntimePhraseEdit::same(before, engine.currentPhraseBuffer(0)));
+  SynthSequencerPage pageB(screen, engine, guard, 1);
+  assert(pageB.handleEvent(shortcut));
+  assert(editor.current()->localPart == 1);
+  UIEvent close{}; close.event_type = GROOVEPUTER_KEY_DOWN; close.key = 27;
+  assert(pageB.handleEvent(close));
+  assert(page.handleEvent(shortcut));
+  assert(editor.current()->localPart == 2);
+  send('1');
+  send(27);
   send('\t', 0, true);
   send('\n');
   send(0, GROOVEPUTER_UP);
@@ -111,16 +118,11 @@ int main() {
   draw("120 > 240");
   screen.capture(out / "draft.bmp");
   send(27);
-  draw("DISCARD?");
-  send(27);
+  draw("DRAFT CANCELLED");
+  send(0, GROOVEPUTER_RIGHT, true);
   draw("DRAFT");
   send('\n');
-  draw("APPLY?");
-  send(27);
-  draw("DRAFT");
-  send('\n');
-  draw("APPLY?");
-  send('\n');
+  draw("CHECK");
   page.tick();
   draw("VERIFY");
   page.tick();
@@ -135,7 +137,6 @@ int main() {
       send('f');
       send(0, GROOVEPUTER_RIGHT, true);
       draw("DRAFT");
-      send('\n');
       send('\n');
       page.tick();
       page.tick();

@@ -5,6 +5,7 @@
 #include "src/audio/pattern_paging.h"
 #include "src/state/melody_promotion.h"
 #include "src/ui/ui_core.h"
+#include "src/midi/transport_clock_runtime.h"
 
 namespace SeqtrakImport {
 using Buffer = PhraseRuntime::RuntimeSynthEventBuffer;
@@ -41,7 +42,7 @@ inline Error convert(const seqtrak::Snapshot& source, bool originKnown, int32_t 
   if (!originKnown) return Error::UnknownOrigin;
   if (source.steps != 16 && source.steps != 32 && source.steps != 64 && source.steps != 128)
     return Error::InvalidLength;
-  if (source.count > 127) return Error::InvalidEvent;
+  if (source.isDrum() || source.count > 127) return Error::InvalidEvent;
   Buffer candidate{};
   candidate.count = source.count;
   candidate.lengthTicks = static_cast<uint16_t>(source.steps * 24U);
@@ -85,7 +86,7 @@ inline bool authorityValid(const MiniAcid& engine, int voice, MaterialReference 
              ref.id;
 }
 inline bool stillValid(const MiniAcid& engine, const Preview& p) {
-  if (engine.isPlaying() || engine.isPageLoading() || engine.currentPageIndex() != p.page ||
+  if (GroovePuterMidi::externalClockOwnsTransport() || engine.isPlaying() || engine.isPageLoading() || engine.currentPageIndex() != p.page ||
       PatternPagingService::currentProjectName() != p.project ||
       !authorityValid(engine, p.voice, p.authority))
     return false;
@@ -107,7 +108,7 @@ inline Error preview(MiniAcid& engine, const AudioGuard& guard, int voice,
   }
   if (!guard) return Error::Busy;
   guard([&] {
-    if (engine.isPlaying() || engine.isPageLoading()) {
+    if (GroovePuterMidi::externalClockOwnsTransport() || engine.isPlaying() || engine.isPageLoading()) {
       error = Error::Busy;
       return;
     }

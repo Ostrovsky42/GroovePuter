@@ -41,6 +41,8 @@ struct SimulatedDevice {
     if (!validReadAddress(a)) return {};
     if (a == statusAddress())
       f.bytes[f.size++] = playing;
+    else if (a == projectAddress())
+      f.bytes[f.size++] = static_cast<uint8_t>(project);
     else if (a == modeAddress())
       f.bytes[f.size++] = mode;
     else if (a.high == 0x75) {

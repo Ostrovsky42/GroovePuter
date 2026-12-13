@@ -1,6 +1,11 @@
 // Included by the synth page, after the shared Roll/List drawing primitives.
 void seqtrak::Editor::draw(IGfx& gfx) {
   using namespace PhraseNotesView;
+  // The normal shell reads Info. Holding H switches to the hint footer.
+  const auto showKeys = [&](const char* left, const char* right) {
+    UI::publishShellInfo(left, right);
+    UI::drawStandardFooter(gfx, left, right);
+  };
   const auto& b = Layout::CONTENT;
   const auto orange = IGfxColor(0xFF8A3D);
   const int y = b.y;
@@ -9,15 +14,29 @@ void seqtrak::Editor::draw(IGfx& gfx) {
   const auto* s = current();
   char text[64]{};
   gfx.setTextColor(orange);
+#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+  const auto readState=deviceReader().status();
+  const bool syncing = !s && readState==SessionState::Reading;
+  const bool retained = !s && displayed_ && displayed_->localPart==part_ &&
+      !deviceReader().editUnknown();
+  if (retained) s=displayed_.get();
+  if (!retained && (!s || revision_ != s->revision)) {
+#else
   if (!s || revision_ != s->revision) {
-    gfx.drawText(4, y, "SEQTRAK  S1");
+#endif
+    std::snprintf(text, sizeof(text), "SEQTRAK  %s", part_ == 2 ? "DX" : part_ ? "S2" : "S1");
+    gfx.drawText(4, y, text);
+    char progressText[24]{};
     const char* reason = notice_ ? notice_ : "OFFLINE";
 #ifndef SEQTRAK_EDIT_SIMULATOR
     auto& reader = deviceReader();
     switch (reader.status()) {
       case SessionState::Reading:
-        std::snprintf(text, sizeof(text), "READ %03u", unsigned(reader.progress()));
-        reason = text;
+#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+        if (hardwareApplying_) { reason = "CHECK / VERIFY"; break; }
+#endif
+        std::snprintf(progressText, sizeof(progressText), "READ %03u", unsigned(reader.progress()));
+        reason = progressText;
         break;
       case SessionState::Timeout:
         reason = "TIMEOUT";
@@ -29,42 +48,89 @@ void seqtrak::Editor::draw(IGfx& gfx) {
         reason = "UNSUPPORTED";
         break;
       case SessionState::Stale:
+#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+        reason = reader.editUnknown() ? "CHECK DEVICE" : "STALE";
+#else
         reason = "STALE";
+#endif
         break;
       default:
         break;
     }
 #endif
+#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+    if (reader.editUnknown()) reason = "CHECK DEVICE";
+#endif
     gfx.drawText(4, y + 24, reason);
-    UI::drawStandardFooter(gfx, "ENTER RETRY", "ESC BACK");
+#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+    if (reader.editUnknown()) {
+      std::snprintf(text, sizeof(text), "PROJECT %u  %s  PATTERN %u",
+                    unsigned(reader.unknownProject()) + 1,
+                    reader.unknownPart() == 2 ? "DX" : reader.unknownPart() ? "S2" : "S1",
+                    unsigned(reader.unknownSlot()) + 1);
+      gfx.drawText(4, y + 40, text);
+      gfx.drawText(4, y + 54, "RESULT UNKNOWN");
+      showKeys("ENTER READ", "CHECK SEQTRAK");
+    } else
+#endif
+    showKeys("R RETRY", "ESC BACK");
     return;
   }
+#ifdef SEQTRAK_EDIT_SIMULATOR
   const char* state = "READ ONLY";
-  const char* left = "C NOTE";
-  const char* right = "ENTER READ  ESC EXIT";
+#endif
+  const char* left = list_ ? "V ROLL  1-3 PART" : "V LIST  1-3 PART";
+  const char* right = "C NOTE  ENTER READ";
 #ifdef SEQTRAK_EDIT_SIMULATOR
   state = delta_ ? "DRAFT" : "SIM";
   if (apply_) state = edit_->state() == EditState::Checking ? "CHECK" : "VERIFY";
-  if (confirm_) state = "APPLY?";
-  if (discard_) state = "DISCARD?";
   left = list_ ? "V ROLL  C NOTE" : "V LIST  C NOTE";
   right = "F FIELD  I IMPORT";
   if (delta_) {
     left = "ENTER APPLY";
     right = "ESC CANCEL";
   }
-  if (discard_ || confirm_) {
-    left = "ENTER YES";
-    right = "ESC BACK";
-  }
 #endif
-  std::snprintf(text, sizeof(text), "SEQTRAK %s P%u   %s",
+#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+  left = "1-3 PART 4 DRUM";
+  right = "R READ  F EDIT";
+  if (hardwareDelta_) { left = "ENTER WRITE"; right = "ESC CANCEL"; }
+  if (refreshPending_ && !hardwareDelta_) { left = "CHANGED"; right = "R REFRESH"; }
+  if (retained) {
+    left = syncing ? (hardwareApplying_ ? "VERIFY" : "SYNC") : "R RETRY  ESC BACK";
+    right = syncing ? "ESC CANCEL" : "READ ONLY";
+  }
+  if (hardwareConfirm_) { left = "ENTER WRITE"; right = "ESC BACK"; }
+#endif
+  std::snprintf(text, sizeof(text), "SEQTRAK %s P%u %uB+%u",
                 part_ == 2 ? "DX"
                 : part_    ? "S2"
                            : "S1",
-                unsigned(s->slot) + 1, state);
+                unsigned(s->slot) + 1, unsigned(s->steps / 16),
+                unsigned(s->steps % 16));
   gfx.drawText(4, y, text);
 #ifdef SEQTRAK_EDIT_SIMULATOR
+  gfx.setTextColor(COLOR_WHITE);
+  gfx.drawText(166, y, state);
+#else
+  gfx.setTextColor(COLOR_WHITE);
+#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+  const char* tag = hardwareDelta_ ? "DRAFT" : refreshPending_ ? "CHANGED" :
+                    originKnown_ ? "GRID" : estimated_ ? "AUTO?" : "RAW";
+  if (retained) {
+    if (syncing) tag = hardwareApplying_ ? "VERIFY" : "SYNC";
+    else if (readState==SessionState::Timeout) tag = "TIMEOUT";
+    else if (readState==SessionState::Stale) tag = "STALE";
+    else if (readState==SessionState::Unsupported) tag = "BAD DATA";
+    else if (readState==SessionState::TooLarge) tag = "TOO LARGE";
+    else tag = "OFFLINE";
+  }
+  gfx.drawText(180, y, tag);
+#else
+  gfx.drawText(180, y, "RAW");
+#endif
+#endif
+#if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DEVICE_EDIT)
   if (import_) {
     const int size = Bank<SynthPattern>::kPatterns;
     std::snprintf(text, sizeof(text), "IMPORT %u NOTES TO %c / %c%d?", unsigned(s->count),
@@ -74,27 +140,46 @@ void seqtrak::Editor::draw(IGfx& gfx) {
     gfx.drawText(4, y + 34, "FREE SLOT  /  LOCAL COPY");
     gfx.drawText(4, y + 48, "NOTE-OFF VELOCITY OMITTED");
     gfx.drawText(4, y + 62, "LOCAL SOUND MAY DIFFER");
-    UI::drawStandardFooter(gfx, "ENTER IMPORT", "ESC BACK");
+    showKeys("ENTER IMPORT", "ESC BACK");
     return;
   }
 #endif
-  if (!s->count)
-    gfx.drawText(4, y + 29, "EMPTY");
-  else if (list_) {
-    const int selected = focus_.row(*s);
-    focus_.top = scroll(focus_.top, selected, s->count);
-    for (int r = 0; r < 5 && r + focus_.top < s->count; ++r) {
-      const int id = focus_.rows[r + focus_.top];
-      const auto n = event(*s, id, 0);
-      const int rowY = y + 12 + r * 11;
-      const bool chosen = focus_.index == id;
-      drawMelodyListHighlight(gfx, rowY, chosen, false);
-      char name[8];
-      formatNoteName(n.pitch, name, sizeof(name));
-      std::snprintf(text, sizeof(text), "%03d %-4s T%05d G%05d V%03u", id + 1, name,
-                    int(n.start / 16), int(n.length / 16), unsigned(n.velocity));
-      gfx.setTextColor(chosen ? COLOR_WHITE : orange);
-      gfx.drawText(5, rowY + 1, text);
+#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+  if (calibrating_) {
+    gfx.drawText(4, y + 18, "IS SELECTED NOTE ON GRID?");
+    std::snprintf(text, sizeof(text), "GRID OFFSET %d TICKS", calibrationOrigin_);
+    gfx.drawText(4, y + 34, text);
+    gfx.drawText(4, y + 50, "CONFIRM ONLY IF ON GRID");
+    showKeys("ENTER ALIGN", "ESC BACK");
+    return;
+  }
+#endif
+  auto noteAt = [&](int i) {
+    auto n = event(*s,i,origin_);
+#ifdef SEQTRAK_EDIT_SIMULATOR
+    if (i == focus_.index && delta_) {
+      const auto& d = edit_->after();
+#elif defined(GROOVEPUTER_SEQTRAK_DEVICE_EDIT)
+    if (i == focus_.index && hardwareDelta_ && hardwareField_<DeviceField::Add) {
+      const auto& d = hardwareAfter_;
+#endif
+#if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DEVICE_EDIT)
+      n = {(d[0]*128+d[1]-origin_)*16,(d[6]*128+d[7])*16,d[3],d[4]};
+    }
+#endif
+    return n;
+  };
+  if (list_) {
+    drawMelodyRows(gfx,focus_.rows,focus_.top,focus_.row(*s),focus_.index,
+                   s->count,s->steps*cell,orange,false,0,0,noteAt,[](int){return false;});
+    if (!notice_ && focus_.index>=0
+#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+        && !hardwareDelta_
+#endif
+        ) {
+      const auto n=event(*s,focus_.index,0);
+      std::snprintf(text,sizeof(text),"NOTE %d/%u  T%05d",focus_.row(*s)+1,unsigned(s->count),int(n.start/16));
+      gfx.drawText(4,y+82,text);
     }
   } else {
     const int anchor = focus_.index < 0 ? 60 : s->raw[focus_.index][3];
@@ -105,11 +190,11 @@ void seqtrak::Editor::draw(IGfx& gfx) {
       low = std::min(low, pitch);
       high = std::max(high, pitch);
     }
-    const int lowest = std::clamp(high - low < 10 ? (high + low) / 2 - 4 : anchor - 5, 0, 118);
+    const int lowest = std::clamp((high - low < 10 ? (high + low) / 2 - 4 : anchor - 5) + pitchScroll_, 0, 118);
     const int start = focus_.step / 16 * bar;
     const auto toX = [&](int pos) { return x(pos, start, 24, b.w - 28); };
     drawMelodyGrid(gfx, lowest, -1, toX, start, bar / 4, focus_.step * cell);
-    std::snprintf(text, sizeof(text), "BAR %d/%d", focus_.step / 16 + 1, (s->steps + 15) / 16);
+    std::snprintf(text, sizeof(text), "B%d/%d S%d  ENT ADD D DUP BS DEL", focus_.step / 16 + 1, (s->steps + 15) / 16, focus_.step+1);
     gfx.setTextColor(COLOR_LABEL);
     gfx.drawText(4, y + 9, text);
     const int cycle = s->steps * cell;
@@ -118,14 +203,7 @@ void seqtrak::Editor::draw(IGfx& gfx) {
       for (int i = 0; i < s->count; ++i) {
         const bool chosen = i == focus_.index;
         if (pass != int(chosen)) continue;
-        auto n = event(*s, i, origin_);
-#ifdef SEQTRAK_EDIT_SIMULATOR
-        if (chosen && delta_) {
-          const auto& d = edit_->after();
-          n.pitch = d[3];
-          n.length = (d[6] * 128 + d[7]) * 16;
-        }
-#endif
+        const auto n = noteAt(i);
         if (n.pitch < lowest || n.pitch >= lowest + 10) continue;
         const int rowY = y + 17 + (lowest + 9 - n.pitch) * 5;
         for (int offset : {0, cycle, -cycle}) {
@@ -133,16 +211,29 @@ void seqtrak::Editor::draw(IGfx& gfx) {
           const int end = std::min<int32_t>(begin + n.length, cycle);
           if (end <= start || begin >= start + bar || end <= 0 || begin >= cycle) continue;
           const int a = toX(begin), z = std::max(a + 1, toX(end));
-          drawMelodyBlock(gfx, a, z, rowY, 5, orange);
-          if (chosen) gfx.drawRect(a - 1, rowY - 1, z - a + 2, 7, COLOR_WHITE);
+          drawRollNote(gfx,a,z,z,rowY,5,orange,chosen,begin<start);
           if (offset) gfx.fillRect(a, rowY, 1, 5, COLOR_WHITE);
         }
       }
   }
   gfx.setTextColor(COLOR_WHITE);
-  if (notice_)
-    gfx.drawText(4, y + 72, notice_);
-  else if (focus_.index >= 0) {
+  if (!s->count) gfx.drawText(4,y+72,"EMPTY  ENTER ADD");
+  else if (notice_
+#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+      && !hardwareDelta_
+#endif
+      )
+    gfx.drawText(4, y + 82, notice_);
+#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+  if (hardwareConfirm_) {
+    const auto& d=hardwareAfter_;
+    const int step=hardwareField_==DeviceField::Delete ? focus_.stepFor(*s,draftIndex_) : (d[0]*128+d[1]-origin_)/120;
+    std::snprintf(text,sizeof(text),"%s STEP %d TICK %d",
+                  hardwareField_==DeviceField::Delete ? "DELETE" : "DUPLICATE", step+1,d[0]*128+d[1]);
+    gfx.drawText(4,y+82,text);
+  }
+#endif
+  if (focus_.index >= 0) {
     int position;
     const int count = focus_.chord(*s, position);
     const auto n = event(*s, focus_.index, 0);
@@ -164,7 +255,46 @@ void seqtrak::Editor::draw(IGfx& gfx) {
     } else
       std::snprintf(text + std::strlen(text), sizeof(text) - std::strlen(text), "  [%s]", field);
 #endif
+#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+    if (!hardwareDelta_) {
+      const char* field = hardwareField_ == DeviceField::Gate ? "G" :
+                          hardwareField_ == DeviceField::Pitch ? "N" : hardwareField_==DeviceField::Move ? "T" : "V";
+      gfx.drawText(222, y + 72, field);
+    }
+    if (hardwareDelta_ && hardwareField_<DeviceField::Add) {
+      std::snprintf(text,sizeof(text),"PROJECT %u  STEP %d  KEEP STOPPED",unsigned(s->project)+1,focus_.step+1);
+      gfx.drawText(4,y+82,text);
+      const auto& old = s->raw[focus_.index];
+      const auto value = [&](const auto& data) {
+        if (hardwareField_==DeviceField::Move) return int(data[0]*128+data[1]);
+        return hardwareField_ == DeviceField::Gate ? int(data[6] * 128 + data[7])
+               : int(data[hardwareField_ == DeviceField::Pitch ? 3 : 4]);
+      };
+      const char* nameField = hardwareField_==DeviceField::Move ? "TIME" : hardwareField_ == DeviceField::Gate ? "GATE"
+          : hardwareField_ == DeviceField::Pitch ? "PITCH" : "VEL";
+      std::snprintf(text, sizeof(text), "%s %s %d>%d", name, nameField,
+                    value(old), value(hardwareAfter_));
+    }
+#endif
     gfx.drawText(4, y + 72, text);
+#ifndef SEQTRAK_EDIT_SIMULATOR
+    const unsigned gate = unsigned(n.length / 16);
+#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+    if (!hardwareDelta_) {
+#endif
+      formatPhraseLength(gate,text,sizeof(text),480);
+      gfx.drawText(126, y + 72, text);
+#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+    }
+#endif
+#endif
   }
-  UI::drawStandardFooter(gfx, left, right);
+#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+  if (!hardwareDelta_ && !retained && !refreshPending_) {
+    UI::publishShellInfo(left, right);
+    UI::drawStandardFooter(gfx, "ALT L/R LEN  C NOTE", "V VIEW  I IMPORT");
+    return;
+  }
+#endif
+  showKeys(left, right);
 }

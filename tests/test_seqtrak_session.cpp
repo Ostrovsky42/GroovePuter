@@ -136,6 +136,21 @@ int main() {
     now += 2;
   }
   assert(stale.state() == SessionState::Stale && !stale.snapshot(stale.published()));
+  Session projectChange;
+  assert(projectChange.beginPull(config(), 1, 0));
+  now = 0;
+  unsigned projectReads = 0;
+  while (projectChange.state() == SessionState::Reading) {
+    auto q = projectChange.poll(now);
+    if (q.send) {
+      auto f = response(q.frame, 64, q.frame.bytes[6] == 0x75);
+      if (q.frame.bytes[6] == 1 && q.frame.bytes[8] == 0x15 && ++projectReads == 2)
+        f.bytes[9] = 1;
+      projectChange.onFrame(f, 1, now);
+    }
+    now += 2;
+  }
+  assert(projectChange.state() == SessionState::Stale);
   Session incompatible;
   assert(incompatible.beginPull(config(), 1, 0));
   now = 0;

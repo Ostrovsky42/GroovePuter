@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstring>
+#include "src/midi/seqtrak/config.h"
 
 #include "workflow_mode.h"
 
@@ -64,6 +65,9 @@ constexpr const char* kGenreLines[] = {
 
 constexpr const char* kSynthALines[] = {
     "=== SYNTH A PATTERN ===",
+#if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC)
+    "Alt+T       SEQTRAK melody (STOP)",
+#endif
     "Tab         Pattern/automation",
     "Q..I        Select pattern 1..8",
     "B           Toggle bank A/B",
@@ -125,6 +129,9 @@ constexpr const char* kSynthALines[] = {
 
 constexpr const char* kSynthBLines[] = {
     "=== SYNTH B PATTERN ===",
+#if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC)
+    "Alt+T       SEQTRAK melody (STOP)",
+#endif
     "Tab         Pattern/automation",
     "Q..I        Select pattern 1..8",
     "B           Toggle bank A/B",
@@ -218,6 +225,9 @@ constexpr const char* kSynthBSoundLines[] = {
 
 constexpr const char* kDrumLines[] = {
     "=== DRUMS ===",
+#ifdef GROOVEPUTER_SEQTRAK_DIAGNOSTIC
+    "Alt+T       SEQTRAK drums (read only)",
+#endif
     "Tab         GRID/SOUND/AUTO/SAMPLES",
     "            SAMPLES: emulator only",
     "Q..I        Select pattern 1..8",

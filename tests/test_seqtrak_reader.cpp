@@ -31,7 +31,34 @@ int main() {
   }
   const auto* snapshot = reader.view();
   assert(snapshot && snapshot->count == 5 && snapshot->raw[1] == device.notes[0][1]);
-  assert(reader.diagnostics().sent == 14 && reader.diagnostics().received == 14);
+  assert(reader.diagnostics().sent == 16 && reader.diagnostics().received == 16);
+  // Exercise all three parts through the same Reader and USB packet path.
+  for (uint8_t part = 0; part < 3; ++part) {
+    Reader multi({true, true, true, true, 0});
+    Assembler requests(0);
+    Frame pending{};
+    auto wire = [&](const Packet& packet) {
+      if (requests.consume(packet) == AssembleResult::Complete)
+        pending = device.reply(requests.frame());
+      return true;
+    };
+    assert(multi.request(part));
+    for (unsigned t = 0; t < 300 && multi.status() == SessionState::Reading; ++t) {
+      multi.service(t, 1, true, true, true, wire);
+      if (!pending.size) continue;
+      for (unsigned i = 0; i < pending.size; i += 3) {
+        const unsigned n = pending.size - i;
+        Packet packet{};
+        packet.bytes[0] = n > 3 ? 4 : 4 + n;
+        for (unsigned j = 0; j < 3 && j < n; ++j) packet.bytes[j + 1] = pending.bytes[i + j];
+        multi.receive(packet, t, 1);
+      }
+      pending = {};
+    }
+    const Snapshot* actual = multi.view();
+    assert(actual && actual->localPart == part && actual->globalPart == 7 + part);
+    assert(actual->raw[1] == device.notes[part][1]);
+  }
   reader.service(400, 2, false, false, true, send);
   assert(!reader.view() && reader.status() == SessionState::Stale);
   assert(snapshot->count == 5);

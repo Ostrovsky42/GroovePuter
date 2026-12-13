@@ -23,6 +23,23 @@ static inline int navCode(const UIEvent& e) {
   return 0;
 }
 
+inline bool seqtrakShortcut(const UIEvent& e) {
+  return e.event_type == GROOVEPUTER_KEY_DOWN && e.alt && !e.ctrl && !e.meta && !e.shift &&
+         (e.key == 't' || e.key == 'T' || e.scancode == GROOVEPUTER_T);
+}
+
+inline int melodyPitch(const UIEvent& e, bool list) {
+  if (e.alt || e.meta || e.ctrl) return 0;
+  const int nav = navCode(e);
+  if (nav == (list ? GROOVEPUTER_RIGHT : GROOVEPUTER_UP)) return 1;
+  if (nav == (list ? GROOVEPUTER_LEFT : GROOVEPUTER_DOWN)) return -1;
+  if (e.key=='a' || e.key=='A' || e.scancode==GROOVEPUTER_A) return 1;
+  if (e.key=='z' || e.key=='Z' || e.scancode==GROOVEPUTER_Z) return -1;
+  if (e.key=='s' || e.key=='S' || e.scancode==GROOVEPUTER_S) return 12;
+  if (e.key=='x' || e.key=='X' || e.scancode==GROOVEPUTER_X) return -12;
+  return 0;
+}
+
 static inline bool isUp(const UIEvent& e)    { return navCode(e) == GROOVEPUTER_UP; }
 static inline bool isDown(const UIEvent& e)  { return navCode(e) == GROOVEPUTER_DOWN; }
 static inline bool isLeft(const UIEvent& e)  { return navCode(e) == GROOVEPUTER_LEFT; }

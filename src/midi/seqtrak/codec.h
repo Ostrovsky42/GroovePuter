@@ -21,22 +21,32 @@ struct PacketList {
   std::size_t size{};
 };
 
-enum class ReplyKind { Note, End, Value, Foreign, Error, Unsupported };
+enum class ReplyKind { Note, End, Value, Foreign, Error, Unsupported, Hit, Rest };
 struct Reply {
   ReplyKind kind{ReplyKind::Error};
   std::array<uint8_t, 8> data{};
   std::size_t size{};
 };
 
+constexpr Address projectAddress() { return {0x01, 0x10, 0x15}; }
 constexpr Address statusAddress() { return {0x01, 0x10, 0x20}; }
 constexpr Address modeAddress() { return {0x30, 0x40, 0x79}; }
+constexpr unsigned kDrumLanes = 7;
+constexpr Address drumTypeAddress(uint8_t lane) {
+  if (lane >= kDrumLanes) return {};
+  return {0x01, static_cast<uint8_t>(0x10 | lane), 0x3c};
+}
+constexpr Address drumStepAddress(uint8_t lane, uint8_t step) {
+  if (lane >= kDrumLanes || step >= 128) return {};
+  return {0x70, static_cast<uint8_t>(0x40 | lane), step};
+}
 inline bool slotAddress(unsigned part, Address& out) {
-  if (part < 7 || part > 9) return false;
+  if (part > 9) return false;
   out = {0x30, static_cast<uint8_t>(0x50 + part), 0x0f};
   return true;
 }
 inline bool stepsAddress(unsigned part, unsigned slot, Address& out) {
-  if (part < 7 || part > 9 || slot > 5) return false;
+  if (part > 9 || slot > 5) return false;
   out = {0x30, static_cast<uint8_t>(0x50 + part), static_cast<uint8_t>(0x16 + 2 * slot)};
   return true;
 }
@@ -49,9 +59,11 @@ constexpr bool operator==(Address a, Address b) {
   return a.high == b.high && a.middle == b.middle && a.low == b.low;
 }
 inline bool validReadAddress(Address a) {
-  if (a == statusAddress() || a == modeAddress()) return true;
+  if (a == statusAddress() || a == projectAddress() || a == modeAddress()) return true;
+  if (a.high == 0x70) return a.middle >= 0x40 && a.middle < 0x40 + kDrumLanes && a.low < 128;
+  if (a.high == 0x01) return a.middle >= 0x10 && a.middle < 0x10 + kDrumLanes && a.low == 0x3c;
   if (a.high == 0x75) return (a.middle == 0 || a.middle == 0x10 || a.middle == 0x20) && a.low < 128;
-  if (a.high != 0x30 || a.middle < 0x57 || a.middle > 0x59) return false;
+  if (a.high != 0x30 || a.middle < 0x50 || a.middle > 0x59) return false;
   return a.low == 0x0f || (a.low >= 0x16 && a.low <= 0x20 && (a.low & 1U) == 0);
 }
 inline bool encodeRead(Address address, Frame& out) {
@@ -82,7 +94,14 @@ inline Reply decodeReply(const Frame& frame, Address expected) {
       result.kind = ReplyKind::Unsupported;
       return result;
     }
-  if (expected.high == 0x75) {
+  if (expected.high == 0x70) {
+    // A rest is an explicit reply with no payload. Silence is a timeout.
+    if (n != 0 && n != 6) {
+      result.kind = ReplyKind::Unsupported;
+      return result;
+    }
+    result.kind = n ? ReplyKind::Hit : ReplyKind::Rest;
+  } else if (expected.high == 0x75) {
     if (n == 0) {
       result.kind = ReplyKind::End;
       return result;
@@ -93,7 +112,7 @@ inline Reply decodeReply(const Frame& frame, Address expected) {
     }
     result.kind = ReplyKind::Note;
   } else {
-    const bool steps = expected.high == 0x30 && expected.middle >= 0x57 && expected.low != 0x0f;
+    const bool steps = expected.high == 0x30 && expected.middle >= 0x50 && expected.low != 0x0f;
     if (n != (steps ? 2U : 1U)) {
       result.kind = ReplyKind::Unsupported;
       return result;
@@ -101,7 +120,7 @@ inline Reply decodeReply(const Frame& frame, Address expected) {
     const unsigned value =
         steps ? (static_cast<unsigned>(frame.bytes[9]) * 128U + frame.bytes[10]) : frame.bytes[9];
     if ((steps && (value < 1 || value > 128)) || (expected == modeAddress() && value > 1) ||
-        (expected.low == 0x0f && value > 5) || (expected == statusAddress() && value > 1)) {
+        (expected.low == 0x0f && value > 5) || (expected == statusAddress() && value > 1) || (expected == projectAddress() && value > 7)) {
       result.kind = ReplyKind::Unsupported;
       return result;
     }
@@ -138,6 +157,8 @@ class Assembler {
     dropping_ = false;
   }
   const Frame& frame() const { return frame_; }
+  bool inProgress() const { return active_ || dropping_; }
+  void setRejectNested(bool enabled) { rejectNested_ = enabled; }
   AssembleResult consume(const Packet& packet) {
     const uint8_t header = packet.bytes[0];
     if ((header >> 4) != cable_) return AssembleResult::None;
@@ -159,6 +180,10 @@ class Assembler {
       }
       if (b >= 0xf8) continue;
       if (b == 0xf0) {
+        if (active_ && rejectNested_) {
+          reset();
+          return AssembleResult::Malformed;
+        }
         frame_ = {};
         active_ = true;
         dropping_ = false;
@@ -201,5 +226,6 @@ class Assembler {
   Frame frame_{};
   bool active_{};
   bool dropping_{};
+  bool rejectNested_{};
 };
 }  // namespace seqtrak

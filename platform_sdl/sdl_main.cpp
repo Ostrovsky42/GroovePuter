@@ -11,6 +11,8 @@
 #include "sdl_display.h"
 #include "../cardputer_display.h"
 #include "../src/ui/miniacid_display.h"
+#include "../src/ui/seqtrak_editor.h"
+#include "../src/ui/seqtrak_drums.h"
 #include "../src/ui/ui_common.h"
 #include "../src/dsp/miniacid_engine.h"
 #include "../src/audio/audio_config.h"
@@ -165,6 +167,16 @@ static void handleEvents(AppState& s) {
     } else if (e.type == SDL_KEYDOWN) {
       if (s.ui) s.ui->dismissSplash();
       SDL_Scancode sc = e.key.keysym.scancode;
+#if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC)
+      // As on Cardputer, allow held arrows, never repeated edit/accept keys.
+      if (e.key.repeat && sc != SDL_SCANCODE_UP && sc != SDL_SCANCODE_DOWN &&
+          sc != SDL_SCANCODE_LEFT && sc != SDL_SCANCODE_RIGHT &&
+          (seqtrak::editor().open()
+#ifdef GROOVEPUTER_SEQTRAK_DIAGNOSTIC
+           || seqtrak::drumPatterns().open()
+#endif
+          )) continue;
+#endif
       UIEvent grooveputerEvent{};
       grooveputerEvent.event_type = GROOVEPUTER_KEY_DOWN;
       grooveputerEvent.alt = (e.key.keysym.mod & KMOD_ALT) != 0;

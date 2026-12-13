@@ -1,6 +1,7 @@
 #include "src/ui/save_probe.h"
 #include "miniacid_display.h"
 #include "seqtrak_editor.h"
+#include "seqtrak_drums.h"
 #include "src/midi/transport_clock_runtime.h"
 #include "src/dsp/miniacid_engine.h"
 #include "src/state/scene_revision.h"
@@ -590,7 +591,11 @@ void MiniAcidDisplay::dismissSplash() {
 bool MiniAcidDisplay::handleEvent(UIEvent event) {
 #if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC)
     // Consume shortcuts before global save, reset and page navigation.
-    if (seqtrak::editor().open()) {
+    if (seqtrak::editor().open()
+#ifdef GROOVEPUTER_SEQTRAK_DIAGNOSTIC
+        || seqtrak::drumPatterns().open()
+#endif
+    ) {
         if (event.event_type == GROOVEPUTER_KEY_DOWN && event.key == ' ') {
             performance_keyboard_.panic();
             if (mini_acid_.isPlaying()) {
@@ -599,7 +604,10 @@ bool MiniAcidDisplay::handleEvent(UIEvent event) {
             }
             return true;
         }
-        return seqtrak::editor().handle(event);
+        // Let the owning synth page switch between Melody and Drums without
+        // exposing global shortcuts or changing the underlying workspace.
+        if (auto* page = getPage_(page_index_)) page->handleEvent(event);
+        return true;
     }
 #endif
     if (reset_pending_until_ms_ != 0) {

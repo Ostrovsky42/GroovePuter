@@ -1,4 +1,5 @@
 #include "drum_sequencer_page.h"
+#include "../seqtrak_drums.h"
 #include "drum_automation_page.h"
 #include "sampler_page.h"
 #include "../ui_common.h"
@@ -327,6 +328,13 @@ void DrumSequencerPage::selectBrowserStep_(int direction, bool keepCurrent) {
 }
 
 void DrumSequencerPage::tick() {
+#ifdef GROOVEPUTER_SEQTRAK_DIAGNOSTIC
+  if (seqtrak::drumPatterns().open()) {
+    auto main = getPagePtr(0);
+    seqtrak::drumPatterns().tick(!main || static_cast<DrumSequencerMainPage*>(main.get())->mini_acid_.isPlaying(), millis());
+    return;
+  }
+#endif
   if (!browserOpen_ || !browserSession_) return;
   auto main = getPagePtr(0);
   if (!main) return;
@@ -568,6 +576,9 @@ void DrumSequencerPage::drawBrowser_(IGfx& gfx) {
 }
 
 void DrumSequencerPage::onExit() {
+#ifdef GROOVEPUTER_SEQTRAK_DIAGNOSTIC
+  seqtrak::drumPatterns().close();
+#endif
   closeBrowser_();
   // STEP SETTINGS is an input mode of the grid; leaving DRUMS ends it.
   std::shared_ptr<Container> main = getPagePtr(0);
@@ -575,6 +586,9 @@ void DrumSequencerPage::onExit() {
 }
 
 void DrumSequencerPage::draw(IGfx& gfx) {
+#ifdef GROOVEPUTER_SEQTRAK_DIAGNOSTIC
+  if (seqtrak::drumPatterns().open()) { seqtrak::drumPatterns().draw(gfx); return; }
+#endif
   if (browserOpen_) {
     drawBrowser_(gfx);
     return;
@@ -587,7 +601,11 @@ void DrumSequencerPage::draw(IGfx& gfx) {
   DrumSequencerLegacyMultiPage::draw(gfx);
   g_suppressPatternLockedChildDraw = previous;
   if (activePageIndex() == 0) {
-    UI::publishShellInfo(GroovePuterState::sceneDirty() ? "* Alt+R RHYTHMS" : "Alt+R RHYTHMS", "Alt+H HELP");
+    const char* hint = "Alt+H HELP";
+#ifdef GROOVEPUTER_SEQTRAK_DIAGNOSTIC
+    if (seqtrak::DrumPatterns::offered()) hint = "Alt+T SEQTRAK";
+#endif
+    UI::publishShellInfo(GroovePuterState::sceneDirty() ? "* Alt+R RHYTHMS" : "Alt+R RHYTHMS", hint);
     UI::publishShellFooter("Alt+R RHYTHMS", "Alt+H HELP");
   }
 }
@@ -610,7 +628,20 @@ void DrumSequencerPage::openRhythmBrowser_() {
 }
 
 bool DrumSequencerPage::handleEvent(UIEvent& ui_event) {
+#ifdef GROOVEPUTER_SEQTRAK_DIAGNOSTIC
+  if (seqtrak::drumPatterns().open()) return seqtrak::drumPatterns().handle(ui_event);
+#endif
   if (browserOpen_) return handleBrowserEvent_(ui_event);
+#ifdef GROOVEPUTER_SEQTRAK_DIAGNOSTIC
+  if (UIInput::seqtrakShortcut(ui_event)) {
+    auto main = getPagePtr(0);
+    auto* grid = main ? static_cast<DrumSequencerMainPage*>(main.get()) : nullptr;
+    if (grid && !grid->step_settings_open_) {
+      seqtrak::drumPatterns().enter(grid->mini_acid_.isPlaying());
+      return true;
+    }
+  }
+#endif
 #if GROOVEPUTER_ENABLE_SAMPLER
   // Product sampler controls belong to the DRUMS workflow. Keep the retained
   // three-tab legacy constructor untouched and attach SAMPLES lazily before the
