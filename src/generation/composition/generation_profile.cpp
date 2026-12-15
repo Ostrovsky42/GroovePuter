@@ -695,8 +695,11 @@ uint8_t chordDensity(uint8_t id) {
 WeightedIdentityView shapeByLiveliness(
     WeightedIdentityView input, uint8_t (*density)(uint8_t),
     uint8_t calmExtra, uint8_t livelyExtra,
-    WeightedIdentityCandidate (&storage)[kMaxWeightedCandidates]) {
-  const auto liveliness = GroovePuterState::generationLiveliness();
+    WeightedIdentityCandidate (&storage)[kMaxWeightedCandidates],
+    uint8_t livelyOverride) {
+  const auto liveliness = livelyOverride
+      ? static_cast<GroovePuterState::GenerationLiveliness>(livelyOverride - 1)
+      : GroovePuterState::generationLiveliness();
   if (liveliness == GroovePuterState::GenerationLiveliness::Normal ||
       input.candidates == nullptr || input.count == 0 ||
       input.count >= kMaxWeightedCandidates) {
@@ -729,7 +732,8 @@ WeightedIdentityView shapeByLiveliness(
 }  // namespace
 
 GenerationCompositionResult resolveGenerationComposition(
-    const GenreSettings& settings, const GenerationContext& generation) {
+    const GenreSettings& settings, const GenerationContext& generation,
+    uint8_t livelyOverride) {
   GenerationCompositionResult result{};
   const GenerationProfileView profile = generationProfileFor(settings);
   if (profile.rhythms.candidates == nullptr) return result;
@@ -758,14 +762,14 @@ GenerationCompositionResult resolveGenerationComposition(
       ? shapeByLiveliness(profile.chordRhythms, chordDensity,
                           static_cast<uint8_t>(ChordRhythmId::HeldPad),
                           static_cast<uint8_t>(ChordRhythmId::OffbeatStab),
-                          chordStorage)
+                          chordStorage, livelyOverride)
       : profile.chordRhythms;
   const WeightedIdentityView melodicRhythms = !chordLead ||
           profile.secondaryRole == CompositionSecondaryRole::ChordWithMelodicFill
       ? shapeByLiveliness(profile.melodicRhythms, melodicDensity,
                           static_cast<uint8_t>(MelodicRhythmId::SlowPair),
                           static_cast<uint8_t>(MelodicRhythmId::HookSix),
-                          melodicStorage)
+                          melodicStorage, livelyOverride)
       : profile.melodicRhythms;
   uint8_t feel=0,bass=0,chord=0,progression=0,melodic=0,motif=0,phraseChoice=0;
   if (!selectWeightedIdentityFromView(profile.feels, GenerationDomain::FeelProfileSelection, rhythm.archetypeId, baseSalt, generation, feel) ||

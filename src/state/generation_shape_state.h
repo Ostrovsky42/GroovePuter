@@ -10,6 +10,7 @@ namespace GroovePuterState {
 enum class GenerationTarget : uint8_t {
   Steps = 0,
   Melody,
+  Take,
 };
 
 enum class GenerationLiveliness : uint8_t {
@@ -52,22 +53,26 @@ inline GenerationTarget generationTarget() {
   return generation_shape_detail::targetStorage();
 }
 
+inline void selectTakeTarget() {
+  generation_shape_detail::targetStorage() = GenerationTarget::Take;
+}
+
 // The synth a G from GENRE writes a Melody for (TARGET MELODY A / B). On a
 // synth's own page G always writes that synth.
 inline int melodyTargetVoice() {
   return generation_shape_detail::melodyVoiceStorage();
 }
 
-// TARGET steps STEPS -> MELODY A -> MELODY B (and back with direction < 0).
+// TARGET steps STEPS -> MELODY A -> MELODY B -> TAKE (and back with direction < 0).
 inline GenerationTarget cycleGenerationTarget(int direction = 1) {
   auto& target = generation_shape_detail::targetStorage();
   auto& voice = generation_shape_detail::melodyVoiceStorage();
-  int position = target == GenerationTarget::Steps ? 0 : 1 + (voice ? 1 : 0);
+  int position = target == GenerationTarget::Take ? 3 : target == GenerationTarget::Steps ? 0 : 1 + (voice ? 1 : 0);
   position += direction < 0 ? -1 : 1;
-  if (position < 0) position = 2;
-  if (position > 2) position = 0;
-  target = position == 0 ? GenerationTarget::Steps : GenerationTarget::Melody;
-  if (position > 0) voice = static_cast<uint8_t>(position - 1);
+  if (position < 0) position = 3;
+  if (position > 3) position = 0;
+  target = position == 3 ? GenerationTarget::Take : position == 0 ? GenerationTarget::Steps : GenerationTarget::Melody;
+  if (position == 1 || position == 2) voice = static_cast<uint8_t>(position - 1);
   return target;
 }
 

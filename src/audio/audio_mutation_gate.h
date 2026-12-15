@@ -71,6 +71,19 @@ public:
     return true;
   }
 
+  // Cardputer wraps dispatch in one control scope. Drop that scope while
+  // preparing a stopped edit so its individual publication guards own the gate.
+  template<class F>
+  auto prepareOutsideDispatch(F&& fn) {
+    const bool release = controlDepth_ == 1 && !ioWindowOpen_;
+    if (release) unlockControl();
+    struct Resume {
+      AudioMutationGate* gate;
+      ~Resume() { if (gate) gate->lockControl(); }
+    } resume{release ? this : nullptr};
+    return fn();
+  }
+
   void waitAtAudioBoundary() {
     if (!pauseRequested_.load(std::memory_order_acquire)) return;
 

@@ -156,21 +156,21 @@ Up to 0.9.38 every drum recipe was called `Corpus` and every melody recipe `Corp
 
 ### House: `Club Groove`
 
-With `G` on MATERIAL, `G` on GENRE and Song `TAKE`, its bass and Synth B are the same as `Original` and only the drums differ:
+With `G` on MATERIAL, `G` on GENRE and the TAKE grid, its bass and Synth B are the same as `Original` and only the drums differ:
 
 - the kick plays four on the floor in every bar; a take may add a few extra kicks taken from a corpus of real House tracks;
 - the clap (sometimes clap with snare, rarely snare alone) sits on beats 2 and 4, sometimes with a pickup; some phrase ideas end a 4-bar phrase with a short snare roll (never in `CALM`);
-- on MATERIAL and GENRE each `G` picks one of six hi-hat patterns (open off-beat, eighths, sixteenths) and the next `G` picks a different one; Song `TAKE` uses three of them. Exception: P1 at NORMAL liveliness plays the plain pattern (four kicks, open hat on the off-beats, no extra kicks or pickups); CALM never adds kicks.
+- on MATERIAL and GENRE each `G` picks one of six hi-hat patterns (open off-beat, eighths, sixteenths) and the next `G` picks a different one; the TAKE grid uses three of them. Exception: P1 at NORMAL liveliness plays the plain pattern (four kicks, open hat on the off-beats, no extra kicks or pickups); CALM never adds kicks.
 
 The kick comes from measurements of real tracks; the clap and hi-hat patterns are written from genre knowledge. On those three paths the Rhythm row does not change these drums. `G` on the DRUMS page still builds the usual House drums for any Variant. Keys are the same as for every Variant.
 
 ### Techno: `Warehouse`
 
-With `G` on MATERIAL, `G` on GENRE and Song `TAKE`, its bass and Synth B are the same as `Original` and only the drums differ:
+With `G` on MATERIAL, `G` on GENRE and the TAKE grid, its bass and Synth B are the same as `Original` and only the drums differ:
 
 - the kick plays four on the floor in every bar; a take sometimes adds a pickup on one of the last two sixteenths (steps 15 or 16) or a double kick on the third beat;
 - the clap is not always there: a take plays it on 2 and 4, on 4 only, on 2 and 4 with a pickup, or leaves it out; mostly clap, sometimes clap with snare or snare alone; no fills;
-- five hi-hat patterns (sixteenths around an open off-beat, straight sixteenths, open off-beat only, eighths, dense sixteenths); on MATERIAL and GENRE the next `G` picks a different one; Song `TAKE` uses all five, picked at random;
+- five hi-hat patterns (sixteenths around an open off-beat, straight sixteenths, open off-beat only, eighths, dense sixteenths); on MATERIAL and GENRE the next `G` picks a different one; the TAKE grid uses all five, picked at random;
 - percussion on the rim track in most takes (three patterns, or none); LIVELY always plays it.
 
 Exception: P1 at NORMAL liveliness plays the plain pattern (four kicks, clap on 2 and 4, open hat on the off-beats, no percussion); CALM plays four kicks and the backbeat on 2 and 4, without percussion.
@@ -179,7 +179,7 @@ All `Warehouse` drums are written from genre knowledge: the kick of real Techno 
 
 ### Drum recipes of the other genres
 
-The drum recipes of the other genres work like `Warehouse`: with `G` on MATERIAL, `G` on GENRE and Song `TAKE`, bass and Synth B are the same as `Original`, only the drums change, and they are written from genre knowledge. Five hi-hat patterns per genre: on MATERIAL and GENRE the next `G` picks a different one; Song `TAKE` uses all five. Percussion goes on the rim track (or is left out); LIVELY always plays it. P1 at NORMAL liveliness plays the plain pattern of the genre; the end-of-phrase roll, fill or pickup still plays there, except in Electro, Breaks and Trip-Hop (Acid has none). CALM plays the plain kick and backbeat without percussion and without fills. LAID BACK and PUSH/PULL do not move these drums.
+The drum recipes of the other genres work like `Warehouse`: with `G` on MATERIAL, `G` on GENRE and the TAKE grid, bass and Synth B are the same as `Original`, only the drums change, and they are written from genre knowledge. Five hi-hat patterns per genre: on MATERIAL and GENRE the next `G` picks a different one; the TAKE grid uses all five. Percussion goes on the rim track (or is left out); LIVELY always plays it. P1 at NORMAL liveliness plays the plain pattern of the genre; the end-of-phrase roll, fill or pickup still plays there, except in Electro, Breaks and Trip-Hop (Acid has none). CALM plays the plain kick and backbeat without percussion and without fills. LAID BACK and PUSH/PULL do not move these drums.
 
 - **Rave, `Break Rave`**: four on the floor, sometimes with a breakbeat kick; snare on 2 and 4, sometimes with a ghost note or a break figure; snare, snare with clap, or clap; a snare roll on the last three sixteenths of a four-bar phrase. Plain pattern: four kicks, snare on 2 and 4, open hat on the off-beats.
 - **Acid, `Acid Club`**: four on the floor, sometimes with a pickup on step 15, a double kick on step 6 or a syncopation on step 12; clap on 2 and 4, sometimes with a ghost note or a pickup; percussion can play a cowbell figure. Plain pattern: four kicks, clap on 2 and 4, open hat on the off-beats.
@@ -198,7 +198,7 @@ The drum recipes of the other genres work like `Warehouse`: with `G` on MATERIAL
 
 ### Melody recipes: `Skippy Stabs` (UK Garage) and `Game Theme` (Chip)
 
-With `G` on MATERIAL, `G` on GENRE and Song `TAKE` a melody recipe plays the drums of the drum recipe, the same take, and writes its own bass and Synth B from short genre figures. Every note is a function of the chord of its step (root, third, fifth, seventh, or the ninth and fourth of the scale): with a harmony graph active the chords come from the graph, otherwise from the genre's progression, with the chord quality it declares. The kick shapes the bass, in each genre in its own way (below); with `DRUMS: KEEP`, and in a Melody (`DRUMS: KEEP (MELODY)`), that is the kick of the drums you keep. P1 at NORMAL liveliness always plays the plain figures of the genre and CALM always the simplest ones, so there another `G` changes only what the harmony and the kick change. At P2 and P3 with NORMAL, and at every level with LIVELY (the busiest figures), each `G` takes the next pair of figures, a bass and a Synth B: one of the two may stay, but not both, and any eight presses in a row give at least seven different pairs (so `G` on one synth alone can play the same figure again). LIVELY has few figures and goes round again after eight (Chip) or nine (UK Garage) presses. Song `TAKE` takes the next pair in the same way. Keys are the same as for every Variant.
+With `G` on MATERIAL, `G` on GENRE and the TAKE grid a melody recipe plays the drums of the drum recipe, the same take, and writes its own bass and Synth B from short genre figures. Every note is a function of the chord of its step (root, third, fifth, seventh, or the ninth and fourth of the scale): with a harmony graph active the chords come from the graph, otherwise from the genre's progression, with the chord quality it declares. The kick shapes the bass, in each genre in its own way (below); with `DRUMS: KEEP`, and in a Melody (`DRUMS: KEEP (MELODY)`), that is the kick of the drums you keep. P1 at NORMAL liveliness always plays the plain figures of the genre and CALM always the simplest ones, so there another `G` changes only what the harmony and the kick change. At P2 and P3 with NORMAL, and at every level with LIVELY (the busiest figures), each `G` takes the next pair of figures, a bass and a Synth B: one of the two may stay, but not both, and any eight presses in a row give at least seven different pairs (so `G` on one synth alone can play the same figure again). LIVELY has few figures and goes round again after eight (Chip) or nine (UK Garage) presses. The TAKE grid takes the next pair in the same way. Keys are the same as for every Variant.
 
 - **UK Garage**: a 2-step bass with a note on every kick, except on the backbeat (5 and 13), where it never plays: long roots, octave jumps, a pickup note at the end of the bar. Synth B plays short chord stabs (third, seventh, ninth) between the bass notes. A stab that would land on a bass step moves one step or is left out; only when no stab of the figure finds a free step is the figure played as written, and then it can land on the bass (possible with a kept kick or bass on unusual steps). The bass it goes around is the one written by the same `G`, or, when `G` on Synth B or Melody B writes Synth B alone, the one that keeps playing, Pattern or Melody. `G` on the bass alone keeps Synth B as it is, so the two can then meet. Plain figures: bass on 1, 8, 11 and 15, stabs on 3, 6, 10 and 14. CALM: two long bass roots and a quiet pad on 2 and 9.
 - **Chip**: the bass starts every bar on the chord root and plays the root again under every new chord: octave eighths, a gallop, a walking bass, sixteenth drive or a half-time figure. The kick only decides which of these figures are used (rock beat, four on the floor or half-time); the bass notes are not tied to the kick steps. Synth B plays chip arpeggios (sixteenth runs up or up-down), a four-bar hook that answers itself in bar 4, or an octave ping. Plain figures: octave eighths and a sixteenth arpeggio. CALM: walking quarters and an octave ping.
@@ -232,7 +232,7 @@ GEN is the optional local generation-target panel inside GENRE. `Tab` from GENRE
 
 Its musician-facing choices are:
 
-- `TARGET`: `STEPS`, `MELODY A` or `MELODY B`;
+- `TARGET`: `STEPS`, `MELODY A`, `MELODY B` or `TAKE`;
 - `DRUMS`: `NEW` or `KEEP`;
 - `LENGTH`: `1/2/4/8` bars for generated Melody/TAKE material;
 - `LIVELY`: `CALM` reads the sparse template level, `LIVELY` the variation level, `NORMAL` follows the style `P`; in the melody recipes of Lo-Fi, Trip-Hop, Hip-Hop and Synthwave it also decides what Synth B plays (see above);
@@ -385,6 +385,22 @@ A note cell with a 2x2 dot is a step whose `PROB`, `VEL` or `FLAM/ROLL` differs 
 
 `Alt+E` on the grid opens the window for the cursor cell (all selected cells with an area; the first cell of the area gives the value, and `MIXED` shows when the values in the area differ). Fields: `PROB` 0..100 in steps of 5; `TIMING` -23..23 ticks (minus earlier, plus later); `VEL` 1..127 in steps of 5; `FLAM/ROLL` OFF -> FLAM (a second hit 2 ticks later) -> ROLL (4 hits inside the step). A RETRIG, REVERSE or PITCH step effect is shown by name and is replaced by FLAM or ROLL. `Backspace` resets the selected field; `Ctrl+Backspace` resets all fields of the step (or of the selection). The window hint `L/R:SET  ENT/ESC:CLOSE` is unchanged. `Enter` or `Esc` closes; `Opt` is ignored while it is open. Each key press is one Undo step; `Ctrl+Z` takes back only the last press. A cell with TIMING other than 0 shows a small square in its top corner (left = earlier, right = later), visible only on a step that sounds.
 
+### GENRE TAKE grid
+
+Stop playback. On GENRE press `Tab` for GEN, set TARGET to TAKE and press `G`. The four-bar draft uses four consecutive free slots on the current page. SONG stays untouched. `Space` starts or stops the draft loop. The playing column is inverted and underlined. Digits mute tracks.
+
+Move with the arrows. `Enter` toggles KEEP (`#`) and OPEN (`.`). ALL selects a lane, a bar or the whole grid. `O` switches a bar OFF (`-`) or back on. Leave at least one bar on. `G` rerolls OPEN cells in ON bars. It draws new rhythms and melodic shapes from the recipe while preserving the harmony. A manual rhythm stays pinned. `DRUMS FIXED BY RECIPE` means the kit stayed the same. OPEN bass and lead still reroll. During playback `G` stops and restarts at the first ON bar.
+
+`Ctrl+C` copies a cell or a BAR header. Move horizontally along the marked row. `Ctrl+V` copies the notes exactly and marks the destination KEEP, even across different chords. `Esc` cancels the copy.
+
+`Tab` on a bar header or cell opens GENRE for that bar. Check the `TAKE BAR n` heading. Use Up/Down to choose RECIPE, RHYTHM, STYLE (P1/P2/P3) or LIVELY and Left/Right to change it. Enter on RECIPE opens the list. `=` follows the common setting. A recipe must belong to the same genre and preserve the TAKE harmony. An incompatible choice shows a warning and resets RECIPE to `=`. Press `G` to reroll only this bar's OPEN cells. The overrides last for this draft only.
+
+`Tab` on the ALL column opens `TAKE ALL`. Edit GENRE, KEY, MODE and HARMONY here. On KEY use Left/Right for root, Enter to pick a scale, `M` for the next scale and `H` for harmony. Root and scale changes immediately transpose KEEP and OPEN bass and lead in every ON bar by scale degree. Drums stay unchanged. OFF bars catch up when switched on. Chromatic notes keep their offset from the nearest scale degree. Ties use the lower degree. A shorter scale uses its last degree for higher degrees. `CANNOT TRANSPOSE` leaves the previous key and notes intact if a root shift goes outside MIDI range. Use `G` only to reroll OPEN cells.
+
+In either scope, `Tab` or `Esc` returns to the same grid cell. The new key stays in effect for the next roll. Discard restores the key from before the draft.
+
+`Esc` in the grid or keeping the last cell opens the summary. OPEN cells become rests and OFF bars are omitted. `X` discards, `Esc` goes back and `Enter` opens SONG placement. Choose a row with Up/Down or jump eight with Left/Right. `Enter` places the draft. If any row is occupied, `OVERWRITE ROWS n-m?` asks for confirmation. `Enter` replaces the row references, including Voice and STEPS overrides. The old patterns remain in their slots. `Esc` cancels and returns to the row cursor. Later rows stay put. The song extends as needed up to row 128. `Esc` at the cursor returns to the draft. Leaving the workflow discards the draft. `Ctrl+Z` in SONG undoes placement in one step.
+
 ## 6. SONG
 
 Song rows refer to pattern/material slots. For Synth A/B, the saved slot descriptor decides whether playback uses Pattern or Melody.
@@ -399,7 +415,7 @@ Important controls include:
 - `Opt` on a Synth A/B cell: toggle that voice's source STEPS <-> MELODY;
 - `Backspace`: clear the current/selected Song cell;
 - `Ctrl+N` / `Ctrl+M`: insert / remove row;
-- `Alt+J`: open MATERIAL with the row as an explicit destination;
+- `Alt+J` while stopped opens GENRE with TARGET set to TAKE. Press `G` to draft. `Enter` in the summary goes straight to the original SONG row and asks before overwriting occupied rows. During playback the shortcut shows `STOP FIRST`.
 - `F`: open FORM;
 - `Alt+X`: global LiveMix, not a Song-local discard command.
 

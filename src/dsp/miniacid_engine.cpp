@@ -573,6 +573,7 @@ void MiniAcid::reset() {
 }
 
 void MiniAcid::start() {
+  if (draftMask_) draftBar_ = __builtin_ctz(draftMask_);
   LOG_PRINTLN("[DSP] START command received");
   // PatternPlayer takes exclusive ownership of the monophonic voices.
   allLiveNotesOff();
@@ -1239,6 +1240,11 @@ void MiniAcid::barrierRhythmAuditionDrums_() {
 }
 
 const DrumPatternSet* MiniAcid::auditionDrums_() {
+  if (draftMask_) {
+    const int slot = draftFirst_ + draftBar_;
+    return &sceneManager_.currentScene().drumBanks[slot / Bank<SynthPattern>::kPatterns]
+        .patterns[slot % Bank<SynthPattern>::kPatterns];
+  }
   using namespace GroovePuterRhythm::QuantizedGenerationDetail;
   const uint32_t session = g_auditionSession.load(std::memory_order_acquire);
   if (!session || g_auditionContext.owner != this) return nullptr;
@@ -3118,7 +3124,7 @@ void MiniAcid::processSequencerEvents(uint32_t absoluteTick) {
     // untouched. PATTERN keeps its bar-local source-step scan verbatim.
     if (auditionSolo || (songMode_ && songVoiceState_[0] == SongVoiceState::Awaiting)) {
       // Deliberately silent while Song waits for the requested material.
-    } else if (activeMaterial_[0].kind ==
+    } else if (!draftMask_ && activeMaterial_[0].kind ==
                GroovePuterMaterial::MaterialKind::Melody) {
       if (s == nominalStep) {
         triggerPhraseOnsets_(0, absoluteTick, absoluteStartSubtick,
@@ -3137,7 +3143,7 @@ void MiniAcid::processSequencerEvents(uint32_t absoluteTick) {
     }
     if (auditionSolo || (songMode_ && songVoiceState_[1] == SongVoiceState::Awaiting)) {
       // Deliberately silent while Song waits for the requested material.
-    } else if (activeMaterial_[1].kind ==
+    } else if (!draftMask_ && activeMaterial_[1].kind ==
                GroovePuterMaterial::MaterialKind::Melody) {
       if (s == nominalStep) {
         triggerPhraseOnsets_(1, absoluteTick, absoluteStartSubtick,
@@ -4057,7 +4063,8 @@ void MiniAcid::hydrateAcceptedMaterialAtBoot_(
 
 
 bool MiniAcid::saveSceneToStorage() {
-  if (!sceneStorage_) return false;
+  // Resident draft slots are private to GENRE until SONG placement.
+  if (draftMask_ || !sceneStorage_) return false;
   syncSceneStateToManager();
 #ifdef ARDUINO
   Serial.printf("[SamplerScene] save layer=%d\n",
@@ -4077,7 +4084,7 @@ bool MiniAcid::saveSceneToStorage() {
 }
 
 bool MiniAcid::autoSaveSceneRecovery() {
-  if (!sceneStorage_ || playing) return false;
+  if (draftMask_ || !sceneStorage_ || playing) return false;
   syncSceneStateToManager();
   if (!PatternPagingService::savePage(currentPageIndex(),
                                       sceneManager_.currentScene())) return false;
@@ -4848,8 +4855,47 @@ bool MiniAcid::refreshPatternRuntimeEvents(int synthIndex,
              settings) == PhraseRuntime::PatternBankRefreshStatus::Ready;
 }
 
+bool MiniAcid::preparePatternRuntimeEvents(
+    int synthIndex, const SynthPattern& pattern,
+    PhraseRuntime::RuntimePatternEventBuffer& destination) const {
+  if (synthIndex < 0 || synthIndex >= NUM_303_VOICES ||
+      PatternPagingService::activePageIndex() != currentPageIndex() ||
+      patternRuntimeBank_.pageIdentity() != currentPageIndex()) return false;
+  const Scene& scene = sceneManager_.currentScene();
+  const auto recipe = genreManager_.getGrooveRecipe();
+  PhraseRuntime::PatternProjectionSettings settings{};
+  settings.synthIndex = static_cast<uint8_t>(synthIndex);
+  settings.gateLengthRatio = recipe.gateLengthRatio;
+  settings.swingPercent = static_cast<uint8_t>(std::clamp(
+      static_cast<int>(scene.feel.swingPct), 50, 75));
+  const VoiceId voice = synthIndex == 0 ? VoiceId::SynthA : VoiceId::SynthB;
+  settings.swingEnabled =
+      (scene.feel.swingMask & (1u << static_cast<int>(voice))) != 0;
+  return patternRuntimeBank_.prepare(static_cast<uint8_t>(synthIndex), pattern,
+                                     settings, destination) ==
+         PhraseRuntime::PatternBankRefreshStatus::Ready;
+}
+
+bool MiniAcid::publishPreparedPatternRuntimeEvents(
+    int synthIndex, int bankIndex, int patternIndex,
+    const PhraseRuntime::RuntimePatternEventBuffer& candidate) {
+  if (PatternPagingService::activePageIndex() != currentPageIndex() ||
+      patternRuntimeBank_.pageIdentity() != currentPageIndex() ||
+      synthIndex < 0 || synthIndex >= NUM_303_VOICES || bankIndex < 0 ||
+      bankIndex >= kBankCount || patternIndex < 0 ||
+      patternIndex >= Bank<SynthPattern>::kPatterns) return false;
+  return patternRuntimeBank_.publishPrepared(
+      static_cast<uint8_t>(synthIndex), static_cast<uint8_t>(bankIndex),
+      static_cast<uint8_t>(patternIndex), candidate);
+}
+
 const PhraseRuntime::RuntimePatternEventBuffer&
 MiniAcid::activePatternRuntimeEvents(int synthIndex) const {
+  if (draftMask_ && synthIndex >= 0 && synthIndex < NUM_303_VOICES) {
+    const int slot = draftFirst_ + draftBar_;
+    return patternRuntimeBank_.selectForPage(currentPageIndex(), synthIndex,
+        slot / Bank<SynthPattern>::kPatterns, slot % Bank<SynthPattern>::kPatterns);
+  }
   if (synthIndex < 0 || synthIndex >= NUM_303_VOICES) {
     return patternRuntimeBank_.empty();
   }
@@ -5264,7 +5310,7 @@ void MiniAcid::triggerDrumVoice_(int voiceIdx, int stepIdx) {
       ? *pendingDrums
       : sceneManager_.getCurrentDrumPattern();
   if (stepIdx == currentStepIndex) {
-      applyDrumAutomationLanesForStep_(previewDrums
+      applyDrumAutomationLanesForStep_(previewDrums && !draftMask_
           ? sceneManager_.getCurrentDrumPattern() : currentDrumPatternSet, stepIdx);
   }
 
@@ -5358,6 +5404,18 @@ void MiniAcid::triggerDrumVoice_(int voiceIdx, int stepIdx) {
 }
 
 void MiniAcid::advanceSongBar_() {
+  if (draftMask_) {
+    if (songBarIndex_ >= 0) {
+      int next = draftBar_;
+      for (int n = 0; n < 4; ++n) {
+        next = (next + 1) % 4;
+        if (draftMask_ & (1u << next)) break;
+      }
+      draftBar_ = next;
+    }
+    songBarIndex_ = 0;
+    return;
+  }
   const SongCycleBoundary boundary = nextSongCycleBoundary(
       songBarIndex_, sceneManager_.currentScene().feel.patternBars);
   songBarIndex_ = boundary.barIndex;

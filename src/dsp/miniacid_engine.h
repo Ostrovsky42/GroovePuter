@@ -522,6 +522,7 @@ public:
     CommitFailed,
   };
   AcceptResult acceptMaterialWorking(int voiceIndex);
+  AudioMutationGate* audioMutationGate() const { return acceptAudioMutationGate_; }
   void setAcceptAudioMutationGate(AudioMutationGate* gate) {
     acceptAudioMutationGate_ = gate;
   }
@@ -615,6 +616,17 @@ public:
   void setLoopRange(int startRow, int endRow);
   int loopStartRow() const;
   int loopEndRow() const;
+  // Draft playback reads resident slots directly, independent of SONG and its loop.
+  void setDraftPreview(int first, uint8_t mask) {
+    if (mask && (first < 0 || first + 4 > kPatternsPerPage || mask > 15)) return;
+    draftFirst_ = mask ? first : -1;
+    draftMask_ = mask;
+    draftBar_ = mask ? __builtin_ctz(mask) : 0;
+  }
+  int draftBar() const { return draftBar_; }
+  int draftFirstSlot() const { return draftFirst_; }
+  void setSavedTakeBars(uint8_t mask) { savedTakeBars_ = mask; }
+  uint8_t savedTakeBars() const { return savedTakeBars_; }
   int currentPageIndex() const { return currentPage_.load(std::memory_order_acquire); }
   int targetPageIndex() const { return targetPage_.load(std::memory_order_acquire); }
   bool isPageLoading() const { return pageLoading_.load(std::memory_order_acquire); }
@@ -626,6 +638,12 @@ public:
   void barrierPatternRuntimeSourceTransition();
   bool rebuildPatternRuntimeEventBank();
   bool refreshPatternRuntimeEvents(int synthIndex, int bankIndex, int patternIndex);
+  bool preparePatternRuntimeEvents(
+      int synthIndex, const SynthPattern& pattern,
+      PhraseRuntime::RuntimePatternEventBuffer& destination) const;
+  bool publishPreparedPatternRuntimeEvents(
+      int synthIndex, int bankIndex, int patternIndex,
+      const PhraseRuntime::RuntimePatternEventBuffer& candidate);
   const PhraseRuntime::RuntimePatternEventBuffer& activePatternRuntimeEvents(int synthIndex) const;
   void requestPageSwitch(int pageIndex);
   int songLength() const;
@@ -1081,6 +1099,10 @@ private:
   PendingMaterial pendingMaterial_[NUM_303_VOICES]{};
   GroovePuterMaterial::GeneratedSynthAOrigin generatedSynthAOrigin_{};
   bool generatedSynthAOriginValid_ = false;
+  int8_t draftFirst_ = -1;
+  uint8_t draftMask_ = 0;
+  volatile uint8_t draftBar_ = 0;
+  uint8_t savedTakeBars_ = 0;
   GroovePuterMaterial::GeneratedPhraseRecipe generatedPhraseRecipe_{};
   GroovePuterMaterial::GeneratedPatternHarmonyOrigin generatedPatternHarmonyOrigin_{};
   uint32_t generatedPatternHarmonySerial_ = 0;
@@ -1535,6 +1557,7 @@ inline bool MiniAcid::tryManual303BankSwitch(
 }
 
 inline bool MiniAcid::tryManualPageSwitch(int pageIndex) {
+  if (draftMask_) return false;
   if (pageIndex < 0 || pageIndex >= kMaxPages) return false;
   if (pageIndex == currentPageIndex()) return true;
   // An unsaved Working melody must not move to another page: the page switch

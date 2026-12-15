@@ -472,7 +472,7 @@ void MiniAcidDisplay::servicePersistence_() {
         // so wait 5 s of quiet before writing (was 12 s; 3 s was too soon).
         recovery_save_due_ms_ = now + 5000;
     }
-    if (!recovery_save_pending_ || mini_acid_.isPlaying() ||
+    if (!recovery_save_pending_ || mini_acid_.draftFirstSlot() >= 0 || mini_acid_.isPlaying() ||
         !due(recovery_save_due_ms_)) {
         return;
     }
@@ -820,6 +820,10 @@ bool MiniAcidDisplay::handleEvent(UIEvent event) {
 
         // A refused page switch says why instead of doing nothing.
         const auto switchPageOrSay = [&](int page) {
+            if (mini_acid_.draftFirstSlot() >= 0) {
+                UI::showToast("FINISH DRAFT FIRST", 900);
+                return;
+            }
             if (mini_acid_.tryManualPageSwitch(page)) return;
             const bool melody = mini_acid_.hasUnsavedWorkingMelody(0) ||
                                 mini_acid_.hasUnsavedWorkingMelody(1);
@@ -1027,14 +1031,16 @@ bool MiniAcidDisplay::handleEvent(UIEvent event) {
                         else mini_acid_.toggleMuteRim();
                     }
                 });
-                GroovePuterState::markSceneMutated();
+                if (!currentPage || !currentPage->recordTrackMute())
+                    GroovePuterState::markSceneMutated();
                 return true;
             } else if (event.key == '0') {
                 withAudioGuard([&]() {
                     if (sp12Swap90) mini_acid_.toggleMuteRim();
                     else mini_acid_.toggleMuteClap();
                 });
-                GroovePuterState::markSceneMutated();
+                if (!currentPage || !currentPage->recordTrackMute())
+                    GroovePuterState::markSceneMutated();
                 return true;
             }
         }
