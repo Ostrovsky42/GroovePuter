@@ -46,7 +46,8 @@ inline GroovePuterHarmony::HarmonyStatus projectPatternToGraphHarmony(
     const GroovePuterHarmony::PreparedGraphHarmony& graph,
     uint16_t firstGlobalHarmonicOrdinal,
     GroovePuterHarmony::HarmonicRole role,
-    GroovePuterHarmony::PitchSet12 forbidden = 0) {
+    GroovePuterHarmony::PitchSet12 forbidden = 0,
+    StepMask preserveOnsets = 0) {
   using GroovePuterHarmony::HarmonyStatus;
   if (graph.materialId == 0 || graph.publicationGeneration == 0 ||
       graph.modelVersion == 0 ||
@@ -92,6 +93,7 @@ inline GroovePuterHarmony::HarmonyStatus projectPatternToGraphHarmony(
         forbidden, policy);
     if (status != HarmonyStatus::Ready) return status;
     if (policy.allowed == 0) return HarmonyStatus::Forbidden;
+    if (preserveOnsets & stepBit(step)) continue;
     projected.steps[step].note = static_cast<int8_t>(
         GraphHarmonyPatternProjectorDetail::nearestMidiNote(
             static_cast<uint8_t>(note), policy.allowed));

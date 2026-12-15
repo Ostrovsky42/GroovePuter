@@ -227,6 +227,63 @@ void testInvalidRequestsLeaveNothingToCommit(MiniAcid& engine) {
          GeneratedMelody::Status::InvalidRequest);
 }
 
+// Genre-lab Corpus+ (UK garage 38) writes Synth B around the bass that keeps playing. When Synth A
+// plays a Melody, that is the Melody and not the Pattern stored under it: for Melody B bar by
+// bar, for G on a one-bar Synth B Pattern around every bar of the Melody.
+void testCorpusPlusLeadGoesAroundMelodyBass(MiniAcid& engine) {
+  namespace Q = GroovePuterRhythm;
+  constexpr int kStepTicks = PhraseRuntime::kTicksPerBar / 16;
+  Scene& scene = engine.sceneManager().currentScene();
+  scene.genre.harmonicStrategy = 0;
+  scene.genre.harmonicAuto = false;
+  engine.genreManager().setGenerativeMode(GenerativeMode::UkGarage);
+  engine.genreManager().setRecipe(kUkGarageCorpusPlusRecipeId);
+  scene.genre.generativeMode = static_cast<uint8_t>(GenerativeMode::UkGarage);
+  scene.genre.recipe = kUkGarageCorpusPlusRecipeId;
+  GroovePuterState::setGenerationLevel(GroovePuterRhythm::RealizationLevel::P3Transformation);
+
+  // Two bars with different attacks; the second one swung and one note slightly early.
+  const uint16_t barMask[2] = {(1u << 2) | (1u << 9), (1u << 3) | (1u << 6) | (1u << 13)};
+  assert(engine.makePhrase(0));
+  Buffer& bass = engine.currentPhraseBuffer(0);
+  bass = Buffer{};
+  bass.lengthTicks = 2 * PhraseRuntime::kTicksPerBar;
+  const auto add = [&](int tick) {
+    auto& event = bass.events[bass.count++];
+    event.startTick = static_cast<uint16_t>(tick);
+    event.durationSubticks = 12 * PhraseRuntime::kSubticksPerTick;
+    event.note = 36;
+  };
+  add(2 * kStepTicks);
+  add(9 * kStepTicks);
+  add(PhraseRuntime::kTicksPerBar + 3 * kStepTicks + kStepTicks / 2);  // swing 75 %
+  add(PhraseRuntime::kTicksPerBar + 6 * kStepTicks - 3);               // early
+  add(PhraseRuntime::kTicksPerBar + 13 * kStepTicks);
+  assert(engine.readableWorkingMelody(0) != nullptr);
+
+  int notes = 0;
+  for (uint32_t salt = 1; salt <= 32; ++salt) {
+    Buffer lead;
+    assert(GeneratedMelody::generate(engine, 1, 4, salt, lead) == GeneratedMelody::Status::Ready);
+    for (uint16_t i = 0; i < lead.count; ++i) {
+      const int step = lead.events[i].startTick / kStepTicks;
+      assert((barMask[step / 16 % 2] >> (step % 16) & 1u) == 0);
+      ++notes;
+    }
+  }
+  assert(notes > 0);
+
+  for (int press = 0; press < 32; ++press) {
+    const auto result = Q::regenerateSynthWithQuantizedCommit(engine, 1);
+    assert(result == Q::QuantizedGenerationResult::CommittedNow);
+    const uint16_t lead = GenreIdiom::genre_lab::cells::onsetMask(
+        engine.sceneManager().getCurrentSynthPattern(1));
+    assert(lead != 0);
+    assert((lead & (barMask[0] | barMask[1])) == 0);
+  }
+  GroovePuterState::setGenerationLevel(GroovePuterRhythm::RealizationLevel::P2Variation);
+}
+
 }  // namespace
 
 int main() {
@@ -250,6 +307,7 @@ int main() {
   testLivelinessMovesDensity(engine);
   testNoteLengthHoldsWithoutOverlap(engine);
   testKeepDrumsRegeneratesOnlySynths(engine);
+  testCorpusPlusLeadGoesAroundMelodyBass(engine);
   std::printf("0.9.18 generated melody: OK\n");
   return 0;
 }
