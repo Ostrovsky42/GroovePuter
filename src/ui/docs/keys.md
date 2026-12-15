@@ -79,6 +79,22 @@ PLAYER, `Fn+1..9` mute tracks, so use `Alt+digit` to leave it.
 
 ## MIDI KEYBOARD / PERFORM
 
+### GENRE TAKE grid
+
+Stop playback. On GENRE press `Tab` for GEN, set TARGET to TAKE and press `G`. The four-bar draft uses four consecutive free slots on the current page. SONG stays untouched. `Space` starts or stops the draft loop. The playing column is inverted and underlined. Digits mute tracks.
+
+Move with the arrows. `Enter` toggles KEEP (`#`) and OPEN (`.`). ALL selects a lane, a bar or the whole grid. `O` switches a bar OFF (`-`) or back on. Leave at least one bar on. `G` rerolls OPEN cells in ON bars. It draws new rhythms and melodic shapes from the recipe while preserving the harmony. A manual rhythm stays pinned. `DRUMS FIXED BY RECIPE` means the kit stayed the same. OPEN bass and lead still reroll. During playback `G` stops and restarts at the first ON bar.
+
+`Ctrl+C` copies a cell or a BAR header. Move horizontally along the marked row. `Ctrl+V` copies the notes exactly and marks the destination KEEP, even across different chords. `Esc` cancels the copy.
+
+`Tab` on a bar header or cell opens GENRE for that bar. Check the `TAKE BAR n` heading. Use Up/Down to choose RECIPE, RHYTHM, STYLE (P1/P2/P3) or LIVELY and Left/Right to change it. Enter on RECIPE opens the list. `=` follows the common setting. A recipe must belong to the same genre and preserve the TAKE harmony. An incompatible choice shows a warning and resets RECIPE to `=`. Press `G` to reroll only this bar's OPEN cells. The overrides last for this draft only.
+
+`Tab` on the ALL column opens `TAKE ALL`. Edit GENRE, KEY, MODE and HARMONY here. On KEY use Left/Right for root, Enter to pick a scale, `M` for the next scale and `H` for harmony. Root and scale changes immediately transpose KEEP and OPEN bass and lead in every ON bar by scale degree. Drums stay unchanged. OFF bars catch up when switched on. Chromatic notes keep their offset from the nearest scale degree. Ties use the lower degree. A shorter scale uses its last degree for higher degrees. `CANNOT TRANSPOSE` leaves the previous key and notes intact if a root shift goes outside MIDI range. Use `G` only to reroll OPEN cells.
+
+In either scope, `Tab` or `Esc` returns to the same grid cell. The new key stays in effect for the next roll. Discard restores the key from before the draft.
+
+`Esc` in the grid or keeping the last cell opens the summary. OPEN cells become rests and OFF bars are omitted. `X` discards, `Esc` goes back and `Enter` opens SONG placement. Choose a row with Up/Down or jump eight with Left/Right. `Enter` places the draft. If any row is occupied, `OVERWRITE ROWS n-m?` asks for confirmation. `Enter` replaces the row references, including Voice and STEPS overrides. The old patterns remain in their slots. `Esc` cancels and returns to the row cursor. Later rows stay put. The song extends as needed up to row 128. `Esc` at the cursor returns to the draft. Leaving the workflow discards the draft. `Ctrl+Z` in SONG undoes placement in one step.
+
 | Key | Action |
 |---|---|
 | `QWERTYUIOP` | Upper scale-aware manual |
@@ -273,7 +289,7 @@ Listen on the device before judging them.
 
 | Field | Values | What it does |
 |---|---|---|
-| `TARGET` | `STEPS` / `MELODY A` / `MELODY B` | Where plain `G` writes. `MELODY A/B`: `G` on GENRE writes a phrase into that synth's Melody; `G` on a synth's STEPS writes that synth's Melody. The synth switches to its Melody first; drums and steps stay. |
+| `TARGET` | `STEPS` / `MELODY A` / `MELODY B` / `TAKE` | Plain `G` with TAKE opens a four-bar draft. `MELODY A/B`: `G` on GENRE writes a phrase into that synth's Melody; `G` on a synth's STEPS writes that synth's Melody. The synth switches to its Melody first; drums and steps stay. |
 | `DRUMS` | `NEW` / `KEEP` | With `TARGET STEPS`: `NEW` makes a whole new TAKE (drums and both synths); `KEEP` rebuilds only the two synths against the drums already in the slot. A Melody never touches the drums. Enter with APPLY NEW TAKE follows it too. |
 | `LENGTH` | `1/2/4/8` bars | Phrase length for a Melody (`G`, `Alt+G`) and for the MATERIAL TAKE; the same value as MATERIAL `LENGTH`. |
 | `LIVELY` | `CALM` / `NORMAL` / `LIVELY` | Which template level Synth B reads (the lead in melodic genres, the chords in chord genres). `CALM` always reads the sparse level (P3 template); `LIVELY` always reads the variation level (P2); `NORMAL` follows the style `P`: P1 the base level, P2 and P3 the variation level. |
@@ -467,7 +483,7 @@ Lane labels include their direct mute keys. Default mapping is `3KIK 4SNR 5HH1 6
 | `Alt+X` | LiveMix ON/OFF |
 | `Ctrl+C/V` | Copy / Paste |
 | `P` | Cursor to playhead |
-| `Alt+J` | Jump to MATERIAL with this row as the explicit `TO` destination |
+| `Alt+J` | While stopped, open GENRE with TARGET TAKE. Press `G` to draft. Summary `Enter` goes to this row and asks before overwriting. During playback shows `STOP FIRST` |
 | `F` | FORM: energy curve. `Up/Down` energy in the order SILENCE, DR, DR+A, DR+B, A+B, +B SPACE, FULL, `Left/Right` section, `Enter` 4/8 bars, `N` add, `Backspace` delete, `1/2/3` BUILD/DROP/WAVE, `G` insert rows after the source block (selection, else the TAKE at the cursor), one Ctrl+Z; `F`/`Esc` back to GRID. Opening FORM loads the genre's own form (32 bars) when the genre changed since the last visit; `FORM: <GENRE>` |
 
 For Synth A/B, a Song row refers to a slot. The slot's saved descriptor selects
@@ -504,8 +520,7 @@ timeline.
 | `R` | Make room: reuse unused takes (plain `R` only; Alt/Ctrl/Meta+R are other shortcuts) |
 
 `TO` always shows the row `G` would actually target right now: `APPEND` resolves
-against the Song's current logical end every frame, or `EXPLICIT` if entering
-MATERIAL from SONG with `Alt+J`, or after moving `TO` manually. Admissibility
+against the Song's current logical end every frame. Moving `TO` manually selects `EXPLICIT`. Admissibility
 (`FREE`/`OCCUPIED`/`NO ROOM`) mirrors the exact generation-availability check.
 `LAST ACCEPTED` is retrospective only and disappears (`LAST --`) if its
 generated material is no longer structurally present in the Song.

@@ -353,6 +353,8 @@ class IPage : public Container {
   virtual void onEnter(int context) { (void)context; }
   virtual void onExit() {}
   virtual void tick() {}
+  // A page with a live edit can include a global mute in its Undo receipt.
+  virtual bool recordTrackMute() { return false; }
   // Modified keys never auto-repeat (a held Alt+Enter or Ctrl+Z must not fire
   // twice). A page whose Alt+Up/Down only scrolls its view opts in here.
   virtual bool repeatsAltVertical() const { return false; }

@@ -27,8 +27,10 @@ bool SongPage::undoPreparedSongState() {
   using GroovePuterUndo::UndoResult;
   auto& owner = GroovePuterUndo::undoOwner();
   if (owner.hasUndo() && owner.kind() == UndoKind::Generation && materialTakeUndoOwned()) {
-    // A take written from SONG FORM (T) is undone here, through the same owner MATERIAL uses.
-    const UndoResult result = undoLastMaterialTake(mini_acid_, audio_guard_);
+    // GRAPH lookup and retirement are outside the publication guard.
+    const UndoResult result = TakeUi::prepareTakeEdit(mini_acid_, [&] {
+      return undoLastMaterialTake(mini_acid_, audio_guard_);
+    });
     if (result == UndoResult::Restored) {
       showToast("UNDO: TAKE", 900);
       return true;
@@ -91,6 +93,8 @@ bool SongPage::undoPreparedSongState() {
 
 bool SongPage::handleEvent(UIEvent& ui_event) {
   using namespace GroovePuterUndo;
+
+  if (TakeUi::grid.placing) return handlePlacement(ui_event);
 
   if (ui_event.event_type == GROOVEPUTER_KEY_DOWN && !ui_event.alt &&
       !ui_event.ctrl && !ui_event.meta &&
@@ -316,7 +320,7 @@ bool SongPage::handleEvent(UIEvent& ui_event) {
 
   if (!ui_event.ctrl && !ui_event.alt && !ui_event.meta) {
     if (UIInput::isTab(ui_event)) {
-      showToast("ALT+J: MATERIAL AT THIS ROW", 900);
+      showToast("ALT+J: TAKE AT THIS ROW", 900);
       return true;
     }
     if (ui_event.key == '[' || ui_event.key == ']') return true;

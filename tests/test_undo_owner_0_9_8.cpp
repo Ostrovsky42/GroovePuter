@@ -25,6 +25,7 @@ int main() {
   using GroovePuterUndo::UndoKind;
   using GroovePuterUndo::UndoResult;
   auto& owner = GroovePuterUndo::undoOwner();
+  bool applied = false;
 
   static_assert(GroovePuterUndo::UndoOwner::payloadCapacity() == 1536,
                 "R2 measured payload capacity changed");
@@ -75,6 +76,58 @@ int main() {
   revision = GroovePuterState::sceneRevisionSnapshot();
   assert(revision.currentRevision == 20 && revision.persistedRevision == 19);
   assert(revision.dirty());
+
+  // Amending a live receipt retains its payload and original revisionBefore.
+  resetState(70, 70);
+  model = 17;
+  assert(owner.commitPrepared(UndoKind::Generation, TinyPayload{17}, [&] {
+    model = 18;
+  }));
+  const uint32_t originalCommitted = owner.committedRevision();
+  assert(owner.amendPrepared<TinyPayload>(UndoKind::Generation, [&] {
+    model = 19;
+  }));
+  assert(model == 19 && owner.committedRevision() == originalCommitted + 1);
+  TinyPayload amendedReceipt{};
+  assert(owner.read(UndoKind::Generation, amendedReceipt));
+  assert(amendedReceipt.value == 17);
+  assert(owner.undoPrepared<TinyPayload>(
+      UndoKind::Generation, [](const TinyPayload&) { return true; },
+      [&](const TinyPayload& before) { model = before.value; }) ==
+      UndoResult::Restored);
+  assert(model == 17);
+
+  // A save between the initial edit and amendment must remain dirty after Undo.
+  resetState(80, 80);
+  model = 27;
+  assert(owner.commitPrepared(UndoKind::Generation, TinyPayload{27}, [&] {
+    model = 28;
+  }));
+  GroovePuterState::markSceneSaveSucceeded();
+  assert(owner.amendPrepared<TinyPayload>(UndoKind::Generation, [&] {
+    model = 29;
+  }));
+  result = owner.undoPrepared<TinyPayload>(
+      UndoKind::Generation, [](const TinyPayload&) { return true; },
+      [&](const TinyPayload& before) { model = before.value; });
+  assert(result == UndoResult::Restored && model == 27);
+  revision = GroovePuterState::sceneRevisionSnapshot();
+  assert(revision.currentRevision == 80 && revision.persistedRevision == 81);
+  assert(revision.dirty());
+
+  // Wrong kind and a revision changed by another owner refuse without applying.
+  resetState(90, 90);
+  assert(owner.commitPrepared(UndoKind::Generation, TinyPayload{1}, [] {}));
+  applied = false;
+  assert(!owner.amendPrepared<TinyPayload>(UndoKind::Song, [&] {
+    applied = true;
+  }));
+  assert(!applied && owner.hasUndo());
+  GroovePuterState::markSceneMutated();
+  assert(!owner.amendPrepared<TinyPayload>(UndoKind::Generation, [&] {
+    applied = true;
+  }));
+  assert(!applied && owner.hasUndo());
 
   // Save after the edit does not invalidate Undo. Undo restores older data but
   // must remain dirty relative to the newer saved edited state.
@@ -131,7 +184,7 @@ int main() {
   model = 8;
   assert(owner.commitPrepared(UndoKind::Pattern, TinyPayload{8}, [&] { model = 9; }));
   const uint32_t previous_committed_revision = owner.committedRevision();
-  bool applied = false;
+  applied = false;
   OversizedPayload oversized{};
   assert(!owner.commitPrepared(UndoKind::Song, oversized, [&] { applied = true; }));
   assert(!applied);

@@ -46,6 +46,46 @@ enum class PatternBankRefreshStatus : uint8_t {
 
 class RuntimePatternEventBank {
  public:
+  PatternBankRefreshStatus prepare(
+      uint8_t synthIndex, const SynthPattern& pattern,
+      const PatternProjectionSettings& settings,
+      RuntimePatternEventBuffer& destination) const {
+    if (synthIndex >= kPatternRuntimeSynthCount || settings.synthIndex != synthIndex)
+      return PatternBankRefreshStatus::InvalidSettings;
+    RuntimeSynthEventBuffer projected{};
+    uint8_t projectedSourceSteps[SynthPattern::kSteps]{};
+    if (projectPatternToRuntimeEventsWithSourceSteps(
+            pattern, settings, projected, projectedSourceSteps) !=
+            PatternProjectionStatus::Ready ||
+        projected.count > kPatternRuntimeMaxEvents)
+      return PatternBankRefreshStatus::ProjectionFailed;
+    RuntimePatternEventBuffer candidate{};
+    for (uint8_t step = 0; step < SynthPattern::kSteps; ++step) {
+      for (uint8_t projectedIndex = 0; projectedIndex < projected.count;
+           ++projectedIndex) {
+        if (projectedSourceSteps[projectedIndex] != step) continue;
+        if (candidate.count >= kPatternRuntimeMaxEvents)
+          return PatternBankRefreshStatus::ProjectionFailed;
+        candidate.onsetMask = static_cast<uint16_t>(candidate.onsetMask | (1u << step));
+        candidate.events[candidate.count++] = projected.events[projectedIndex];
+        break;
+      }
+    }
+    if (candidate.count != projected.count)
+      return PatternBankRefreshStatus::ProjectionFailed;
+    destination = candidate;
+    return PatternBankRefreshStatus::Ready;
+  }
+
+  bool publishPrepared(uint8_t synthIndex, uint8_t bankIndex,
+                       uint8_t patternIndex,
+                       const RuntimePatternEventBuffer& candidate) {
+    if (!validAddress(synthIndex, bankIndex, patternIndex) ||
+        candidate.count > kPatternRuntimeMaxEvents) return false;
+    buffers_[synthIndex][bankIndex][patternIndex] = candidate;
+    return true;
+  }
+
   PatternBankRefreshStatus refresh(
       uint8_t synthIndex,
       uint8_t bankIndex,
@@ -59,42 +99,11 @@ class RuntimePatternEventBank {
       return PatternBankRefreshStatus::InvalidSettings;
     }
 
-    RuntimeSynthEventBuffer projected{};
-    uint8_t projectedSourceSteps[SynthPattern::kSteps]{};
-    if (projectPatternToRuntimeEventsWithSourceSteps(
-            pattern, settings, projected, projectedSourceSteps) !=
-        PatternProjectionStatus::Ready) {
-      return PatternBankRefreshStatus::ProjectionFailed;
-    }
-    if (projected.count > kPatternRuntimeMaxEvents) {
-      return PatternBankRefreshStatus::ProjectionFailed;
-    }
-
-    // P1C keeps chronological projected order. P2 compact retention needs
-    // physical source-step order so the executor can preserve legacy
-    // step -> Synth A -> Synth B -> drums RNG ordering without reading
-    // mutable SynthPattern material in AudioTask.
     RuntimePatternEventBuffer candidate{};
-    for (uint8_t step = 0; step < SynthPattern::kSteps; ++step) {
-      for (uint8_t projectedIndex = 0;
-           projectedIndex < projected.count;
-           ++projectedIndex) {
-        if (projectedSourceSteps[projectedIndex] != step) continue;
-        if (candidate.count >= kPatternRuntimeMaxEvents) {
-          return PatternBankRefreshStatus::ProjectionFailed;
-        }
-        candidate.onsetMask = static_cast<uint16_t>(
-            candidate.onsetMask | static_cast<uint16_t>(1u << step));
-        candidate.events[candidate.count++] = projected.events[projectedIndex];
-        break;
-      }
-    }
-    if (candidate.count != projected.count) {
-      return PatternBankRefreshStatus::ProjectionFailed;
-    }
-
-    buffers_[synthIndex][bankIndex][patternIndex] = candidate;
-    return PatternBankRefreshStatus::Ready;
+    const auto status = prepare(synthIndex, pattern, settings, candidate);
+    if (status != PatternBankRefreshStatus::Ready) return status;
+    return publishPrepared(synthIndex, bankIndex, patternIndex, candidate)
+        ? PatternBankRefreshStatus::Ready : PatternBankRefreshStatus::InvalidAddress;
   }
 
   const RuntimePatternEventBuffer& select(

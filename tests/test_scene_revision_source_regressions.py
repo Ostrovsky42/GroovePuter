@@ -78,7 +78,8 @@ def main() -> None:
     owner_commit = undo_owner[owner_commit_start:owner_commit_end]
     require("undoOwner().commitPrepared" in pattern_commit and
             "markSceneMutated" not in pattern_commit and
-            "GroovePuterState::markSceneMutated();" in owner_commit,
+            "completePersistentMutation();" in undo_owner and
+            "GroovePuterState::markSceneMutated();" in undo_owner,
             "step editor mutations must reach the tracker through canonical Undo ownership")
     require("markSceneMutated();" in feel_header,
             "FEEL timing/velocity mutations must reach the tracker")
@@ -97,7 +98,7 @@ def main() -> None:
     require("undoOwner().commitPrepared" in song_commit and
             "UndoKind::Song" in song_commit and
             "markSceneMutated" not in song_commit and
-            "GroovePuterState::markSceneMutated();" in owner_commit,
+            "completePersistentMutation();" in undo_owner,
             "Song arrangement mutations must reach revision through canonical Undo ownership")
     require("markSceneMutated" not in song_guard,
             "Song audio guard must remain runtime-only after R4")

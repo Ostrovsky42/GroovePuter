@@ -41,6 +41,7 @@ run "0.9.14 mix defaults" bash tests/run_0_9_14_mix_defaults_tests.sh
 run "0.9.14 PML-C" bash tests/run_0_9_14_pml_c_tests.sh
 run "0.9.14 PML-E" bash tests/run_0_9_14_pml_e_tests.sh
 run "0.9.14 Save keeps cycle Undo" bash tests/run_0_9_14_save_keeps_undo_tests.sh
+run "0.9.40 SONG TAKE reroll" bash tests/run_0_9_40_take_reroll_tests.sh
 run "0.9.15 MIDI/PERFORM UI polish" bash tests/run_midi_perform_ui_polish_tests.sh
 run "0.9.15 PERFORM scale arrows" bash tests/run_perform_page_arrows_tests.sh
 run "0.9.15 PROJECT USB role row" bash tests/run_project_usb_role_ui_tests.sh

@@ -1,4 +1,5 @@
 #include "genre_page.h"
+#include "take_grid.h"
 
 #include "src/midi/midi_device_profile_runtime.h"
 #include "src/ui/genre_sound_hint.h"
@@ -19,7 +20,7 @@
 #include "../../generation/composition/generation_profile.h"
 #include "../../generation/migration/quantized_generation_commit.h"
 #include "../../generation/migration/strong_rhythm_live_bridge.h"
-#include "../../state/generation_request_state.h"
+#include "src/state/generation_request_state.h"
 #include "../../state/generation_shape_state.h"
 #include "../../state/phrase_generation_request_state.h"
 #include "synth_sequencer_page.h"
@@ -120,8 +121,11 @@ GenrePage::GenrePage(IGfx& gfx, MiniAcid& mini_acid, AudioGuard audio_guard)
 }
 
 void GenrePage::openRecipePopup() {
-  const auto genre = static_cast<GenerativeMode>(
-      std::clamp(genre_index_, 0, kGenerativeModeCount - 1));
+  const int bar = TakeUi::grid.scopedBar();
+  const auto& draft = TakeUi::grid.take_session_;
+  const auto local = bar < 0 ? pendingSettings()
+      : GeneratedPhraseSong::TakeRerollDetail::barGenre(draft.recipe.genre, draft.bars[bar]);
+  const auto genre = static_cast<GenerativeMode>(local.generativeMode);
   recipePopupCount_ = GroovePuterRhythm::availableRecipeCount(genre);
   if (recipePopupCount_ == 0 || recipePopupCount_ > kMaxPopupItems) return;
   for (uint8_t i = 0; i < recipePopupCount_; ++i) {
@@ -133,8 +137,7 @@ void GenrePage::openRecipePopup() {
     recipePopupRecipes_[i] = recipe;
     recipePopupLabels_[i] = GenreCatalog::recipeName(recipe);
   }
-  const GenreRecipeId current = normalizeRecipeForGenre(
-      genre, static_cast<GenreRecipeId>(recipeIndex_));
+  const GenreRecipeId current = local.recipe;
   const int selected = recipeChoiceIndex(genre, current);
   if (selected < 0 || selected >= recipePopupCount_ ||
       !selectionPopup_.open("RECIPE SELECT", recipePopupCount_,
@@ -196,21 +199,14 @@ bool GenrePage::handleSelectionPopup(UIEvent& event) {
   if (result == UI::SelectionPopupResult::Confirmed) {
     const uint8_t selected = selectionPopup_.selectedIndex();
     if (popupKind_ == PopupKind::Recipe && selected < recipePopupCount_) {
-      recipeIndex_ = static_cast<int>(recipePopupRecipes_[selected]);
-      normalizePendingRhythm(true);
+      if (TakeUi::grid.scopedBar() >= 0) setBarRecipe(recipePopupRecipes_[selected]);
+      else {
+        recipeIndex_ = static_cast<int>(recipePopupRecipes_[selected]);
+        normalizePendingRhythm(true);
+      }
     } else if (popupKind_ == PopupKind::Scale &&
                selected < GroovePuterRhythm::kScaleTypeCount) {
-      withAudioGuard([&]() {
-        mini_acid_.sceneManager().currentScene().generatorParams.scale =
-            static_cast<ScaleType>(selected);
-      });
-      GroovePuterState::markSceneMutated();
-      char changedKey[24];
-      const auto& project = mini_acid_.sceneManager().currentScene().generatorParams;
-      ProjectKey::format(project.scaleRoot,
-          static_cast<ProjectKey::ScaleTypeValue>(project.scale), changedKey,
-          sizeof(changedKey));
-      UI::showToast(changedKey, 1000);
+      setProjectKey(mini_acid_.sceneManager().currentScene().generatorParams.scaleRoot, selected);
     } else if (popupKind_ == PopupKind::Harmony && selected < harmonyPopupCount_) {
       pendingHarmonyStrategy_ = harmonyPopupValues_[selected];
       UI::showToast(pendingHarmonyStrategy_ == 2 ? "AUTO ON NEXT PHRASE"
@@ -228,8 +224,31 @@ bool GenrePage::cycleProjectKeyRoot(int direction) {
   auto& project = mini_acid_.sceneManager().currentScene().generatorParams;
   const uint8_t next = ProjectKey::pitchClass(
       static_cast<int>(project.scaleRoot) + direction);
-  withAudioGuard([&]() { project.scaleRoot = next; });
-  GroovePuterState::markSceneMutated();
+  return setProjectKey(next, static_cast<uint8_t>(project.scale));
+}
+
+bool GenrePage::setProjectKey(uint8_t root, uint8_t scale) {
+  auto& project = mini_acid_.sceneManager().currentScene().generatorParams;
+  auto& session = TakeUi::grid.take_session_;
+  if (session.active) {
+    const bool playing = mini_acid_.isPlaying();
+    if (playing) mini_acid_.stop();
+    const auto status = TakeUi::prepareTakeEdit(mini_acid_, [&] {
+      return GeneratedPhraseSong::transposeTakeDraft(mini_acid_, session, root, scale,
+          [&](auto&& fn) { withAudioGuard(std::forward<decltype(fn)>(fn)); });
+    });
+    if (playing) mini_acid_.start();
+    if (status != GeneratedPhraseSong::TakeRerollStatus::Applied) {
+      UI::showToast(TakeUi::message(status), 1100);
+      return true;
+    }
+  } else {
+    withAudioGuard([&] {
+      project.scaleRoot = root;
+      project.scale = static_cast<ScaleType>(scale);
+    });
+    GroovePuterState::markSceneMutated();
+  }
   char changedKey[24];
   ProjectKey::format(project.scaleRoot,
       static_cast<ProjectKey::ScaleTypeValue>(project.scale), changedKey,
@@ -357,7 +376,7 @@ void GenrePage::cycleApplyMode(int delta) {
   auto& settings = mini_acid_.sceneManager().currentScene().genre;
   settings.regenerateOnApply = next != ApplyMode::ProfileOnly;
   settings.applyTempoOnApply = next == ApplyMode::RegenerateTempo;
-  GroovePuterState::markSceneMutated();
+  if (!TakeUi::grid.take_session_.active) GroovePuterState::markSceneMutated();
 }
 
 void GenrePage::applyPreset(int index) {
@@ -494,8 +513,25 @@ void GenrePage::syncHarmonyFromScene(bool force) {
 
 // GENRE/RECIPE stay pending across pages on purpose (see onExit); HARMONY does not.
 void GenrePage::onEnter(int context) {
-  (void)context;
   syncHarmonyFromScene(true);
+  auto& ui = TakeUi::grid;
+  if (!ui.take_session_.active) {
+    ui.fromSong = context > 0 && context <= Song::kMaxPositions;
+    if (ui.fromSong) {
+      ui.row = context - 1;
+      GroovePuterState::selectTakeTarget();
+      panel_ = Panel::Genre;
+      focus_ = FocusRow::Genre;
+    }
+  }
+  if (TakeUi::grid.take_session_.active) {
+    const auto& pending = TakeUi::grid.pending;
+    genre_index_ = pending.generativeMode;
+    recipeIndex_ = pending.recipe;
+    pendingHarmonyStrategy_ = pending.harmonicAuto ? 2 : pending.harmonicStrategy;
+    rhythmMode_ = static_cast<GroovePuterRhythm::RhythmSelectionMode>(pending.rhythmSelectionMode);
+    rhythmArchetypeId_ = pending.rhythmArchetypeId;
+  }
 }
 
 // Leaving with a GENRE/RECIPE choice that was never applied: every other page
@@ -503,6 +539,8 @@ void GenrePage::onEnter(int context) {
 // or discarded here; the choice stays pending on this page. An unapplied HARMONY
 // choice is dropped (onEnter re-reads the scene), so it is named too.
 void GenrePage::onExit() {
+  if (TakeUi::grid.placing) return;
+  if (TakeUi::grid.take_session_.active) { discardDraft(); return; }
   const GenreSettings& active = mini_acid_.sceneManager().currentScene().genre;
   const GenreSettings pending = pendingSettings();
   if (active.generativeMode == pending.generativeMode &&
@@ -559,10 +597,14 @@ void GenrePage::applyPendingProfile() {
     active = requested;
     mini_acid_.setGrooveboxMode(nextMode);
   });
-  GroovePuterState::markSceneMutated();
+  if (!TakeUi::grid.take_session_.active) GroovePuterState::markSceneMutated();
 }
 
+#include "genre_page_take.inc"
+
 bool GenrePage::generateFromG() {
+  if (GroovePuterState::generationTarget() == GroovePuterState::GenerationTarget::Take)
+    return generateDraft();
   if (GroovePuterState::generationTarget() ==
       GroovePuterState::GenerationTarget::Melody) {
     applyPendingProfile();
@@ -581,8 +623,13 @@ bool GenrePage::handleGenPanelNav(int nav) {
   }
   if (nav != GROOVEPUTER_LEFT && nav != GROOVEPUTER_RIGHT) return false;
   const int delta = nav == GROOVEPUTER_RIGHT ? 1 : -1;
+  if (GroovePuterState::generationTarget() == GroovePuterState::GenerationTarget::Take &&
+      gen_focus_ != GenRow::Target && gen_focus_ != GenRow::Lively) return true;
   switch (gen_focus_) {
-    case GenRow::Target: (void)GroovePuterState::cycleGenerationTarget(delta); break;
+    case GenRow::Target:
+      if (TakeUi::grid.take_session_.active) UI::showToast("FINISH DRAFT FIRST", 900);
+      else (void)GroovePuterState::cycleGenerationTarget(delta);
+      break;
     case GenRow::Drums:
       if (GroovePuterState::generationTarget() ==
           GroovePuterState::GenerationTarget::Melody) {
@@ -608,33 +655,39 @@ void GenrePage::drawGenPanel(IGfx& gfx) {
   AxisUI::drawAxisTag(gfx, x, LayoutManager::lineY(0), "GEN 2/3",
                       "HOW G GENERATES", axisColor, palette);
 
+  const bool take = GroovePuterState::generationTarget() == GroovePuterState::GenerationTarget::Take;
   const bool melody = GroovePuterState::generationTarget() ==
                       GroovePuterState::GenerationTarget::Melody;
   const char synth = static_cast<char>('A' + GroovePuterState::melodyTargetVoice());
   const unsigned bars = GroovePuterState::requestedPhraseBars();
   char value[48];
-  if (melody) std::snprintf(value, sizeof(value), "MELODY %c", synth);
+  if (take)
+    std::snprintf(value, sizeof(value), "TAKE");
+  else if (melody) std::snprintf(value, sizeof(value), "MELODY %c", synth);
   else std::snprintf(value, sizeof(value), "STEPS");
   AxisUI::drawValueRow(gfx, x, LayoutManager::lineY(1), width, "TARGET", value,
                        gen_focus_ == GenRow::Target, axisColor, palette);
   const bool keepDrums = melody || GroovePuterState::generationKeepsDrums();
   AxisUI::drawValueRow(gfx, x, LayoutManager::lineY(2), width, "DRUMS",
-                       melody ? "KEEP (MELODY)" : keepDrums ? "KEEP" : "NEW",
+                       take ? "GRID" : melody ? "KEEP (MELODY)" : keepDrums ? "KEEP" : "NEW",
                        gen_focus_ == GenRow::Drums, axisColor, palette);
   std::snprintf(value, sizeof(value), "%u BAR%s", bars, bars == 1 ? "" : "S");
-  AxisUI::drawValueRow(gfx, x, LayoutManager::lineY(3), width, "LENGTH", value,
+  AxisUI::drawValueRow(gfx, x, LayoutManager::lineY(3), width, "LENGTH", take ? "4 BARS" : value,
                        gen_focus_ == GenRow::Length, axisColor, palette);
   AxisUI::drawValueRow(gfx, x, LayoutManager::lineY(4), width, "LIVELY",
                        GroovePuterState::generationLivelinessName(
                            GroovePuterState::generationLiveliness()),
                        gen_focus_ == GenRow::Lively, axisColor, palette);
   AxisUI::drawValueRow(gfx, x, LayoutManager::lineY(5), width, "NOTES",
-                       GroovePuterState::generationNoteLengthName(
+                       take ? "-" : GroovePuterState::generationNoteLengthName(
                            GroovePuterState::generationNoteLength()),
                        gen_focus_ == GenRow::Notes, axisColor, palette);
 
   gfx.setTextColor(palette.muted);
-  if (melody) {
+  if (take) {
+    std::snprintf(value, sizeof(value), "%s", TakeUi::grid.settings ?
+        "G: REROLL OPEN   ESC: GRID" : "G: 4 BAR DRAFT   SPACE IN GRID");
+  } else if (melody) {
     std::snprintf(value, sizeof(value), "G: %uB PHRASE -> SYNTH %c MELODY", bars, synth);
   } else {
     std::snprintf(value, sizeof(value), "%s", keepDrums
@@ -642,7 +695,7 @@ void GenrePage::drawGenPanel(IGfx& gfx) {
         : "G: NEW TAKE, DRUMS + SYNTHS");
   }
   gfx.drawText(x + 2, LayoutManager::lineY(6) + 1, value);
-  UI::drawStandardFooter(gfx, "[TAB]FEEL U/D:FIELD L/R:CHANGE", "G:GENERATE");
+  UI::drawStandardFooter(gfx, TakeUi::grid.settings ? "TAB GENRE  ESC GRID" : "[TAB]FEEL U/D:FIELD L/R:CHANGE", "G:GENERATE");
 }
 
 void GenrePage::startSoundSend() {
@@ -662,6 +715,11 @@ void GenrePage::startSoundSend() {
 }
 
 void GenrePage::draw(IGfx& gfx) {
+  if (TakeUi::grid.take_session_.active && !TakeUi::grid.settings) {
+    UI::drawStandardHeader(gfx, mini_acid_, "GENRE");
+    drawTakeGrid(gfx);
+    return;
+  }
   syncHarmonyFromScene(false);
   soundSender_.pump(GroovePuterMidi::gCutoffControl);  // one step per frame, after confirmation
   if (rhythmFallbackPending_) {
@@ -674,124 +732,152 @@ void GenrePage::draw(IGfx& gfx) {
   }
   const AxisUI::Palette palette = AxisUI::paletteFor(style_);
   const IGfxColor axisColor = palette.genre;
-  const int profileIndex = std::clamp(genre_index_, 0, kGenerativeModeCount - 1);
-  const auto selectedGenre = static_cast<GenerativeMode>(profileIndex);
-  const auto selectedRecipe = static_cast<GenreRecipeId>(recipeIndex_);
+  const auto& ui = TakeUi::grid;
+  const int bar = ui.scopedBar();
+  const auto& common = ui.take_session_.recipe.genre;
+  const auto overrides = bar >= 0 ? ui.take_session_.bars[bar] : GroovePuterMaterial::TakeBarSettings{};
+  const GenreSettings selectedSettings = bar >= 0
+      ? GeneratedPhraseSong::TakeRerollDetail::barGenre(common, overrides) : pendingSettings();
+  const auto selectedGenre = static_cast<GenerativeMode>(selectedSettings.generativeMode);
+  const auto selectedRecipe = static_cast<GenreRecipeId>(selectedSettings.recipe);
+  auto locked = palette;
+  if (bar >= 0) locked.text = palette.muted;
+  const auto sharedColor = bar >= 0 ? palette.muted : axisColor;
+  char scope[16] = "GENRE 1/3";
+  if (bar >= 0) std::snprintf(scope, sizeof scope, "TAKE BAR %d", bar + 1);
+  else if (ui.settings) std::snprintf(scope, sizeof scope, "TAKE ALL");
   const GenreSettings& settings = mini_acid_.sceneManager().currentScene().genre;
   const auto activeGenre = sceneGenerativeMode(settings);
   const auto activeRecipe = sceneRecipe(settings);
 
-  UI::drawStandardHeader(gfx, mini_acid_, "GENRE");
+  UI::drawStandardHeader(gfx, mini_acid_, ui.settings ? scope : "GENRE");
   LayoutManager::clearContent(gfx);
   const int x = Layout::COL_1;
   const int width = Layout::CONTENT.w - Layout::CONTENT_PAD_X * 2;
-  AxisUI::drawAxisTag(gfx, x, LayoutManager::lineY(0), "GENRE 1/3",
-                      "WHAT G GENERATES", axisColor, palette);
+  AxisUI::drawAxisTag(gfx, x, LayoutManager::lineY(0), scope,
+                      bar >= 0 ? "= COMMON" : "WHAT G GENERATES", axisColor, palette);
   drawRecipeOverlay(gfx, recipeIndex_);
 
   // The tempo the selected genre expects, next to its name: the corridor used
   // to reach the musician only through APPLY = NEW TAKE + TEMPO.
-  const GenreSettings selectedSettings = pendingSettings();
   const GenreTempoText::Info tempo =
       GenreTempoText::infoFor(selectedSettings, mini_acid_.bpm());
   char genreValue[40];
   GenreTempoText::formatGenreRow(selectedSettings, tempo, genreValue,
                                  sizeof(genreValue));
   AxisUI::drawValueRow(gfx, x, LayoutManager::lineY(1), width, "GENRE",
-      genreValue, focus_ == FocusRow::Genre, axisColor, palette);
+      genreValue, focus_ == FocusRow::Genre, sharedColor, locked);
 
   char value[80];
-  std::snprintf(value, sizeof(value), "%s", GenreCatalog::recipeName(selectedRecipe));
+  std::snprintf(value, sizeof(value), "%s", bar >= 0 && selectedRecipe == common.recipe
+      ? "=" : GenreCatalog::recipeName(selectedRecipe));
   AxisUI::drawValueRow(gfx, x, LayoutManager::lineY(2), width, "RECIPE", value,
                        focus_ == FocusRow::Variant, axisColor, palette);
 
   const char* rhythmName = "AUTO";
-  if (rhythmMode_ == GroovePuterRhythm::RhythmSelectionMode::Manual) {
-    const char* selectedName = GroovePuterRhythm::rhythmSelectionName(rhythmArchetypeId_);
+  if (selectedSettings.rhythmSelectionMode == static_cast<uint8_t>(GroovePuterRhythm::RhythmSelectionMode::Manual)) {
+    const char* selectedName = GroovePuterRhythm::rhythmSelectionName(selectedSettings.rhythmArchetypeId);
     rhythmName = selectedName == nullptr ? "AUTO" : selectedName;
   }
-  AxisUI::drawValueRow(gfx, x, LayoutManager::lineY(3), width, "RHYTHM", rhythmName,
+  AxisUI::drawValueRow(gfx, x, LayoutManager::lineY(3), width, "RHYTHM",
+                       bar >= 0 && selectedSettings.rhythmSelectionMode == common.rhythmSelectionMode &&
+                       selectedSettings.rhythmArchetypeId == common.rhythmArchetypeId ? "=" : rhythmName,
                        focus_ == FocusRow::Rhythm, axisColor, palette);
 
   AxisUI::drawValueRow(
       gfx, x, LayoutManager::lineY(4), width, "STYLE",
+      bar >= 0 && (!overrides.level || overrides.level ==
+          1 + static_cast<int>(GroovePuterState::currentGenerationLevel())) ? "=" :
       GroovePuterState::generationStyleName(
-          GroovePuterState::currentGenerationLevel()),
+          overrides.level ? static_cast<GroovePuterRhythm::RealizationLevel>(overrides.level - 1)
+                          : GroovePuterState::currentGenerationLevel()),
       focus_ == FocusRow::Depth, axisColor, palette);
 
   const auto& project = mini_acid_.sceneManager().currentScene().generatorParams;
-  const GenreSettings effective = pendingSettings();
+  const GenreSettings& effective = selectedSettings;
   char keyValue[32];
   std::snprintf(keyValue, sizeof(keyValue), "%s %s  H:%s",
       ProjectKey::rootName(project.scaleRoot),
       ProjectKey::scaleShortName(static_cast<ProjectKey::ScaleTypeValue>(project.scale)),
       effective.harmonicAuto ? "AUTO" : effective.harmonicStrategy == 1 ? "GRAPH" : "LEGACY");
   AxisUI::drawValueRow(gfx, x, LayoutManager::lineY(5), width, "KEY",
-      keyValue, focus_ == FocusRow::Key, axisColor, palette);
+      keyValue, focus_ == FocusRow::Key, sharedColor, locked);
 
-  // NEW TAKE + TEMPO names the tempo it will set.
-  char applyValue[32];
-  if (currentApplyMode() == ApplyMode::RegenerateTempo && tempo.suggestedBpm > 0) {
-    std::snprintf(applyValue, sizeof(applyValue), "%s %u", applyModeName(),
-                  static_cast<unsigned>(tempo.suggestedBpm));
+  if (ui.settings) {
+    const auto lively = overrides.lively
+        ? static_cast<GroovePuterState::GenerationLiveliness>(overrides.lively - 1)
+        : GroovePuterState::generationLiveliness();
+    AxisUI::drawValueRow(gfx, x, LayoutManager::lineY(6), width, "LIVELY",
+        bar >= 0 && lively == GroovePuterState::generationLiveliness() ? "=" :
+        GroovePuterState::generationLivelinessName(lively),
+        focus_ == FocusRow::Apply, axisColor, palette);
+    UI::publishShellInfo(bar >= 0 ? "GENRE + KEY LOCKED   = COMMON" : "KEY: ENT SCALE  H HARMONY");
+    UI::drawStandardFooter(gfx, bar >= 0 ? "G ROLL BAR" : "G ROLL ALL", "TAB/ESC GRID");
   } else {
-    std::snprintf(applyValue, sizeof(applyValue), "%s", applyModeName());
-  }
-  AxisUI::drawValueRow(gfx, x, LayoutManager::lineY(6), width, "APPLY",
-                       applyValue, focus_ == FocusRow::Apply, axisColor, palette);
-
-  const char* pendingSuffix =
-      GroovePuterRhythm::hasPendingQuantizedGeneration(mini_acid_)
-          ? " NEXT"
-          : "";
-  std::snprintf(value, sizeof(value), "A:%s/%s %s %s%s",
-      GenreCatalog::generativeModeName(activeGenre),
-      GenreCatalog::recipeName(activeRecipe),
-      linkStateShort(mini_acid_),
-      GroovePuterState::generationStyleName(
-          GroovePuterState::currentGenerationLevel()),
-      pendingSuffix);
-  gfx.setTextColor(activeGenre == selectedGenre && activeRecipe == selectedRecipe
-                       ? axisColor : palette.warning);
-  // The status line carries the key hint while the selection is already the
-  // active one and nothing is queued; otherwise the status (warning colour
-  // elsewhere) is the more urgent text.
-  const bool statusIsNews = pendingSuffix[0] != '\0' ||
-                            activeGenre != selectedGenre ||
-                            activeRecipe != selectedRecipe;
-  // The project tempo is outside what the active genre expects: say so, and
-  // name the one key that fixes it. This outranks the key hint, not the
-  // pending-selection status.
-  char tempoLine[56];
-  const bool tempoIsNews = !statusIsNews && GenreTempoText::outside(tempo);
-  if (tempoIsNews) {
-    char tail[24];
-    if (currentApplyMode() == ApplyMode::RegenerateTempo) {
-      std::snprintf(tail, sizeof(tail), "G SETS %u",
+    // NEW TAKE + TEMPO names the tempo it will set.
+    char applyValue[32];
+    if (currentApplyMode() == ApplyMode::RegenerateTempo && tempo.suggestedBpm > 0) {
+      std::snprintf(applyValue, sizeof(applyValue), "%s %u", applyModeName(),
                     static_cast<unsigned>(tempo.suggestedBpm));
     } else {
-      std::snprintf(tail, sizeof(tail), "%s",
-                    focus_ == FocusRow::Key ? "APPLY:+TEMPO" : "M:+TEMPO");
+      std::snprintf(applyValue, sizeof(applyValue), "%s", applyModeName());
     }
-    GenreTempoText::formatStatus(selectedSettings, tempo, tail, tempoLine,
-                                 sizeof(tempoLine));
+    AxisUI::drawValueRow(gfx, x, LayoutManager::lineY(6), width, "APPLY",
+                         applyValue, focus_ == FocusRow::Apply, axisColor, palette);
+
+    const char* pendingSuffix =
+        GroovePuterRhythm::hasPendingQuantizedGeneration(mini_acid_)
+            ? " NEXT"
+            : "";
+    std::snprintf(value, sizeof(value), "A:%s/%s %s %s%s",
+        GenreCatalog::generativeModeName(activeGenre),
+        GenreCatalog::recipeName(activeRecipe),
+        linkStateShort(mini_acid_),
+        GroovePuterState::generationStyleName(
+            GroovePuterState::currentGenerationLevel()),
+        pendingSuffix);
+    gfx.setTextColor(activeGenre == selectedGenre && activeRecipe == selectedRecipe
+                         ? axisColor : palette.warning);
+    // The status line carries the key hint while the selection is already the
+    // active one and nothing is queued; otherwise the status (warning colour
+    // elsewhere) is the more urgent text.
+    const bool statusIsNews = pendingSuffix[0] != '\0' ||
+                              activeGenre != selectedGenre ||
+                              activeRecipe != selectedRecipe;
+    // The project tempo is outside what the active genre expects: say so, and
+    // name the one key that fixes it. This outranks the key hint, not the
+    // pending-selection status.
+    char tempoLine[56];
+    const bool tempoIsNews = !statusIsNews && GenreTempoText::outside(tempo);
+    if (tempoIsNews) {
+      char tail[24];
+      if (currentApplyMode() == ApplyMode::RegenerateTempo) {
+        std::snprintf(tail, sizeof(tail), "G SETS %u",
+                      static_cast<unsigned>(tempo.suggestedBpm));
+      } else {
+        std::snprintf(tail, sizeof(tail), "%s",
+                      focus_ == FocusRow::Key ? "APPLY:+TEMPO" : "M:+TEMPO");
+      }
+      GenreTempoText::formatStatus(selectedSettings, tempo, tail, tempoLine,
+                                   sizeof(tempoLine));
+    }
+    UI::publishShellInfo(
+        statusIsNews ? value
+        : tempoIsNews ? tempoLine
+        : focus_ == FocusRow::Key ? "L/R ROOT  ENT SCALE  H HARM  N PRESET"
+        : focus_ == FocusRow::Apply
+            ? GenreUi::applyEnterHint(GroovePuterMidi::midiDeviceProfileRuntime().profile() ==
+                                      GroovePuterMidi::MidiDeviceProfile::SeqtrakNative)
+            : "G 1 BAR  ALT+8 MATERIAL 4 BARS",
+        statusIsNews ? UI::genreProfile(selectedGenre).tag : nullptr);
+    char keyHint[40];
+    std::snprintf(keyHint, sizeof(keyHint), "ENT:SCALE H:HARM L/R:ROOT");
+    UI::drawStandardFooter(gfx, "[TAB]GEN U/D:FIELD L/R:CHANGE",
+        focus_ == FocusRow::Key ? keyHint
+        : focus_ == FocusRow::Variant ? "ENTER:LIST L/R:STEP"
+        : focus_ == FocusRow::Depth ? "L/R:STYLE P:STYLE"
+                                      : "ENTER:APPLY G:TAKE");
   }
-  UI::publishShellInfo(
-      statusIsNews ? value
-      : tempoIsNews ? tempoLine
-      : focus_ == FocusRow::Key ? "L/R ROOT  ENT SCALE  H HARM  N PRESET"
-      : focus_ == FocusRow::Apply
-          ? GenreUi::applyEnterHint(GroovePuterMidi::midiDeviceProfileRuntime().profile() ==
-                                    GroovePuterMidi::MidiDeviceProfile::SeqtrakNative)
-          : "G 1 BAR  ALT+8 MATERIAL 4 BARS",
-      statusIsNews ? UI::genreProfile(selectedGenre).tag : nullptr);
-  char keyHint[40];
-  std::snprintf(keyHint, sizeof(keyHint), "ENT:SCALE H:HARM L/R:ROOT");
-  UI::drawStandardFooter(gfx, "[TAB]GEN U/D:FIELD L/R:CHANGE",
-      focus_ == FocusRow::Key ? keyHint
-      : focus_ == FocusRow::Variant ? "ENTER:LIST L/R:STEP"
-      : focus_ == FocusRow::Depth ? "L/R:STYLE P:STYLE"
-                                    : "ENTER:APPLY G:TAKE");
   if (popupKind_ == PopupKind::Recipe) {
     selectionPopup_.draw(gfx, recipePopupLabels_);
   } else if (popupKind_ == PopupKind::Scale) {
@@ -802,6 +888,46 @@ void GenrePage::draw(IGfx& gfx) {
 }
 
 bool GenrePage::handleEvent(UIEvent& event) {
+  auto& draft = TakeUi::grid;
+  if (draft.take_session_.active) {
+    if ((event.event_type == GROOVEPUTER_APPLICATION_EVENT &&
+         event.app_event_type == GROOVEPUTER_APP_EVENT_UNDO) ||
+        (event.event_type == GROOVEPUTER_KEY_DOWN && event.ctrl && event.key == 'z')) {
+      discardDraft();
+      return true;
+    }
+    if (event.event_type != GROOVEPUTER_KEY_DOWN) return false;
+    if (!draft.settings) return handleTakeGridEvent(event);
+    if (!selectionPopup_.isOpen() && draft.scopedBar() >= 0 &&
+        (event.ctrl || event.alt || event.meta)) return false;
+    if (!selectionPopup_.isOpen() && (event.key == 'n' || event.key == 'N' ||
+        ((event.key == 'm' || event.key == ' ') && focus_ != FocusRow::Key))) return true;
+    if (!selectionPopup_.isOpen() && !event.ctrl && !event.alt && !event.meta) {
+      if (UIInput::isTab(event) || event.key == 27 || event.key == '`' ||
+          event.scancode == GROOVEPUTER_ESCAPE) {
+        draft.settings = false;
+        return true;
+      }
+      const char key = static_cast<char>(std::tolower(static_cast<unsigned char>(event.key)));
+      if (key == 'g' || event.scancode == GROOVEPUTER_G) return generateDraft();
+      if (draft.scopedBar() >= 0) {
+        if (UIInput::isUp(event) || UIInput::isDown(event)) moveFocus(UIInput::isUp(event) ? -1 : 1);
+        else if (UIInput::isLeft(event) || UIInput::isRight(event))
+          changeBarField(UIInput::isLeft(event) ? -1 : 1);
+        else if (key == 'p' || event.scancode == GROOVEPUTER_P) {
+          focus_ = FocusRow::Depth;
+          changeBarField(1);
+        } else if (UIInput::isConfirm(event) && focus_ == FocusRow::Variant) openRecipePopup();
+        else if (key == 'h' || key == 'm' || UIInput::isConfirm(event))
+          UI::showToast(focus_ == FocusRow::Key && key != 'h' ?
+              "TAB ON ALL TO CHANGE KEY" : "TAB ON ALL TO CHANGE", 1000);
+        else return false;
+        return true;
+      }
+      if (UIInput::isConfirm(event) && (panel_ == Panel::Gen ||
+          (focus_ != FocusRow::Variant && focus_ != FocusRow::Key))) return true;
+    }
+  }
   syncHarmonyFromScene(false);
   if (event.event_type == GROOVEPUTER_APPLICATION_EVENT &&
       event.app_event_type == GROOVEPUTER_APP_EVENT_UNDO) {
@@ -867,7 +993,10 @@ bool GenrePage::handleEvent(UIEvent& event) {
         (void)GroovePuterState::cycleGenerationLevel(delta);
         return true;
       case FocusRow::Key: (void)cycleProjectKeyRoot(delta); return true;
-      case FocusRow::Apply: cycleApplyMode(delta); return true;
+      case FocusRow::Apply:
+        if (draft.settings) GroovePuterState::cycleGenerationLiveliness(delta);
+        else cycleApplyMode(delta);
+        return true;
     }
   }
 
@@ -883,19 +1012,9 @@ bool GenrePage::handleEvent(UIEvent& event) {
   if (panel_ == Panel::Genre && focus_ == FocusRow::Key &&
       !event.ctrl && !event.alt &&
       !event.meta && key == 'm') {
-    withAudioGuard([&]() {
-      auto& project = mini_acid_.sceneManager().currentScene().generatorParams;
-      project.scale = static_cast<ScaleType>(ProjectKey::nextScale(
-          static_cast<ProjectKey::ScaleTypeValue>(project.scale)));
-    });
-    GroovePuterState::markSceneMutated();
     const auto& project = mini_acid_.sceneManager().currentScene().generatorParams;
-    char changedKey[24];
-    ProjectKey::format(project.scaleRoot,
-        static_cast<ProjectKey::ScaleTypeValue>(project.scale), changedKey,
-        sizeof(changedKey));
-    UI::showToast(changedKey, 1000);
-    return true;
+    return setProjectKey(project.scaleRoot, ProjectKey::nextScale(
+        static_cast<ProjectKey::ScaleTypeValue>(project.scale)));
   }
 
   // ENTER follows the APPLY selector. Plain G is always the explicit full

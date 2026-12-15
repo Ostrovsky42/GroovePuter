@@ -15,6 +15,7 @@
 #include "src/state/undo_owner.h"
 #include "src/state/undo_receipts.h"
 #include "src/generation/migration/quantized_generation_commit.h"
+#include "src/state/take_reroll_session.h"
 
 namespace UI {
 void showToast(const char* msg, int durationMs);
@@ -31,6 +32,9 @@ class SongPage : public IPage, public IMultiHelpFramesProvider {
   SongPage(IGfx& gfx, MiniAcid& mini_acid, AudioGuard audio_guard);
   void draw(IGfx& gfx) override;
   void tick() override;
+  bool recordTrackMute() override;
+  bool handlePlacement(UIEvent& event);
+  void drawPlacement(IGfx& gfx);
   void onExit() override;
   bool handleEvent(UIEvent& ui_event) override;
   // Context row+1 from MATERIAL (Tab on a live bar): the cursor lands on that row.
@@ -183,7 +187,6 @@ class SongPage : public IPage, public IMultiHelpFramesProvider {
   void drawForm(IGfx& gfx);
   void formSourceBlock(int& first, int& count) const;
   bool applyForm();
-  bool takeMaterialAtCursor();
 
   IGfx& gfx_;
   MiniAcid& mini_acid_;

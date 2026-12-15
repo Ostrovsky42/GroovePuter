@@ -116,7 +116,7 @@ bool selectWeightedIdentityFromView(
 
 GenerationCompositionResult resolveGenerationComposition(
     const GenreSettings& settings,
-    const GenerationContext& generation);
+    const GenerationContext& generation, uint8_t livelyOverride = 0);
 
 const char* phraseEvolutionLawName(PhraseEvolutionLawId law);
 

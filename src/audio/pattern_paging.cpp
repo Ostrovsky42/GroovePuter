@@ -1389,7 +1389,7 @@ bool PatternPagingService::commitMelodyDescriptor(
 }
 
 SongHarmonicStorageStatus PatternPagingService::saveSongHarmonicState(
-    const GroovePuterHarmony::SongHarmonicState& state) {
+    const GroovePuterHarmony::SongHarmonicState& state, bool replaceExisting) {
     using namespace GroovePuterHarmony;
     if (!validSongHarmonicState(state)) {
         return SongHarmonicStorageStatus::InvalidData;
@@ -1423,10 +1423,10 @@ SongHarmonicStorageStatus PatternPagingService::saveSongHarmonicState(
         if (!readSongHarmonicFile(path, scratch, existingSize)) {
             return SongHarmonicStorageStatus::Corrupt;
         }
-        return existingSize == encodedSize &&
+        if (existingSize == encodedSize &&
                        std::memcmp(scratch, encoded, encodedSize) == 0
-                   ? SongHarmonicStorageStatus::Ok
-                   : SongHarmonicStorageStatus::InvalidInput;
+                   ) return SongHarmonicStorageStatus::Ok;
+        if (!replaceExisting) return SongHarmonicStorageStatus::InvalidInput;
     }
     if (!removeIfExists(temporaryPath)) return SongHarmonicStorageStatus::IoError;
 
@@ -1459,8 +1459,21 @@ SongHarmonicStorageStatus PatternPagingService::saveSongHarmonicState(
                    ? SongHarmonicStorageStatus::InvalidData
                    : codecStorageStatus(decodeStatus);
     }
+    const std::string backupPath = path + ".bak";
+    const bool hadOld = SD.exists(path.c_str());
+    if (hadOld && (!removeIfExists(backupPath) ||
+                   !SD.rename(path.c_str(), backupPath.c_str()))) {
+        removeIfExists(temporaryPath);
+        return SongHarmonicStorageStatus::IoError;
+    }
     if (!SD.rename(temporaryPath.c_str(), path.c_str())) {
         removeIfExists(temporaryPath);
+        if (hadOld) SD.rename(backupPath.c_str(), path.c_str());
+        return SongHarmonicStorageStatus::IoError;
+    }
+    if (hadOld && !removeIfExists(backupPath)) {
+        removeIfExists(path);
+        SD.rename(backupPath.c_str(), path.c_str());
         return SongHarmonicStorageStatus::IoError;
     }
     return SongHarmonicStorageStatus::Ok;
