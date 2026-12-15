@@ -1,6 +1,6 @@
 # GroovePuter Key Map — Cardputer ADV
 
-This is the canonical key reference for v0.9.38. `Alt+H` opens page-aware on-device help; this file is the full expert reference.
+This is the key reference for the unpublished v0.9.58-dev integration candidate. `Alt+H` opens page-aware on-device help; this file is the full expert reference.
 
 ## First Five Minutes
 

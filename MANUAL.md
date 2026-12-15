@@ -1,6 +1,6 @@
-# GroovePuter Manual — v0.9.38
+# GroovePuter Manual — v0.9.58-dev integration candidate
 
-This manual describes **v0.9.38**. Read the [release notes](docs/releases/0_9_38_RELEASE.md) before you update from v0.9.24 or earlier: the data folders on the SD card have moved to `/grooveputer`. **v0.9.16 — Foundation Freeze** is the earlier hardware-accepted foundation.
+This manual describes the unpublished **v0.9.58-dev integration candidate**; its SEQTRAK and SONG TAKE features still require hardware acceptance. Read the [v0.9.38 release notes](docs/releases/0_9_38_RELEASE.md) before you update from v0.9.24 or earlier: the data folders on the SD card have moved to `/grooveputer`. **v0.9.16 — Foundation Freeze** is the earlier hardware-accepted foundation.
 
 If this is your first session, do **not** start by reading the whole manual. Use [`docs/user/QUICKSTART.md`](docs/user/QUICKSTART.md) first. Its first-session vocabulary is deliberately small: `Space`, `Fn+M`, `G`, `D`, `Ctrl+Z` and `Alt+H`.
 
