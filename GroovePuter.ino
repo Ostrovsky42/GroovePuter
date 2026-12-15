@@ -1,4 +1,4 @@
-#include "src/ui/seqtrak_editor.h"
+#include "src/ui/external_device_studio.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_heap_caps.h"
@@ -1392,6 +1392,10 @@ void loop() {
   if (g_encoder8) g_encoder8->update();
 
   if (M5Cardputer.BtnA.wasClicked()) {
+    if (!g_miniAcid->isPlaying() &&
+        GroovePuterUi::ExternalDeviceStudio::melodyBusy()) {
+      UI::showToast("FINISH MELODY EDIT", 1000);
+    } else
     if (GroovePuterMidi::externalClockOwnsTransport()) {
       UI::showToast(GroovePuterMidi::toggleFollowOutputMute(), 900);
     } else {
@@ -1450,7 +1454,7 @@ void loop() {
       AudioMutationScope mutationScope(g_audioMutationGate);
       handled = g_miniDisplay ? g_miniDisplay->handleEvent(evt) : false;
     }
-    seqtrak::editor().serviceImport();
+    GroovePuterUi::ExternalDeviceStudio::serviceImport();
     g_performanceKeyboard.setTransportPlaying(g_miniAcid->isPlaying());
     if (handled) {
       drawUI();
@@ -1829,6 +1833,24 @@ void loop() {
     nextRepeatAt = nowMs + KEY_REPEAT_INTERVAL_MS;
   }
 
+  // The UI normally consumes key-down edges only. Sampler audition also
+  // needs physical release edges to hold loops for exactly the key duration.
+  if (hasPreviousKeysState && g_miniDisplay) {
+    for (uint8_t i = 0; i < 7; ++i) {
+      const char key = char('1' + i);
+      const uint8_t hid = uint8_t(0x1e + i);
+      const bool wasHeld = GroovePuterInput::containsHid(previousKeysState, hid) ||
+                           GroovePuterInput::containsWord(previousKeysState, key);
+      const bool isHeld = GroovePuterInput::containsHid(currentKeysState, hid) ||
+                          GroovePuterInput::containsWord(currentKeysState, key);
+      if (wasHeld && !isHeld) {
+        UIEvent released{};
+        released.event_type = GROOVEPUTER_KEY_UP;
+        released.key = key;
+        g_miniDisplay->handleEvent(released);
+      }
+    }
+  }
   previousKeysState = currentKeysState;
   hasPreviousKeysState = true;
 

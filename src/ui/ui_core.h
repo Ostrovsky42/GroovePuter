@@ -29,6 +29,7 @@ enum EventType {
   GROOVEPUTER_MOUSE_DRAG,
   GROOVEPUTER_MOUSE_SCROLL,
   GROOVEPUTER_APPLICATION_EVENT,
+  GROOVEPUTER_KEY_UP,
 };
 
 enum ApplicationEventType {
@@ -87,6 +88,7 @@ struct UIEvent {
   bool ctrl = false;
   bool shift = false;
   bool meta = false;
+  bool repeat = false;
   int x = 0;
   int y = 0;
   int dx = 0;

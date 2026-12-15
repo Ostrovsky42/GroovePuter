@@ -4,6 +4,7 @@
 #if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC)
 #include <cstdio>
 #include <memory>
+#include <new>
 #include <cstring>
 #include "phrase_notes_view.h"
 #include "ui_input.h"
@@ -17,10 +18,33 @@
 #endif
 #if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DEVICE_EDIT)
 #include <optional>
+#include "project_key.h"
 #include "src/state/seqtrak_import.h"
+#endif
+#include "src/midi/seqtrak/quick_midi.h"
+#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+#include "src/midi/seqtrak/bar_clipboard.h"
 #endif
 
 namespace seqtrak {
+// A held note can be targeted only where one of the same three spans that
+// the Roll draws crosses the cursor. Do not fold arbitrary onsets modulo the
+// cycle: malformed or out-of-range events must not become hidden targets.
+inline bool visibleSustainAtStep(const Snapshot& snapshot, unsigned index,
+                                 int origin, int step) {
+  const int cycleTicks = int(snapshot.steps) * 120;
+  if (cycleTicks <= 0 || step < 0 || step >= snapshot.steps || index >= snapshot.count) return false;
+  const auto& note = snapshot.raw[index];
+  const int start = note[0] * 128 + note[1] - origin;
+  const int gate = note[6] * 128 + note[7];
+  const int cursor = step * 120;
+  for (const int offset : {0, cycleTicks, -cycleTicks}) {
+    const int begin = start + offset;
+    const int end = std::min(begin + gate, cycleTicks);
+    if (begin < cursor && cursor < end && end > 0 && begin < cycleTicks) return true;
+  }
+  return false;
+}
 // Shared by both synth pages; the underlying page remains unchanged.
 class Editor {
  public:
@@ -29,20 +53,50 @@ class Editor {
            GroovePuterMidi::MidiDeviceProfile::SeqtrakNative;
   }
   bool open() const { return open_; }
+  bool rollVisible() const {
+    if (!open_ || list_ || !state_) return false;
+#if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DEVICE_EDIT)
+    if (state_->import_) return false;
+#endif
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+    if (calibrating_) return false;
+    if (state_->displayed_ && state_->displayed_->localPart == part_ && !deviceReader().editUnknown() && !current())
+      return true;
+#endif
+    const auto* snapshot = current();
+    return snapshot && snapshot->revision == revision_;
+  }
+#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+  const Snapshot* barPreview() const { return state_ && state_->barPaste_ ? state_->barPaste_->get() : nullptr; }
+  uint8_t barClipboardCount() const { return state_ && state_->barClipboard_ ? state_->barClipboard_->count() : 0; }
+  uint16_t gateStepTicks() const { return gateStepTicks_; }
+  uint16_t lengthProposalSteps() const { return lengthProposalSteps_; }
+  LengthPreviewError lengthProposalError() const { return lengthProposalError_; }
+  uint8_t rollZoomBars() const { return rollZoomBars_; }
   bool canSwitchToDrums() const {
-    return open_ && !hardwareApplying_ && !hardwareDelta_ && !hardwareConfirm_ &&
-           !calibrating_ && !import_ && !pendingImport_ && !deviceReader().editUnknown();
+    return open_ && state_ && !barPreview() && !hardwareApplying_ && !hardwareDelta_ && !hardwareConfirm_ &&
+           !insertDraft_ && !noteSettingsOpen_ &&
+           !calibrating_ && !state_->import_ && !pendingImport_ && !deviceReader().editUnknown();
   }
 #endif
+  void enterPart(MiniAcid& engine, AudioGuard guard, int voice, uint8_t part) {
+    const uint8_t targetVoice = voice == 1 ? 1 : 0;
+    if (part < 4
+#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+        && !deviceReader().editUnknown()
+#endif
+        ) {
+      rememberedPart_[targetVoice] = part;
+    }
+    enter(engine, guard, voice);
+  }
   void enter(MiniAcid& engine, AudioGuard guard, int voice) {
     ownerVoice_ = voice == 1 ? 1 : 0;
-#if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DEVICE_EDIT)
     engine_ = &engine;
+#if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DEVICE_EDIT)
     guard_ = guard;
     voice_ = voice;
 #else
-    (void)engine;
     (void)guard;
     (void)voice;
 #endif
@@ -50,10 +104,18 @@ class Editor {
     hardwareField_ = DeviceField::Gate;
     hardwareDelta_ = 0;
     hardwareConfirm_ = hardwareApplying_ = false;
+    insertDraft_ = false;
+    noteSettingsOpen_ = false;
+    noteSettingsField_ = 0;
     calibrating_ = false;
     originKnown_ = false;
     origin_ = 0;
 #endif
+    if (!ensureState()) {
+      open_ = false;
+      notice_ = "NO MEMORY";
+      return;
+    }
     list_ = !calibrated_;
     open_ = true;
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
@@ -61,21 +123,36 @@ class Editor {
     if (deviceReader().editUnknown()) { part_ = deviceReader().unknownPart(); return; }
 #endif
     part_ = rememberedPart_[ownerVoice_];
+#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+    state_->wasPlaying_ = false;
+    state_->pasteWriting_ = false;
+    state_->pasteWaiting_ = false;
+#endif
     pull();
   }
   void close() {
     if (!open_) return;
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
-    saveBookmark();
+    if (state_) saveBookmark();
 #endif
     open_ = false;
+    quickMidi().cancelPending();
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
-    displayed_.reset();
+    if (state_) {
+      state_->displayed_.reset();
+      state_->barPaste_.reset();
+      state_->barClipboard_.reset();
+    }
     pendingImport_ = 0;
     pendingPull_ = false;
+    insertDraft_ = false;
+    noteSettingsOpen_ = false;
+    lengthProposalSteps_ = 0;
+    lengthProposalRevision_ = 0;
+    lengthProposalError_ = LengthPreviewError::Ok;
 #endif
 #if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DEVICE_EDIT)
-    import_.reset();
+    if (state_) state_->import_.reset();
 #endif
 #ifdef SEQTRAK_EDIT_SIMULATOR
     edit_.reset();
@@ -93,8 +170,9 @@ class Editor {
   }
   void tick(bool playing, uint32_t now = millis()) {
     (void)now;
-    if (!open_) return;
-    if (!offered() || playing) {
+    (void)playing;
+    if (!open_ || !state_) return;
+    if (!offered()) {
       close();
       return;
     }
@@ -103,30 +181,53 @@ class Editor {
 #endif
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
     bool followEdit = false;
+    if (playing) state_->wasPlaying_ = true;
+    else if (state_->wasPlaying_) {
+      state_->wasPlaying_ = false;
+      if (!deviceReader().editUnknown())
+        pendingPull_ = true;
+    }
+    if (state_->pasteWriting_) {
+      serviceBarPaste(playing);
+      return;
+    }
     if (hardwareApplying_) {
       // Ready can precede the terminal result. Consume both in the same tick.
       if (!deviceReader().editFinished()) return;
-      followEdit = deviceReader().editSucceeded() && hardwareField_ != DeviceField::Delete;
+      const DeviceField finishedField = hardwareField_;
+      followEdit = deviceReader().editSucceeded() && finishedField != DeviceField::Delete && finishedField != DeviceField::Length;
       hardwareApplying_ = false;
-      if (hardwareField_ >= DeviceField::Add) hardwareField_ = DeviceField::Gate;
-      if (deviceReader().editSucceeded()) refreshPending_ = false;
+      hardwareField_ = DeviceField::Gate;
+      if (deviceReader().editSucceeded()) {
+        refreshPending_ = false;
+        if (finishedField != DeviceField::Delete && finishedField != DeviceField::Length) {
+          syncInsertDefaultsFromRaw(state_->hardwareAfter_);
+        }
+      }
       hardwareDelta_ = 0;
       notice_ = deviceReader().editSucceeded() ? "VERIFIED" : deviceReader().editUnknown() ? "CHECK DEVICE" : "STALE";
     }
 #endif
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
     auto& reader = deviceReader();
-    if (pendingPull_ && !reader.editUnknown()) {
-      if (reader.status() == SessionState::Idle) {
-        if (reader.request(part_)) pendingPull_ = false;
-      } else if (reader.status() == SessionState::Ready) {
-        pendingPull_ = false;
+    if (state_->barPaste_ && (!reader.view() || refreshPending_ ||
+        reader.view()->revision != revision_ || reader.editUnknown())) {
+      state_->barPaste_.reset();
+      notice_ = "PREVIEW STALE";
+    }
+    if (pendingPull_ && !playing && !hardwareApplying_ && !reader.editUnknown()) {
+      if (reader.status() != SessionState::Reading) {
+        if (reader.request(part_)) {
+          pendingPull_ = false;
+          return;  // Do not adopt the previous part's still-published snapshot.
+        }
       }
     }
     if (!reader.view() && reader.status()!=SessionState::Reading) {
       hardwareDelta_=0;
       hardwareConfirm_=calibrating_=false;
-      import_.reset();
+      insertDraft_=noteSettingsOpen_=false;
+      state_->import_.reset();
       if (hardwareField_>=DeviceField::Add) hardwareField_=DeviceField::Gate;
     }
     if (reader.editUnknown()) part_ = reader.unknownPart();
@@ -166,24 +267,29 @@ class Editor {
       revision_ = s->revision;
       part_ = s->localPart;
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+      lengthProposalSteps_ = 0;
+      lengthProposalRevision_ = 0;
+      lengthProposalError_ = LengthPreviewError::Ok;
       // A fresh read after a reconnect can restore navigation on an identical
       // pattern. Never reuse calibration, a draft or an edit from the old USB session.
-      const bool same = displayed_ && displayed_->project==s->project &&
-          displayed_->slot==s->slot && displayed_->localPart==s->localPart &&
-          (displayed_->usbGeneration==s->usbGeneration ||
-           (displayed_->mode==s->mode && displayed_->steps==s->steps &&
-            displayed_->count==s->count && displayed_->raw==s->raw));
-      const int oldStep=focus_.step, oldIndex=focus_.index;
-      const auto oldTop=focus_.top;
-      const bool explicitChoice=focus_.explicitChoice;
-      const int oldRow=same ? focus_.row(*displayed_) : 0;
+      const auto* disp = state_->displayed_.get();
+      const bool same = disp && disp->project==s->project &&
+          disp->slot==s->slot && disp->localPart==s->localPart &&
+          (disp->usbGeneration==s->usbGeneration ||
+           (disp->mode==s->mode && disp->steps==s->steps &&
+            disp->count==s->count && disp->raw==s->raw));
+      auto& focus = state_->focus_;
+      const int oldStep=focus.step, oldIndex=focus.index;
+      const auto oldTop=focus.top;
+      const bool explicitChoice=focus.explicitChoice;
+      const int oldRow=same ? focus.row(*disp) : 0;
       if (!same) pitchScroll_=0;
-      focus_.load(*s,origin_);
+      focus.load(*s,origin_);
       if (same || followEdit) {
-        focus_.top=std::min<unsigned>(oldTop,s->count>5 ? s->count-5 : 0);
+        focus.top=std::min<unsigned>(oldTop,s->count>5 ? s->count-5 : 0);
         int match=-1;
-        if (followEdit || (same && oldIndex>=0 && oldIndex<displayed_->count)) {
-          const auto& wanted=followEdit ? hardwareAfter_ : displayed_->raw[oldIndex];
+        if (followEdit || (same && oldIndex>=0 && oldIndex<disp->count)) {
+          const auto& wanted=followEdit ? state_->hardwareAfter_ : disp->raw[oldIndex];
           for (unsigned i=0;i<s->count;++i) {
             const auto& n=s->raw[i];
             if (n==wanted) { match=int(i); break; }
@@ -191,63 +297,165 @@ class Editor {
           }
         }
         if (match>=0 || (list_ && s->count)) {
-          focus_.index=match>=0 ? match : focus_.rows[std::min(oldRow,int(s->count)-1)];
-          focus_.selectRow(*s,0);
-          focus_.explicitChoice=followEdit || (match>=0 && explicitChoice);
+          focus.index=match>=0 ? match : focus.rows[std::min(oldRow,int(s->count)-1)];
+          focus.selectRow(*s,0);
+          focus.explicitChoice=followEdit || (match>=0 && explicitChoice);
         } else {
-          focus_.move(*s,oldStep-focus_.step);
+          focus.move(*s,oldStep-focus.step);
         }
       } else {
         restoreBookmark(*s);
       }
+      if (focus.index >= 0 && focus.index < s->count) {
+        syncInsertDefaultsFromRaw(s->raw[focus.index]);
+      }
       // Only draw this copy while USB owns the read buffers. Never edit it.
-      if (!displayed_) displayed_.reset(new (std::nothrow) Snapshot);
-      if (displayed_) *displayed_=*s;
+      if (!state_->displayed_) state_->displayed_.reset(new (std::nothrow) Snapshot);
+      if (state_->displayed_) *state_->displayed_=*s;
 #else
       pitchScroll_=0;
-      focus_.load(*s,origin_);
+      state_->focus_.load(*s,origin_);
 #endif
     }
   }
   bool handle(UIEvent& e) {
     if (e.event_type != GROOVEPUTER_KEY_DOWN) return true;
+    if (!state_) return true;
     const bool esc = e.key == 27 || e.key == 8 || e.scancode == GROOVEPUTER_ESCAPE;
     const bool enter = e.key == '\n' || e.key == '\r';
     const int nav = UIInput::navCode(e);
     const auto* s = current();
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+    if (state_->pasteWriting_) {
+      if (e.key == 27 || (e.scancode == GROOVEPUTER_ESCAPE && e.key != 8 && e.key != 127)) {
+        state_->pasteStop_ = true;
+        if (state_->pasteWaiting_ && !deviceReader().editFinished()) deviceReader().cancelEdit();
+      }
+      return true;
+    }
+    // Playback invalidates the authoritative snapshot. Keep the view open,
+    // but defer all editor commands until both transports are stopped.
+    if (engine_ && engine_->isPlaying()) {
+      if (e.key == 27 || (e.scancode == GROOVEPUTER_ESCAPE && e.key != 8)) close();
+      else notice_ = "STOP FIRST";
+      return true;
+    }
     if (deviceReader().editUnknown()) part_ = deviceReader().unknownPart();
 #endif
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
     const bool erase = e.key==8 || e.key==127;
     const int pitch = UIInput::melodyPitch(e,list_);
-    if (e.ctrl && !e.alt && !e.meta && s && revision_==s->revision &&
-        !hardwareApplying_ && !hardwareConfirm_ && !hardwareDelta_ && !calibrating_ && !import_ &&
+    if (barPreview()) {
+      if (enter && !e.alt && !e.ctrl && !e.meta && !e.repeat) {
+        if (!s || s->revision != revision_ || refreshPending_ || deviceReader().editUnknown()) {
+          notice_ = "R READ FIRST"; return true;
+        }
+        state_->pasteBaseCount_ = s->count;
+        state_->pasteIndex_ = 0;
+        state_->pasteWriting_ = true;
+        state_->pasteWaiting_ = false;
+        state_->pasteStop_ = false;
+        notice_ = "PASTE VERIFYING";
+        return true;
+      }
+      const bool undo = e.ctrl && !e.alt && !e.meta &&
+          (e.key == 'z' || e.key == 'Z' || e.key == 0x1a || e.scancode == GROOVEPUTER_Z);
+      if (undo || e.key == 27 ||
+          (e.scancode == GROOVEPUTER_ESCAPE && e.key != 8 && e.key != 127)) {
+        if (undo) {
+          state_->barPaste_->undo();
+          notice_ = "UNDO PREVIEW CTRL Y REDO";
+        } else {
+          state_->barPaste_.reset();
+          notice_ = "PREVIEW CANCELLED";
+        }
+      } else {
+        notice_ = "ENTER WRITE ESC CANCEL";
+      }
+      return true;
+    }
+    const bool redoBar = e.ctrl && !e.alt && !e.meta &&
+        (e.key == 'y' || e.key == 'Y' || e.key == 0x19 || e.scancode == GROOVEPUTER_Y);
+    if (redoBar && state_->barPaste_) {
+      if (!e.repeat && s && revision_ == s->revision && !refreshPending_ &&
+          !deviceReader().editUnknown() && !hardwareApplying_ && !hardwareDelta_ &&
+          !hardwareConfirm_ && !insertDraft_ && !noteSettingsOpen_ &&
+          state_->barPaste_->redo()) {
+        notice_ = "LOCAL PREVIEW CTRL Z UNDO";
+      } else {
+        notice_ = "REDO UNAVAILABLE";
+      }
+      return true;
+    }
+    const bool copyBar = e.ctrl && !e.alt && !e.meta &&
+        (e.key == 'c' || e.key == 'C' || e.key == 0x03 || e.scancode == GROOVEPUTER_C);
+    const bool pasteBar = e.ctrl && !e.alt && !e.meta &&
+        (e.key == 'v' || e.key == 'V' || e.key == 0x16 || e.scancode == GROOVEPUTER_V);
+    if (copyBar || pasteBar) {
+      if (e.repeat) return true;
+      if (!s || revision_ != s->revision || refreshPending_ || deviceReader().editUnknown()) {
+        notice_ = "R READ FIRST"; return true;
+      }
+      if (hardwareApplying_ || hardwareDelta_ || hardwareConfirm_ || calibrating_ ||
+          state_->import_ || pendingImport_ || insertDraft_ || noteSettingsOpen_) {
+        notice_ = "FINISH EDIT FIRST"; return true;
+      }
+      if (!originKnown_) { notice_ = "K ALIGN GRID FIRST"; return true; }
+      if (copyBar) {
+        auto clipboard = std::unique_ptr<BarClipboard>(new (std::nothrow) BarClipboard);
+        if (!clipboard) { notice_ = "NO MEMORY"; return true; }
+        const auto result = clipboard->copy(*s, state_->focus_.step / 16, origin_, originKnown_);
+        if (result != BarClipboardError::Ok) { notice_ = barErrorText(result); return true; }
+        state_->barClipboard_ = std::move(clipboard);
+        notice_ = "BAR COPIED";
+      } else {
+        if (!state_->barClipboard_ || !state_->barClipboard_->valid()) { notice_ = "NO COPIED BAR"; return true; }
+        auto preview = std::unique_ptr<BarPastePreview>(new (std::nothrow) BarPastePreview);
+        if (!preview) { notice_ = "NO MEMORY"; return true; }
+        const auto result = preview->begin(*state_->barClipboard_, *s, state_->focus_.step / 16, origin_, originKnown_);
+        if (result != BarClipboardError::Ok) { notice_ = barErrorText(result); return true; }
+        state_->barPaste_ = std::move(preview);
+        list_ = false;
+        notice_ = "ENTER WRITE ESC CANCEL";
+      }
+      return true;
+    }
+    // ASCII Ctrl+C (0x03) shares the numeric code with GROOVEPUTER_LEFT (3),
+    // so never treat raw 0x03 without a LEFT scancode as a bar jump.
+    const bool ctrlArrowJump = !(e.key == 0x03 && e.scancode == GROOVEPUTER_NO_SCANCODE);
+    if (e.ctrl && !e.alt && !e.meta && ctrlArrowJump && s && revision_==s->revision &&
+        !hardwareApplying_ && !hardwareConfirm_ && !hardwareDelta_ && !calibrating_ && !state_->import_ &&
+        !insertDraft_ && !noteSettingsOpen_ &&
         (nav==GROOVEPUTER_LEFT || nav==GROOVEPUTER_RIGHT)) {
-      focus_.move(*s,nav==GROOVEPUTER_RIGHT ? 16 : -16);
-      if (list_ && focus_.index<0) list_=false;
+      state_->focus_.move(*s,nav==GROOVEPUTER_RIGHT ? 16 : -16);
+      if (list_ && state_->focus_.index<0) list_=false;
+      if (state_->focus_.index >= 0 && state_->focus_.index < s->count) {
+        syncInsertDefaultsFromRaw(s->raw[state_->focus_.index]);
+      }
       notice_=nullptr;
       return true;
     }
-#endif
+    if (e.meta || (e.ctrl && !noteSettingsOpen_)) return true;
+#else
     if (e.ctrl || e.meta) return true;
+#endif
     if (!offered()) {
       close();
       return true;
     }
 #if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DEVICE_EDIT)
-    if (import_) {
+    if (state_->import_) {
       if (esc)
-        import_.reset();
+        state_->import_.reset();
       else if (enter && s) {
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
         pendingImport_ = 2;
 #else
         MelodyPromotion::SdFileSystem storage;
         // The control loop runs this transaction synchronously.
-        auto result = SeqtrakImport::commit(*engine_, guard_, *import_, *s, true, storage);
+        auto result = SeqtrakImport::commit(*engine_, guard_, *state_->import_, *s, true, storage);
         notice_ = result == SeqtrakImport::Error::None ? "IMPORTED" : "IMPORT FAILED";
-        import_.reset();
+        state_->import_.reset();
 #endif
       }
       return true;
@@ -278,9 +486,10 @@ class Editor {
     }
 #endif
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
-    if (!s && !hardwareApplying_ && (hardwareDelta_ || calibrating_ || hardwareConfirm_)) {
+    if (!s && !hardwareApplying_ &&
+        (hardwareDelta_ || calibrating_ || hardwareConfirm_ || insertDraft_ || noteSettingsOpen_)) {
       hardwareDelta_=0;
-      hardwareConfirm_=calibrating_=false;
+      hardwareConfirm_=calibrating_=insertDraft_=noteSettingsOpen_=false;
       hardwareField_=DeviceField::Gate;
       notice_="STALE";
       return true;
@@ -289,17 +498,18 @@ class Editor {
       if (esc) { calibrating_ = false; return true; }
       if (enter && s && calibrationRevision_ == s->revision) {
         origin_ = calibrationOrigin_;
-        const auto& anchor = s->raw[focus_.index];
+        auto& focus = state_->focus_;
+        const auto& anchor = s->raw[focus.index];
         anchorTick_ = anchor[0]*128 + anchor[1];
         anchorPitch_ = anchor[3];
         calibrationProject_ = s->project;
         calibrationPart_ = s->localPart;
         originKnown_ = true;
         calibrating_ = false;
-        const int selected = focus_.index;
-        focus_.load(*s, origin_);
-        focus_.index = selected;
-        focus_.selectRow(*s, 0);
+        const int selected = focus.index;
+        focus.load(*s, origin_);
+        focus.index = selected;
+        focus.selectRow(*s, 0);
         notice_ = "GRID ALIGNED";
       }
       return true;
@@ -307,6 +517,12 @@ class Editor {
     if (hardwareApplying_) {
       if (esc) deviceReader().cancelEdit();
       return true;
+    }
+    if (noteSettingsOpen_) {
+      return handleNoteSettings(e, s, esc, enter, nav);
+    }
+    if (insertDraft_) {
+      return handleInsertDraft(e, s, esc, enter, nav);
     }
     if (hardwareConfirm_ || (hardwareDelta_ && enter)) {
       if (!s || s->revision!=revision_) {
@@ -320,7 +536,7 @@ class Editor {
       if (enter && s) {
         hardwareConfirm_ = false;
         if (deviceReader().applyEdit(s->revision, draftIndex_,
-                                     hardwareField_, hardwareDelta_, origin_)) {
+                                     hardwareField_, hardwareDelta_, origin_, {}, gateStepTicks_)) {
           hardwareApplying_ = true;
         } else {
           hardwareConfirm_=hardwareField_>=DeviceField::Add;
@@ -330,18 +546,43 @@ class Editor {
       return true;
     }
     if (hardwareDelta_) {
-      if (esc) { if (hardwareField_ >= DeviceField::Add) hardwareField_ = DeviceField::Gate; hardwareDelta_ = 0; notice_ = "DRAFT CANCELLED"; return true; }
+      if (esc) {
+        hardwareField_ = DeviceField::Gate;
+        hardwareDelta_ = 0;
+        if (s && state_->focus_.index >= 0 && state_->focus_.index < s->count) {
+          syncInsertDefaultsFromRaw(s->raw[state_->focus_.index]);
+        }
+        notice_ = "DRAFT CANCELLED";
+        return true;
+      }
 
-      if (s && pitch && hardwareField_==DeviceField::Pitch)
-        adjustHardware(*s,pitch);
-      else if (s && hardwareField_ < DeviceField::Add && e.alt && (nav == GROOVEPUTER_LEFT || nav == GROOVEPUTER_RIGHT))
-        adjustHardware(*s, nav == GROOVEPUTER_RIGHT ? 1 : -1);
+      if (!e.alt && (e.key == 'q' || e.key == 'Q' || e.scancode == GROOVEPUTER_Q)) {
+        if (s && state_->focus_.index >= 0 && hardwareField_ < DeviceField::Add) {
+          requestAuditionNote(state_->hardwareAfter_[3], state_->hardwareAfter_[4]);
+        }
+        return true;
+      }
+      if (s && pitch) {
+        if (hardwareField_ == DeviceField::Pitch) {
+          adjustHardware(*s, pitch);
+        } else {
+          notice_ = "ENT WRITE / ESC CANCEL";
+          UI::showToast(notice_, 900);
+        }
+      } else if (s && e.alt && (nav == GROOVEPUTER_LEFT || nav == GROOVEPUTER_RIGHT)) {
+        if (hardwareField_ == DeviceField::Gate) {
+          adjustHardware(*s, nav == GROOVEPUTER_RIGHT ? 1 : -1);
+        } else {
+          notice_ = "ENT WRITE / ESC CANCEL";
+          UI::showToast(notice_, 900);
+        }
+      }
       return true;
     }
 #endif
     if (esc
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
-        && !(erase && s)
+        && !erase
 #endif
         ) {
       close();
@@ -374,15 +615,17 @@ class Editor {
     if (!s || revision_ != s->revision) {
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
       // The last snapshot is navigable, but never an authority for edits/imports.
-      const auto* old=displayed_.get();
+      const auto* old=state_->displayed_.get();
       if (old && old->localPart==part_ && !deviceReader().editUnknown() && !e.alt) {
+        auto& focus = state_->focus_;
         if ((e.key=='v' || e.key=='V') && calibrated_) {
           list_=!list_;
-          if (list_ && focus_.index<0) focus_.selectRow(*old,0);
+          if (list_ && (focus.index < 0 || focus.step != focus.stepFor(*old, focus.index)))
+            focus.selectRow(*old,0);
         } else if (list_ && (nav==GROOVEPUTER_UP || nav==GROOVEPUTER_DOWN))
-          focus_.selectRow(*old,nav==GROOVEPUTER_UP ? -1 : 1);
+          focus.selectRow(*old,nav==GROOVEPUTER_UP ? -1 : 1);
         else if (!list_ && (nav==GROOVEPUTER_LEFT || nav==GROOVEPUTER_RIGHT))
-          focus_.move(*old,nav==GROOVEPUTER_LEFT ? -1 : 1);
+          focus.move(*old,nav==GROOVEPUTER_LEFT ? -1 : 1);
       }
 #endif
       return true;
@@ -409,55 +652,147 @@ class Editor {
     }
 #endif
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+    if (!e.alt && !e.ctrl && !e.meta &&
+        (e.key == 'g' || e.key == 'G' || e.scancode == GROOVEPUTER_G)) {
+      gateStepTicks_ = gateStepTicks_ == 120 ? 1 : 120;
+      notice_ = gateStepTicks_ == 1 ? "GATE STEP 1 TICK" : "GATE STEP 120 TICKS";
+      return true;
+    }
+    if (lengthProposalSteps_ && lengthProposalRevision_ == s->revision && enter && !e.alt && !e.ctrl) {
+      if (lengthProposalError_ != LengthPreviewError::Ok) {
+        notice_ = lengthProposalError_ == LengthPreviewError::NoteOutsidePattern ?
+            "NOTE OUTSIDE LENGTH" : "INVALID PATTERN";
+        return true;
+      }
+      if (!originKnown_ && s->count) { notice_ = "K ALIGN GRID FIRST"; return true; }
+      if (lengthProposalSteps_ == s->steps) { lengthProposalSteps_ = 0; notice_ = "LENGTH UNCHANGED"; return true; }
+      if (deviceReader().applyEdit(s->revision, 0, DeviceField::Length,
+                                   lengthProposalSteps_, origin_)) {
+        hardwareApplying_ = true;
+        hardwareField_ = DeviceField::Length;
+        lengthProposalSteps_ = 0;
+        notice_ = "VERIFY LENGTH";
+      } else notice_ = "BUSY OR STALE";
+      return true;
+    }
+    if (!e.ctrl && !e.meta && (e.key == 'l' || e.key == 'L' || e.scancode == GROOVEPUTER_L)) {
+      const uint16_t currentProposal = lengthProposalRevision_ == s->revision &&
+          lengthProposalSteps_ ? lengthProposalSteps_ : s->steps;
+      lengthProposalSteps_ = nextLengthPreset(currentProposal, e.alt ? -1 : 1);
+      lengthProposalRevision_ = s->revision;
+      lengthProposalError_ = previewPatternLength(*s, lengthProposalSteps_, origin_);
+      notice_ = nullptr;
+      return true;
+    }
+    if (!e.alt && !e.ctrl && !e.meta &&
+        (e.key == 'j' || e.key == 'J' || e.scancode == GROOVEPUTER_J)) {
+      rollZoomBars_ = rollZoomBars_ == 1 ? 2 : rollZoomBars_ == 2 ? 4 : 1;
+      notice_ = nullptr;
+      return true;
+    }
     if (pitch) {
-      pitchScroll_=0;
-      hardwareField_=DeviceField::Pitch;
-      adjustHardware(*s,pitch);
+      hardwareField_ = DeviceField::Pitch;
+      adjustHardware(*s, pitch);
+      if (hardwareDelta_ == 0) hardwareField_ = DeviceField::Gate;
       return true;
     }
     if (enter ||
         (!e.alt && (erase || e.key=='d' || e.key=='D'))) {
       const bool fresh = enter;
       const bool remove = erase;
+      auto& focus = state_->focus_;
       int pos=0;
-      if (fresh && !e.alt && focus_.chord(*s,pos)>0) {
+      if (fresh && !e.alt && focus.chord(*s,pos)>0) {
         notice_="ALT+ENTER ADD CHORD"; return true;
       }
-      if (!fresh && (focus_.index<0 || (!list_ && !focus_.explicitChoice && focus_.chord(*s,pos)>1))) {
-        notice_="SELECT NOTE"; return true;
+      if (!fresh && !list_ && focus.index >= 0 &&
+          PhraseNotesView::event(*s, focus.index, origin_).start >=
+              int32_t(s->steps) * PhraseNotesView::cell) {
+        notice_ = "SELECT IN LIST"; return true;
+      }
+      if (!fresh && !list_ && focus.index < 0) {
+        const int sustained = sustainedNotes(*s, false);
+        if (sustained > 1) { notice_ = "C SELECT NOTE"; return true; }
+      }
+      if (!fresh && focus.index < 0) {
+        notice_ = "NO NOTE AT CURSOR"; return true;
+      }
+      if (!fresh && !list_ && !focus.explicitChoice && focus.chord(*s,pos)>1) {
+        notice_ = "C SELECT NOTE"; return true;
       }
       const auto op = remove ? DeviceField::Delete : DeviceField::Add;
-      draftIndex_ = fresh ? s->count : uint8_t(focus_.index);
-      const int delta = fresh ? focus_.step+1 : remove ? 1 :
+      draftIndex_ = fresh ? s->count : uint8_t(focus.index);
+      const int delta = fresh ? focus.step+1 : remove ? 1 :
           (s->raw[draftIndex_][6]*128+s->raw[draftIndex_][7]+119)/120;
-      if (!DeviceEdit::preview(*s,draftIndex_,op,delta,hardwareAfter_,origin_)) {
-        notice_="FULL / LIMIT / OVERLAP"; return true;
+      const InsertDefaults insertCfg =
+          (fresh && part_ < 4) ? state_->insertDefaults_[part_] : InsertDefaults{};
+      const auto err = DeviceEdit::previewDetailed(*s, draftIndex_, op, delta, state_->hardwareAfter_, origin_, insertCfg);
+      if (err != PreviewError::Ok) {
+        notice_ = previewErrorText(err); return true;
       }
       hardwareField_=op;
       hardwareDelta_=delta;
       notice_=nullptr;
       if (fresh) {
-        if (deviceReader().applyEdit(s->revision, draftIndex_, op, delta, origin_))
+        if (deviceReader().applyEdit(s->revision, draftIndex_, op, delta, origin_, insertCfg))
           hardwareApplying_=true;
         else { hardwareDelta_=0; hardwareField_=DeviceField::Gate; notice_="BUSY"; }
       } else hardwareConfirm_=true;
       return true;
     }
+    if (!e.alt && (e.key == 'n' || e.key == 'N' || e.scancode == GROOVEPUTER_N)) {
+      insertDraft_ = true;
+      insertDraftStep_ = state_->focus_.step;
+      state_->insertDraftData_ = part_ < 4 ? state_->insertDefaults_[part_] : InsertDefaults{};
+      notice_ = nullptr;
+      return true;
+    }
+    if (!e.alt && (e.key == 'm' || e.key == 'M' || e.scancode == GROOVEPUTER_M)) {
+      keyLock_ = !keyLock_;
+      notice_ = keyLock_ ? "KEY LOCK" : "CHROMATIC";
+      return true;
+    }
+    if (!e.alt && (e.key == 'q' || e.key == 'Q' || e.scancode == GROOVEPUTER_Q)) {
+      if (state_->focus_.index >= 0) {
+        const auto& raw = s->raw[state_->focus_.index];
+        requestAuditionNote(raw[3], raw[4]);
+        notice_ = nullptr;
+      } else {
+        notice_ = "NO NOTE";
+      }
+      return true;
+    }
+    if (e.alt && (e.key == 'e' || e.key == 'E' || e.scancode == GROOVEPUTER_E)) {
+      auto& focus = state_->focus_;
+      if (!list_ && focus.index >= 0 &&
+          PhraseNotesView::event(*s, focus.index, origin_).start >=
+              int32_t(s->steps) * PhraseNotesView::cell) {
+        notice_ = "SELECT IN LIST"; return true;
+      }
+      if (!list_ && focus.index < 0 && sustainedNotes(*s, false) > 1) {
+        notice_ = "C SELECT NOTE"; return true;
+      }
+      if (focus.index < 0) { notice_ = "NO NOTE"; return true; }
+      int position = 0;
+      if (focus.chord(*s, position) > 1 && !focus.explicitChoice && !list_) {
+        notice_ = "C SELECT NOTE"; return true;
+      }
+      noteSettingsOpen_ = true;
+      noteSettingsField_ = 0;
+      notice_ = nullptr;
+      return true;
+    }
     if (!e.alt && (e.key == 'k' || e.key == 'K')) {
-      if (focus_.index < 0) { notice_ = "NO NOTE"; return true; }
-      const auto& raw = s->raw[focus_.index];
+      if (state_->focus_.index < 0) { notice_ = "NO NOTE"; return true; }
+      const auto& raw = s->raw[state_->focus_.index];
       calibrationOrigin_ = (raw[0] * 128 + raw[1]) % 120;
       calibrationRevision_ = s->revision;
       calibrating_ = true;
       return true;
     }
     if (e.alt && (nav == GROOVEPUTER_LEFT || nav == GROOVEPUTER_RIGHT)) {
+      hardwareField_ = DeviceField::Gate;
       adjustHardware(*s, nav == GROOVEPUTER_RIGHT ? 1 : -1);
-      return true;
-    }
-    if (!e.alt && (e.key == 'f' || e.key == 'F')) {
-      hardwareField_ = DeviceField((unsigned(hardwareField_) + 1) % 4);
-      notice_ = nullptr;
       return true;
     }
 #endif
@@ -466,19 +801,34 @@ class Editor {
       return true;
     }
     if (e.alt) return true;
-    pitchScroll_=0;
+    if (e.key != 'c' && e.key != 'C') pitchScroll_=0;
     notice_ = nullptr;
     if ((e.key == 'v' || e.key == 'V') && calibrated_) {
       list_ = !list_;
-      if (list_ && focus_.index < 0) focus_.selectRow(*s, 0);
+      if (list_ && (state_->focus_.index < 0 || state_->focus_.step != state_->focus_.stepFor(*s, state_->focus_.index)))
+        state_->focus_.selectRow(*s, 0);
     } else if (e.key == 'c' || e.key == 'C') {
       int position;
-      focus_.chord(*s, position, true);
+      const int count = state_->focus_.chord(*s, position);
+      if (!list_ && count == 0) {
+        sustainedNotes(*s, true);
+      } else if (count > 1 && state_->focus_.index >= 0 && !state_->focus_.explicitChoice) {
+        // The displayed first chord note is selected by the first press.
+        // Subsequent presses move through the other notes.
+        state_->focus_.explicitChoice = true;
+      } else {
+        state_->focus_.chord(*s, position, true);
+      }
     } else if (list_ && (nav == GROOVEPUTER_UP || nav == GROOVEPUTER_DOWN)) {
-      focus_.selectRow(*s, nav == GROOVEPUTER_UP ? -1 : 1);
+      state_->focus_.selectRow(*s, nav == GROOVEPUTER_UP ? -1 : 1);
     } else if (!list_ && (nav == GROOVEPUTER_LEFT || nav == GROOVEPUTER_RIGHT)) {
-      focus_.move(*s, nav == GROOVEPUTER_LEFT ? -1 : 1);
+      state_->focus_.move(*s, nav == GROOVEPUTER_LEFT ? -1 : 1);
     }
+#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+    if (state_->focus_.index >= 0 && state_->focus_.index < s->count) {
+      syncInsertDefaultsFromRaw(s->raw[state_->focus_.index]);
+    }
+#endif
     return true;
   }
   // Called by the control loop after releasing its outer audio mutation gate.
@@ -488,18 +838,85 @@ class Editor {
     const int action = pendingImport_;
     pendingImport_ = 0;
     const auto* s = current();
-    if (!open_ || !s || revision_ != s->revision) { import_.reset(); notice_ = "STALE"; return; }
+    if (!open_ || !state_ || !s || revision_ != s->revision) {
+      if (state_) state_->import_.reset();
+      notice_ = "STALE";
+      return;
+    }
     if (action == 1) { previewImport(*s); return; }
-    if (!import_) return;
+    if (!state_->import_) return;
     MelodyPromotion::SdFileSystem storage;
-    const auto result = SeqtrakImport::commit(*engine_, guard_, *import_, *s, true, storage);
+    const auto result = SeqtrakImport::commit(*engine_, guard_, *state_->import_, *s, true, storage);
     notice_ = result == SeqtrakImport::Error::None ? "IMPORTED" : "IMPORT FAILED";
-    import_.reset();
+    state_->import_.reset();
 #endif
   }
   void draw(IGfx& gfx);
 
  private:
+#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+  static const char* barErrorText(BarClipboardError error) {
+    switch (error) {
+      case BarClipboardError::InvalidOrigin: return "K ALIGN GRID FIRST";
+      case BarClipboardError::IncompleteBar: return "INCOMPLETE BAR";
+      case BarClipboardError::CrossingBoundary: return "NOTE CROSSES BAR";
+      case BarClipboardError::DifferentContext: return "DIFFERENT PATTERN";
+      case BarClipboardError::StaleRevision: return "R READ FIRST";
+      case BarClipboardError::DestinationOccupied: return "BAR NOT EMPTY";
+      case BarClipboardError::TooManyNotes: return "MAX 127 NOTES";
+      case BarClipboardError::EmptyClipboard: return "NO COPIED BAR";
+      case BarClipboardError::OutOfRange: return "OUT OF RANGE";
+      case BarClipboardError::InvalidPattern: return "INVALID PATTERN";
+      case BarClipboardError::Ok: return "";
+    }
+    return "BAR ERROR";
+  }
+#endif
+  // Select notes sounding at the beginning of an empty grid cell. Onsets in
+  // the cell keep precedence, so inserting notes in empty cells still works.
+  int sustainedNotes(const Snapshot& snapshot, bool cycle) {
+    constexpr int rollRows = 17;
+    auto& focus = state_->focus_;
+    const int anchor = focus.index < 0 ? 60 : snapshot.raw[focus.index][3];
+    int low = anchor;
+    int high = anchor;
+    for (unsigned i = 0; i < snapshot.count; ++i) {
+      if (focus.stepFor(snapshot, i) != focus.step) continue;
+      low = std::min(low, int(snapshot.raw[i][3]));
+      high = std::max(high, int(snapshot.raw[i][3]));
+    }
+    const int lowest = std::clamp(
+        (high - low < rollRows ? (high + low) / 2 - 8 : anchor - 8) + pitchScroll_, 0, 111);
+    uint8_t matches[128]{};
+    int count = 0;
+    int selected = -1;
+    for (unsigned i = 0; i < snapshot.count; ++i) {
+      const auto& note = snapshot.raw[i];
+      if (note[3] < lowest || note[3] >= lowest + rollRows ||
+          !visibleSustainAtStep(snapshot, i, origin_, focus.step)) continue;
+      int at = count++;
+      while (at && snapshot.raw[matches[at-1]][3] > note[3]) {
+        matches[at] = matches[at-1];
+        --at;
+      }
+      matches[at] = static_cast<uint8_t>(i);
+    }
+    for (int i = 0; i < count; ++i)
+      if (matches[i] == focus.index) selected = i;
+    const int previousIndex = focus.index;
+    if (cycle && count) {
+      focus.index = matches[(selected + 1) % count];
+      focus.explicitChoice = true;
+    } else if (!cycle && count == 1 && focus.index < 0) {
+      focus.index = matches[0];
+    }
+    if (focus.index >= 0 && focus.index != previousIndex) {
+      // Keep the same visible pitches after selection changes the anchor.
+      pitchScroll_ = std::clamp(lowest - (int(snapshot.raw[focus.index][3]) - 8),
+                                -118, 118);
+    }
+    return count;
+  }
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
   struct Bookmark {
     uint32_t generation{};
@@ -511,23 +928,24 @@ class Editor {
     bool valid{}, list{}, selected{}, explicitChoice{};
   };
   static_assert(sizeof(Bookmark) * 6 <= 200, "SEQTRAK bookmarks must stay small");
-  Bookmark bookmarks_[2][3]{};
 
   void saveBookmark() {
+    if (!state_) return;
     const auto* s = current();
-    if (!s || s->revision != revision_) s=displayed_.get();
-    if (!s || s->localPart != part_ || part_ >= 3) return;
-    auto& b = bookmarks_[ownerVoice_][part_];
+    if (!s || s->revision != revision_) s=state_->displayed_.get();
+    if (!s || s->localPart != part_ || part_ >= 4) return;
+    auto& b = state_->bookmarks_[ownerVoice_][part_];
+    const auto& focus = state_->focus_;
     b.generation=s->usbGeneration; b.project=s->project; b.slot=s->slot;
     b.aligned = originKnown_;
     b.anchorTick = anchorTick_;
     b.anchorPitch = anchorPitch_;
     b.steps = uint8_t(s->steps);
-    b.step=focus_.step; b.top=focus_.top; b.pitchScroll=pitchScroll_;
-    b.list=list_; b.explicitChoice=focus_.explicitChoice;
-    b.selected=focus_.index>=0 && focus_.index<s->count;
+    b.step=focus.step; b.top=focus.top; b.pitchScroll=pitchScroll_;
+    b.list=list_; b.explicitChoice=focus.explicitChoice;
+    b.selected=focus.index>=0 && focus.index<s->count;
     if (b.selected) {
-      const auto& n=s->raw[focus_.index];
+      const auto& n=s->raw[focus.index];
       b.tick=n[0]*128+n[1]; b.pitch=n[3];
     }
     b.valid=true;
@@ -535,8 +953,8 @@ class Editor {
   // A bookmarked step must refer to the same raw time after visiting Drums.
   // Recover a manual grid only if the exact calibration note still exists.
   void restoreAlignment(const Snapshot& s) {
-    if (s.localPart >= 3) return;
-    const auto& b = bookmarks_[ownerVoice_][s.localPart];
+    if (!state_ || s.localPart >= 4) return;
+    const auto& b = state_->bookmarks_[ownerVoice_][s.localPart];
     if (!b.valid || !b.aligned || b.project!=s.project || b.slot!=s.slot ||
         b.steps!=s.steps || b.generation!=s.usbGeneration) return;
     for (unsigned i=0; i<s.count; ++i) {
@@ -552,21 +970,22 @@ class Editor {
     }
   }
   void restoreBookmark(const Snapshot& s) {
-    if (s.localPart >= 3) return;
-    const auto& b=bookmarks_[ownerVoice_][s.localPart];
+    if (!state_ || s.localPart >= 4) return;
+    const auto& b=state_->bookmarks_[ownerVoice_][s.localPart];
     if (!b.valid || b.project!=s.project || b.slot!=s.slot || b.generation!=s.usbGeneration) return;
+    auto& focus = state_->focus_;
     list_=b.list && calibrated_;
     pitchScroll_=b.pitchScroll;
-    focus_.top=std::min<unsigned>(b.top,s.count>5 ? s.count-5 : 0);
-    focus_.move(s, int(b.step)-focus_.step);
+    focus.top=std::min<unsigned>(b.top,s.count>5 ? s.count-5 : 0);
+    focus.move(s, int(b.step)-focus.step);
     // Keep the step, but respect a note added there since the last visit.
     if (!b.selected) return;
     for (unsigned i=0;i<s.count;++i) {
       const auto& n=s.raw[i];
       if (n[0]*128+n[1]==b.tick && n[3]==b.pitch) {
-        focus_.index=i;
-        focus_.step=focus_.stepFor(s,i);
-        focus_.explicitChoice=b.explicitChoice;
+        focus.index=i;
+        focus.step=focus.stepFor(s,i);
+        focus.explicitChoice=b.explicitChoice;
         return;
       }
     }
@@ -576,11 +995,16 @@ class Editor {
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
     saveBookmark();
     refreshPending_=false;
+    insertDraft_=false;
+    noteSettingsOpen_=false;
+    lengthProposalSteps_=0;
+    lengthProposalRevision_=0;
+    lengthProposalError_=LengthPreviewError::Ok;
 #endif
     revision_ = 0;
     notice_ = nullptr;
 #if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DEVICE_EDIT)
-    import_.reset();
+    if (state_) state_->import_.reset();
 #endif
 #ifdef SEQTRAK_EDIT_SIMULATOR
     edit_.reset();
@@ -620,7 +1044,8 @@ class Editor {
     }
     const MaterialReference authority{address, residentId(engine_->sceneManager().currentScene(),
                                                           voice_, residentSlotFor(address))};
-    import_.emplace();
+    state_->import_.reset(new (std::nothrow) SeqtrakImport::Preview());
+    if (!state_->import_) { notice_ = "NO MEMORY"; return; }
     const auto result =
         SeqtrakImport::preview(*engine_, guard_, voice_, s,
 #ifdef SEQTRAK_EDIT_SIMULATOR
@@ -628,7 +1053,7 @@ class Editor {
 #else
                                originKnown_,
 #endif
-                               origin_, authority, *import_);
+                               origin_, authority, *state_->import_);
     if (result != SeqtrakImport::Error::None) {
       using Error = SeqtrakImport::Error;
       notice_ = result == Error::NoSlot             ? "NO FREE SLOT"
@@ -636,20 +1061,17 @@ class Editor {
                 : result == Error::InvalidLength    ? "UNSUPPORTED LENGTH"
                 : result == Error::UnknownOrigin    ? "K ALIGN GRID FIRST"
                                                     : "IMPORT BLOCKED";
-      if (import_->eventIndex != 0xffff) {
-        std::snprintf(problem_, sizeof(problem_), "CHECK NOTE %u: %s",
-                      unsigned(import_->eventIndex) + 1,
+      if (state_->import_->eventIndex != 0xffff) {
+        std::snprintf(state_->problem_, sizeof(state_->problem_), "CHECK NOTE %u: %s",
+                      unsigned(state_->import_->eventIndex) + 1,
                       result == Error::Inexact ? "TIMING" : "INVALID");
-        notice_ = problem_;
+        notice_ = state_->problem_;
       }
-      import_.reset();
+      state_->import_.reset();
     }
   }
-  MiniAcid* engine_{};
   AudioGuard guard_{};
   int voice_{};
-  char problem_[32]{};
-  std::optional<SeqtrakImport::Preview> import_;
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
   int pendingImport_{};
   bool pendingPull_{};
@@ -658,18 +1080,19 @@ class Editor {
 #ifdef SEQTRAK_EDIT_SIMULATOR
   void adjust(const Snapshot& s, int direction) {
     int position;
-    if (focus_.index < 0) {
+    auto& focus = state_->focus_;
+    if (focus.index < 0) {
       notice_ = "NO NOTE";
       return;
     }
-    if (focus_.chord(s, position) > 1 && !focus_.explicitChoice && !list_) {
+    if (focus.chord(s, position) > 1 && !focus.explicitChoice && !list_) {
       notice_ = "C SELECT NOTE";
       return;
     }
     EditCapabilities caps{};
     caps.enabled[part_][unsigned(field_)] = true;
     caps.overlapDifferentPitches = true;
-    const EventRef ref{s.sessionId, s.revision, uint8_t(focus_.index)};
+    const EventRef ref{s.sessionId, s.revision, uint8_t(focus.index)};
     if (!edit_->stage(handle_, ref, field_, delta_ + direction, caps, device_.context(part_))) {
       notice_ = "LIMIT OR OVERLAP";
       return;
@@ -690,7 +1113,7 @@ class Editor {
     if (edit_->state() == EditState::Checking) {
       const bool valid = edit_->checkSnapshot(h, c);
       session_.release(h);
-      if (!valid || !device_.apply(*edit_, part_, focus_.index)) {
+      if (!valid || !device_.apply(*edit_, part_, state_->focus_.index)) {
         edit_->fail();
         finish(false);
       }
@@ -702,12 +1125,13 @@ class Editor {
       }
       session_.release(handle_);
       handle_ = h;
-      const int selected = focus_.index;
+      auto& focus = state_->focus_;
+      const int selected = focus.index;
       const auto& s = *current();
       revision_ = s.revision;
-      focus_.load(s, origin_);
-      focus_.index = selected;
-      focus_.selectRow(s, 0);
+      focus.load(s, origin_);
+      focus.index = selected;
+      focus.selectRow(s, 0);
       finish(true);
     }
   }
@@ -725,7 +1149,6 @@ class Editor {
   static constexpr bool calibrated_ = true;
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
   int origin_ = 0;
-  std::unique_ptr<Snapshot> displayed_;
   bool refreshPending_{};
   bool estimated_{};
   uint32_t calibrationGeneration_{};
@@ -741,32 +1164,339 @@ class Editor {
 #endif
 #endif
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
-  void adjustHardware(const Snapshot& s, int direction) {
-    if (focus_.index < 0) { notice_ = "NO NOTE"; return; }
-    int position = 0;
-    if (focus_.chord(s, position) > 1 && !focus_.explicitChoice && !list_) {
-      notice_ = "C SELECT NOTE"; return;
+  static const char* previewErrorText(PreviewError err) {
+    switch (err) {
+      case PreviewError::MaxNotes: return "MAX 127 NOTES";
+      case PreviewError::EndOfCycle: return "END OF LOOP";
+      case PreviewError::OutOfBounds: return "OUT OF RANGE";
+      case PreviewError::SamePitchOverlap: return "SAME NOTE OVERLAP";
+      case PreviewError::DifferentPitchOverlap: return "NOTE OVERLAP";
+      case PreviewError::ValueRange: return "VALUE LIMIT";
+      default: return "LIMIT OR OVERLAP";
     }
-    std::array<uint8_t, 8> candidate{};
-    if (hardwareDelta_+direction==0) { hardwareDelta_=0; notice_=nullptr; return; }
-    if (!DeviceEdit::preview(s, uint8_t(focus_.index), hardwareField_,
-                             hardwareDelta_ + direction, candidate, origin_)) {
-      notice_ = "LIMIT OR OVERLAP";
-      UI::showToast("LIMIT OR OVERLAP", 900);
+  }
+  void syncInsertDefaultsFromRaw(const std::array<uint8_t, 8>& raw) {
+    if (!state_ || part_ >= 4) return;
+    state_->insertDefaults_[part_].pitch = std::min<uint8_t>(raw[3], 127);
+    state_->insertDefaults_[part_].velocity = std::clamp<uint8_t>(raw[4], 1, 127);
+    const int gate = int(raw[6]) * 128 + int(raw[7]);
+    state_->insertDefaults_[part_].gate = static_cast<uint16_t>(std::clamp(gate, 1, 16383));
+  }
+  void requestAuditionNote(uint8_t pitch, uint8_t vel) const {
+    if (part_ >= 4 || hardwareApplying_ ||
+        deviceReader().status() != SessionState::Ready) {
       return;
     }
-    draftIndex_ = uint8_t(focus_.index);
+    seqtrak::quickMidi().requestAudition(uint8_t(7 + part_), pitch, vel ? vel : 100);
+  }
+  int pitchStepDelta(int curPitch, int direction) const {
+    if (!keyLock_ || !engine_ || (direction != 1 && direction != -1)) {
+      return direction;
+    }
+    const auto& gen = engine_->sceneManager().currentScene().generatorParams;
+    const uint8_t root = ProjectKey::pitchClass(gen.scaleRoot);
+    const auto scale = static_cast<ProjectKey::ScaleTypeValue>(gen.scale);
+    const int next = ProjectKey::step(curPitch, direction, root, scale);
+    return next < 0 ? 0 : next - curPitch;
+  }
+  bool handleInsertDraft(const UIEvent& e, const Snapshot* s, bool esc, bool enter, int nav) {
+    if (!s || s->revision != revision_) {
+      insertDraft_ = false;
+      notice_ = "STALE";
+      return true;
+    }
+    if (esc) {
+      insertDraft_ = false;
+      notice_ = "DRAFT CANCELLED";
+      return true;
+    }
+    auto& draftData = state_->insertDraftData_;
+    if (enter && !e.alt) {
+      std::array<uint8_t, 8> candidate{};
+      const auto err = DeviceEdit::previewDetailed(
+          *s, s->count, DeviceField::Add, insertDraftStep_ + 1,
+          candidate, origin_, draftData);
+      if (err != PreviewError::Ok) {
+        notice_ = previewErrorText(err);
+        return true;
+      }
+      if (part_ < 4) state_->insertDefaults_[part_] = draftData;
+      if (deviceReader().applyEdit(s->revision, s->count, DeviceField::Add,
+                                   insertDraftStep_ + 1, origin_, draftData)) {
+        hardwareApplying_ = true;
+        hardwareField_ = DeviceField::Add;
+        draftIndex_ = s->count;
+        state_->hardwareAfter_ = candidate;
+        insertDraft_ = false;
+        notice_ = nullptr;
+      } else {
+        notice_ = "BUSY";
+      }
+      return true;
+    }
+    if (!e.alt && (e.key == 'q' || e.key == 'Q' || e.scancode == GROOVEPUTER_Q)) {
+      requestAuditionNote(draftData.pitch, draftData.velocity);
+      return true;
+    }
+    if (e.alt && (nav == GROOVEPUTER_LEFT || nav == GROOVEPUTER_RIGHT)) {
+      const int stepTicks = nav == GROOVEPUTER_RIGHT ? int(gateStepTicks_) : -int(gateStepTicks_);
+      draftData.gate = static_cast<uint16_t>(
+          std::clamp(int(draftData.gate) + stepTicks, 1, 16383));
+      notice_ = nullptr;
+      return true;
+    }
+    const int draftPitch = UIInput::melodyPitch(e, false);
+    if (draftPitch != 0) {
+      const int delta = pitchStepDelta(int(draftData.pitch), draftPitch);
+      if (delta == 0) {
+        notice_ = "VALUE LIMIT";
+        return true;
+      }
+      draftData.pitch = static_cast<uint8_t>(
+          std::clamp(int(draftData.pitch) + delta, 0, 127));
+      requestAuditionNote(draftData.pitch, draftData.velocity);
+      notice_ = nullptr;
+    }
+    return true;
+  }
+  bool handleNoteSettings(const UIEvent& e, const Snapshot* s, bool esc, bool enter, int nav) {
+    const auto& focus = state_->focus_;
+    if (!s || s->revision != revision_ || focus.index < 0 || focus.index >= s->count) {
+      noteSettingsOpen_ = false;
+      hardwareDelta_ = 0;
+      hardwareField_ = DeviceField::Gate;
+      notice_ = "STALE";
+      return true;
+    }
+    const bool altE = e.alt && !e.meta && !e.ctrl &&
+        (e.key == 'e' || e.key == 'E' || e.scancode == GROOVEPUTER_E);
+    if (esc || altE) {
+      if (altE && hardwareDelta_ != 0) {
+        notice_ = "ENT WRITE / ESC CANCEL";
+        UI::showToast(notice_, 900);
+        return true;
+      }
+      noteSettingsOpen_ = false;
+      hardwareField_ = DeviceField::Gate;
+      if (esc && hardwareDelta_ != 0) {
+        hardwareDelta_ = 0;
+        syncInsertDefaultsFromRaw(s->raw[focus.index]);
+        notice_ = "DRAFT CANCELLED";
+      } else {
+        notice_ = nullptr;
+      }
+      return true;
+    }
+    if (enter && !e.alt && !e.ctrl) {
+      noteSettingsOpen_ = false;
+      if (hardwareDelta_ != 0) {
+        if (deviceReader().applyEdit(s->revision, draftIndex_,
+                                     hardwareField_, hardwareDelta_, origin_, {}, gateStepTicks_)) {
+          hardwareApplying_ = true;
+          notice_ = nullptr;
+        } else {
+          notice_ = "BUSY";
+        }
+      } else {
+        hardwareField_ = DeviceField::Gate;
+      }
+      return true;
+    }
+    if (!e.alt && !e.ctrl && (e.key == 'q' || e.key == 'Q' || e.scancode == GROOVEPUTER_Q)) {
+      const auto& raw = (hardwareDelta_ && hardwareField_ < DeviceField::Add)
+          ? state_->hardwareAfter_ : s->raw[focus.index];
+      requestAuditionNote(raw[3], raw[4]);
+      return true;
+    }
+    if (!e.alt && !e.ctrl && (nav == GROOVEPUTER_UP || nav == GROOVEPUTER_DOWN)) {
+      const int next = std::clamp(int(noteSettingsField_) + (nav == GROOVEPUTER_DOWN ? 1 : -1), 0, 3);
+      if (next != noteSettingsField_ && hardwareDelta_ != 0) {
+        notice_ = "ENT WRITE / ESC CANCEL";
+        UI::showToast(notice_, 900);
+        return true;
+      }
+      noteSettingsField_ = static_cast<uint8_t>(next);
+      notice_ = nullptr;
+      return true;
+    }
+    if (!e.alt && (nav == GROOVEPUTER_LEFT || nav == GROOVEPUTER_RIGHT)) {
+      static constexpr DeviceField kFields[4] = {
+          DeviceField::Pitch, DeviceField::Gate, DeviceField::Velocity, DeviceField::Move};
+      const int dir = nav == GROOVEPUTER_RIGHT ? 1 : -1;
+      hardwareField_ = kFields[noteSettingsField_];
+      if (noteSettingsField_ == 2) {
+        const int curVel = (hardwareDelta_ && hardwareField_ == DeviceField::Velocity)
+            ? int(state_->hardwareAfter_[4]) : int(s->raw[focus.index][4]);
+        const int targetVel = std::clamp(curVel + (e.ctrl ? dir : dir * 5), 1, 127);
+        const int step = targetVel - curVel;
+        if (step == 0) {
+          notice_ = "VALUE LIMIT";
+          UI::showToast(notice_, 900);
+          return true;
+        }
+        adjustHardware(*s, step);
+      } else {
+        adjustHardware(*s, dir);
+      }
+    }
+    return true;
+  }
+  void adjustHardware(const Snapshot& s, int direction) {
+    auto& focus = state_->focus_;
+    if (!list_ && focus.index >= 0 &&
+        PhraseNotesView::event(s, focus.index, origin_).start >=
+            int32_t(s.steps) * PhraseNotesView::cell) {
+      notice_ = "SELECT IN LIST"; return;
+    }
+    if (!list_ && focus.index < 0 && sustainedNotes(s, false) > 1) {
+      notice_ = "C SELECT NOTE"; return;
+    }
+    if (focus.index < 0) { notice_ = "NO NOTE"; return; }
+    int position = 0;
+    if (focus.chord(s, position) > 1 && !focus.explicitChoice && !list_) {
+      notice_ = "C SELECT NOTE"; return;
+    }
+    if (hardwareField_ == DeviceField::Pitch) {
+      const int curPitch = hardwareDelta_ ? int(state_->hardwareAfter_[3]) : int(s.raw[focus.index][3]);
+      direction = pitchStepDelta(curPitch, direction);
+      if (direction == 0) {
+        notice_ = "VALUE LIMIT";
+        UI::showToast(notice_, 900);
+        return;
+      }
+    }
+    std::array<uint8_t, 8> candidate{};
+    if (hardwareDelta_+direction==0) {
+      hardwareDelta_=0;
+      notice_=nullptr;
+      if (hardwareField_ == DeviceField::Pitch) {
+        requestAuditionNote(s.raw[focus.index][3], s.raw[focus.index][4]);
+      }
+      return;
+    }
+    const auto err = DeviceEdit::previewDetailed(s, uint8_t(focus.index), hardwareField_,
+                                                 hardwareDelta_ + direction, candidate, origin_, {}, gateStepTicks_);
+    if (err != PreviewError::Ok) {
+      notice_ = previewErrorText(err);
+      UI::showToast(notice_, 900);
+      return;
+    }
+    draftIndex_ = uint8_t(focus.index);
     hardwareDelta_ += direction;
-    hardwareAfter_ = candidate;
+    state_->hardwareAfter_ = candidate;
+    syncInsertDefaultsFromRaw(state_->hardwareAfter_);
+    if (hardwareField_ == DeviceField::Pitch) {
+      requestAuditionNote(state_->hardwareAfter_[3], state_->hardwareAfter_[4]);
+    }
     notice_ = nullptr;
   }
+  int insertDraftStep_{};
+  bool insertDraft_{};
+  bool keyLock_{};
+  bool noteSettingsOpen_{};
+  uint8_t noteSettingsField_{};
+  uint16_t gateStepTicks_{120};
+  uint16_t lengthProposalSteps_{};
+  uint32_t lengthProposalRevision_{};
+  LengthPreviewError lengthProposalError_{LengthPreviewError::Ok};
+  uint8_t rollZoomBars_{1};
   uint8_t draftIndex_{};
   DeviceField hardwareField_{DeviceField::Gate};
-  std::array<uint8_t, 8> hardwareAfter_{};
   int hardwareDelta_{};
   bool hardwareConfirm_{}, hardwareApplying_{};
 #endif
-  PhraseNotesView::RemoteFocus focus_{};
+  struct State {
+    PhraseNotesView::RemoteFocus focus_{};
+#if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DEVICE_EDIT)
+    char problem_[32]{};
+    std::unique_ptr<SeqtrakImport::Preview> import_;
+#endif
+#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+    Bookmark bookmarks_[2][4]{};
+    InsertDefaults insertDefaults_[4]{};
+    InsertDefaults insertDraftData_{};
+    std::array<uint8_t, 8> hardwareAfter_{};
+    std::unique_ptr<Snapshot> displayed_;
+    std::unique_ptr<BarClipboard> barClipboard_;
+    std::unique_ptr<BarPastePreview> barPaste_;
+    uint16_t pasteBaseCount_{}, pasteIndex_{};
+    bool pasteWriting_{}, pasteWaiting_{}, pasteStop_{}, wasPlaying_{};
+#endif
+  };
+#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+  void finishBarPaste(const char* reason) {
+    auto& st = *state_;
+    const unsigned total = st.barClipboard_ ? st.barClipboard_->count() : 0;
+    std::snprintf(st.problem_, sizeof(st.problem_), "%s %u/%u", reason,
+                  unsigned(st.pasteIndex_), total);
+    notice_ = st.problem_;
+    st.pasteWriting_ = st.pasteWaiting_ = st.pasteStop_ = false;
+    st.barPaste_.reset();
+    st.barClipboard_.reset();
+    revision_ = 0;
+  }
+  void serviceBarPaste(bool playing) {
+    auto& st = *state_;
+    auto& reader = deviceReader();
+    if (playing) st.pasteStop_ = true;
+    if (st.pasteWaiting_) {
+      if (st.pasteStop_ && !reader.editFinished()) reader.cancelEdit();
+      if (!reader.editFinished()) return;
+      st.pasteWaiting_ = false;
+      if (!reader.editSucceeded()) {
+        finishBarPaste(reader.editUnknown() ? "CHECK DEVICE" : "PASTE STOPPED");
+        return;
+      }
+      ++st.pasteIndex_;
+    }
+    if (st.pasteStop_) { finishBarPaste("PASTE STOPPED"); return; }
+    const auto* target = st.barPaste_ ? st.barPaste_->get() : nullptr;
+    const auto* currentSnapshot = reader.view();
+    const unsigned total = st.barClipboard_ ? st.barClipboard_->count() : 0;
+    if (!target || !currentSnapshot || reader.editUnknown() || refreshPending_) {
+      finishBarPaste("PASTE STALE"); return;
+    }
+    if (currentSnapshot->usbGeneration != target->usbGeneration ||
+        currentSnapshot->project != target->project || currentSnapshot->slot != target->slot ||
+        currentSnapshot->mode != target->mode || currentSnapshot->localPart != target->localPart ||
+        currentSnapshot->steps != target->steps ||
+        currentSnapshot->count != st.pasteBaseCount_ + st.pasteIndex_) {
+      finishBarPaste("PASTE STALE"); return;
+    }
+    bool matched[128]{};
+    for (unsigned i = 0; i < st.pasteBaseCount_ + st.pasteIndex_; ++i) {
+      bool found = false;
+      for (unsigned j = 0; j < currentSnapshot->count; ++j) {
+        if (!matched[j] && target->raw[i] == currentSnapshot->raw[j]) {
+          matched[j] = true; found = true; break;
+        }
+      }
+      if (!found) { finishBarPaste("PASTE STALE"); return; }
+    }
+    if (st.pasteIndex_ >= total) { finishBarPaste("PASTE OK"); return; }
+    const auto& row = target->raw[st.pasteBaseCount_ + st.pasteIndex_];
+    const int position = int(row[0]) * 128 + row[1] - origin_;
+    if (position < 0) { finishBarPaste("PASTE RANGE"); return; }
+    InsertDefaults insert{};
+    insert.pitch = row[3]; insert.velocity = row[4]; insert.releaseVelocity = row[5];
+    insert.gate = uint16_t(row[6] * 128u + row[7]);
+    insert.timeOffset = uint8_t(position % 120);
+    std::array<uint8_t, 8> candidate{};
+    const int step = position / 120 + 1;
+    if (DeviceEdit::previewDetailed(*currentSnapshot, currentSnapshot->count, DeviceField::Add,
+                                    step, candidate, origin_, insert) != PreviewError::Ok ||
+        candidate != row) { finishBarPaste("PASTE INVALID"); return; }
+    if (!reader.applyEdit(currentSnapshot->revision, currentSnapshot->count, DeviceField::Add,
+                          step, origin_, insert)) { finishBarPaste("PASTE BUSY"); return; }
+    st.pasteWaiting_ = true;
+  }
+#endif
+  bool ensureState() {
+    if (!state_) state_.reset(new (std::nothrow) State{});
+    return state_ != nullptr;
+  }
+  std::unique_ptr<State> state_;
+  MiniAcid* engine_{};
   uint32_t revision_{};
   uint8_t part_{};
   uint8_t rememberedPart_[2]{0, 1};

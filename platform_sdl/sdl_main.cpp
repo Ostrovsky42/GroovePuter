@@ -183,6 +183,7 @@ static void handleEvents(AppState& s) {
       grooveputerEvent.ctrl = (e.key.keysym.mod & KMOD_CTRL) != 0;
       grooveputerEvent.shift = false;  // Shift is not a control modifier.
       grooveputerEvent.meta = (e.key.keysym.mod & KMOD_GUI) != 0;
+      grooveputerEvent.repeat = (e.key.repeat != 0);
       switch(sc) {
         case SDL_SCANCODE_DOWN:
           grooveputerEvent.scancode = GROOVEPUTER_DOWN;
@@ -321,6 +322,12 @@ static void handleEvents(AppState& s) {
       const SDL_Keycode keycode = e.key.keysym.sym;
       if (keycode == SDLK_h || e.key.keysym.scancode == SDL_SCANCODE_H) {
         s_hKeyHeld = false;
+      }
+      if (s.ui && keycode >= SDLK_1 && keycode <= SDLK_7) {
+        UIEvent released{};
+        released.event_type = GROOVEPUTER_KEY_UP;
+        released.key = static_cast<char>(keycode);
+        s.ui->handleEvent(released);
       }
       const bool modified = (e.key.keysym.mod & (KMOD_ALT | KMOD_CTRL | KMOD_SHIFT | KMOD_GUI)) != 0;
       if (!modified && keycode >= 32 && keycode < 127) {

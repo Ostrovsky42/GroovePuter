@@ -531,6 +531,9 @@ public:
   int cycleBarIndex() const;
   int cycleBarCount() const;
   uint32_t cyclePulseCounter() const { return cyclePulseCounter_; }
+  uint32_t transportElapsedTicks() const {
+    return playing && currentTick_ >= 384u ? (currentTick_ - 384u) : 0u;
+  }
   int16_t currentDrumPatternIndex() const;
   int16_t current303PatternIndex(int voiceIndex = 0) const;
   int16_t currentDrumBankIndex() const;

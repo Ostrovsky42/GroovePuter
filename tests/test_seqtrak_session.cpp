@@ -26,7 +26,7 @@ static Frame response(const Frame& request, unsigned count, bool end = false) {
   return f;
 }
 static PullConfig config(unsigned part = 0) {
-  return {true, true, true, true, static_cast<uint8_t>(part)};
+  return {true, true, true, true, static_cast<uint8_t>(part), false, true};
 }
 static uint32_t run(Session& s, uint32_t now, unsigned notes, uint32_t generation = 1) {
   while (s.state() == SessionState::Reading) {
@@ -42,7 +42,7 @@ static uint32_t run(Session& s, uint32_t now, unsigned notes, uint32_t generatio
 }
 int main() {
   std::printf("sizeof(Session)=%zu sizeof(Snapshot)=%zu\n", sizeof(Session), sizeof(Snapshot));
-  for (unsigned part = 0; part < 3; ++part)
+  for (unsigned part = 0; part < 4; ++part)
     for (unsigned n : {0U, 1U, 16U, 127U, 128U}) {
       Session s;
       assert(s.beginPull(config(part), 1, 0));

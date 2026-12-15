@@ -27,7 +27,7 @@ int main() {
     read.bytes[2] = 0x10;
     assert(!packetizeRead(read, 0, tx) && tx.size == 0);
   }
-  assert(accepted == 3 + 10 * 7 + 3 * 128 + 7 * (128 + 1));
+  assert(accepted == 3 + 11 * 7 + 4 * 128 + 7 * (128 + 1));
   assert(!validReadAddress(drumTypeAddress(0x10)));
   assert(!validReadAddress(drumStepAddress(0x40, 0)));
   assert(!validReadAddress(drumStepAddress(6, 128)));
@@ -35,12 +35,18 @@ int main() {
   assert(eventAddress(0, 0, a));
   assert((a == Address{0x75, 0, 0}));
   assert(!eventAddress(0, 128, a));
-  assert(!eventAddress(3, 0, a));
+  assert(eventAddress(3, 0, a) && (a == Address{0x75, 0x30, 0}));
+  assert(eventAddress(3, 127, a) && (a == Address{0x75, 0x30, 127}));
+  assert(!eventAddress(4, 0, a));
+  Frame samplerRequest{};
+  assert(encodeRead({0x75, 0x30, 0}, samplerRequest));
+  assert(samplerRequest.size == 10 && samplerRequest.bytes[6] == 0x75 && samplerRequest.bytes[7] == 0x30);
   assert(eventAddress(1, 15, a) && (a == Address{0x75, 0x10, 15}));
   assert(eventAddress(2, 127, a) && (a == Address{0x75, 0x20, 127}));
   assert(slotAddress(7, a) && (a == Address{0x30, 0x57, 0x0f}));
   assert(stepsAddress(7, 5, a) && (a == Address{0x30, 0x57, 0x20}));
-  assert(!stepsAddress(7, 6, a) && !slotAddress(10, a));
+  assert(!stepsAddress(7, 6, a) && !slotAddress(11, a));
+  assert(slotAddress(10, a) && (a == Address{0x30, 0x5a, 0x0f}));
   assert(eventAddress(0, 0, a));
   Frame req{};
   assert(encodeRead(a, req));

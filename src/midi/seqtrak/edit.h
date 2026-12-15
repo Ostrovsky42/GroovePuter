@@ -3,13 +3,32 @@
 // Only explicitly opted-in builds contain the change-frame encoder.
 #if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DEVICE_EDIT)
 #include "session.h"
+#include "pattern_length.h"
 #include <array>
 #include <cstdint>
 
 namespace seqtrak {
-enum class EditField : uint8_t { Gate, Pitch, Velocity, Move, Add, Delete };
+enum class EditField : uint8_t { Gate, Pitch, Velocity, Move, Add, Delete, Length };
+enum class PreviewError : uint8_t {
+  Ok = 0,
+  InvalidContext,
+  MaxNotes,
+  OutOfBounds,
+  EndOfCycle,
+  SamePitchOverlap,
+  DifferentPitchOverlap,
+  ValueRange,
+  BadEvent,
+};
+struct InsertDefaults {
+  uint8_t pitch{60};
+  uint8_t velocity{100};
+  uint8_t releaseVelocity{64};
+  uint16_t gate{120};
+  uint8_t timeOffset{};
+};
 struct EditCapabilities {
-  bool enabled[3][6]{};
+  bool enabled[4][7]{};
   bool overlapDifferentPitches{};
 };
 struct EditContext {
@@ -46,53 +65,81 @@ class EditTransaction {
   EditState state() const { return state_; }
   const std::array<uint8_t, 8>& before() const { return before_; }
   const std::array<uint8_t, 8>& after() const { return after_; }
-  static bool preview(const Snapshot& s, uint8_t index, EditField field, int32_t delta,
-                      const EditContext& context, bool allowDifferent,
-                      std::array<uint8_t, 8>& candidate) {
-    if (index > s.count || (index == s.count && field != EditField::Add) || s.count > 127 || static_cast<unsigned>(field) > 5 ||
-        !validContext(s, context) || !s.steps || s.steps > 128)
-      return false;
+  InsertDefaults insertDefaults() const { return insert_; }
+  static PreviewError previewDetailed(const Snapshot& s, uint8_t index, EditField field,
+                                      int32_t delta, const EditContext& context,
+                                      bool allowDifferent, std::array<uint8_t, 8>& candidate,
+                                      InsertDefaults insert = {},
+                                      uint16_t gateStepTicks = 120) {
+    if (gateStepTicks == 0 || gateStepTicks > 120) return PreviewError::InvalidContext;
+    if (index > s.count || (index == s.count && field != EditField::Add) || s.count > 127 ||
+        static_cast<unsigned>(field) > 5 || !validContext(s, context) || !s.steps ||
+        s.steps > 128)
+      return PreviewError::InvalidContext;
     const bool fresh = index == s.count;
-    if (field == EditField::Add && (s.count >= 127 || !delta)) return false;
+    if (field == EditField::Add) {
+      if (s.count >= 127) return PreviewError::MaxNotes;
+      if (!delta) return PreviewError::InvalidContext;
+    }
     if (fresh) {
-      if (delta < 1 || delta > s.steps) return false;
-      candidate = {0,0,0,60,100,64,0,120};
-    } else candidate = s.raw[index];
+      if (delta < 1 || delta > s.steps) return PreviewError::InvalidContext;
+      if (insert.timeOffset >= 120 || insert.pitch > 127 || insert.velocity < 1 || insert.velocity > 127 ||
+          insert.releaseVelocity > 127 || insert.gate < 1 || insert.gate > 16383 ||
+          insert.gate < context.minGate || insert.gate > context.maxGate)
+        return PreviewError::ValueRange;
+      candidate = {0,
+                   0,
+                   0,
+                   insert.pitch,
+                   insert.velocity,
+                   insert.releaseVelocity,
+                   static_cast<uint8_t>(insert.gate / 128),
+                   static_cast<uint8_t>(insert.gate % 128)};
+    } else {
+      candidate = s.raw[index];
+    }
     for (auto b : candidate)
-      if (b > 127) return false;
-    if (candidate[2] != 0 || candidate[4] == 0) return false;
-    if (field == EditField::Delete) return delta == 1;
+      if (b > 127) return PreviewError::BadEvent;
+    if (candidate[2] != 0 || candidate[4] == 0) return PreviewError::BadEvent;
+    if (field == EditField::Delete)
+      return delta == 1 ? PreviewError::Ok : PreviewError::BadEvent;
     if (field == EditField::Move || field == EditField::Add) {
-      const int64_t time = fresh ? context.origin + (delta-1)*120LL :
-          candidate[0]*128 + candidate[1] + delta*120LL;
-      if (time < 0 || time > 16383) return false;
-      candidate[0] = time / 128;
-      candidate[1] = time % 128;
+      const int64_t time = fresh ? context.origin + (delta - 1) * 120LL + insert.timeOffset :
+          candidate[0] * 128 + candidate[1] + delta * 120LL;
+      if (time < 0 || time > 16383) return PreviewError::ValueRange;
+      candidate[0] = static_cast<uint8_t>(time / 128);
+      candidate[1] = static_cast<uint8_t>(time % 128);
       if (field == EditField::Add) index = s.count;
     } else if (field == EditField::Gate) {
       const int64_t gate = static_cast<int64_t>(candidate[6]) * 128 + candidate[7] +
-                           static_cast<int64_t>(delta) * 120;
+                           static_cast<int64_t>(delta) * gateStepTicks;
       if (gate < context.minGate || gate > context.maxGate || gate < 1 || gate > 16383)
-        return false;
+        return PreviewError::ValueRange;
       candidate[6] = static_cast<uint8_t>(gate / 128);
       candidate[7] = static_cast<uint8_t>(gate % 128);
     } else {
       const unsigned offset = field == EditField::Pitch ? 3 : 4;
       const int64_t value = static_cast<int64_t>(candidate[offset]) + delta;
-      if (value < (field == EditField::Pitch ? 0 : 1) || value > 127) return false;
+      if (value < (field == EditField::Pitch ? 0 : 1) || value > 127)
+        return PreviewError::ValueRange;
       candidate[offset] = static_cast<uint8_t>(value);
     }
-    if (!safeGeometry(s, index, candidate, context, allowDifferent))
-      return false;
-    return true;
+    return safeGeometryDetailed(s, index, candidate, context, allowDifferent);
+  }
+  static bool preview(const Snapshot& s, uint8_t index, EditField field, int32_t delta,
+                      const EditContext& context, bool allowDifferent,
+                      std::array<uint8_t, 8>& candidate) {
+    return previewDetailed(s, index, field, delta, context, allowDifferent, candidate) ==
+           PreviewError::Ok;
   }
   bool stage(SnapshotHandle handle, EventRef ref, EditField field, int32_t delta,
-             const EditCapabilities& caps, const EditContext& context) {
+             const EditCapabilities& caps, const EditContext& context,
+             InsertDefaults insert = {}, uint16_t gateStepTicks = 120) {
     if (state_ != EditState::Idle && state_ != EditState::Draft) return false;
     const Snapshot* s = session_.snapshot(handle);
     const unsigned f = static_cast<unsigned>(field);
-    if (!s || session_.state() != SessionState::Ready || !isPublished(handle) || f > 5 ||
-        s->localPart > 2 || !caps.enabled[s->localPart][f] || !validContext(*s, context) ||
+    if (!s || session_.state() != SessionState::Ready || !isPublished(handle) || f > 6 ||
+        s->localPart > 3 || !caps.enabled[s->localPart][f] || !validContext(*s, context) ||
         ref.sessionId != s->sessionId || ref.revision != s->revision || ref.index > s->count ||
         s->count > 127 || s->steps == 0 || s->steps > 128)
       return false;
@@ -102,18 +149,24 @@ class EditTransaction {
          ref.index != ref_.index || field != field_ || !sameContext(context_, context)))
       return false;
     std::array<uint8_t, 8> candidate{};
-    if (!preview(*s, ref.index, field, delta, context, caps.overlapDifferentPitches, candidate))
-      return false;
-    if (field != EditField::Delete && field != EditField::Add && candidate == s->raw[ref.index]) {
+    if (field == EditField::Length) {
+      if (delta < 1 || delta > 128 ||
+          previewPatternLength(*s, uint16_t(delta), context.origin) != LengthPreviewError::Ok ||
+          uint16_t(delta) == s->steps) return false;
+    } else if (previewDetailed(*s, ref.index, field, delta, context, caps.overlapDifferentPitches,
+                               candidate, insert, gateStepTicks) != PreviewError::Ok) return false;
+    if (field != EditField::Delete && field != EditField::Add && field != EditField::Length && candidate == s->raw[ref.index]) {
       state_ = EditState::Idle;
       return true;
     }
     base_ = handle;
     ref_ = ref;
     field_ = field;
+    insert_ = insert;
     before_ = {};
     if (ref.index < s->count) before_ = s->raw[ref.index];
     after_ = candidate;
+    lengthTarget_ = field == EditField::Length ? uint16_t(delta) : 0;
     context_ = context;
     state_ = EditState::Draft;
     return true;
@@ -150,6 +203,12 @@ class EditTransaction {
       return false;
     }
     frame_ = {};
+    if (field_ == EditField::Length) {
+      if (!preparePatternLengthFrame(*base, lengthTarget_, c.origin, frame_)) {
+        state_ = EditState::Stale;
+        return false;
+      }
+    } else {
     frame_.bytes = {0xf0,      0x43, 0x10, 0x7f,
                     0x1c,      0x0c, 0x73, static_cast<uint8_t>(base->localPart << 4),
                     ref_.index};
@@ -163,6 +222,7 @@ class EditTransaction {
       frame_.bytes[6] = 0x74;
       frame_.bytes[9] = 0xf7;
       frame_.size = 10;
+    }
     }
     position_ = 0;
     started_ = false;
@@ -201,7 +261,8 @@ class EditTransaction {
     const Snapshot* verify = session_.snapshot(h);
     if (!base || !verify || session_.state() != SessionState::Ready || !isPublished(h) ||
         h.slot == base_.slot || verify->sessionId == base->sessionId ||
-        h.revision == checked_.revision || !sameContext(context_, c) || !validContext(*verify, c) ||
+        h.revision == checked_.revision ||
+        !sameContext(context_, field_ == EditField::Length ? contextWithSteps(c, context_.steps) : c) || !validContext(*verify, c) ||
         !sameSnapshot(*base, *verify, true)) {
       state_ = EditState::Unknown;
       return false;
@@ -229,7 +290,7 @@ class EditTransaction {
     return c.projectKnown && c.stopped && c.originKnown && c.singleEditor && c.minGate >= 1 &&
            c.maxGate <= 16383 && c.minGate <= c.maxGate && s.usbGeneration == c.usbGeneration &&
            s.globalPart == c.globalPart && s.localPart == c.localPart &&
-           s.globalPart == 7U + s.localPart && s.localPart < 3 && s.slot == c.slot &&
+           s.globalPart == 7U + s.localPart && s.localPart < 4 && s.slot == c.slot &&
            s.mode == c.mode && s.steps == c.steps;
   }
   static bool sameContext(const EditContext& a, const EditContext& b) {
@@ -240,26 +301,36 @@ class EditTransaction {
            a.steps == b.steps && a.minGate == b.minGate && a.maxGate == b.maxGate &&
            a.origin == b.origin;
   }
-  static bool safeGeometry(const Snapshot& s, unsigned index, const std::array<uint8_t, 8>& n,
-                           const EditContext& c, bool allowDifferent) {
+  static PreviewError safeGeometryDetailed(const Snapshot& s, unsigned index,
+                                           const std::array<uint8_t, 8>& n,
+                                           const EditContext& c, bool allowDifferent) {
     const int64_t start = static_cast<int64_t>(n[0]) * 128 + n[1] - c.origin;
     const int64_t end = start + n[6] * 128U + n[7];
     const int64_t cycle = static_cast<int64_t>(s.steps) * 120;
-    if (start < 0 || start >= cycle || end <= start || end > cycle) return false;
+    if (start < 0 || start >= cycle || end <= start) return PreviewError::OutOfBounds;
+    if (end > cycle) return PreviewError::EndOfCycle;
     for (unsigned i = 0; i < s.count; ++i) {
       if (i == index) continue;
       const auto& other = s.raw[i];
       for (auto b : other)
-        if (b > 127) return false;
-      if (other[2] != 0) return false;
+        if (b > 127) return PreviewError::BadEvent;
+      if (other[2] != 0) return PreviewError::BadEvent;
       const int64_t os = static_cast<int64_t>(other[0]) * 128 + other[1] - c.origin;
       const int64_t oe = os + other[6] * 128U + other[7];
-      if (os < 0 || os >= cycle || oe <= os || oe > cycle) return false;
-      if (start < oe && os < end && (n[3] == other[3] || !allowDifferent)) return false;
+      if (os < 0 || os >= cycle || oe <= os || oe > cycle) return PreviewError::BadEvent;
+      if (start < oe && os < end) {
+        if (n[3] == other[3]) return PreviewError::SamePitchOverlap;
+        if (!allowDifferent) return PreviewError::DifferentPitchOverlap;
+      }
     }
-    return true;
+    return PreviewError::Ok;
+  }
+  static EditContext contextWithSteps(EditContext c, uint16_t steps) {
+    c.steps = steps;
+    return c;
   }
   bool sameSnapshot(const Snapshot& a, const Snapshot& b, bool changed) const {
+    if (changed && field_ == EditField::Length) return verifyPatternLengthSnapshot(a, b, lengthTarget_);
     if (a.project != b.project || a.usbGeneration != b.usbGeneration ||
         a.globalPart != b.globalPart ||
         a.localPart != b.localPart || a.slot != b.slot || a.mode != b.mode || a.steps != b.steps ||
@@ -291,8 +362,10 @@ class EditTransaction {
   Frame frame_{};
   std::size_t position_{};
   uint32_t sendStart_{};
+  uint16_t lengthTarget_{};
   EditField field_{EditField::Gate};
   EditState state_{EditState::Idle};
+  InsertDefaults insert_{};
   bool started_{}, offered_{};
 };
 #ifdef SEQTRAK_EDIT_SIMULATOR

@@ -11,6 +11,7 @@ class GlobalHelpOverlay {
 public:
     GlobalHelpOverlay() = default;
     void setPageContext(int pageIndex) { page_index_ = pageIndex; }
+    void setSeqtrakMode(bool enabled) { seqtrak_mode_ = enabled; }
     
     bool isVisible() const { return visible_; }
     
@@ -19,7 +20,10 @@ public:
         if (visible_) scroll_line_ = startLine;  // Top, or the page's own section
     }
     
-    void close() { visible_ = false; }
+    void close() {
+        visible_ = false;
+        seqtrak_mode_ = false;
+    }
     
     void draw(IGfx& gfx) {
         if (!visible_) return;
@@ -36,7 +40,7 @@ public:
         gfx.setTextColor(COLOR_ACCENT);
         char title[48];
         std::snprintf(title, sizeof(title), "HELP: %s  ESC/ALT+H",
-                      HelpContent::pageTitle(page_index_));
+                      seqtrak_mode_ ? "SEQTRAK" : HelpContent::pageTitle(page_index_));
         int title_x = (w - gfx.textWidth(title)) / 2;
         if (title_x < 2) title_x = 2;
         gfx.drawText(title_x, 2, title);
@@ -48,7 +52,9 @@ public:
         if (line_h < 10) line_h = 10;
         
         int visible_lines = content_h / line_h;
-        int total_lines = HelpContent::getTotalLines(page_index_);
+        int total_lines = seqtrak_mode_
+            ? HelpContent::getSeqtrakTotalLines()
+            : HelpContent::getTotalLines(page_index_);
         
         // Clamp scroll
         int max_scroll = total_lines - visible_lines;
@@ -59,7 +65,9 @@ public:
         // Draw lines
         int y = content_y;
         for (int i = 0; i < visible_lines && (scroll_line_ + i) < total_lines; i++) {
-            const char* line = HelpContent::getLine(page_index_, scroll_line_ + i);
+            const char* line = seqtrak_mode_
+                ? HelpContent::getSeqtrakLine(scroll_line_ + i)
+                : HelpContent::getLine(page_index_, scroll_line_ + i);
             if (!line) continue;
             
             // Section headers in accent color
@@ -94,7 +102,7 @@ public:
         if (event.event_type != GROOVEPUTER_KEY_DOWN) return false;
         
         // Close on Escape or the same Alt+H shortcut used to open help
-        if (event.scancode == GROOVEPUTER_ESCAPE) {
+        if (event.scancode == GROOVEPUTER_ESCAPE || event.key == 0x1B) {
             close();
             return true;
         }
@@ -122,7 +130,9 @@ public:
                 return true;
                 
             case GROOVEPUTER_RIGHT:
-                scroll_line_ = HelpContent::getTotalLines(page_index_);  // Go to bottom
+                scroll_line_ = seqtrak_mode_
+                    ? HelpContent::getSeqtrakTotalLines()
+                    : HelpContent::getTotalLines(page_index_);  // Go to bottom
                 return true;
                 
             default:
@@ -135,6 +145,7 @@ public:
     
 private:
     bool visible_ = false;
+    bool seqtrak_mode_ = false;
     int scroll_line_ = 0;
     int page_index_ = -1;
 };

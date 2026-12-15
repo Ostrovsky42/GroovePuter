@@ -1,7 +1,6 @@
 #include "synth_sequencer_page.h"
 #include "../phrase_notes_view.h"
-#include "../seqtrak_editor.h"
-#include "../seqtrak_drums.h"
+#include "../external_device_studio.h"
 
 #if defined(ARDUINO)
 #include <Arduino.h>
@@ -769,11 +768,10 @@ void SynthSequencerPage::drawPhraseRoll(IGfx& gfx) {
     if (mini_acid_.hasUnsavedWorkingMelody(voice_index_)) {
       UI::publishShellInfo("ALT+ENT SAVE  ALT+BS DISCARD");
     }
-#if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC)
-    else if (seqtrak::Editor::offered()) {
-      UI::publishShellInfo("ALT+T SEQTRAK", "ALT+H HELP");
+    else if (GroovePuterUi::ExternalDeviceStudio::offered()) {
+      UI::publishShellInfo(GroovePuterUi::ExternalDeviceStudio::shortcutHint(),
+                           "ALT+H HELP");
     }
-#endif
     UI::drawStandardFooter(gfx,
                            "SPACE LISTEN/STOP  U/D HIGHER LOWER",
                            "L/R GRID  ALT+L/R SHORTER LONGER");
@@ -2097,12 +2095,10 @@ bool SynthSequencerPage::cycleMelodyGrid() {
 }
 
 void SynthSequencerPage::draw(IGfx& gfx) {
-#ifdef GROOVEPUTER_SEQTRAK_DIAGNOSTIC
-  if (seqtrak::drumPatterns().open()) { seqtrak::drumPatterns().draw(gfx); return; }
-#endif
-#if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC)
-  if (seqtrak::editor().open()) { seqtrak::editor().draw(gfx); return; }
-#endif
+  if (GroovePuterUi::ExternalDeviceStudio::anyOpen()) {
+    GroovePuterUi::ExternalDeviceStudio::draw(gfx);
+    return;
+  }
   const auto displayState = mini_acid_.songVoiceDisplayState(voice_index_);
   // Awaiting Song material is silent even while the previous Melody remains
   // retained. Let the Pattern child render its WAIT/FAIL view, never that buffer.
@@ -2116,10 +2112,11 @@ void SynthSequencerPage::draw(IGfx& gfx) {
     return;
   }
   MultiPage::draw(gfx);
-#if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC)
-  if (synth_tab_ == SynthTab::Midi && midi_page_ && !midi_page_->popupOpen() && seqtrak::Editor::offered())
-    UI::publishShellInfo("ALT+T SEQTRAK", "ALT+H HELP");
-#endif
+  if (synth_tab_ == SynthTab::Midi && midi_page_ && !midi_page_->popupOpen() &&
+      GroovePuterUi::ExternalDeviceStudio::offered()) {
+    UI::publishShellInfo(GroovePuterUi::ExternalDeviceStudio::shortcutHint(),
+                         "ALT+H HELP");
+  }
   drawTabIndicator(gfx);
 }
 
@@ -2751,46 +2748,32 @@ bool SynthSequencerPage::toggleSource() {
 }
 
 bool SynthSequencerPage::handleEvent(UIEvent& ui_event) {
-#ifdef GROOVEPUTER_SEQTRAK_DIAGNOSTIC
-  auto& drums = seqtrak::drumPatterns();
-  if (drums.open()) {
-    drums.handle(ui_event);
-    if (!drums.open() && !mini_acid_.isPlaying() && seqtrak::Editor::offered())
-      seqtrak::editor().enter(mini_acid_, audio_guard_, voice_index_);
+  if (GroovePuterUi::ExternalDeviceStudio::hubOpen()) {
+    return GroovePuterUi::ExternalDeviceStudio::handleHub(
+        ui_event, mini_acid_, audio_guard_, voice_index_);
+  }
+  if (GroovePuterUi::ExternalDeviceStudio::drumsOpen()) {
+    return GroovePuterUi::ExternalDeviceStudio::handleDrums(
+        ui_event, mini_acid_, audio_guard_, voice_index_);
+  }
+  if (GroovePuterUi::ExternalDeviceStudio::trySwitchMelodyToDrums(
+          ui_event, mini_acid_, audio_guard_, voice_index_)) {
     return true;
   }
-#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
-  if (seqtrak::editor().open() && (UIInput::seqtrakShortcut(ui_event) ||
-      (ui_event.event_type==GROOVEPUTER_KEY_DOWN && ui_event.key=='4' &&
-       !ui_event.alt && !ui_event.meta && !ui_event.ctrl && !ui_event.shift))) {
-    if (!seqtrak::editor().canSwitchToDrums()) {
-      UI::showToast("FINISH MELODY EDIT", 1000);
-    } else if (mini_acid_.isPlaying()) {
-      UI::showToast("STOP FIRST", 900);
-    } else {
-      seqtrak::editor().close();
-      drums.enter(false);
-    }
-    return true;
+  if (GroovePuterUi::ExternalDeviceStudio::melodyOpen()) {
+    return GroovePuterUi::ExternalDeviceStudio::handleMelody(ui_event);
   }
-#endif
-#endif
-#if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC)
-  if (seqtrak::editor().open()) return seqtrak::editor().handle(ui_event);
-#endif
   // The controller list on the MIDI tab is modal: it takes every key until closed.
   if (synth_tab_ == SynthTab::Midi && midi_page_ && midi_page_->popupOpen()) {
     return midi_page_->handleEvent(ui_event);
   }
-#if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC)
-  if (!note_settings_open_ && !(pattern_page_ && pattern_page_->stepSettingsOpen()) &&
+  if (GroovePuterUi::ExternalDeviceStudio::supportedInBuild() &&
+      !note_settings_open_ && !(pattern_page_ && pattern_page_->stepSettingsOpen()) &&
       UIInput::seqtrakShortcut(ui_event)) {
-    if (!seqtrak::Editor::offered()) UI::showToast("SELECT SEQTRAK PROFILE", 1300);
-    else if (mini_acid_.isPlaying()) UI::showToast("STOP FIRST", 900);
-    else seqtrak::editor().enter(mini_acid_, audio_guard_, voice_index_);
+    GroovePuterUi::ExternalDeviceStudio::enterMelody(
+        mini_acid_, audio_guard_, voice_index_);
     return true;
   }
-#endif
   if (ui_event.event_type == GROOVEPUTER_APPLICATION_EVENT &&
       ui_event.app_event_type == GROOVEPUTER_APP_EVENT_TOGGLE_SOURCE) {
     // STEP SETTINGS is modal: Opt is ignored while it is open.
@@ -3188,12 +3171,7 @@ void SynthSequencerPage::extendHeldNote() {
 }
 
 void SynthSequencerPage::onExit() {
-#ifdef GROOVEPUTER_SEQTRAK_DIAGNOSTIC
-  seqtrak::drumPatterns().close();
-#endif
-#if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC)
-  seqtrak::editor().close();
-#endif
+  GroovePuterUi::ExternalDeviceStudio::closeEditors();
   MultiPage::onExit();
   // The pair is sticky per synth: leaving the page does not stop it.
   if (pattern_page_) pattern_page_->resetInputModes();
@@ -3206,15 +3184,10 @@ void SynthSequencerPage::onEnter(int context) {
 }
 
 void SynthSequencerPage::tick() {
-#ifdef GROOVEPUTER_SEQTRAK_DIAGNOSTIC
-  if (seqtrak::drumPatterns().open()) {
-    seqtrak::drumPatterns().tick(mini_acid_.isPlaying(), millis());
+  if (GroovePuterUi::ExternalDeviceStudio::anyOpen()) {
+    GroovePuterUi::ExternalDeviceStudio::tick(mini_acid_.isPlaying(), millis());
     return;
   }
-#endif
-#if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC)
-  if (seqtrak::editor().open()) { seqtrak::editor().tick(mini_acid_.isPlaying()); return; }
-#endif
   extendHeldNote();
   if (synth_tab_ == SynthTab::Notes && pattern_page_ &&
       mini_acid_.currentSequencedSource(voice_index_) == MiniAcid::SequencedSource::Pattern) {

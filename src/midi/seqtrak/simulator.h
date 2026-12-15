@@ -13,13 +13,13 @@ namespace seqtrak {
 // The fake accepts only replacement of an existing note on the selected part.
 struct SimulatedDevice {
   using Note = std::array<uint8_t, 8>;
-  std::array<std::array<Note, 128>, 3> notes{};
-  uint8_t count[3]{5, 5, 5};
+  std::array<std::array<Note, 128>, 4> notes{};
+  uint8_t count[4]{5, 5, 5, 5};
   uint8_t slot{1}, mode{1}, steps{16}, playing{};
   uint32_t generation{1}, changes{};
   uint64_t project{1};
   SimulatedDevice() {
-    for (unsigned p = 0; p < 3; ++p) {
+    for (unsigned p = 0; p < 4; ++p) {
       for (unsigned i = 0; i < 5; ++i) {
         unsigned time = 60 + (i < 3 ? 0 : (i - 2) * 480);
         notes[p][i] = {uint8_t(time / 128),
@@ -63,7 +63,7 @@ struct SimulatedDevice {
             part, slot,     mode, steps, 1,       16383,      60};
   }
   SnapshotHandle pull(Session& session, uint8_t part) const {
-    if (!session.beginPull({true, true, true, true, part}, generation, 0)) return {};
+    if (!session.beginPull({true, true, true, true, part, false, part == 3}, generation, 0)) return {};
     for (unsigned ms = 0; ms < 1000 && session.state() == SessionState::Reading; ms += 2) {
       const auto q = session.poll(ms);
       if (q.send) session.onFrame(reply(q.frame), generation, ms);
@@ -71,7 +71,7 @@ struct SimulatedDevice {
     return session.state() == SessionState::Ready ? session.published() : SnapshotHandle{};
   }
   bool apply(EditSimulator& edit, uint8_t part, uint8_t index) {
-    if (part >= 3 || index >= count[part] || playing ||
+    if (part >= 4 || index >= count[part] || playing ||
         !edit.authorizeSend(context(part), notes[part][index], 0))
       return false;
     Assembler rx(0);

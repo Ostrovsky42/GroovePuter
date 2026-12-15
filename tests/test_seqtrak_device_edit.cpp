@@ -93,6 +93,81 @@ struct Bench {
 };
 
 int main() {
+  for (unsigned part = 0; part < 4; ++part) {
+    Bench b(part);
+    assert(b.edit.start(b.base(), 0, DeviceField::Length, 32, b.now, 60));
+    b.check();
+    assert(b.edit.state() == DeviceState::Sending);
+    for (unsigned i = 0; i < 4; ++i) {
+      Packet p{};
+      b.now += 2;
+      assert(b.edit.nextPacket(b.now, p));
+      assert(b.rx.consume(p) == (i == 3 ? AssembleResult::Complete : AssembleResult::None));
+      assert(b.edit.acceptPacket(b.now));
+    }
+    const Frame f = b.rx.frame();
+    assert(f.size == 12 && f.bytes[6] == 0x30 && f.bytes[7] == 0x57 + part &&
+           f.bytes[8] == 0x18 && f.bytes[9] == 0 && f.bytes[10] == 32);
+    b.device.steps = 32;
+    b.verify();
+    assert(b.edit.state() == DeviceState::Verified);
+    assert(b.session.snapshot(b.session.published())->steps == 32);
+  }
+  for (unsigned sent = 0; sent <= 4; ++sent) {
+    Bench b(3);
+    assert(b.edit.start(b.base(), 0, DeviceField::Length, 128, b.now, 60));
+    b.check();
+    for (unsigned i = 0; i < sent; ++i) {
+      Packet p{}; b.now += 2;
+      assert(b.edit.nextPacket(b.now, p));
+      b.rx.consume(p);
+      assert(b.edit.acceptPacket(b.now));
+    }
+    b.edit.fail();
+    b.failed(sent ? DeviceState::Unknown : DeviceState::Stale);
+  }
+  {
+    Bench b(3);
+    assert(b.edit.start(b.base(), 0, DeviceField::Length, 32, b.now, 60));
+    b.check();
+    for (unsigned i = 0; i < 4; ++i) {
+      Packet p{}; b.now += 2;
+      assert(b.edit.nextPacket(b.now, p)); b.rx.consume(p); assert(b.edit.acceptPacket(b.now));
+    }
+    b.device.steps = 32;
+    ++b.device.notes[3][0][4];
+    b.verify();
+    b.failed(DeviceState::Unknown);
+  }
+  // Sampler partial transmissions never retry and report the correct outcome.
+  for (unsigned accepted = 0; accepted <= 6; ++accepted) {
+    Bench b(3);
+    b.begin();
+    b.check();
+    b.send(accepted);
+    b.edit.fail();
+    b.failed(accepted ? DeviceState::Unknown : DeviceState::Stale);
+  }
+  {
+    Bench b(3);
+    b.begin();
+    b.check();
+    b.send();
+    b.apply();
+    ++b.device.notes[3][1][5];
+    b.verify();
+    b.failed(DeviceState::Unknown);
+  }
+  // Sampler synthetic peer: replacement requires full pre/post readback.
+  for (auto field : {DeviceField::Gate, DeviceField::Pitch, DeviceField::Velocity}) {
+    Bench b(3);
+    b.begin(field);
+    b.check();
+    b.send();
+    b.apply();
+    b.verify();
+    assert(b.edit.state() == DeviceState::Verified);
+  }
   for (unsigned op : {0x72,0x74}) {
     Bench b;
     b.begin();
@@ -103,7 +178,7 @@ int main() {
     b.edit.onFrame(notification,b.device.generation,b.now);
     assert(!b.edit.active() && !b.packets);
   }
-  for (unsigned part=0; part<3; ++part) {
+  for (unsigned part=0; part<4; ++part) {
     for (int mode=0; mode<5; ++mode) {
       Bench b(part);
       auto& notes=b.device.notes[part];

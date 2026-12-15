@@ -7,7 +7,7 @@ struct Fake {
   Frame response{};
   std::array<uint8_t,8> note{{0,60,0,60,100,64,0,120}};
   unsigned changes{}, writePackets{};
-  uint8_t project{}, slot{};
+  uint8_t project{}, slot{}, steps{16};
   bool writing{}, corruptVerify{};
   bool send(Packet p) {
     if (p.bytes[0] == 4 && p.bytes[1] == 0xf0 && p.bytes[3] == 0x10) writing = true;
@@ -15,8 +15,13 @@ struct Fake {
     if (rx.consume(p) != AssembleResult::Complete) return true;
     const Frame f = rx.frame();
     if (f.bytes[2] == 0x10) {
-      assert(f.size == 18 && f.bytes[6] == 0x73);
-      for (int i=0; i<8; ++i) note[i]=f.bytes[9+i];
+      if (f.bytes[6] == 0x30) {
+        assert(f.size == 12 && f.bytes[7] == 0x5a && f.bytes[8] == 0x16);
+        steps = uint8_t(f.bytes[9]*128 + f.bytes[10]);
+      } else {
+        assert(f.size == 18 && f.bytes[6] == 0x73);
+        for (int i=0; i<8; ++i) note[i]=f.bytes[9+i];
+      }
       ++changes;
       writing=false;
       return true;
@@ -30,7 +35,7 @@ struct Fake {
         for (auto b:replyNote) response.bytes[response.size++]=b;
       }
     } else if (f.bytes[8] == 0x16) {
-      response.bytes[response.size++]=0; response.bytes[response.size++]=16;
+      response.bytes[response.size++]=steps / 128; response.bytes[response.size++]=steps % 128;
     } else if (f.bytes[6] == 0x30 && f.bytes[8] == 0x0f)
       response.bytes[response.size++]=slot;
     else if (f.bytes[6] == 1 && f.bytes[8] == 0x15)
@@ -51,6 +56,58 @@ struct Fake {
   }
 };
 int main() {
+  // Sampler command 8 is distinct from close and every mutation stays denied.
+  {
+    Reader r({true,true,true,true,0,false,true}, 0x3ffffu);
+    Fake d;
+    unsigned now=0;
+    assert(r.request(3));
+    for (; now < 1500 && !r.view(); ++now) {
+      r.service(now,1,true,true,true,[&](Packet p){ return d.send(p); });
+      d.deliver(r,now);
+    }
+    assert(r.view() && r.view()->localPart == 3 && r.view()->globalPart == 10);
+    for (unsigned field=0; field<6; ++field)
+      assert(!r.applyEdit(r.view()->revision,0,DeviceField(field),1));
+    assert(d.writePackets == 0);
+  }
+  // Each sampler permission grants exactly one field, independently of synth bits.
+  for (unsigned allowed=0; allowed<6; ++allowed) {
+    Reader r({true,true,true,true,0,false,true}, 1u << (18 + allowed));
+    Fake d; unsigned now=0;
+    auto step=[&](){r.service(now,1,true,true,true,[&](Packet p){return d.send(p);}); d.deliver(r,now++);};
+    assert(r.request(3));
+    for (; now<1500 && !r.view();) step();
+    assert(r.view() && r.view()->localPart == 3);
+    for (unsigned field=0; field<6; ++field)
+      if (field != allowed) assert(!r.applyEdit(r.view()->revision,0,DeviceField(field),1));
+    assert(r.applyEdit(r.view()->revision,0,DeviceField(allowed),1));
+  }
+  // End-to-end sampler gate change, verification and exactly one change frame.
+  {
+    Reader r({true,true,true,true,0,false,true}, 0xffffffu);
+    Fake d; unsigned now=0;
+    auto step=[&](){r.service(now,1,true,true,true,[&](Packet p){return d.send(p);}); d.deliver(r,now++);};
+    assert(r.request(3));
+    for (; now<1500 && !r.view();) step();
+    assert(r.view() && r.view()->localPart == 3);
+    assert(r.applyEdit(r.view()->revision,0,DeviceField::Gate,1));
+    for (; now<5000 && !r.editFinished();) step();
+    assert(r.editSucceeded() && r.view() && r.view()->raw[0][7] == 112);
+    assert(d.changes == 1 && d.writePackets == 6);
+  }
+  {
+    Reader r({true,true,true,true,0,false,true}, 0xfffffffu);
+    Fake d; unsigned now=0;
+    auto step=[&](){r.service(now,1,true,true,true,[&](Packet p){return d.send(p);}); d.deliver(r,now++);};
+    assert(r.request(3));
+    for (; now<1500 && !r.view();) step();
+    assert(r.view() && r.view()->steps == 16);
+    assert(r.applyEdit(r.view()->revision, 0, DeviceField::Length, 128, 0));
+    for (; now<5000 && !r.editFinished();) step();
+    assert(r.editSucceeded() && r.view() && r.view()->steps == 128);
+    assert(d.changes == 1 && d.writePackets == 4);
+  }
   // The audio task sometimes publishes while the dispatcher samples it.
   // A missed read must neither send nor discard an otherwise stable snapshot.
   {

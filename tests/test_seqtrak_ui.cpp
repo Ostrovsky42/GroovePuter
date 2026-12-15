@@ -12,6 +12,30 @@ SerialMock Serial;
 SDMock SD;
 
 int main() {
+  {
+    seqtrak::Snapshot snapshot{};
+    snapshot.steps = 16;
+    snapshot.count = 1;
+    auto& note = snapshot.raw[0];
+    auto setNote = [&](int start, int gate) {
+      note[0] = start / 128; note[1] = start % 128;
+      note[6] = gate / 128; note[7] = gate % 128;
+    };
+    setNote(60, 480);
+    assert(seqtrak::visibleSustainAtStep(snapshot, 0, 0, 1));
+    assert(!seqtrak::visibleSustainAtStep(snapshot, 0, 0, 5));
+    // A previous-cycle tail crossing the start is visible in the Roll.
+    setNote(1860, 240);
+    assert(seqtrak::visibleSustainAtStep(snapshot, 0, 0, 0));
+    // The renderer only draws the original and its two neighbouring copies.
+    // An onset four cycles away is never a visible target.
+    setNote(7740, 480);
+    assert(!seqtrak::visibleSustainAtStep(snapshot, 0, 0, 1));
+    setNote(0, 240);
+    assert(seqtrak::visibleSustainAtStep(snapshot, 0, 60, 0));
+    setNote(0, 120);
+    assert(!seqtrak::visibleSustainAtStep(snapshot, 0, 0, 1));
+  }
   const auto out = std::filesystem::absolute("../build/seqtrak-sdl");
   auto dir = (std::filesystem::temp_directory_path() / "gp-seqtrak-XXXXXX").string();
   const auto* created = mkdtemp(dir.data());
@@ -110,8 +134,13 @@ int main() {
     screen.capture(out / ("list-" + std::to_string(int(style)) + ".bmp"));
     send('v');
   }
+  // Restore a non-explicit chord selection after the earlier bookmark tests.
+  send(0, GROOVEPUTER_RIGHT);
+  send(0, GROOVEPUTER_LEFT);
   send(0, GROOVEPUTER_RIGHT, true);
   draw("C SELECT NOTE");
+  send('c');
+  draw("1/3");
   send('c');
   draw("2/3");
   send(0, GROOVEPUTER_RIGHT, true);

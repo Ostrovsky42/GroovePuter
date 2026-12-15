@@ -1,0 +1,578 @@
+#include "src/ui/seqtrak_drums.h"
+#include "seqtrak_drum_fixture.h"
+#include "seqtrak_ui_screen.h"
+#include <cassert>
+#include <cstdio>
+
+SerialMock Serial;
+SDMock SD;
+
+int main() {
+  using namespace seqtrak;
+  auto& profile = GroovePuterMidi::midiDeviceProfileRuntime();
+  profile.applyProfile(GroovePuterMidi::MidiDeviceProfile::SeqtrakNative);
+  auto& reader = deviceReader();
+  auto& grid = drumPatterns();
+  Screen gfx;
+  std::array<DrumPeer, kDrumLanes> devices{};
+  grid.enter(false);
+  uint32_t now = 0;
+  static constexpr const char* names[] = {"KICK","SNARE","CLAP","HAT1","HAT2","PERC1","PERC2"};
+  for (unsigned lane = 0; lane < kDrumLanes; ++lane) {
+    devices[lane].lane = lane;
+    static constexpr unsigned lengths[] = {16, 16, 16, 1, 17, 33, 64};
+    devices[lane].length = lengths[lane];
+    devices[lane].fourOnFloor = true;
+    bool ready = false;
+    for (unsigned i = 0; i < 3000 && !ready; ++i) {
+      devices[lane].now = now++;
+      devices[lane].pump(reader);
+      grid.tick(false, now);
+      gfx.text.clear();
+      grid.draw(gfx);
+      ready = gfx.text.find(std::string(names[lane]) + "\n") != std::string::npos;
+    }
+    assert(ready && devices[lane].types == 2);
+  }
+  gfx.text.clear();
+  grid.draw(gfx);
+  for (const char* name : {"KICK", "SNARE", "CLAP", "HAT1", "HAT2", "PERC1", "PERC2"})
+    assert(gfx.text.find(name) != std::string::npos);
+  UIEvent down{}; down.event_type = GROOVEPUTER_KEY_DOWN; down.key = '7';
+  grid.handle(down);
+  UIEvent right{}; right.event_type = GROOVEPUTER_KEY_DOWN;
+  right.scancode = GROOVEPUTER_RIGHT; right.ctrl = true;
+  grid.handle(right);
+  gfx.text.clear();
+  grid.draw(gfx);
+  assert(gfx.text.find("BAR 2/4") != std::string::npos);
+  assert(gfx.text.find("PERC2 STEP 17/64") != std::string::npos);
+  // Partial final bars use ceiling division and navigation clamps at the
+  // selected lane's actual last step, independently of other lanes.
+  UIEvent left = right; left.scancode = GROOVEPUTER_LEFT;
+  for (const auto& test : {std::pair<char, unsigned>{'4', 1}, {'5', 17}, {'6', 33}}) {
+    UIEvent select{}; select.event_type = GROOVEPUTER_KEY_DOWN; select.key = test.first;
+    grid.handle(select);
+    for (int i = 0; i < 8; ++i) grid.handle(left);
+    gfx.text.clear(); grid.draw(gfx);
+    const unsigned bars = (test.second + 15) / 16;
+    assert(gfx.text.find("BAR 1/" + std::to_string(bars)) != std::string::npos);
+    for (int i = 0; i < 8; ++i) grid.handle(right);
+    gfx.text.clear(); grid.draw(gfx);
+    assert(gfx.text.find("BAR " + std::to_string(bars) + "/" + std::to_string(bars)) != std::string::npos);
+    assert(gfx.text.find("STEP " + std::to_string(test.second) + "/" + std::to_string(test.second)) != std::string::npos);
+  }
+  grid.handle(down);
+  gfx.text.clear(); grid.draw(gfx);
+  assert(gfx.text.find("BAR 2/4") != std::string::npos);
+  assert(gfx.text.find("PERC2 STEP 17/64") != std::string::npos);
+  UIEvent kick{}; kick.event_type = GROOVEPUTER_KEY_DOWN; kick.key = '1';
+  grid.handle(kick);
+  gfx.text.clear(); grid.draw(gfx);
+  assert(gfx.text.find("KICK STEP 1/16") != std::string::npos);
+  grid.handle(down);
+  gfx.text.clear(); grid.draw(gfx);
+  assert(gfx.text.find("PERC2 STEP 17/64") != std::string::npos);
+  // During PLAY, drums auto-follow the active bar and revert to cursor bar on STOP.
+  grid.tick(true, now, 32u * 24u);
+  gfx.text.clear(); grid.draw(gfx);
+  assert(gfx.text.find("BAR 3/4") != std::string::npos);
+  grid.tick(false, now, 0u);
+  gfx.text.clear(); grid.draw(gfx);
+  assert(gfx.text.find("BAR 2/4") != std::string::npos);
+  grid.close();
+
+  // Stage 4 comprehensive USB-peer tests:
+  // shared 3-theme grid, boundary steps (0/15/16/127), hold/repeat guard,
+  // custom/locked confirm, inactive-lane dirty mask, Rhythm Browser 8->7 import & fault halt.
+  {
+    struct EditablePeer {
+      struct LaneState {
+        uint8_t type{1};
+        uint8_t slot{0};
+        std::array<uint16_t, 6> steps{16, 16, 16, 16, 16, 16};
+        std::array<std::array<std::array<uint8_t, 6>, 128>, 6> raw{};
+        std::array<std::array<bool, 128>, 6> hit{};
+        std::array<std::array<bool, 128>, 6> paramLock{};
+      };
+      uint8_t project{4};
+      uint8_t mode{1};
+      uint32_t generation{1};
+      bool connected{true};
+      std::array<LaneState, kDrumLanes> lanes{};
+      std::array<bool, kDrumLanes> timeoutReads{};
+      Assembler rxAsm{0};
+      std::vector<Packet> toHost;
+      unsigned addFrames{0}, delFrames{0};
+      unsigned readsPerLane[kDrumLanes]{};
+      bool failNextWriteVerify{false};
+
+      void enqueue(const seqtrak::Frame& f) {
+        for (size_t pos = 0; pos < f.size;) {
+          const size_t rem = f.size - pos;
+          const size_t cnt = rem > 3 ? 3 : rem;
+          Packet p{};
+          p.bytes[0] = static_cast<uint8_t>(rem > 3 ? 4 : 4 + cnt);
+          for (size_t i = 0; i < cnt; ++i) p.bytes[i + 1] = f.bytes[pos++];
+          toHost.push_back(p);
+        }
+      }
+      void pushNotify(const std::vector<uint8_t>& body) {
+        seqtrak::Frame f{};
+        f.bytes = {0xf0, 0x43, 0x10, 0x7f, 0x1c, 0x0c};
+        f.size = 6;
+        for (uint8_t b : body) f.bytes[f.size++] = b;
+        f.bytes[f.size++] = 0xf7;
+        enqueue(f);
+      }
+      void pump(Reader& r, DrumPatterns& d, uint32_t& t, bool playing = false) {
+        r.service(t, generation, connected, true, true, [&](const Packet& p) {
+          if (!connected) return false;
+          if (rxAsm.consume(p) != AssembleResult::Complete) return true;
+          const seqtrak::Frame f = rxAsm.frame();
+          if (f.bytes[6] == 0x70 && (f.bytes[7] & 0xf0) == 0x10) assert(false && "70 1p forbidden");
+          if (f.bytes[6] == 0x30 && f.bytes[7] == 0x00 && f.bytes[8] >= 0x70 && f.bytes[8] <= 0x73) {
+            assert(false && "30 00 70..73 forbidden");
+          }
+          if (f.bytes[2] == 0x30) {
+            const Address a{f.bytes[6], f.bytes[7], f.bytes[8]};
+            if (a.high == 0x01 && a.low == 0x3c && a.middle >= 0x10 && a.middle < 0x10 + kDrumLanes) {
+              ++readsPerLane[a.middle - 0x10];
+              if (timeoutReads[a.middle - 0x10]) return true;
+            }
+            seqtrak::Frame rep{};
+            rep.bytes = {0xf0, 0x43, 0x10, 0x7f, 0x1c, 0x0c, f.bytes[6], f.bytes[7], f.bytes[8]};
+            rep.size = 9;
+            if (a == statusAddress()) rep.bytes[rep.size++] = uint8_t(playing ? 1 : 0);
+            else if (a == projectAddress()) rep.bytes[rep.size++] = project;
+            else if (a == modeAddress()) rep.bytes[rep.size++] = mode;
+            else if (a.high == 0x01 && a.low == 0x3c) rep.bytes[rep.size++] = lanes[a.middle - 0x10].type;
+            else if (a.high == 0x30 && a.middle >= 0x50) {
+              const uint8_t ln = uint8_t(a.middle - 0x50);
+              if (a.low == 0x0f) rep.bytes[rep.size++] = lanes[ln].slot;
+              else {
+                const uint16_t len = lanes[ln].steps[(a.low - 0x16) / 2];
+                rep.bytes[rep.size++] = uint8_t(len / 128u);
+                rep.bytes[rep.size++] = uint8_t(len % 128u);
+              }
+            } else if (a.high == 0x70) {
+              const uint8_t grp = uint8_t(a.middle & 0xf0);
+              const uint8_t ln = uint8_t(a.middle & 0x0f);
+              const uint8_t s = lanes[ln].slot;
+              if (grp == 0x40 && lanes[ln].hit[s][a.low]) {
+                for (uint8_t b : lanes[ln].raw[s][a.low]) rep.bytes[rep.size++] = b;
+              } else if (grp == 0x50 && lanes[ln].paramLock[s][a.low]) {
+                rep.bytes[rep.size++] = 0x01;
+                rep.bytes[rep.size++] = 0x40;
+              }
+            }
+            rep.bytes[rep.size++] = 0xf7;
+            enqueue(rep);
+          } else {
+            assert(f.bytes[2] == 0x10 && f.bytes[6] == 0x70);
+            const uint8_t grp = uint8_t(f.bytes[7] & 0xf0);
+            const uint8_t ln = uint8_t(f.bytes[7] & 0x0f);
+            const uint8_t st = f.bytes[9];
+            const uint8_t s = lanes[ln].slot;
+            if (grp == 0x00) {
+              assert(f.size == 15);
+              ++addFrames;
+              if (!failNextWriteVerify) {
+                lanes[ln].hit[s][st] = true;
+                lanes[ln].raw[s][st] = std::array<uint8_t, 6>{
+                    f.bytes[10], f.bytes[11], 0, 60, f.bytes[12], f.bytes[13]};
+              }
+            } else {
+              assert(grp == 0x20 && f.size == 11);
+              ++delFrames;
+              if (!failNextWriteVerify) {
+                lanes[ln].hit[s][st] = false;
+                lanes[ln].raw[s][st] = {};
+              }
+            }
+            failNextWriteVerify = false;
+            enqueue(f);
+          }
+          return true;
+        });
+        auto q = std::move(toHost);
+        toHost.clear();
+        for (const auto& p : q) r.receive(p, t, generation);
+        t += 2;
+        d.tick(playing, t);
+      }
+    } peer;
+
+    // Independent slots & lengths across lanes, plus an empty lane (2:CLAP) and custom/locked hits.
+    peer.lanes[0].slot = 0; peer.lanes[0].steps[0] = 16;
+    peer.lanes[1].slot = 1; peer.lanes[1].steps[1] = 64;
+    peer.lanes[2].slot = 2; peer.lanes[2].steps[2] = 16;  // completely empty
+    peer.lanes[3].slot = 0; peer.lanes[3].steps[0] = 16;
+    peer.lanes[3].hit[0][2] = true;
+    peer.lanes[3].raw[0][2] = {60, 115, 0, 60, 0, 120};  // custom velocity!
+    peer.lanes[3].hit[0][3] = true;
+    peer.lanes[3].raw[0][3] = {60, 100, 0, 60, 0, 120};
+    peer.lanes[3].paramLock[0][3] = true;                  // param lock!
+    peer.lanes[6].slot = 3; peer.lanes[6].steps[3] = 128;
+
+    auto keyEv = [](char k, KeyScanCode sc = GROOVEPUTER_NO_SCANCODE,
+                    bool alt = false, bool ctrl = false, bool rep = false) {
+      UIEvent e{};
+      e.event_type = GROOVEPUTER_KEY_DOWN;
+      e.key = k;
+      e.scancode = sc;
+      e.alt = alt;
+      e.ctrl = ctrl;
+      e.repeat = rep;
+      return e;
+    };
+
+    uint32_t t = 5000;
+    grid.enter(false);
+    for (int i = 0; i < 6000; ++i) {
+      peer.pump(reader, grid, t);
+      if (i > 400 && !grid.canSwitchView()) continue;
+      gfx.text.clear(); grid.draw(gfx);
+      if (gfx.text.find("PERC2") != std::string::npos &&
+          gfx.text.find("P4") != std::string::npos &&
+          gfx.text.find("SCANNING") == std::string::npos) break;
+    }
+
+    // Check all 3 VisualStyles render cleanly via shared DrumGridView.
+    for (auto st : {VisualStyle::MINIMAL, VisualStyle::RETRO_CLASSIC, VisualStyle::AMBER}) {
+      UI::currentStyle = st;
+      gfx.text.clear();
+      grid.draw(gfx);
+      assert(gfx.text.find("HAT1") != std::string::npos);
+    }
+    UI::currentStyle = VisualStyle::RETRO_CLASSIC;
+
+    // Boundary steps 0 & 15 on KICK (lane 0), repeat suppression & cursor preservation.
+    assert(grid.handle(keyEv('1')));
+    assert(grid.handle(keyEv('\n', GROOVEPUTER_NO_SCANCODE, false, false, true)));  // repeat ignored!
+    assert(peer.addFrames == 0);
+    assert(grid.handle(keyEv('\n')));  // Add at step 0
+    // Extra Enter while in flight must NOT issue a duplicate write.
+    assert(!grid.canSwitchView());
+    assert(grid.handle(keyEv('\n')));
+    for (int i = 0; i < 1000 && !grid.canSwitchView(); ++i) peer.pump(reader, grid, t);
+    assert(peer.addFrames == 1 && peer.lanes[0].hit[0][0]);
+    for (int s = 0; s < 15; ++s) assert(grid.handle(keyEv(0, GROOVEPUTER_RIGHT)));
+    assert(grid.handle(keyEv('\n')));  // Add at step 15
+    for (int i = 0; i < 1000 && !grid.canSwitchView(); ++i) peer.pump(reader, grid, t);
+    assert(peer.addFrames == 2 && peer.lanes[0].hit[0][15]);
+    gfx.text.clear(); grid.draw(gfx);
+    assert(gfx.text.find("KICK STEP 16/16 P1") != std::string::npos);  // Cursor preserved!
+
+    // Boundary steps 16 & 127 on 128-step PERC2 (lane 6, slot 3 -> P4).
+    assert(grid.handle(keyEv('7')));
+    assert(grid.handle(keyEv(0, GROOVEPUTER_RIGHT)));  // 15 -> step 16 (BAR 2)
+    assert(grid.handle(keyEv('\n')));
+    for (int i = 0; i < 1000 && !grid.canSwitchView(); ++i) peer.pump(reader, grid, t);
+    assert(peer.addFrames == 3 && peer.lanes[6].hit[3][16]);
+    for (int b = 0; b < 7; ++b) assert(grid.handle(keyEv(0, GROOVEPUTER_RIGHT, false, true)));
+    gfx.text.clear(); grid.draw(gfx);
+    assert(gfx.text.find("PERC2 STEP 128/128 P4") != std::string::npos);
+    assert(gfx.text.find("BAR 8/8") != std::string::npos);
+    assert(grid.handle(keyEv('\n')));  // Add step 127
+    for (int i = 0; i < 1000 && !grid.canSwitchView(); ++i) peer.pump(reader, grid, t);
+    assert(peer.lanes[6].hit[3][127]);
+    assert(grid.handle(keyEv(8)));     // Backspace Delete step 127
+    for (int i = 0; i < 1000 && !grid.canSwitchView(); ++i) peer.pump(reader, grid, t);
+    assert(peer.delFrames == 1 && !peer.lanes[6].hit[3][127]);
+
+    // Select '4' -> HAT1 (lane 3), custom velocity step 2 & param-locked step 3:
+    // First Delete -> Locked confirmation; Esc cancels with 0 writes; Enter forces Delete.
+    assert(grid.handle(keyEv('4')));
+    assert(grid.handle(keyEv(0, GROOVEPUTER_LEFT, false, true)));  // clamp back to bar 1 step 0
+    for (int s = 0; s < 2; ++s) assert(grid.handle(keyEv(0, GROOVEPUTER_RIGHT)));
+    const unsigned delsBefore = peer.delFrames;
+    assert(grid.handle(keyEv(8)));  // step 2 custom velocity -> preflight detects Locked
+    for (int i = 0; i < 1000 && !grid.canSwitchView(); ++i) peer.pump(reader, grid, t);
+    assert(peer.delFrames == delsBefore);
+    gfx.text.clear(); grid.draw(gfx);
+    assert(gfx.text.find("CUSTOM/LOCK ENT=DEL") != std::string::npos);
+    assert(grid.handle(keyEv(27)));  // Esc cancels confirm cleanly -> still in Drums!
+    assert(grid.open() && peer.lanes[3].hit[0][2] && peer.delFrames == delsBefore);
+    // Param-locked step 3 -> Backspace (Locked) -> Enter confirms Delete.
+    assert(grid.handle(keyEv(0, GROOVEPUTER_RIGHT)));
+    assert(grid.handle(keyEv(8)));
+    for (int i = 0; i < 1000 && !grid.canSwitchView(); ++i) peer.pump(reader, grid, t);
+    assert(peer.delFrames == delsBefore);
+    assert(grid.handle(keyEv('\n')));  // confirm forced Delete
+    for (int i = 0; i < 1000 && !grid.canSwitchView(); ++i) peer.pump(reader, grid, t);
+    assert(peer.delFrames == delsBefore + 1 && !peer.lanes[3].hit[0][3]);
+
+    // Inactive-lane notification for SNARE (lane 1) while viewing HAT1 (lane 3):
+    // marks SNARE dirty (`CHG`), Ctrl+R refreshes SNARE cleanly.
+    peer.pushNotify({0x70, 0x01, 0x00, 0x05, 60, 100, 0x00, 0x78});
+    peer.pump(reader, grid, t);
+    assert(grid.handle(keyEv('2')));
+    gfx.text.clear(); grid.draw(gfx);
+    assert(gfx.text.find(" CACHE") != std::string::npos);
+    assert(grid.handle(keyEv('r', GROOVEPUTER_R, false, true)));  // Ctrl+R refreshes lane 1
+    for (int i = 0; i < 2000; ++i) {
+      peer.pump(reader, grid, t);
+      gfx.text.clear(); grid.draw(gfx);
+      if (gfx.text.find("CHG") == std::string::npos &&
+          gfx.text.find("SCANNING") == std::string::npos) break;
+    }
+    gfx.text.clear(); grid.draw(gfx);
+    assert(gfx.text.find("CHG") == std::string::npos);
+
+    // Coalesced auto-refresh on STOP across multiple lanes, preserving cursor!
+    assert(grid.handle(keyEv('4')));  // cursor on HAT1 (lane 3)
+    assert(grid.handle(keyEv(0, GROOVEPUTER_RIGHT)));  // step 3
+    peer.lanes[1].hit[1][6] = true;
+    peer.lanes[1].raw[1][6] = {60, 100, 0, 60, 0, 120};
+    peer.lanes[5].hit[0][4] = true;
+    peer.lanes[5].raw[0][4] = {60, 100, 0, 60, 0, 120};
+    const unsigned r1Before = peer.readsPerLane[1];
+    const unsigned r5Before = peer.readsPerLane[5];
+    peer.pushNotify({0x70, 0x01, 0x00, 0x06, 60, 100, 0x00, 0x78});
+    peer.pushNotify({0x70, 0x21, 0x00, 0x07});
+    peer.pushNotify({0x70, 0x05, 0x00, 0x04, 60, 100, 0x00, 0x78});
+    for (int i = 0; i < 3000; ++i) {
+      peer.pump(reader, grid, t);
+      gfx.text.clear(); grid.draw(gfx);
+      if (peer.readsPerLane[5] >= r5Before + 2 &&
+          gfx.text.find("SCANNING") == std::string::npos) break;
+    }
+    assert(peer.readsPerLane[1] == r1Before + 2);
+    assert(peer.readsPerLane[5] == r5Before + 2);
+    assert(gfx.text.find("HAT1 STEP 5/16") != std::string::npos);  // Cursor preserved!
+
+    // Other-lane notification during active write on lane 0: write finishes AND lane 4 auto-refreshes!
+    assert(grid.handle(keyEv('1')));
+    assert(grid.handle(keyEv(0, GROOVEPUTER_LEFT, false, true)));
+    for (int s = 0; s < 5; ++s) assert(grid.handle(keyEv(0, GROOVEPUTER_RIGHT)));
+    const unsigned r4Before = peer.readsPerLane[4];
+    peer.lanes[4].hit[0][10] = true;
+    peer.lanes[4].raw[0][10] = {60, 100, 0, 60, 0, 120};
+    assert(grid.handle(keyEv('\n')));  // Add KICK step 5
+    bool injectedDuringWrite = false;
+    for (int i = 0; i < 4000; ++i) {
+      if (!injectedDuringWrite && !grid.canSwitchView()) {
+        injectedDuringWrite = true;
+        peer.pushNotify({0x70, 0x04, 0x00, 0x0a, 60, 100, 0x00, 0x78});
+      }
+      peer.pump(reader, grid, t);
+      gfx.text.clear(); grid.draw(gfx);
+      if (injectedDuringWrite && peer.readsPerLane[4] >= r4Before + 2 &&
+          gfx.text.find("SCANNING") == std::string::npos) break;
+    }
+    assert(injectedDuringWrite && peer.lanes[0].hit[0][5] &&
+           peer.readsPerLane[4] == r4Before + 2);
+
+    // PLAY -> STOP transition automatically refreshes lanes while preserving cursor.
+    for (int i = 0; i < 5; ++i) peer.pump(reader, grid, t, true);
+    const unsigned r2Before = peer.readsPerLane[2];
+    peer.lanes[2].hit[2][1] = true;
+    peer.lanes[2].raw[2][1] = {60, 100, 0, 60, 0, 120};
+    for (int i = 0; i < 4000; ++i) {
+      peer.pump(reader, grid, t, false);
+      gfx.text.clear(); grid.draw(gfx);
+      if (i > 40 && peer.readsPerLane[2] >= r2Before + 2 &&
+          gfx.text.find("SCANNING") == std::string::npos) break;
+    }
+    assert(peer.readsPerLane[2] >= r2Before + 2);
+    assert(gfx.text.find("KICK STEP 6/16") != std::string::npos);
+
+    // Timeout preserves last valid cache, stops retrying after bounded attempts, and shows TIMEOUT.
+    assert(grid.handle(keyEv('3')));  // CLAP (lane 2), cached hit on step 1!
+    peer.timeoutReads[2] = true;
+    const unsigned readsBeforeTimeout = peer.readsPerLane[2];
+    const unsigned writesBeforeTimeout = peer.addFrames + peer.delFrames;
+    assert(grid.handle(keyEv('r', GROOVEPUTER_R, false, true)));
+    for (int i = 0; i < 4000; ++i) {
+      peer.pump(reader, grid, t);
+      t += 10;
+      gfx.text.clear(); grid.draw(gfx);
+      if (i > 20 && gfx.text.find("SCANNING") == std::string::npos &&
+          gfx.text.find("TIMEOUT") != std::string::npos) break;
+    }
+    assert(peer.readsPerLane[2] == readsBeforeTimeout + 3);  // 1 initial + 2 retries, no infinite loop!
+    assert(peer.addFrames + peer.delFrames == writesBeforeTimeout);  // zero write retries!
+    assert(gfx.text.find("CLAP TIMEOUT") != std::string::npos);
+    assert(gfx.text.find("CACHE") != std::string::npos);
+    assert(gfx.text.find("R REFRESH") != std::string::npos);
+    assert(gfx.text.find("ENT EDIT") == std::string::npos);
+    assert(gfx.text.find("CLAP\n") != std::string::npos);  // Last valid label/grid cache kept!
+    // Edits are refused while lane failed/dirty.
+    assert(grid.handle(keyEv('\n')));
+    assert(peer.addFrames + peer.delFrames == writesBeforeTimeout);
+    // Recover lane 2 after timeout clears.
+    peer.timeoutReads[2] = false;
+    assert(grid.handle(keyEv('r', GROOVEPUTER_R, false, true)));
+    for (int i = 0; i < 2000; ++i) {
+      peer.pump(reader, grid, t);
+      gfx.text.clear(); grid.draw(gfx);
+      if (gfx.text.find("SCANNING") == std::string::npos &&
+          gfx.text.find("TIMEOUT") == std::string::npos) break;
+    }
+    assert(gfx.text.find("CLAP STEP") != std::string::npos);
+
+    // USB disconnect aborts SCANNING cleanly; reconnect (generation=2) auto-recovers.
+    peer.connected = false;
+    peer.pump(reader, grid, t);
+    assert(grid.handle(keyEv('r')));
+    for (int i = 0; i < 100; ++i) peer.pump(reader, grid, t);
+    gfx.text.clear(); grid.draw(gfx);
+    assert(gfx.text.find("SCANNING") == std::string::npos);
+    assert(gfx.text.find("OFFLINE") != std::string::npos || gfx.text.find("USB ERR") != std::string::npos || gfx.text.find("STALE") != std::string::npos);
+    for (int step : {16, 32, 112}) {
+      peer.lanes[6].hit[3][step] = true;
+      peer.lanes[6].raw[3][step] = {60, 100, 0, 60, 0, 120};
+    }
+    peer.connected = true;
+    peer.generation = 2;
+    peer.rxAsm.reset();
+    peer.toHost.clear();
+    for (int i = 0; i < 6000; ++i) {
+      peer.pump(reader, grid, t);
+      gfx.text.clear(); grid.draw(gfx);
+      if (i > 40 && gfx.text.find("SCANNING") == std::string::npos &&
+          gfx.text.find("CLAP STEP") != std::string::npos) break;
+    }
+    assert(gfx.text.find("CLAP STEP") != std::string::npos);
+    // Reset to lane 0 / known state before Import tests below.
+    assert(grid.handle(keyEv('1')));
+
+    // Alt+R Rhythm Browser Import: Browse -> Preview (8->7 + MRG + LEN!=16 + OMIT) -> Sequential Verified USB writes!
+    assert(grid.handle(keyEv('r', GROOVEPUTER_R, true, false)));
+    gfx.text.clear(); grid.draw(gfx);
+    assert(gfx.text.find("SEQTRAK IMPORT") != std::string::npos);
+    assert(grid.handle(keyEv('\n')));  // Preview
+    gfx.text.clear(); grid.draw(gfx);
+    assert(gfx.text.find("MAP 8->7") != std::string::npos);
+    assert(gfx.text.find("OMIT:TIM/FX/PRB/VEL") != std::string::npos);
+    assert(gfx.text.find("LOCAL SCENE UNTOUCHED") != std::string::npos);
+    const unsigned totalWritesBeforeImport = peer.addFrames + peer.delFrames;
+    assert(grid.handle(keyEv('\n')));  // Start import, then cancel before the first TX.
+    grid.tick(false, t);              // Queue the first operation.
+    assert(grid.handle(keyEv(27)));
+    gfx.text.clear(); grid.draw(gfx);
+    assert(gfx.text.find("STOPPING / CHECKING") != std::string::npos);
+    for (int i = 0; i < 100; ++i) {
+      peer.pump(reader, grid, t);
+      gfx.text.clear(); grid.draw(gfx);
+      if (gfx.text.find("IMPORT STOPPED") != std::string::npos) break;
+    }
+    assert(gfx.text.find("IMPORT STOPPED") != std::string::npos);
+    assert(gfx.text.find("UNK:0") != std::string::npos);
+    assert(peer.addFrames + peer.delFrames == totalWritesBeforeImport);
+    assert(grid.handle(keyEv(27)));
+    assert(grid.handle(keyEv('r', GROOVEPUTER_R, true, false)));
+    assert(grid.handle(keyEv('\n')));  // Recreate preview.
+    assert(grid.handle(keyEv('\n')));  // Start sequential verified writes
+    for (int i = 0; i < 25000; ++i) {
+      peer.pump(reader, grid, t);
+      gfx.text.clear(); grid.draw(gfx);
+      if (gfx.text.find("IMPORT COMPLETE") != std::string::npos) break;
+    }
+    assert(gfx.text.find("IMPORT COMPLETE") != std::string::npos);
+    assert(peer.addFrames + peer.delFrames > totalWritesBeforeImport);
+    assert(grid.handle(keyEv(27)));  // Close summary back to Drums grid.
+
+    // SNARE reaches bar 4, PERC2 reaches bar 8. Verify absolute USB writes and isolation.
+    for (int first : {1, 7}) {
+      assert(grid.handle(keyEv('7')));
+      for (int n = 0; n < 8; ++n) grid.handle(left);
+      for (int n = 0; n < first; ++n) grid.handle(right);
+      const auto before = peer.lanes;
+      const unsigned frames = peer.addFrames + peer.delFrames;
+      assert(grid.handle(keyEv('r', GROOVEPUTER_R, true)));
+      grid.handle(keyEv('='));
+      grid.handle(keyEv('-'));
+      grid.handle(keyEv('='));
+      grid.handle(keyEv('\n'));
+      gfx.text.clear(); grid.draw(gfx);
+      assert(gfx.text.find(first == 1 ? "BARS 2-3" : "BAR 8") != std::string::npos);
+      assert(peer.addFrames + peer.delFrames == frames);
+      grid.handle(keyEv('\n'));
+      for (int n = 0; n < 10000 && !grid.canSwitchView(); ++n) peer.pump(reader, grid, t);
+      gfx.text.clear(); grid.draw(gfx);
+      assert(gfx.text.find("IMPORT COMPLETE") != std::string::npos);
+      assert(peer.addFrames + peer.delFrames > frames);
+      for (unsigned l : {0u, 2u, 3u, 4u, 5u}) assert(peer.lanes[l].hit == before[l].hit);
+      for (int s = 0; s < 128; ++s) {
+        assert(peer.lanes[1].hit[1][s] == before[1].hit[1][first == 1 && s >= 16 && s < 48 ? s % 16 : s]);
+        if (s / 16 == first || s / 16 == first + 1)
+          assert(peer.lanes[6].hit[3][s] == before[6].hit[3][s % 16]);
+        else assert(peer.lanes[6].hit[3][s] == before[6].hit[3][s]);
+      }
+      grid.handle(keyEv(27));
+    }
+    grid.handle(keyEv('1'));
+
+    // Next import with fault after op 0: verify halts immediately showing OK:0/1 UNK:1 LEFT:>0!
+    assert(grid.handle(keyEv('r', GROOVEPUTER_R, true, false)));
+    assert(grid.handle(keyEv('g')));  // switch group/rhythm so ops exist against current cached grid
+    assert(grid.handle(keyEv(0, GROOVEPUTER_DOWN)));
+    assert(grid.handle(keyEv('\n')));
+    assert(grid.handle(keyEv('\n')));
+    // Inject verify failure on the first write TX during import.
+    peer.failNextWriteVerify = true;
+    for (int i = 0; i < 5000; ++i) {
+      peer.pump(reader, grid, t);
+      gfx.text.clear(); grid.draw(gfx);
+      if (gfx.text.find("IMPORT STOPPED") != std::string::npos) break;
+    }
+    assert(gfx.text.find("IMPORT STOPPED") != std::string::npos);
+    assert(gfx.text.find("UNK:1") != std::string::npos);
+    assert(reader.editUnknown() && reader.unknownIsDrum());
+    assert(grid.handle(keyEv(27)));  // Close import summary -> grid stays locked until R refresh
+    // Ctrl+R on another lane must NOT hang in SCANNING while UNKNOWN locks affected lane.
+    assert(grid.handle(keyEv('7')));
+    assert(grid.handle(keyEv('r', GROOVEPUTER_R, false, true)));
+    peer.pump(reader, grid, t);
+    gfx.text.clear(); grid.draw(gfx);
+    assert(gfx.text.find("SCANNING") == std::string::npos);
+    assert(gfx.text.find("CHECK DEV") != std::string::npos);
+    // R recovers affected lane directly without hang.
+    assert(grid.handle(keyEv('r')));
+    for (int i = 0; i < 3000; ++i) {
+      peer.pump(reader, grid, t);
+      if (!reader.editUnknown()) break;
+    }
+    assert(!reader.editUnknown());
+    grid.close();
+    // Re-enter after Unknown from Drums must land back on Drums and clear on refresh.
+    peer.failNextWriteVerify = false;
+    grid.enter(false);
+    for (int i = 0; i < 3000; ++i) {
+      peer.pump(reader, grid, t);
+      gfx.text.clear(); grid.draw(gfx);
+      if (gfx.text.find("SCANNING") == std::string::npos) break;
+    }
+    assert(!reader.editUnknown());
+
+    // Cancel after a complete write frame, before readback. The result must
+    // remain UNKNOWN and there must be no automatic follow-up writes.
+    assert(grid.handle(keyEv('r', GROOVEPUTER_R, true, false)));
+    assert(grid.handle(keyEv('g')));
+    assert(grid.handle(keyEv(0, GROOVEPUTER_DOWN)));
+    assert(grid.handle(keyEv('\n')));
+    assert(grid.handle(keyEv('\n')));
+    const unsigned beforeCancel = peer.addFrames + peer.delFrames;
+    for (int i = 0; i < 5000 && peer.addFrames + peer.delFrames == beforeCancel; ++i)
+      peer.pump(reader, grid, t);
+    assert(peer.addFrames + peer.delFrames == beforeCancel + 1);
+    assert(grid.handle(keyEv(27)));
+    gfx.text.clear(); grid.draw(gfx);
+    assert(gfx.text.find("STOPPING / CHECKING") != std::string::npos);
+    for (int i = 0; i < 100; ++i) {
+      peer.pump(reader, grid, t);
+      gfx.text.clear(); grid.draw(gfx);
+      if (gfx.text.find("IMPORT STOPPED") != std::string::npos) break;
+    }
+    assert(gfx.text.find("IMPORT STOPPED") != std::string::npos);
+    assert(gfx.text.find("UNK:1") != std::string::npos);
+    assert(reader.editUnknown());
+    for (int i = 0; i < 100; ++i) peer.pump(reader, grid, t);
+    assert(peer.addFrames + peer.delFrames == beforeCancel + 1);
+    grid.close();
+  }
+
+  std::puts("SEQTRAK seven-lane grid PASS");
+}

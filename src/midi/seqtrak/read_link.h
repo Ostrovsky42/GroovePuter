@@ -25,6 +25,16 @@ class ReadLink {
     next_ = 0;
     return true;
   }
+  bool enqueueDrumProbe(const Frame& request, uint32_t now) {
+    if (busy() ||
+        (!packetizeRead(request, 0, packets_) &&
+         !packetizeDrumLockRead(request, 0, packets_))) {
+      return false;
+    }
+    started_ = now;
+    next_ = 0;
+    return true;
+  }
   bool busy() const { return next_ < packets_.size; }
   bool partial() const { return busy() && next_ != 0; }
   bool receiving() const { return rx_.inProgress(); }

@@ -9,6 +9,7 @@
 #include <cstdint>
 
 #include "src/midi/midi_companion_settings_codec.h"
+#include "src/midi/midi_device_profile_descriptor.h"
 #include "src/midi/midi_device_profile_runtime.h"
 #include "src/midi/midi_input_settings.h"
 #include "src/midi/midi_pattern_startup_routes.h"
@@ -19,14 +20,12 @@ namespace GroovePuterPlatform {
 namespace {
 
 bool validSelectableProfile(GroovePuterMidi::MidiDeviceProfile profile) {
-    switch (profile) {
-        case GroovePuterMidi::MidiDeviceProfile::SeqtrakNative:
-        case GroovePuterMidi::MidiDeviceProfile::GeneralMidi:
-        case GroovePuterMidi::MidiDeviceProfile::Custom:
-        case GroovePuterMidi::MidiDeviceProfile::GenericMidi:
-            return true;
-    }
-    return false;
+    static_assert(GroovePuterMidi::isKnownMidiDeviceProfile(
+                      static_cast<uint8_t>(
+                          GroovePuterMidi::MidiDeviceProfile::GenericMidi)),
+                  "GenericMidi must remain a known device profile");
+    return GroovePuterMidi::isKnownMidiDeviceProfile(
+        static_cast<uint8_t>(profile));
 }
 
 class CardputerMidiSettingsStorage final

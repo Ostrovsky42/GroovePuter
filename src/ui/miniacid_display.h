@@ -133,4 +133,5 @@ private:
   uint32_t observed_scene_revision_ = 0;
   bool recovery_save_pending_ = false;
   unsigned long recovery_save_due_ms_ = 0;
+  bool boot_seqtrak_checked_ = false;
 };

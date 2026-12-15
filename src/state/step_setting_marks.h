@@ -1,4 +1,5 @@
-#pragma once
+#ifndef GROOVEPUTER_STATE_STEP_SETTING_MARKS_H
+#define GROOVEPUTER_STATE_STEP_SETTING_MARKS_H
 
 #include <stdint.h>
 
@@ -128,3 +129,5 @@ inline bool melodyNoteHasCustomSettings(const PhraseRuntime::RuntimeSynthEvent& 
 
 }  // namespace StepSettingMarks
 }  // namespace GroovePuterUndo
+
+#endif  // GROOVEPUTER_STATE_STEP_SETTING_MARKS_H

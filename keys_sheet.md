@@ -1,18 +1,21 @@
 # SEQTRAK MELODY keys
 
-Select the SEQTRAK profile, enable USB OUT and stop playback on both devices. Press **Alt+T** from either synth. You can also use Alt+Tab to reach MIDI, press Enter on the controller row and select SEQTRAK MELODY at the end of the menu.
+Select the SEQTRAK profile, enable USB OUT and stop playback on both devices. Press **Alt+T** from any GroovePuter page (except `SONG`, where `Alt+T` stores marker 4) to toggle **SEQTRAK STUDIO** (`HUB` / `MELODY` / `DRUMS`), or open `Fn+M → SEQTRAK`. You can also use `Alt+Tab` on a synth to reach `MIDI`, press `Enter` on the controller row and select `SEQTRAK MELODY` at the end of the menu. Under `PROJECT → MIDI → SEQTRAK Boot`, choose `OFF`, `HUB`, `MELODY` or `DRUMS` to launch directly after boot when the SEQTRAK profile is active.
 
-SYNTH A starts on S1 and B on S2. Each remembers its last part until restart. Cardputer keeps the Roll/List cursor per synth and part for the current connection, project number and pattern slot. A confirmed grid alignment can also return if the same anchor note is present. Esc returns to your previous tab. CHECK DEVICE takes priority over the remembered part.
+`SYNTH A` starts on `S1` and `B` on `S2`. Each remembers its last part until restart. Cardputer keeps the Roll/List cursor per synth and part for the current connection, project number and pattern slot. A confirmed grid alignment can also return if the same anchor note is present. `[` and `]` cycle `HUB ↔ MELODY ↔ DRUMS`. `Alt+H` opens SEQTRAK help. `Esc` returns to your previous page. `CHECK DEVICE` takes priority over the remembered part.
 
 | Key | Effect |
 |---|---|
 | ↑ / ↓ | Select an event in List |
-| C | Cycle through chord notes from low to high |
+| C | Cycle through chord notes from low to high (or sustained notes on an empty cell in Roll) |
 | 1 / 2 / 3 | Read SYNTH 1, SYNTH 2 or DX on the connected SEQTRAK |
 | R | Read the pattern again. CHANGED, STALE and TIMEOUT never trigger a page reload by themselves. |
-| 4 or Alt+T on Cardputer | From the orange editor, inspect SEQTRAK drums. Esc returns to the same melody. Finish or cancel any draft first. |
-| Esc | Cancel a draft or leave the editor |
-| Space | Panic and stop in the editor |
+| 4 or Alt+T on Cardputer | From the orange editor on `SYNTH A/B`, inspect SEQTRAK drums (`Esc` returns to the same melody). From other pages, `Alt+T` toggles SEQTRAK Studio. Finish or cancel any draft first. |
+| [ / ] | Cycle `HUB ↔ MELODY ↔ DRUMS` inside SEQTRAK Studio (when no draft/modal is open) |
+| Alt+H | Open contextual SEQTRAK Studio help |
+| Esc | Cancel a draft/modal or leave SEQTRAK Studio |
+| Space | Toggle GroovePuter transport and send MIDI Start/Stop when GroovePuter is master. With external clock follow, toggle output mute. |
+| Alt+Space | Panic and stop the local transport |
 
 ## SDL simulator
 
@@ -37,8 +40,8 @@ Use a copy of the project for your first write and stop both transports.
 - Left / Right moves the cursor in Roll. C cycles notes in the cursor cell.
 - K aligns the grid to the selected note after confirmation; only confirm when the note starts on a grid line.
 - I previews import into a free local melody slot; Enter confirms. Grid alignment is required. Turn off MIDI clock follow before importing.
-- F selects Gate, Pitch, Velocity or Time (T). Alt + Left / Right creates a draft.
-- Gate, Pitch, Velocity and Time show an inline draft. Enter writes once. Esc cancels. Keep the selected project and pattern unchanged until VERIFIED.
+- In Roll and List, `Alt+←` / `Alt+→` is pinned to Gate (`±120` ticks). Use `Alt+E` (`NOTE SETTINGS`) to edit `PITCH`, `GATE`, `VEL` or `TIME`. If another field draft is active, press `Enter` to write or `Esc` to cancel first.
+- Gate, Pitch, Velocity and Time drafts show inline before applying. Enter writes once. Esc cancels. Keep the selected project and pattern unchanged until VERIFIED.
 - CHECK / VERIFY means the complete pattern is being read again. VERIFIED means the expected event and its neighbours matched. CHECK DEVICE means the outcome is unknown and requires inspection on SEQTRAK.
 - Esc cancels before transmission. After transmission starts, an interruption can leave the outcome unknown.
 
@@ -50,30 +53,60 @@ AUTO? estimates grid phase when two or more distinct onsets agree modulo 120 tic
 
 | Key | Effect |
 |---|---|
-| Enter on an empty step | Insert MIDI note 60, velocity 100, release 64, gate 120. The editor checks the pattern and sends one change. |
-| Alt+Enter | Add MIDI note 60 to an occupied step when it does not overlap another note of the same pitch. |
+| Enter on an empty step | Insert using the part's remembered note defaults (starts at MIDI note 60, velocity 100, release 64, gate 120; updated as notes are focused/edited). Checks the pattern and sends one change. |
+| Alt+Enter | Add a note to an occupied step when it does not overlap another note of the same pitch. |
+| N | Stage a local pre-insert draft (`NEW`): adjust pitch (`↑/↓`/`A/Z`/`S/X`), gate (`Alt+←/→`), audition (`Q`), then press `Enter` to send one `0x72` insert or `Esc` to cancel. |
+| M | Toggle key-lock & Scale-Fold (`KEY` vs `CHROMATIC`): when `KEY` is active on a non-chromatic project scale, pitch edits follow `ProjectKey::step` and Roll folds unused empty pitches. |
+| Ctrl+C / Ctrl+V | Copy the current bar and preview it in an empty destination bar. `Ctrl+Z`/`Ctrl+Y` undo/redo the preview; `Enter` writes notes one at a time with verification. `Esc` cancels the preview or stops a running paste. A stopped paste may have written some notes; inspect the reported count and refresh. |
+| G | Toggle Gate fine/coarse step size between `120` ticks (1/16) and `1` tick. |
+| L / Alt+L | Preview pattern length presets (`1/2/4/8` bars) locally and verify whether notes fit; change length directly on SEQTRAK, then `R` refresh. |
+| J | Cycle Roll horizontal zoom across `1` / `2` / `4` bars. |
+| Hold H | Show the two-line Roll shortcut hint bar without closing full-screen Roll. |
+| Alt+E | Open `NOTE SETTINGS` modal (`PITCH`, `GATE`, `VEL` ±5 or `Ctrl+←/→` ±1, `TIME`). `Enter` writes the draft, `Esc` cancels, `Alt+E` closes. |
+| Q | Audition the focused note (or staged `N` draft) over USB MIDI when the reader is idle. |
 | D | Copy the selected note by its duration rounded up to whole sixteenths. Preserve timing offset, pitch, velocities and gate. |
 | Backspace | Delete the selected event. |
-| Up/Down in Roll, Left/Right in List, A/Z | Raise/lower pitch by one semitone |
+| Up/Down in Roll, Left/Right in List, A/Z | Raise/lower pitch by one semitone (or one scale step when `KEY` lock is enabled) |
 | S/X | Raise/lower pitch by an octave |
 | Ctrl+Left/Right | Move the cursor by one bar |
-| Alt+Up/Down | Scroll pitch range in Roll |
-| F to T, Alt+Left/Right | Move by one sixteenth per press. Enter writes the displayed draft. |
+| Alt+Up/Down | Scroll pitch range in Roll (`^N`/`vN` indicate off-window notes in the current bar) |
+| Alt+Left/Right | Adjust Gate of the selected note (`±120` ticks) in Roll or List |
 
-Enter on a draft applies it once. D and Backspace show the target inline, then Enter applies or Esc cancels. No extra screen opens. New events must fit within the cycle, avoid same-pitch overlaps and keep the total at or below 127. CHECK DEVICE requires manual inspection before another edit.
+Enter on a draft applies it once. D and Backspace show the target inline, then Enter applies or Esc cancels. Invalid previews report exact reasons (`END OF LOOP`, `SAME NOTE OVERLAP`, `MAX 127 NOTES`, `VALUE LIMIT`, `OUT OF RANGE`). New events must fit within the cycle, avoid same-pitch overlaps and keep the total at or below 127. CHECK DEVICE requires manual inspection before another edit.
 
 SYNC and VERIFY keep the last view visible while reading. STALE or TIMEOUT retains the last available view, marked read-only. R requests a fresh copy. CHANGED indicates a notification from the instrument. No timer reopens the pattern. On refresh, the cursor follows the same event or stays on its step in Roll. In List, deletion selects the nearest remaining row.
 
-## SEQTRAK drum patterns on Cardputer
+## SEQTRAK HUB (Channels 1–11)
 
-From any DRUMS tab press **Alt+T** with both transports stopped. From the orange melody editor use **4** or **Alt+T**. Only the selected track is read. The grid shows up to 64 steps at once, with a second page for steps 65–128. The bar height represents velocity.
+Open via `Fn+M → SEQTRAK → HUB`, `Alt+T` (when HUB was last open), `[ / ]` from Melody/Drums, or `PROJECT → MIDI → SEQTRAK Boot = HUB`.
 
 | Key | Effect |
 |---|---|
-| 1–7 or ↑ / ↓ | Select Kick, Snare, Clap, Hat 1, Hat 2, Perc 1 or Perc 2 |
-| ← / → | Inspect one step |
-| Ctrl+← / Ctrl+→ | Jump 16 steps |
-| R | Request the current track again |
-| Esc or Alt+T | Return to the previous DRUMS tab or the melody editor that opened the view |
+| ↑ / ↓ | Select SEQTRAK channel `CH01 KICK`..`CH11 SAMPLER` |
+| Enter | Open the selected Drum lane (`CH01–CH07`) or Melody part (`CH08–CH10: S1/S2/DX`). `CH11 SAMPLER` is CC-only. |
+| ← / → or - / = | Adjust tracked channel volume (`CC7`, ±5; hold `Ctrl` for ±1), shown as `SENT` |
+| M | Toggle tracked channel mute (`CC23` 127/0), shown as `SENT` |
+| [ / ] | Cycle `HUB ↔ MELODY ↔ DRUMS` |
+| Esc or Alt+T | Return to the previous GroovePuter page |
 
-READ ONLY prevents edits and imports. N, V, G, RET and TIME show MIDI note, velocity, gate in ticks, retrigger and raw micro timing. REST means SEQTRAK returned an empty step. TIMEOUT shows the last requested address. CACHED marks the previous read. R retries the selected lane. A track currently assigned to SYNTH cannot supply drum steps.
+## SEQTRAK drum patterns on Cardputer
+
+From any DRUMS tab press **Alt+T** with both transports stopped. From the orange melody editor use **4** or **Alt+T**, or open a track from **SEQTRAK HUB** / `[` `]`. The grid displays all 7 tracks (`KICK`, `SNARE`, `CLAP`, `HAT1`, `HAT2`, `PERC1`, `PERC2`) across 16 steps of the active bar (up to 128 steps total), reading each lane sequentially (`...` pending, `N/A` unsupported, `ERR` failed with request address).
+
+| Key | Effect |
+|---|---|
+| 1–7 or ↑ / ↓ | Select Kick, Snare, Clap, Hat 1 (`4`), Hat 2, Perc 1 or Perc 2 |
+| ← / → | Inspect one step |
+| Ctrl+← / Ctrl+→ | Jump one bar (16 steps). BAR shows current/total bars for this lane, STEP shows exact position/length |
+| Enter | Add hit (`note=60, vel=100, gate=120`) on empty step or delete on hit (asks confirmation if custom/locked) |
+| Backspace / Del | Delete hit on occupied step (asks confirmation if custom/locked) |
+| Ctrl+R | Refresh only the selected drum track |
+| R | Request all 7 drum tracks again |
+| Alt+R | Open Rhythm Browser with a 7×16 miniature of the cursor bar. -/= shortens/extends the repeat range through bar 8. Short lanes never wrap. ↑/↓ rhythm, ←/→ variant, G/Alt+G group. Enter opens the 8->7 mapping preview (`OPS`, `MRG`, `SKIP`, `LCK`, `LEN!=16`, `OMIT:TIM/FX/PRB/VEL`) and sequential verified USB import |
+| Space | Start/Stop transport (or toggle External Follow mute when synced to SEQTRAK clock) |
+| [ / ] | Cycle `HUB ↔ MELODY ↔ DRUMS` (when no edit/import is in flight) |
+| Esc or Alt+T | Return to the previous DRUMS tab, melody editor, or GroovePuter page |
+
+When stopped under editing firmware, `ENT EDIT` allows step Add/Delete; during playback or in read-only builds `READ ONLY` blocks edits. The status line shows `<TRACK> STEP <step>/<len> P<slot> [TX|READ|CHG]`, or `ERR <HH>:<MM>:<LL>` on a failed request. A track assigned to SYNTH shows `N/A`.
+
+SEQTRAK HUB CH11 SAMPLER — keys 1–7 queue audition notes 60–66 on channel 11. Hold a key to sustain its sample or loop. Releasing the key sends Note Off. Device playback remains to be verified.

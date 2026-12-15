@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <vector>
 #include <filesystem>
 #include <unistd.h>
 SerialMock Serial;
@@ -26,6 +27,8 @@ struct Device {
   bool writing{}, copied{}, pickup{};
   bool insertionTest{}, inserted{};
   bool dropReads{};
+  bool barPasteTest{};
+  std::vector<std::array<uint8_t, 8>> pasteNotes;
   std::array<uint8_t,8> insertedNote{};
   uint8_t project{};
   bool send(Packet packet) {
@@ -36,6 +39,15 @@ struct Device {
     auto f=assembler.frame();
     if (dropReads && f.bytes[2]!=0x10) return true;
     if (f.bytes[2]==0x10) {
+      if (barPasteTest) {
+        assert(f.bytes[7] == 0);
+        assert(f.bytes[6] == 0x72);
+        std::array<uint8_t, 8> note{};
+        for (unsigned i = 0; i < 8; ++i) note[i] = f.bytes[9 + i];
+        pasteNotes.push_back(note);
+        writing = false;
+        return true;
+      }
       assert(f.bytes[7]==0x20);
       if (insertionTest) {
         assert(f.bytes[6]==0x72 && !inserted);
@@ -53,6 +65,12 @@ struct Device {
     }
     response=f; response.bytes[2]=0x10; response.size=9;
     if (f.bytes[6]==0x75) {
+      if (barPasteTest && f.bytes[7] == 0) {
+        if (f.bytes[8] < pasteNotes.size())
+          for (auto b : pasteNotes[f.bytes[8]]) response.bytes[response.size++] = b;
+        response.bytes[response.size++] = 0xf7;
+        return true;
+      }
       if (insertionTest && inserted && f.bytes[7]==0x20 && f.bytes[8]==1)
         for (auto b : insertedNote) response.bytes[response.size++]=b;
       if (f.bytes[7]==0x20 && copied && f.bytes[8]==1)
@@ -60,8 +78,15 @@ struct Device {
       if (f.bytes[7]==0 && f.bytes[8]==1)
         for (auto b : {1,52,0,66,90,64,0,120}) response.bytes[response.size++]=b;
       if (pickup && f.bytes[8]==2)
-        for (auto b : {0,30,0,70,90,64,0,120}) response.bytes[response.size++]=b;
-      if (!f.bytes[8]) for (auto b : {0,60,0,126,100,64,0,120}) response.bytes[response.size++]=b;
+        for (auto b : {0,30,0,70,90,64,2,104}) response.bytes[response.size++]=b;
+      if (!f.bytes[8]) {
+        for (auto b : {0,60,0}) response.bytes[response.size++]=b;
+        response.bytes[response.size++]=pickup ? 64 : 126;
+        response.bytes[response.size++]=100;
+        response.bytes[response.size++]=64;
+        response.bytes[response.size++]=pickup ? 3 : 0;
+        response.bytes[response.size++]=pickup ? 96 : 120;
+      }
     } else if (f.bytes[6]==1 && f.bytes[8]==0x15) {
       response.bytes[response.size++]=project;
     } else if (f.bytes[8]==0x16) {
@@ -112,22 +137,48 @@ int main() {
     auto& profile=GroovePuterMidi::midiDeviceProfileRuntime();
     profile.applyProfile(GroovePuterMidi::MidiDeviceProfile::SeqtrakNative);
     assert(display.handleEvent(shortcut) && screen.open());
-    DrumPeer kick;
-    kick.finish(reader);
+    uint32_t drumNow = 0;
+    std::array<DrumPeer, kDrumLanes> peers{};
+    auto scanDrums = [&](bool failKick = false) {
+      static constexpr const char* names[] = {"KICK","SNARE","CLAP","HAT1","HAT2","PERC1","PERC2"};
+      for (unsigned lane = 0; lane < kDrumLanes; ++lane) {
+        peers[lane] = DrumPeer{};
+        peers[lane].lane = lane;
+        peers[lane].length = lane == 6 ? 128 : 64;
+        peers[lane].fourOnFloor = true;
+        if (lane == 0 && failKick) peers[lane].fault = DrumPeer::Fault::Type;
+        const uint32_t prevRev = reader.drumView() ? reader.drumView()->revision : 0;
+        bool complete = false;
+        for (unsigned i = 0; i < 5000 && !complete; ++i) {
+          peers[lane].now = drumNow++;
+          peers[lane].pump(reader);
+          const bool laneReady = reader.drumView() &&
+              reader.drumView()->globalPart == lane &&
+              reader.drumView()->revision != prevRev;
+          screen.tick(false, drumNow);
+          if (lane == 0 && failKick) {
+            if (peers[lane].types >= 1u) {
+              gfx.text.clear(); screen.draw(gfx);
+              complete = gfx.text.find("N/A\n") != std::string::npos;
+            }
+          } else if (laneReady) {
+            gfx.text.clear(); screen.draw(gfx);
+            assert(gfx.text.find(std::string(names[lane]) + "\n") != std::string::npos);
+            complete = true;
+          }
+        }
+        assert(complete);
+      }
+    };
+    scanDrums();
     gfx.text.clear(); display.update();
     assert(gfx.text.find("KICK")!=std::string::npos);
+#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+    assert(gfx.text.find("ENT EDIT")!=std::string::npos);
+#else
     assert(gfx.text.find("READ ONLY")!=std::string::npos);
-    assert(gfx.text.find("N60 V100 G240 RET2 TIME58")!=std::string::npos);
-    UIEvent refresh{}; refresh.event_type=GROOVEPUTER_KEY_DOWN; refresh.key='r';
-    assert(display.handleEvent(refresh));
-    gfx.text.clear(); display.update();
-    assert(gfx.text.find("READING")!=std::string::npos && gfx.text.find("N60")==std::string::npos);
-    DrumPeer four;
-    four.now=kick.now; four.length=64; four.fourOnFloor=true;
-    four.finish(reader);
-    gfx.text.clear(); display.update();
-    assert(gfx.text.find("STEP 1/64")!=std::string::npos);
-    assert(gfx.text.find("N60 V118 G120 RET0 TIME60")!=std::string::npos);
+#endif
+    assert(gfx.text.find("KICK STEP 1/64")!=std::string::npos);
     gfx.capture(out / "drums-kick.bmp");
     auto jumpPage=shortcut;
     jumpPage.key='4';
@@ -135,41 +186,30 @@ int main() {
     assert(display.currentPageIndex()==WorkflowPages::kDrums && screen.open());
     UIEvent select{}; select.event_type=GROOVEPUTER_KEY_DOWN; select.key='7';
     assert(display.handleEvent(select));
-    display.update();
-    DrumPeer perc;
-    perc.lane=6; perc.length=128; perc.now=four.now;
-    perc.finish(reader);
-    display.update();
     UIEvent jump{}; jump.event_type=GROOVEPUTER_KEY_DOWN;
     jump.scancode=GROOVEPUTER_RIGHT; jump.ctrl=true;
     for (unsigned i=0;i<4;++i) assert(display.handleEvent(jump));
     gfx.text.clear(); display.update();
-    assert(gfx.text.find("PERC 2")!=std::string::npos);
-    assert(gfx.text.find("STEP 65/128")!=std::string::npos);
-    assert(gfx.text.find("STEP 65  REST")!=std::string::npos);
+    assert(gfx.text.find("PERC2 STEP 65/128")!=std::string::npos);
     gfx.capture(out / "drums-128.bmp");
-    // Notifications and missed reads do not launch a new scan or jump to step 1.
-    for (int i=0;i<4;++i) {
-      reader.receive(Packet{{4,0xf0,0x43,0x10}},perc.now,1);
-      reader.receive(Packet{{4,0x7f,0x1c,0x0c}},perc.now,1);
-      reader.receive(Packet{{4,0x70,0x26,0}},perc.now,1);
-      reader.receive(Packet{{6,64,0xf7,0}},perc.now,1);
-      gfx.text.clear(); display.update();
-      assert(gfx.text.find("CHANGED")!=std::string::npos);
-      assert(gfx.text.find("STEP 65/128")!=std::string::npos && reader.drumView());
-    }
-    assert(display.handleEvent(refresh)); display.update();
-    DrumPeer lost;
-    lost.now=perc.now; lost.lane=6; lost.length=128; lost.fault=DrumPeer::Fault::Silence;
-    lost.finish(reader);
-    assert(reader.status()==SessionState::Timeout);
-    screen.tick(false,100000);
+    // A notification marks the cached grid while retaining the selected step.
+    reader.receive(Packet{{4,0xf0,0x43,0x10}},drumNow,1);
+    reader.receive(Packet{{4,0x7f,0x1c,0x0c}},drumNow,1);
+    reader.receive(Packet{{4,0x70,0x26,0}},drumNow,1);
+    reader.receive(Packet{{6,64,0xf7,0}},drumNow++,1);
     gfx.text.clear(); display.update();
-    assert(gfx.text.find("STEP 65/128")!=std::string::npos);
-    assert(gfx.text.find("TIMEOUT 70 46 01")!=std::string::npos);
-    assert(reader.status()==SessionState::Timeout);
+    assert(gfx.text.find("CHANGED")!=std::string::npos);
+    assert(gfx.text.find("PERC2 STEP 65/128")!=std::string::npos);
+    UIEvent refresh{}; refresh.event_type=GROOVEPUTER_KEY_DOWN; refresh.key='r';
+    assert(display.handleEvent(refresh));
+    display.update();
+    scanDrums(true);
+    gfx.text.clear(); display.update();
+    assert(gfx.text.find("N/A")!=std::string::npos);
+    assert(gfx.text.find("PERC2 STEP 65/128")!=std::string::npos);
     gfx.capture(out / "drums-timeout.bmp");
-    perc.now=lost.now+1000;
+    DrumPeer perc;
+    perc.now=drumNow+1000;
     select.key=27;
     assert(display.handleEvent(select) && !screen.open());
     perc.pump(reader);
@@ -196,39 +236,34 @@ int main() {
     UIEvent plainFour{}; plainFour.event_type=GROOVEPUTER_KEY_DOWN; plainFour.key='4';
     for (auto toggle : {shortcut,plainFour}) {
       assert(display.handleEvent(toggle) && screen.open() && !editor.open());
-      DrumPeer returnDrum; returnDrum.now=perc.now; returnDrum.lane=6; returnDrum.length=128;
-      returnDrum.pump(reader);
-      display.update();
-      returnDrum.finish(reader);
-      perc.now=returnDrum.now;
+      // Switching back cancels any in-progress multi-lane read.
       gfx.text.clear(); display.update();
-      assert(gfx.text.find("STEP 65/128")!=std::string::npos);
+      assert(gfx.text.find("SEQTRAK DRUMS")!=std::string::npos);
       assert(display.handleEvent(select) && !screen.open() && editor.open());
       melodyPull();
       gfx.text.clear(); display.update();
-      assert(gfx.text.find("S6  ENT")!=std::string::npos);
+      assert(gfx.text.find("B1.06  ENTER ADD")!=std::string::npos);
       assert(display.currentPageIndex()==WorkflowPages::kSynthA && !device.packets);
     }
-    assert(gfx.text.find("4 DRUM")!=std::string::npos);
     device.response.bytes={0xf0,0x43,0x10,0x7f,0x1c,0x0c,0x74,0,1,0xf7};
     device.response.size=10;
     device.deliver(reader,perc.now++);
     gfx.text.clear(); display.update();
-    assert(gfx.text.find("R REFRESH")!=std::string::npos && gfx.text.find("S6  ENT")!=std::string::npos);
+    assert(gfx.text.find("CHANGED")!=std::string::npos && gfx.text.find("B1.06  ENTER ADD")!=std::string::npos);
     gfx.capture(out / "melody-changed.bmp");
     // Physical disconnect invalidates the wire. A fresh read of an identical
     // pattern restores the visible position, without a write or automatic pull.
     reader.service(perc.now++,2,false,false,true,[&](Packet){assert(false);return false;});
     for (unsigned i=0;i<100;++i) editor.tick(false,10000+i*100);
     gfx.text.clear(); display.update();
-    assert(gfx.text.find("STALE")!=std::string::npos && gfx.text.find("S6  ENT")!=std::string::npos);
+    assert(gfx.text.find("STALE")!=std::string::npos && gfx.text.find("B1.06  ENTER ADD")!=std::string::npos);
     assert(!reader.engaged() && !device.packets);
-    assert(gfx.text.find("R RETRY")!=std::string::npos && gfx.text.find("READ ONLY")!=std::string::npos);
+    assert(gfx.text.find("STALE")!=std::string::npos);
     gfx.capture(out / "melody-stale.bmp");
     assert(display.handleEvent(refresh));
     melodyPull(2);
     gfx.text.clear(); display.update();
-    assert(gfx.text.find("S6  ENT")!=std::string::npos && !device.packets);
+    assert(gfx.text.find("B1.06  ENTER ADD")!=std::string::npos && !device.packets);
     // Switching is blocked while a destructive action is being reviewed.
     for (int i=0;i<4;++i) {
       right.scancode=GROOVEPUTER_LEFT;
@@ -268,6 +303,23 @@ int main() {
   editor.enter(engine,guard,0);
   while (!reader.view() && now<500) step();
   assert(reader.view()); editor.tick(false);
+  {
+    MusicalEventRouter router;
+    PerformanceKeyboard keyboard(router);
+    MiniAcidDisplay display(gfx,engine,keyboard);
+    display.setAudioGuard(guard);
+    display.dismissSplash();
+    UIEvent space{}; space.event_type=GROOVEPUTER_KEY_DOWN; space.key=' ';
+    assert(display.handleEvent(space) && engine.isPlaying());
+    editor.tick(true);
+    assert(editor.open());
+    const auto sessionBeforeStop = reader.view()->sessionId;
+    assert(display.handleEvent(space) && !engine.isPlaying());
+    editor.tick(false);
+    assert(editor.open());
+    for (unsigned i = 0; i < 500 && reader.status() == SessionState::Reading; ++i) step();
+    assert(reader.view() && reader.view()->sessionId > sessionBeforeStop);
+  }
   gfx.text.clear(); page.draw(gfx);
   assert(gfx.text.find("AUTO?") != std::string::npos);
   auto key = [&](char k) {
@@ -283,18 +335,18 @@ int main() {
   };
   // An empty roll step survives both part changes and closing the editor.
   for (int i=0;i<3;++i) nav(GROOVEPUTER_RIGHT);
-  gfx.text.clear(); page.draw(gfx); assert(gfx.text.find("S4  ENT")!=std::string::npos);
+  gfx.text.clear(); page.draw(gfx); assert(gfx.text.find("B1.04  ENTER ADD")!=std::string::npos);
   readPart('2'); readPart('1');
-  gfx.text.clear(); page.draw(gfx); assert(gfx.text.find("S4  ENT")!=std::string::npos);
+  gfx.text.clear(); page.draw(gfx); assert(gfx.text.find("B1.04  ENTER ADD")!=std::string::npos);
   editor.close(); editor.enter(engine,guard,0);
   for (int i=0;i<500 && !reader.view();++i) step();
   assert(reader.view());
-  gfx.text.clear(); page.draw(gfx); assert(gfx.text.find("S4  ENT")!=std::string::npos);
+  gfx.text.clear(); page.draw(gfx); assert(gfx.text.find("B1.04  ENTER ADD")!=std::string::npos);
   // A different project on the same cable and pattern must not inherit S4.
   editor.close(); device.project=1; editor.enter(engine,guard,0);
   for (int i=0;i<500 && !reader.view();++i) step();
   assert(reader.view() && reader.view()->project==1);
-  gfx.text.clear(); page.draw(gfx); assert(gfx.text.find("S1  ENT")!=std::string::npos);
+  gfx.text.clear(); page.draw(gfx); assert(gfx.text.find("F#9 1/1 G120 V100")!=std::string::npos);
   for (int i=0;i<3;++i) nav(GROOVEPUTER_RIGHT);
   // List selection is restored by note time and pitch, rather than dense index.
   nav(GROOVEPUTER_LEFT); nav(GROOVEPUTER_LEFT); key('v');
@@ -309,18 +361,18 @@ int main() {
   for (unsigned i=0;i<5000 && reader.status()!=SessionState::Timeout;++i) step();
   assert(reader.status()==SessionState::Timeout);
   gfx.text.clear(); page.draw(gfx);
-  assert(gfx.text.find("TIMEOUT")!=std::string::npos && gfx.text.find("S2  ENT")!=std::string::npos);
+  assert(gfx.text.find("TIMEOUT")!=std::string::npos && gfx.text.find("F#4 1/1 G120 V90")!=std::string::npos);
   for (int i=0;i<10;++i) step();
   assert(reader.status()==SessionState::Timeout);
   editor.close(); device.dropReads=false; editor.enter(engine,guard,0);
   for (int i=0;i<2000 && !reader.view();++i) step();
   assert(reader.view());
-  gfx.text.clear(); page.draw(gfx); assert(gfx.text.find("S2  ENT")!=std::string::npos);
+  gfx.text.clear(); page.draw(gfx); assert(gfx.text.find("F#4 1/1 G120 V90")!=std::string::npos);
   key('r');
   editor.close(); editor.enter(engine,guard,0);
   for (int i=0;i<2000 && !reader.view();++i) step();
   assert(reader.view());
-  gfx.text.clear(); page.draw(gfx); assert(gfx.text.find("S2  ENT")!=std::string::npos);
+  gfx.text.clear(); page.draw(gfx); assert(gfx.text.find("F#4 1/1 G120 V90")!=std::string::npos);
   // Notifications mark the data changed, without automatic reads.
   auto revision=reader.view()->revision;
   device.response.bytes={0xf0,0x43,0x10,0x7f,0x1c,0x0c,0x74,0,1,0xf7};
@@ -345,6 +397,10 @@ int main() {
   editor.tick(false,5000);
   gfx.text.clear(); page.draw(gfx);
   assert(gfx.text.find("STALE")!=std::string::npos);
+  key(8);
+  assert(editor.open());
+  key(127);
+  assert(editor.open());
   key('r');
   for (int i=0;!reader.view() && i<500;++i) step();
   assert(reader.view() && !device.packets);
@@ -352,8 +408,42 @@ int main() {
   key('1');
   for (int i=0;!reader.view() && i<500;++i) step();
   assert(reader.view() && reader.view()->count==3);
+  // The first C confirms the visible chord note, subsequent C selects the next.
+  // Backspace on an ambiguous chord must not choose a note implicitly.
+  for (int i=0;i<16;++i) nav(GROOVEPUTER_LEFT);
+  key(8);
+  gfx.text.clear(); page.draw(gfx);
+  assert(gfx.text.find("C SELECT NOTE")!=std::string::npos);
+  key('c');
+  gfx.text.clear(); page.draw(gfx);
+  assert(gfx.text.find("1/2")!=std::string::npos);
+  key(8);
+  gfx.text.clear(); page.draw(gfx);
+  assert(gfx.text.find("DELETE ")!=std::string::npos);
+  key(27);
+  key('c');
+  gfx.text.clear(); page.draw(gfx);
+  assert(gfx.text.find("2/2")!=std::string::npos);
+  // Step 3 is covered by several sustained notes without an onset there.
+  nav(GROOVEPUTER_RIGHT); nav(GROOVEPUTER_RIGHT);
+  key(8);
+  gfx.text.clear(); page.draw(gfx);
+  assert(gfx.text.find("C SELECT NOTE")!=std::string::npos);
+  key('c');
+  key(8);
+  gfx.text.clear(); page.draw(gfx);
+  assert(gfx.text.find("DELETE ")!=std::string::npos);
+  key(27);
+  // At step 5 only the long first note remains, so it is unambiguous.
+  nav(GROOVEPUTER_RIGHT); nav(GROOVEPUTER_RIGHT);
+  key(8);
+  gfx.text.clear(); page.draw(gfx);
+  assert(gfx.text.find("DELETE ")!=std::string::npos);
+  key(27);
+  for (int i=0;i<4;++i) nav(GROOVEPUTER_LEFT);
   key('v');
   nav(GROOVEPUTER_UP);
+  nav(GROOVEPUTER_DOWN);  // The pickup note is now the first sorted row.
   UIEvent down{}; down.event_type=GROOVEPUTER_KEY_DOWN; down.scancode=GROOVEPUTER_DOWN;
   gfx.text.clear(); page.draw(gfx);
   assert(gfx.text.find("T00060")!=std::string::npos);
@@ -390,7 +480,7 @@ int main() {
   editor.close(); editor.enter(engine,guard,0);
   for (int i=0;i<2000 && !reader.view();++i) step();
   gfx.text.clear(); page.draw(gfx);
-  assert(gfx.text.find("GRID")!=std::string::npos && gfx.text.find("S2  ENT")!=std::string::npos);
+  assert(gfx.text.find("GRID")!=std::string::npos && gfx.text.find("B1.02  ENTER ADD")!=std::string::npos);
   nav(GROOVEPUTER_LEFT);
   event={}; event.event_type=GROOVEPUTER_KEY_DOWN; event.key='i'; editor.handle(event); editor.serviceImport();
   gfx.text.clear(); page.draw(gfx);
@@ -458,17 +548,23 @@ int main() {
   device.packets=0;
   nav(GROOVEPUTER_LEFT);
   gfx.text.clear(); page.draw(gfx);
-  assert(gfx.text.find("S2  ENT")!=std::string::npos);
+  assert(gfx.text.find("B1.02  ENTER ADD")!=std::string::npos);
   UIEvent back{}; back.event_type=GROOVEPUTER_KEY_DOWN; back.scancode=GROOVEPUTER_LEFT;
   editor.handle(back);
-  press('f'); press('f'); press('f');
-  UIEvent move{}; move.event_type=GROOVEPUTER_KEY_DOWN; move.alt=true;
-  move.scancode=GROOVEPUTER_RIGHT; editor.handle(move);
+  {
+    UIEvent altE{}; altE.event_type=GROOVEPUTER_KEY_DOWN; altE.alt=true; altE.key='e';
+    editor.handle(altE);
+  }
+  nav(GROOVEPUTER_DOWN); nav(GROOVEPUTER_DOWN); nav(GROOVEPUTER_DOWN); // TIME
+  nav(GROOVEPUTER_RIGHT);
   gfx.text.clear(); page.draw(gfx);
   assert(gfx.text.find("TIME 60>180")!=std::string::npos);
-  press(27); press('f');
-  event={}; event.event_type=GROOVEPUTER_KEY_DOWN; event.key='f'; editor.handle(event);
-  event={}; event.event_type=GROOVEPUTER_KEY_DOWN; event.alt=true; event.scancode=GROOVEPUTER_RIGHT; editor.handle(event); editor.handle(event);
+  press(27);
+  {
+    UIEvent altE{}; altE.event_type=GROOVEPUTER_KEY_DOWN; altE.alt=true; altE.key='e';
+    editor.handle(altE);
+  }
+  nav(GROOVEPUTER_RIGHT); nav(GROOVEPUTER_RIGHT); // PITCH 126>127
   gfx.text.clear(); page.draw(gfx);
   assert(gfx.text.find("126>127") != std::string::npos);
   event={}; event.event_type=GROOVEPUTER_KEY_DOWN; event.key='\n'; editor.handle(event);
@@ -494,4 +590,314 @@ int main() {
   assert(gfx.text.find("CHECK DEVICE") != std::string::npos);
   assert(gfx.text.find("SEQTRAK  DX") != std::string::npos);
   std::puts("device UI unknown outcome PASS");
+
+  // Stage 2 UI tests: N pre-insert draft, M scale lock, Alt+E Note Settings, Q audition, enterPart.
+  struct MutableDevice {
+    Assembler assembler{0};
+    seqtrak::Frame response{};
+    std::vector<std::array<uint8_t, 8>> notesByPart[3];
+    uint8_t project{1};
+    unsigned addWrites{};
+    unsigned editWrites{};
+    bool send(Packet packet) {
+      if (assembler.consume(packet) != AssembleResult::Complete) return true;
+      auto f = assembler.frame();
+      if (f.bytes[2] == 0x10) {
+        const uint8_t p = static_cast<uint8_t>(f.bytes[7] >> 4);
+        assert(p < 3);
+        if (f.bytes[6] == 0x72) {
+          std::array<uint8_t, 8> note{};
+          for (unsigned i = 0; i < 8; ++i) note[i] = f.bytes[9 + i];
+          notesByPart[p].push_back(note);
+          ++addWrites;
+        } else if (f.bytes[6] == 0x73) {
+          const uint8_t idx = f.bytes[8];
+          assert(idx < notesByPart[p].size());
+          for (unsigned i = 0; i < 8; ++i) notesByPart[p][idx][i] = f.bytes[9 + i];
+          ++editWrites;
+        } else if (f.bytes[6] == 0x74) {
+          const uint8_t idx = f.bytes[8];
+          assert(idx < notesByPart[p].size());
+          notesByPart[p].erase(notesByPart[p].begin() + idx);
+        }
+        return true;
+      }
+      response = f;
+      response.bytes[2] = 0x10;
+      response.size = 9;
+      if (f.bytes[6] == 0x75) {
+        const uint8_t p = static_cast<uint8_t>(f.bytes[7] >> 4);
+        const uint8_t idx = f.bytes[8];
+        if (p < 3 && idx < notesByPart[p].size()) {
+          for (auto b : notesByPart[p][idx]) response.bytes[response.size++] = b;
+        }
+      } else if (f.bytes[6] == 1 && f.bytes[8] == 0x15) {
+        response.bytes[response.size++] = project;
+      } else if (f.bytes[8] == 0x16) {
+        response.bytes[response.size++] = 0;
+        response.bytes[response.size++] = 16;
+      } else {
+        response.bytes[response.size++] = 0;
+      }
+      response.bytes[response.size++] = 0xf7;
+      return true;
+    }
+    void deliver(Reader& r, unsigned t, unsigned gen) {
+      if (!response.size) return;
+      for (unsigned i = 0; i < response.size; i += 3) {
+        unsigned n = response.size - i;
+        Packet p{};
+        p.bytes[0] = n > 3 ? 4 : 4 + n;
+        for (unsigned j = 0; j < 3 && j < n; ++j) p.bytes[j + 1] = response.bytes[i + j];
+        r.receive(p, t, gen);
+      }
+      response = {};
+    }
+  } s2dev;
+  // Seed part 0 (S1) with C4 (60) at step 0 (tick 60, gate 120, vel 100) and part 1 (S2) with E4 (64).
+  s2dev.notesByPart[0].push_back({0, 60, 0, 60, 100, 64, 0, 120});
+  s2dev.notesByPart[1].push_back({0, 60, 0, 64, 90, 64, 0, 120});
+  s2dev.notesByPart[2].push_back({0, 60, 0, 60, 100, 64, 0, 120});
+
+  auto step2 = [&]() {
+    reader.service(now++, 2, true, true, true, [&](Packet p) { return s2dev.send(p); });
+    s2dev.deliver(reader, now++, 2);
+    editor.tick(false);
+  };
+  // Reset connection to generation 2, recover from editUnknown on DX, then switch to S1.
+  reader.service(now++, 2, false, false, true, [&](Packet p) { return s2dev.send(p); });
+  press('r');
+  for (unsigned i = 0; i < 500 && (!reader.view() || reader.editUnknown()); ++i) step2();
+  assert(reader.view() && !reader.editUnknown());
+  press('1');
+  for (unsigned i = 0; i < 500 && (!reader.view() || reader.view()->localPart != 0); ++i) step2();
+  assert(reader.view() && reader.view()->localPart == 0);
+  editor.tick(false);
+
+  // Calibrate grid origin to 60 on note 0 so step arithmetic aligns cleanly.
+  press('k');
+  press('\n');
+  assert(editor.rollVisible());
+
+  // 1) Q audition on focused note (C4=60, vel=100, channel 7).
+  std::vector<std::array<uint8_t, 4>> quickLog;
+  auto drainQuick = [&](uint32_t tMs) {
+    seqtrak::quickMidi().service(
+        tMs, true, false,
+        [&](uint8_t ch, uint8_t n, uint8_t v) {
+          quickLog.push_back({0, ch, n, v});
+          return true;
+        },
+        [&](uint8_t ch, uint8_t n, uint8_t v) {
+          quickLog.push_back({1, ch, n, v});
+          return true;
+        },
+        [&](uint8_t ch, uint8_t c, uint8_t v) {
+          quickLog.push_back({2, ch, c, v});
+          return true;
+        });
+  };
+  drainQuick(9000);
+  drainQuick(9500);
+  quickLog.clear();
+  press('q');
+  drainQuick(10010);
+  assert(quickLog.size() == 1 && quickLog[0][0] == 0 && quickLog[0][1] == 7 &&
+         quickLog[0][2] == 60 && quickLog[0][3] == 100);
+  drainQuick(10130);
+  assert(quickLog.size() == 2 && quickLog[1][0] == 1 && quickLog[1][1] == 7 &&
+         quickLog[1][2] == 60);
+
+  // 2) M scale-lock pitch stepping vs default chromatic (C Major: 60 -> 62 -> 64 -> 65).
+  {
+    auto& gen = engine.sceneManager().currentScene().generatorParams;
+    gen.scaleRoot = 0;
+    gen.scale = static_cast<ScaleType>(GroovePuterRhythm::kScaleMajor);
+  }
+  nav(GROOVEPUTER_UP);
+  gfx.text.clear(); page.draw(gfx);
+  assert(gfx.text.find("PITCH 60>61") != std::string::npos);
+  press(27);
+  press('m');
+  gfx.text.clear(); page.draw(gfx);
+  assert(gfx.text.find("KEY") != std::string::npos);
+  nav(GROOVEPUTER_UP);
+  gfx.text.clear(); page.draw(gfx);
+  assert(gfx.text.find("PITCH 60>62") != std::string::npos);
+  nav(GROOVEPUTER_UP);
+  gfx.text.clear(); page.draw(gfx);
+  assert(gfx.text.find("PITCH 60>64") != std::string::npos);
+  press('s');
+  gfx.text.clear(); page.draw(gfx);
+  assert(gfx.text.find("PITCH 60>76") != std::string::npos);
+  press(27);
+  press('m');
+  gfx.text.clear(); page.draw(gfx);
+  assert(gfx.text.find("CHROMATIC") != std::string::npos);
+
+  // 3) N pre-insert draft: Esc cancel, pitch/gate adjust, audition, single 0x72 send.
+  nav(GROOVEPUTER_RIGHT); // empty step 1
+  press('n');
+  assert(!editor.canSwitchToDrums());
+  gfx.text.clear(); page.draw(gfx);
+  assert(gfx.text.find("NEW") != std::string::npos);
+  assert(gfx.text.find("NEW C4 G120 V100 ENT") != std::string::npos);
+  press(27);
+  assert(editor.canSwitchToDrums());
+  gfx.text.clear(); page.draw(gfx);
+  assert(gfx.text.find("DRAFT CANCELLED") != std::string::npos);
+  assert(s2dev.addWrites == 0);
+
+  press('n');
+  quickLog.clear();
+  press('s'); // +12 -> C5 (72) + audition
+  drainQuick(10500);
+  assert(!quickLog.empty() && quickLog.back()[0] == 0 && quickLog.back()[2] == 72);
+  {
+    UIEvent altRight{};
+    altRight.event_type = GROOVEPUTER_KEY_DOWN;
+    altRight.alt = true;
+    altRight.scancode = GROOVEPUTER_RIGHT;
+    editor.handle(altRight);
+  }
+  gfx.text.clear(); page.draw(gfx);
+  assert(gfx.text.find("NEW C5 G240 V100 ENT") != std::string::npos);
+  press('\n');
+  for (unsigned i = 0; i < 500 && !reader.editFinished(); ++i) step2();
+  assert(reader.editSucceeded() && s2dev.addWrites == 1);
+  assert(s2dev.notesByPart[0].size() == 2);
+  assert(s2dev.notesByPart[0][1][3] == 72 &&
+         (s2dev.notesByPart[0][1][6] * 128 + s2dev.notesByPart[0][1][7]) == 240);
+
+  // 4) Alt+E Note Settings modal: open, block field switch on dirty draft, Esc cancel, Vel edit + Enter apply.
+  nav(GROOVEPUTER_LEFT); // back to note 0 (C4, vel 100)
+  {
+    UIEvent altE{};
+    altE.event_type = GROOVEPUTER_KEY_DOWN;
+    altE.alt = true;
+    altE.key = 'e';
+    editor.handle(altE);
+  }
+  assert(!editor.canSwitchToDrums());
+  gfx.text.clear(); page.draw(gfx);
+  assert(gfx.text.find("NOTE SETTINGS  C4") != std::string::npos);
+  assert(gfx.text.find("PITCH") != std::string::npos);
+  assert(gfx.text.find("GATE") != std::string::npos);
+  assert(gfx.text.find("VEL") != std::string::npos);
+  assert(gfx.text.find("TIME") != std::string::npos);
+  assert(gfx.text.find("ENT WRITE  ESC CANCEL") != std::string::npos);
+
+  nav(GROOVEPUTER_DOWN); // GATE
+  nav(GROOVEPUTER_RIGHT); // GATE +120
+  nav(GROOVEPUTER_UP); // blocked while dirty
+  gfx.text.clear(); page.draw(gfx);
+  assert(gfx.text.find("ENT WRITE / ESC CANCEL") != std::string::npos);
+  press(27); // Esc cancels draft and closes modal
+  assert(editor.canSwitchToDrums());
+  assert(s2dev.editWrites == 0);
+
+  {
+    UIEvent altE{};
+    altE.event_type = GROOVEPUTER_KEY_DOWN;
+    altE.alt = true;
+    altE.key = 'e';
+    editor.handle(altE);
+  }
+  nav(GROOVEPUTER_DOWN); // GATE
+  nav(GROOVEPUTER_DOWN); // VEL (100)
+  nav(GROOVEPUTER_RIGHT); // +5 -> 105
+  {
+    UIEvent ctrlLeft{};
+    ctrlLeft.event_type = GROOVEPUTER_KEY_DOWN;
+    ctrlLeft.ctrl = true;
+    ctrlLeft.scancode = GROOVEPUTER_LEFT;
+    editor.handle(ctrlLeft); // -1 -> 104
+  }
+  gfx.text.clear(); page.draw(gfx);
+  assert(gfx.text.find("104") != std::string::npos);
+  press('\n');
+  for (unsigned i = 0; i < 500 && !reader.editFinished(); ++i) step2();
+  assert(reader.editSucceeded() && s2dev.editWrites == 1);
+  assert(s2dev.notesByPart[0][0][4] == 104);
+
+  // 5) enterPart direct entry into S2 (part 1).
+  editor.close();
+  editor.enterPart(engine, guard, 0, 1);
+  for (unsigned i = 0; i < 500 && (!reader.view() || reader.view()->localPart != 1); ++i) step2();
+  assert(reader.view() && reader.view()->localPart == 1);
+  assert(reader.view()->raw[0][3] == 64);
+
+  // 6) Requirement #4: Alt+Left/Right is strictly pinned to Gate in Roll & List:
+  //    - Active Pitch draft rejects Alt+Right ("ENT WRITE / ESC CANCEL").
+  //    - After Pitch edit + Enter OR Esc, Alt+Right changes Gate while Pitch & other bytes stay unchanged.
+  //    - Same after Alt+E Note Settings (Vel) edit + Enter/Esc in BOTH Roll and List views.
+  {
+    auto altNav = [&](KeyScanCode sc) {
+      UIEvent ev{};
+      ev.event_type = GROOVEPUTER_KEY_DOWN;
+      ev.alt = true;
+      ev.scancode = sc;
+      editor.handle(ev);
+    };
+    const auto initialRaw = s2dev.notesByPart[1][0];
+    nav(GROOVEPUTER_UP);  // Stage Pitch draft (64 -> 65) in Roll
+    altNav(GROOVEPUTER_RIGHT);  // Must NOT edit Gate or change field while Pitch draft is active
+    gfx.text.clear(); page.draw(gfx);
+    assert(gfx.text.find("ENT WRITE / ESC CANCEL") != std::string::npos);
+
+    press('\n');  // Commit Pitch (64 -> 65)
+    for (unsigned i = 0; i < 500 && !reader.editFinished(); ++i) step2();
+    assert(reader.editSucceeded() && s2dev.notesByPart[1][0][3] == 65);
+
+    const auto afterPitch = s2dev.notesByPart[1][0];
+    altNav(GROOVEPUTER_RIGHT);  // Now Alt+Right MUST edit Gate (+120), NOT Pitch!
+    gfx.text.clear(); page.draw(gfx);
+    assert(gfx.text.find("GATE 120>240") != std::string::npos);
+    press('\n');
+    for (unsigned i = 0; i < 500 && !reader.editFinished(); ++i) step2();
+    assert(reader.editSucceeded());
+    const auto afterGate1 = s2dev.notesByPart[1][0];
+    assert(afterGate1[3] == 65);
+    assert((afterGate1[6] * 128 + afterGate1[7]) == 240);
+    for (int bi : {0, 1, 2, 3, 4, 5}) assert(afterGate1[bi] == afterPitch[bi]);
+
+    // Edit Pitch + Esc cancel -> Alt+Right changes Gate only.
+    nav(GROOVEPUTER_UP);
+    press(27);
+    altNav(GROOVEPUTER_RIGHT);
+    gfx.text.clear(); page.draw(gfx);
+    assert(gfx.text.find("GATE 240>360") != std::string::npos);
+    press('\n');
+    for (unsigned i = 0; i < 500 && !reader.editFinished(); ++i) step2();
+    assert(reader.editSucceeded());
+    const auto afterGate2 = s2dev.notesByPart[1][0];
+    assert(afterGate2[3] == 65);
+    assert((afterGate2[6] * 128 + afterGate2[7]) == 360);
+    for (int bi : {0, 1, 2, 3, 4, 5}) assert(afterGate2[bi] == afterGate1[bi]);
+
+    // Alt+E Note Settings (VEL) -> Enter, then switch to List ('v'), Alt+Left changes Gate only!
+    {
+      UIEvent altE{}; altE.event_type = GROOVEPUTER_KEY_DOWN; altE.alt = true; altE.key = 'e';
+      editor.handle(altE);
+    }
+    nav(GROOVEPUTER_DOWN); nav(GROOVEPUTER_DOWN);  // VEL
+    nav(GROOVEPUTER_RIGHT);  // +5
+    press('\n');
+    for (unsigned i = 0; i < 500 && !reader.editFinished(); ++i) step2();
+    assert(reader.editSucceeded());
+    const auto afterVel = s2dev.notesByPart[1][0];
+    assert(afterVel[4] == initialRaw[4] + 5);
+
+    key('v');  // List view
+    altNav(GROOVEPUTER_LEFT);  // Must adjust Gate 360->240 in List view too!
+    gfx.text.clear(); page.draw(gfx);
+    assert(gfx.text.find("GATE 360>240") != std::string::npos);
+    press('\n');
+    for (unsigned i = 0; i < 500 && !reader.editFinished(); ++i) step2();
+    assert(reader.editSucceeded());
+    const auto afterListGate = s2dev.notesByPart[1][0];
+    assert((afterListGate[6] * 128 + afterListGate[7]) == 240);
+    for (int bi : {0, 1, 2, 3, 4, 5}) assert(afterListGate[bi] == afterVel[bi]);
+  }
+  std::puts("device UI stage 2 PASS");
 }

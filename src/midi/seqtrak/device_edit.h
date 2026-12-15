@@ -32,6 +32,13 @@ class DeviceEdit {
   bool waiting() const { return probing() ? outstanding_ : active() && session_.waiting(); }
 
   // origin=0 denotes raw Yamaha time for the bench display, not a calibration.
+  static PreviewError previewDetailed(const Snapshot& s, uint8_t index, DeviceField field,
+                                      int32_t delta, std::array<uint8_t, 8>& out,
+                                      int32_t origin = 0, InsertDefaults insert = {},
+                                      uint16_t gateStepTicks = 120) {
+    return EditTransaction::previewDetailed(s, index, field, delta, context(s, origin), true, out,
+                                            insert, gateStepTicks);
+  }
   static bool preview(const Snapshot& s, uint8_t index, DeviceField field, int32_t delta,
                       std::array<uint8_t, 8>& out, int32_t origin = 0) {
     return EditTransaction::preview(s, index, field, delta, context(s, origin), true, out);
@@ -40,20 +47,22 @@ class DeviceEdit {
   // On success the UI has relinquished base. Keep its slot pinned throughout
   // both pulls. Only a verified replacement is left published on completion.
   bool start(const Snapshot& base, uint8_t index, DeviceField field, int32_t delta,
-             uint32_t now, int32_t origin = 0) {
-    if (active() || !delta || base.localPart > 2 || static_cast<unsigned>(field) > 5 ||
+             uint32_t now, int32_t origin = 0, InsertDefaults insert = {},
+             uint16_t gateStepTicks = 120) {
+    if (active() || !delta || base.localPart > 3 || static_cast<unsigned>(field) > 6 ||
         session_.snapshot(session_.published()) != &base)
       return false;
     tx_.emplace(session_);
     base_ = session_.published();
     index_ = index;
     origin_ = origin;
+    lengthTarget_ = field == DeviceField::Length ? uint16_t(delta) : 0;
     started_ = outstanding_ = false;
     EditCapabilities caps{};
     caps.enabled[base.localPart][static_cast<unsigned>(field)] = true;
     caps.overlapDifferentPitches = true;
     if (!tx_->stage(base_, {base.sessionId, base.revision, index}, field, delta, caps,
-                    context(base, origin)) ||
+                    context(base, origin), insert, gateStepTicks) ||
         !tx_->confirm() || !beginPull(base, now)) {
       tx_.reset();
       return false;
@@ -219,6 +228,10 @@ class DeviceEdit {
     if (reply.kind == ReplyKind::Error || reply.kind == ReplyKind::Unsupported) return true;
     if (eventForPart) {
       const unsigned index = addr.low;
+      if (state() == DeviceState::Verifying && tx_->operation() == EditField::Length) {
+        if (reply.kind == ReplyKind::End) return index < base.count;
+        return reply.kind != ReplyKind::Note || index >= base.count || reply.data != base.raw[index];
+      }
       if (state() == DeviceState::Verifying && tx_->operation() >= EditField::Move) {
         const auto op = tx_->operation();
         const unsigned count = base.count + (op==DeviceField::Add) - (op==DeviceField::Delete);
@@ -242,6 +255,8 @@ class DeviceEdit {
     if (addr == projectAddress()) return value != base.project;
     if (addr == modeAddress()) return value != base.mode;
     if (addr == slot) return value != base.slot;
+    if (tx_->operation() == DeviceField::Length && state() == DeviceState::Verifying)
+      return value != base.steps && value != lengthTarget_;
     return value != base.steps;
   }
   bool probing() const { return tx_ && tx_->state() == DeviceState::AwaitRelease; }
@@ -250,7 +265,7 @@ class DeviceEdit {
             s.localPart, s.slot, s.mode, s.steps, 1, 16383, origin};
   }
   bool beginPull(const Snapshot& s, uint32_t now) {
-    return session_.beginPull({true, true, true, true, s.localPart}, s.usbGeneration, now);
+    return session_.beginPull({true, true, true, true, s.localPart, false, s.localPart == 3}, s.usbGeneration, now);
   }
 
   Session& session_;
@@ -259,6 +274,7 @@ class DeviceEdit {
   uint32_t last_{}, preflightStart_{};
   int32_t origin_{};
   Address probe_{};
+  uint16_t lengthTarget_{};
   uint8_t index_{};
   bool started_{}, outstanding_{};
 };

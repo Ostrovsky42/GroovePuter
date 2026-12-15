@@ -1,5 +1,6 @@
 #include "genre_page.h"
 
+#include "src/midi/midi_device_capabilities.h"
 #include "src/midi/midi_device_profile_runtime.h"
 #include "src/ui/genre_sound_hint.h"
 
@@ -621,9 +622,10 @@ void GenrePage::drawGenPanel(IGfx& gfx) {
 }
 
 void GenrePage::startSoundSend() {
-  if (GroovePuterMidi::midiDeviceProfileRuntime().profile() !=
-      GroovePuterMidi::MidiDeviceProfile::SeqtrakNative) {
-    UI::showToast("SOUND: SET SEQTRAK PROFILE", 1400);
+  const auto profile = GroovePuterMidi::midiDeviceProfileRuntime().profile();
+  if (!GroovePuterMidi::midiDeviceCapabilitiesForProfile(profile)
+           .supportsStandardSoundPresets) {
+    UI::showToast("SOUND: OFF FOR PROFILE", 1400);
     return;
   }
   const auto* preset = GenreSound::presetFor(static_cast<uint8_t>(genre_index_));
@@ -756,8 +758,10 @@ void GenrePage::draw(IGfx& gfx) {
       : tempoIsNews ? tempoLine
       : focus_ == FocusRow::Key ? "L/R ROOT  ENT SCALE  H HARM  N PRESET"
       : focus_ == FocusRow::Apply
-          ? GenreUi::applyEnterHint(GroovePuterMidi::midiDeviceProfileRuntime().profile() ==
-                                    GroovePuterMidi::MidiDeviceProfile::SeqtrakNative)
+          ? GenreUi::applyEnterHint(
+                GroovePuterMidi::midiDeviceCapabilitiesForProfile(
+                    GroovePuterMidi::midiDeviceProfileRuntime().profile())
+                    .supportsStandardSoundPresets)
           : "G 1 BAR  ALT+8 MATERIAL 4 BARS",
       statusIsNews ? UI::genreProfile(selectedGenre).tag : nullptr);
   char keyHint[40];
@@ -886,7 +890,7 @@ bool GenrePage::handleEvent(UIEvent& event) {
       return true;
     }
     applyCurrent();
-    startSoundSend();  // H8: the genre's sound, on SEQTRAK profile only
+    startSoundSend();  // H8: the genre's sound, when profile supports standard presets
     return true;
   }
   if (keyG && !event.ctrl && !event.alt && !event.meta) {

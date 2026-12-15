@@ -10,6 +10,7 @@ struct PullConfig {
   bool allowS1{}, allowS2{}, allowDX{}, denseIndex{};
   uint8_t localPart{};
   bool drums{};
+  bool allowSampler{};
 };
 constexpr uint8_t kNoSynth = 0xff;
 struct Snapshot {
@@ -69,7 +70,8 @@ class Session {
     if (state_ == SessionState::Reading) return false;
     const bool synthAllowed = config.denseIndex &&
         ((config.localPart == 0 && config.allowS1) || (config.localPart == 1 && config.allowS2) ||
-         (config.localPart == 2 && config.allowDX));
+         (config.localPart == 2 && config.allowDX) ||
+         (config.localPart == 3 && config.allowSampler));
     if (config.drums ? config.localPart >= kDrumLanes : !synthAllowed) {
       state_ = SessionState::Unsupported;
       return false;

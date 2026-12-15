@@ -8,8 +8,9 @@ Cardputer ADV hardware.
 
 Open **PROJECT → MIDI**.
 
-- **Device Profile** selects the intended external target, such as SEQTRAK, GM
-  or GENERIC.
+- **Device Profile** selects the intended external target: `SEQTRAK`, `GM`,
+  `GENERIC`, `REAPER`, `FM-1`, `S-1`, `P-6`, or `CIRCUIT` (`CUSTOM` is shown when
+  loaded from legacy settings).
 - **External MIDI** selects `INTERNAL` or `INT + MIDI`. The built-in sound stays
   active in both modes.
 - MIDI input has separate enable, channel and route settings.
@@ -20,9 +21,15 @@ changes take effect after restart. GroovePuter prevents these changes while
 playback is active to avoid changing the destination of notes that are already
 owned by the current route.
 
-Device Profile describes output projection. It does not rewrite Song or Pattern
-notes. Export uses the applied profile's Pattern role/channel mapping; pending
-next-start settings are not exported as though they were active.
+Device Profile describes output projection (Synth A/B/DX channels, drum map,
+transport capabilities, and safe CC/preset gating). It does not rewrite Song or
+Pattern notes, and **SEQTRAK Studio screens (`HUB`, `MELODY`, `DRUMS` via
+`Alt+T`) remain SEQTRAK-only** because they require Yamaha SysEx; other
+profiles use GroovePuter's normal `SYNTH A/B`, `DRUMS`, `PERFORM`, `SYNTH MIDI`
+(shared 9 standard CCs), and `GENRE` pages. Export uses the applied profile's
+Pattern role/channel mapping; pending next-start settings are not exported as
+though they were active. Profiles other than `SEQTRAK` (`REAPER`, `FM-1`, `S-1`,
+`P-6`, `CIRCUIT`) have not yet been accepted on physical Cardputer hardware.
 
 ## Export the committed Song
 

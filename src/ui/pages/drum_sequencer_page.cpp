@@ -1,5 +1,5 @@
 #include "drum_sequencer_page.h"
-#include "../seqtrak_drums.h"
+#include "../seqtrak_studio.h"
 #include "drum_automation_page.h"
 #include "sampler_page.h"
 #include "../ui_common.h"
@@ -191,7 +191,7 @@ bool DrumSequencerPage::materializeBrowserCandidate_() {
   RhythmBrowser::Descriptor descriptor{};
   if (!RhythmBrowser::descriptorAt(browserIndex_, descriptor)) return false;
   const RhythmBrowser::Identity identity{
-      descriptor.source, descriptor.stableId, browserVariant_, 0x52485954u,
+      descriptor.source, descriptor.stableId, browserVariant_, RhythmBrowser::kBrowserPreviewSeed,
       GroovePuterState::sceneRevisionSnapshot().currentRevision};
   return RhythmBrowser::materialize(identity, browserBuffers_->workspace,
                                     browserBuffers_->candidate) == RhythmBrowser::Status::Ok;
@@ -328,10 +328,11 @@ void DrumSequencerPage::selectBrowserStep_(int direction, bool keepCurrent) {
 }
 
 void DrumSequencerPage::tick() {
-#ifdef GROOVEPUTER_SEQTRAK_DIAGNOSTIC
-  if (seqtrak::drumPatterns().open()) {
+#if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC)
+  if (seqtrak::studio().anyOpen()) {
     auto main = getPagePtr(0);
-    seqtrak::drumPatterns().tick(!main || static_cast<DrumSequencerMainPage*>(main.get())->mini_acid_.isPlaying(), millis());
+    const bool playing = !main || static_cast<DrumSequencerMainPage*>(main.get())->mini_acid_.isPlaying();
+    seqtrak::studio().tickActive(playing, millis());
     return;
   }
 #endif
@@ -586,8 +587,8 @@ void DrumSequencerPage::onExit() {
 }
 
 void DrumSequencerPage::draw(IGfx& gfx) {
-#ifdef GROOVEPUTER_SEQTRAK_DIAGNOSTIC
-  if (seqtrak::drumPatterns().open()) { seqtrak::drumPatterns().draw(gfx); return; }
+#if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC)
+  if (seqtrak::studio().anyOpen()) { seqtrak::studio().drawActive(gfx); return; }
 #endif
   if (browserOpen_) {
     drawBrowser_(gfx);
@@ -628,8 +629,14 @@ void DrumSequencerPage::openRhythmBrowser_() {
 }
 
 bool DrumSequencerPage::handleEvent(UIEvent& ui_event) {
+#if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC)
+  if (seqtrak::studio().anyOpen()) {
 #ifdef GROOVEPUTER_SEQTRAK_DIAGNOSTIC
-  if (seqtrak::drumPatterns().open()) return seqtrak::drumPatterns().handle(ui_event);
+    if (seqtrak::drumPatterns().open()) return seqtrak::drumPatterns().handle(ui_event);
+#endif
+    if (seqtrak::editor().open()) return seqtrak::editor().handle(ui_event);
+    return true;
+  }
 #endif
   if (browserOpen_) return handleBrowserEvent_(ui_event);
 #ifdef GROOVEPUTER_SEQTRAK_DIAGNOSTIC

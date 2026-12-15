@@ -111,7 +111,7 @@ Main controls:
 - `G`: full Stage 15 generation;
 - `P`: `P1 -> P2 -> P3` (see "P1 / P2 / P3" below);
 - `M`: cycle the apply mode: `STYLE ONLY`, `NEW TAKE`, `NEW TAKE + TEMPO`;
-- `Enter`: apply the selected policy. On `APPLY` with the SEQTRAK profile it also sends the genre's sound (see "Sound presets" below).
+- `Enter`: apply the selected policy. On `APPLY` with a profile that supports standard sound presets (`SEQTRAK`, `GM`, `REAPER`, `FM-1`, `S-1`) it also sends the genre's sound (see "Sound presets" below).
 
 While stopped, accepted generation commits immediately. During PLAY the full Synth A + Synth B + Drums result publishes at the next real `BAR_START` instead of replacing the sounding bar mid-cycle.
 
@@ -167,12 +167,9 @@ Rave, Acid, Electro, DnB, Darksynth, Synthwave, Dub/Reggae, Trip-Hop, Breaks, Ch
 - **UK Garage**: always 2-step: kick on 1 and 11, never on 5, 9 or 13, sometimes a skip on 4, 7, 14 or 15; the backbeat on 5 and 13 is led by the clap, with quiet snare ghosts; hats include the garage skip, speed-garage open off-beats, shuffled sixteenths and a shaker; a snare pickup on 15 and 16 at the end of a four-bar phrase. The shuffle comes from the scene's FEEL swing. Plain pattern: kick 1 and 11, clap 5 and 13, garage skip hats.
 - **Lo-Fi**: lazy boom-bap: kick on 1 and 11 under the bass, snare or clap on 5 and 13, sometimes one more kick and quiet ghost snares; softer than the other genres; a quiet snare pickup on 15 and 16 at the end of a four-bar phrase. Plain pattern: kick 1 and 11, snare 5 and 13, eighth hats.
 
-### Sound presets (SEQTRAK)
+### Sound presets (`SEQTRAK`, `GM`, `REAPER`, `FM-1`, `S-1`)
 
-On the SEQTRAK profile, `Enter` on `APPLY` also sends the genre's sound to both synths: a
-few filter, attack, release, reverb and delay values per synth. The steps go out one at a
-time, and the synth page keeps the controller it had before. On other profiles you only get
-a hint. The keys and the values are listed in `keys.md`.
+On profiles whose `supportsStandardSoundPresets` capability is enabled (`SEQTRAK`, `GM`, `REAPER`, `FM-1`, and `S-1`), `Enter` on `APPLY` also sends the genre's sound to both synths: a few filter, attack, release, reverb and delay values per synth (`CC 74/73/75/91/94`). The steps go out one at a time, and the synth page keeps the controller it had before. On `GENERIC`, `P-6`, `CIRCUIT`, and `CUSTOM` sound presets stay off conservatively (showing only a hint) because their CC layouts differ or percussion/sampler targets are assumed absent. The keys and the values are listed in `keys.md`.
 
 ### GEN 2/3
 
@@ -547,9 +544,34 @@ Route changes invalidate stale queued events from the previous destination and p
 
 PROJECT > MIDI > `MIDI OUT` chooses which wires carry GroovePuter's outgoing MIDI: `USB`, `DIN` or `USB+DIN`. `Right` and `Enter` step forward USB -> DIN -> USB+DIN -> USB; `Left` steps back. The default is `USB+DIN`, for a new project, after Clear Project and for older project files that do not have the setting. The choice is part of the project: Save or Save As keeps it, and loading a project applies it.
 
-The Grove port (DIN) carries the same stream as USB: the same notes on the same channels (Synth A on channel 8, Synth B on channel 9), plus clock and Start/Stop/Continue. The choice affects only outgoing MIDI; MIDI input and clock follow over USB or DIN work in every mode. When a wire is switched off, it receives Stop and then All Notes Off (CC123) on all 16 channels, so a synced device stops and no note is left sounding. A wire switched on during playback gets notes at once, but no clock or Continue until GroovePuter's next Start: a synced device on it starts in time with the next Start instead of running from an unknown position. In `DIN` mode a missing USB host is not a wait state: the MIDI Player keeps playing to DIN.
+The Grove port (DIN) carries the same stream as USB: notes on the active Device Profile's channels (for example CH8/CH9 on `SEQTRAK`, CH1/CH2 on `GM`/`FM-1`/`CIRCUIT`, CH3 on `S-1`, CH4 on `P-6`), plus clock and Start/Stop (and Continue/SPP where the active profile allows them). The choice affects only outgoing MIDI; MIDI input and clock follow over USB or DIN work in every mode. When a wire is switched off, it receives Stop and then All Notes Off (CC123) on all 16 channels, so a synced device stops and no note is left sounding. A wire switched on during playback gets notes at once, but no clock or Continue until GroovePuter's next Start: a synced device on it starts in time with the next Start instead of running from an unknown position. In `DIN` mode a missing USB host is not a wait state: the MIDI Player keeps playing to DIN.
 
-To play an FM-1 or another synth with a DIN or TRS MIDI input, plug an M5Stack Unit MIDI (or a similar Grove UART-to-MIDI adapter) into the Grove port and connect its MIDI OUT to the synth with a DIN cable or the TRS adapter that the synth expects.
+To play an FM-1, Roland S-1, Roland P-6, Circuit Tracks, or another synth with a DIN or TRS MIDI input, plug an M5Stack Unit MIDI (or a similar Grove UART-to-MIDI adapter) into the Grove port and connect its MIDI OUT to the synth with a DIN cable or the TRS adapter that the synth expects.
+
+### Device Profiles: what they cover (and what is SEQTRAK-only)
+
+| Profile (`PROJECT → MIDI`) | Preferred Wire | Synth A / B / DX | Drums | Transport TX | GENRE Sound Presets | Hardware Status |
+| --- | --- | --- | --- | --- | --- | --- |
+| `SEQTRAK` | USB | CH8 / CH9 / CH10 | CH1–CH7 (note 60) | Clock, Start, Stop (+ RX follow) | Yes | `TESTED` (baseline MIDI) |
+| `GM` | USB / DIN | CH1 / CH2 / CH3 | CH10 GM notes | Clock, Start, Stop, Continue, SPP | Yes | Unverified |
+| `GENERIC` | USB / DIN | CH1 / CH2 / CH3 | Off | Clock, Start, Stop | No | Unverified |
+| `REAPER` | USB | CH2 / CH4 / CH3 | CH1 GM notes | Clock, Start, Stop, Continue, SPP | Yes | `LIKELY` (not tested) |
+| `FM-1` | DIN | CH1 / CH2 / CH3 | Off | Clock, Start, Stop | Yes | `BRIDGE REQUIRED` (not tested) |
+| `S-1` | DIN | CH3 / CH4 / CH3 | Off | Clock, Start, Stop | Yes | `BRIDGE REQUIRED` (not tested) |
+| `P-6` | DIN | CH4 / CH3 / CH4 | CH11 (notes 48–55) | Clock, Start, Stop | No | `BRIDGE REQUIRED` (not tested) |
+| `CIRCUIT` | DIN | CH1 / CH2 / CH3 | CH10 (notes 60/62/64/65) | Clock, Start, Stop | No | `BRIDGE REQUIRED` (not tested) |
+
+What a non-SEQTRAK profile **does** today:
+
+- Routes GroovePuter's own patterns (`SYNTH A`, `SYNTH B`, `DRUMS`, `PERFORM`) to the target's default MIDI channels and drum notes without requiring manual per-voice channel setup.
+- Suppresses Yamaha-specific SysEx, Yamaha receiver-mode `CC26`, and `EQ HI/LO` (`CC20/21`), and gates `Continue`/`SPP`/`GENRE` presets safely to match the device's transport/CC profile.
+
+What does **not** carry over from SEQTRAK to other devices:
+
+- **SEQTRAK Studio screens (`HUB`, `MELODY` Roll/List, `DRUMS` 7-lane hardware pattern editor on `Alt+T`) work ONLY with `SEQTRAK`.** They depend on Yamaha SEQTRAK SysEx and are hidden on all other profiles. For `FM-1`, `S-1`, `P-6`, `CIRCUIT`, `REAPER`, `GM`, and `GENERIC`, GroovePuter acts as the sequencer/controller using its standard `SYNTH A/B`, `DRUMS`, `PERFORM`, `SYNTH A/B MIDI`, `GENRE`, and `MIDI PLAYER` pages.
+- **`SYNTH A/B MIDI` uses the shared 9 standard CCs** (`CUTOFF`, `REVERB`, `DELAY`, `RESO`, `VOLUME`, `ATTACK`, `RELEASE`, `PAN`, `EXPR`) on every profile; per-synth custom CC tables (for example Roland P-6 granular CCs or Circuit Tracks macro/filter CCs) are not wired into that page yet.
+- **`MIDI PLAYER` UI still offers only `SEQTRAK` / `RAW` routing modes** in `H` / `M`; per-profile SMF routing maps exist in the routing layer (`src/midi/smf_routing.h`) for future Player integration.
+- **Physical verification:** non-SEQTRAK profiles (`REAPER`, `FM-1`, `S-1`, `P-6`, `CIRCUIT`) were built from vendor manuals and community references and have not yet been accepted on Cardputer hardware.
 
 ## 11. Save and Undo
 

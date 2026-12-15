@@ -79,7 +79,8 @@ struct RemoteFocus {
     position = 0;
     for (int i = 0; i < s.count; ++i) {
       auto id = rows[i];
-      if (stepFor(s, id) != step) continue;
+      if (event(s, id, origin).start >= int32_t(s.steps) * cell ||
+          stepFor(s, id) != step) continue;
       int j = n++;
       while (j && s.raw[group[j - 1]][3] > s.raw[id][3]) {
         group[j] = group[j - 1];

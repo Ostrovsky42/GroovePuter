@@ -438,6 +438,45 @@ constexpr const char* kPlayerLines[] = {
     "X           Panic SMF notes",
 };
 
+constexpr const char* kSeqtrakLines[] = {
+    "=== SEQTRAK STUDIO ===",
+    "Alt+T       Toggle SEQTRAK Studio",
+    "[ / ]       Cycle HUB / MELODY / DRUMS",
+    "--- HUB ---",
+    "Up/Down     Select channel 1..11",
+    "L/R or -/=  Channel CC7 volume (+/-5)",
+    "Ctrl+L/R    Fine volume (+/-1)",
+    "M           Channel CC23 mute toggle",
+    "Enter       Open Drum / Synth",
+    "CH11 1-7    Audition sampler pads",
+    "--- MELODY (S1 / S2 / DX) ---",
+    "1..3        Switch S1 / S2 / DX part",
+    "4           Switch to SEQTRAK DRUMS",
+    "Ctrl+C/V    Copy/preview bar in Roll",
+    "Ctrl+Z/Esc  Cancel local bar preview",
+    "G           Toggle gate step 120/1",
+    "L / Alt+L   Preview bar length preset",
+    "J           Zoom Roll 1/2/4 bars",
+    "N           New note draft at step",
+    "M           Key lock & Scale-Fold",
+    "Alt+E       Note settings modal",
+    "Q           Audition focused note",
+    "Alt+L/R     Adjust Gate (+/-120)",
+    "D           Duplicate focused note",
+    "K           Calibrate grid alignment",
+    "I           Import to local Synth slot",
+    "V           Toggle Roll / List view",
+    "R           Refresh pattern from USB",
+    "Hold H      Show Roll key hint bar",
+    "--- DRUMS ---",
+    "1..7 / U/D  Select drum lane (4 HAT1)",
+    "L/R         Step (Ctrl bar)",
+    "Enter       Add/delete hit (60/100)",
+    "Bksp/Del    Delete hit (lock confirm)",
+    "Alt+R       Rhythm at bar (-/= range)",
+    "Ctrl+R / R  Refresh lane / all 7",
+};
+
 inline const char* const* pageLines(int pageIndex, int& count) {
     pageIndex = WorkflowPages::normalizeLegacyPage(pageIndex);
     switch (pageIndex) {
@@ -500,6 +539,22 @@ inline const char* getLine(int pageIndex, int index) {
 
     const int globalCount = sizeof(kGlobalLines) / sizeof(kGlobalLines[0]);
     const int globalIdx = index - pageCount;
+    if (globalIdx < 0 || globalIdx >= globalCount) return nullptr;
+    return kGlobalLines[globalIdx];
+}
+
+inline int getSeqtrakTotalLines() {
+    const int seqCount = sizeof(kSeqtrakLines) / sizeof(kSeqtrakLines[0]);
+    const int globalCount = sizeof(kGlobalLines) / sizeof(kGlobalLines[0]);
+    return seqCount + globalCount;
+}
+
+inline const char* getSeqtrakLine(int index) {
+    if (index < 0) return nullptr;
+    const int seqCount = sizeof(kSeqtrakLines) / sizeof(kSeqtrakLines[0]);
+    if (index < seqCount) return kSeqtrakLines[index];
+    const int globalCount = sizeof(kGlobalLines) / sizeof(kGlobalLines[0]);
+    const int globalIdx = index - seqCount;
     if (globalIdx < 0 || globalIdx >= globalCount) return nullptr;
     return kGlobalLines[globalIdx];
 }
