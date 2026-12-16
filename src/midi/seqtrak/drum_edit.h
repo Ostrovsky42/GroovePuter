@@ -249,7 +249,7 @@ class DrumStepEdit {
           return addr;
         case 6: return drumStepAddress(req_.lane, req_.step);
         case 7:
-          if (req_.op == DrumEditOp::Delete && !req_.forceDeleteLocked) {
+          if (!req_.forceDeleteLocked) {
             return drumParamLockAddress(req_.lane, req_.step);
           }
           return hasWitness_ ? drumStepAddress(req_.lane, witnessStep_) : Address{};
@@ -277,7 +277,7 @@ class DrumStepEdit {
   }
 
   uint8_t lastCheckProbe() const {
-    if (req_.op == DrumEditOp::Delete && !req_.forceDeleteLocked) {
+    if (!req_.forceDeleteLocked) {
       return hasWitness_ ? 9 : 8;
     }
     return hasWitness_ ? 7 : 6;

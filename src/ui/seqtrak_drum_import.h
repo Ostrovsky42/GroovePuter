@@ -127,6 +127,7 @@ class DrumRhythmImport {
         if (opTotal_ == 0) {
           okCount_ = 0;
           unkCount_ = 0;
+          probeLockedSkipped_ = 0;
           faultReason_ = nullptr;
           phase_ = Phase::Summary;
           return true;
@@ -135,6 +136,7 @@ class DrumRhythmImport {
         opCursor_ = 0;
         okCount_ = 0;
         unkCount_ = 0;
+        probeLockedSkipped_ = 0;
         waitVerify_ = false;
         stopRequested_ = false;
         faultReason_ = nullptr;
@@ -230,14 +232,21 @@ class DrumRhythmImport {
           phase_ = Phase::Summary;
           return;
         }
+      } else if (code == 4) {
+        // Preflight discovered an unseen param/cond/custom lock (0 writes sent).
+        // Cache the lock on the grid row and safely skip to remaining steps.
+        rows[op.lane].setCustom(op.step, true);
+        ++probeLockedSkipped_;
+        ++opCursor_;
+        if (stopRequested_) {
+          phase_ = Phase::Summary;
+          return;
+        }
       } else {
         if (code == 3) {
           ++unkCount_;
           faultReason_ = "CHECK DEVICE";
-        } else if (code == 4) {
-          rows[op.lane].setCustom(op.step, true);
-          faultReason_ = "STEP LOCKED";
-        } else {
+        } else if (!stopRequested_) {
           rows[op.lane].dirty = true;
           faultReason_ = "LANE CHANGED";
         }
@@ -282,7 +291,10 @@ class DrumRhythmImport {
 
   void draw(IGfx& gfx) const {
     static constexpr const char* kGroups[] = {
-        "ALL", "HOUSE", "TECHNO", "UKG", "BREAKS", "HIP-HOP", "ACID", "DUB", "ELECTRO"};
+        "ALL", "HOUSE", "TECHNO", "UKG", "BREAKS", "HIP-HOP", "ACID", "DUB", "ELECTRO", "LO-FI"};
+    static_assert(sizeof(kGroups) / sizeof(kGroups[0]) ==
+                      static_cast<size_t>(RhythmBrowser::Group::Count),
+                  "SEQTRAK import group labels must match RhythmBrowser::Group");
     const auto& b = Layout::CONTENT;
     const IGfxColor orange(0xFF8A3D);
     UI::publishShellFeelOverlay(false);
@@ -366,16 +378,17 @@ class DrumRhythmImport {
       std::snprintf(line, sizeof(line), "OPS +%u -%u (%s)",
                     unsigned(addCount_), unsigned(delCount_), range);
       gfx.drawText(4, b.y + 14, line);
-      std::snprintf(line, sizeof(line), "MRG(PERC1):%u SKIP:%u LCK:%u",
+      std::snprintf(line, sizeof(line), "MRG(PERC1):%u SKIP:%u KNOWN LCK:%u",
                     unsigned(mergeConflicts_), unsigned(skippedLanes_),
-                    unsigned(lockedSkipped_));
+                    unsigned(knownLockedSkipped_));
       gfx.drawText(4, b.y + 27, line);
       std::snprintf(line, sizeof(line), "LEN!=16:%u  OMIT:TIM/FX/PRB/VEL",
                     unsigned(lengthMismatches_));
       gfx.drawText(4, b.y + 40, line);
-      gfx.drawText(4, b.y + 56, "LOCAL SCENE UNTOUCHED");
+      gfx.drawText(4, b.y + 52, "UNSEEN P/C LOCKS SKIPPED ON TX");
+      gfx.drawText(4, b.y + 62, "LOCAL SCENE UNTOUCHED");
       gfx.setTextColor(orange);
-      gfx.drawText(4, b.y + 72, "ENTER WRITE VERIFIED   ESC BACK");
+      gfx.drawText(4, b.y + 74, "ENTER WRITE VERIFIED   ESC BACK");
       UI::publishShellInfo("ENT WRITE  ESC BACK", "READS & VERIFIES EACH OP");
       UI::drawStandardFooter(gfx, "ENT WRITE  ESC BACK", "LOCAL UNTOUCHED");
       return;
@@ -384,9 +397,10 @@ class DrumRhythmImport {
     if (phase_ == Phase::Applying) {
       gfx.drawText(4, b.y, stopRequested_ ? "STOPPING / CHECKING..." : "SEQTRAK IMPORTING...");
       gfx.setTextColor(COLOR_WHITE);
-      std::snprintf(line, sizeof(line), "OP %u/%u  OK:%u",
+      std::snprintf(line, sizeof(line), "OP %u/%u  OK:%u LCK:%u",
                     unsigned(opCursor_) + (opCursor_ < opTotal_ ? 1u : 0u),
-                    unsigned(opTotal_), unsigned(okCount_));
+                    unsigned(opTotal_), unsigned(okCount_),
+                    unsigned(probeLockedSkipped_));
       gfx.drawText(4, b.y + 24, line);
       gfx.drawText(4, b.y + 44, "DO NOT DISCONNECT USB");
       UI::publishShellInfo("WRITING & VERIFYING", "ESC STOP");
@@ -396,16 +410,19 @@ class DrumRhythmImport {
 
     // Phase::Summary
     const uint16_t left = leftCount();
+    const uint16_t totalLocked = lockedSkipped();
     gfx.drawText(4, b.y, faultReason_ ? "IMPORT STOPPED" : "IMPORT COMPLETE");
     gfx.setTextColor(COLOR_WHITE);
-    std::snprintf(line, sizeof(line), "OK:%u UNK:%u LEFT:%u",
-                  unsigned(okCount_), unsigned(unkCount_), unsigned(left));
+    std::snprintf(line, sizeof(line), "OK:%u LCK:%u UNK:%u LEFT:%u",
+                  unsigned(okCount_), unsigned(totalLocked),
+                  unsigned(unkCount_), unsigned(left));
     gfx.drawText(4, b.y + 18, line);
     if (faultReason_) {
       gfx.drawText(4, b.y + 32, faultReason_);
-    } else if (skippedLanes_ || lockedSkipped_) {
-      std::snprintf(line, sizeof(line), "SKIP:%u LCK:%u UNCHANGED",
-                    unsigned(skippedLanes_), unsigned(lockedSkipped_));
+    } else if (skippedLanes_ || totalLocked) {
+      std::snprintf(line, sizeof(line), "SKIP:%u LCK:%u (PROBE:%u) KEPT",
+                    unsigned(skippedLanes_), unsigned(totalLocked),
+                    unsigned(probeLockedSkipped_));
       gfx.drawText(4, b.y + 32, line);
     }
     gfx.drawText(4, b.y + 68, "ESC / ENTER BACK TO DRUMS");
@@ -419,7 +436,11 @@ class DrumRhythmImport {
   uint16_t mergeConflicts() const { return mergeConflicts_; }
   uint16_t skippedLanes() const { return skippedLanes_; }
   uint16_t lengthMismatches() const { return lengthMismatches_; }
-  uint16_t lockedSkipped() const { return lockedSkipped_; }
+  uint16_t knownLockedSkipped() const { return knownLockedSkipped_; }
+  uint16_t probeLockedSkipped() const { return probeLockedSkipped_; }
+  uint16_t lockedSkipped() const {
+    return static_cast<uint16_t>(knownLockedSkipped_ + probeLockedSkipped_);
+  }
   uint16_t okCount() const { return okCount_; }
   uint16_t unkCount() const { return unkCount_; }
   uint16_t leftCount() const {
@@ -515,7 +536,8 @@ class DrumRhythmImport {
     mergeConflicts_ = 0;
     skippedLanes_ = 0;
     lengthMismatches_ = 0;
-    lockedSkipped_ = 0;
+    knownLockedSkipped_ = 0;
+    probeLockedSkipped_ = 0;
 
     changes_ = {};
     scan_ = firstBar_ * kDrumLanes * 16;
@@ -534,7 +556,7 @@ class DrumRhythmImport {
         if (voices > 1) ++mergeConflicts_;
         const bool want = voices != 0;
         if (row.hit(step) == want) continue;
-        if (row.isCustom(step)) { ++lockedSkipped_; continue; }
+        if (row.isCustom(step)) { ++knownLockedSkipped_; continue; }
         changes_[step / 16][lane] |= uint16_t(1u << (step % 16));
         ++opTotal_;
         if (want) ++addCount_;
@@ -577,7 +599,7 @@ class DrumRhythmImport {
   std::array<bool, kDrumLanes> miniatureSkipped_{};
   uint16_t opTotal_{0}, opCursor_{0};
   uint16_t addCount_{0}, delCount_{0}, mergeConflicts_{0}, skippedLanes_{0},
-      lengthMismatches_{0}, lockedSkipped_{0};
+      lengthMismatches_{0}, knownLockedSkipped_{0}, probeLockedSkipped_{0};
   uint16_t okCount_{0}, unkCount_{0};
   bool waitVerify_{false}, done_{false}, stopRequested_{false};
   const char* faultReason_{nullptr};

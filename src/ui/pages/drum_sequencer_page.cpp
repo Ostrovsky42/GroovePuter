@@ -446,7 +446,11 @@ bool DrumSequencerPage::handleBrowserEvent_(UIEvent& event) {
 }
 
 void DrumSequencerPage::drawBrowser_(IGfx& gfx) {
-  static const char* groups[] = {"ALL", "HOUSE", "TECHNO", "UKG", "BREAKS", "HIP-HOP", "ACID", "DUB", "ELECTRO"};
+  static constexpr const char* groups[] = {
+      "ALL", "HOUSE", "TECHNO", "UKG", "BREAKS", "HIP-HOP", "ACID", "DUB", "ELECTRO", "LO-FI"};
+  static_assert(sizeof(groups) / sizeof(groups[0]) ==
+                    static_cast<size_t>(RhythmBrowser::Group::Count),
+                "Browser group labels must match RhythmBrowser::Group");
   const Rect b{Layout::CONTENT.x, Layout::CONTENT.y, Layout::CONTENT.w, Layout::CONTENT.h};
   gfx.fillRect(b.x, b.y, b.w, b.h, COLOR_BG);
   gfx.setTextColor(COLOR_ACCENT);

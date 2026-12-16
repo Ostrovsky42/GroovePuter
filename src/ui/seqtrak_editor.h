@@ -7,6 +7,7 @@
 #include <new>
 #include <cstring>
 #include "phrase_notes_view.h"
+#include "seqtrak_roll_pitch_map.h"
 #include "ui_input.h"
 #include "ui_common.h"
 #include "ui_utils.h"
@@ -59,7 +60,7 @@ class Editor {
     if (state_->import_) return false;
 #endif
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
-    if (calibrating_) return false;
+    if (calibrating_ || lengthProposalSteps_) return false;
     if (state_->displayed_ && state_->displayed_->localPart == part_ && !deviceReader().editUnknown() && !current())
       return true;
 #endif
@@ -181,6 +182,11 @@ class Editor {
 #endif
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
     bool followEdit = false;
+    if (playing || deviceReader().status() != SessionState::Ready ||
+        deviceReader().editUnknown() || refreshPending_) {
+      lengthProposalSteps_ = 0;
+      lengthProposalShown_ = false;
+    }
     if (playing) state_->wasPlaying_ = true;
     else if (state_->wasPlaying_) {
       state_->wasPlaying_ = false;
@@ -326,6 +332,22 @@ class Editor {
     const int nav = UIInput::navCode(e);
     const auto* s = current();
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+    if (lengthProposalSteps_) {
+      const bool lengthKey = !e.ctrl && !e.meta &&
+          (e.key == 'l' || e.key == 'L' || e.scancode == GROOVEPUTER_L);
+      if (esc) {
+        lengthProposalSteps_ = 0;
+        lengthProposalShown_ = false;
+        notice_ = "LENGTH CANCELLED";
+        return true;
+      }
+      if (enter) {
+        if (e.alt || e.ctrl || e.meta || e.repeat || !lengthProposalShown_) return true;
+      } else if (!lengthKey) {
+        lengthProposalSteps_ = 0;
+        lengthProposalShown_ = false;
+      }
+    }
     if (state_->pasteWriting_) {
       if (e.key == 27 || (e.scancode == GROOVEPUTER_ESCAPE && e.key != 8 && e.key != 127)) {
         state_->pasteStop_ = true;
@@ -679,6 +701,7 @@ class Editor {
       const uint16_t currentProposal = lengthProposalRevision_ == s->revision &&
           lengthProposalSteps_ ? lengthProposalSteps_ : s->steps;
       lengthProposalSteps_ = nextLengthPreset(currentProposal, e.alt ? -1 : 1);
+      lengthProposalShown_ = false;
       lengthProposalRevision_ = s->revision;
       lengthProposalError_ = previewPatternLength(*s, lengthProposalSteps_, origin_);
       notice_ = nullptr;
@@ -854,6 +877,28 @@ class Editor {
   void draw(IGfx& gfx);
 
  private:
+  template <class NoteAt>
+  SeqtrakRollPitchMap::Result makeRollPitchMap(const Snapshot& snapshot,
+                                               int activeStep, int anchor,
+                                               NoteAt noteAt) const {
+    int zoomBars = 1;
+    const bool* mask = nullptr;
+#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+    bool scaleMask[128]{};
+    zoomBars = rollZoomBars_;
+    if (keyLock_ && engine_) {
+      const auto& gen = engine_->sceneManager().currentScene().generatorParams;
+      if (gen.scale != GroovePuterRhythm::kScaleChromatic) {
+        const auto root = ProjectKey::pitchClass(gen.scaleRoot);
+        const auto scale = static_cast<ProjectKey::ScaleTypeValue>(gen.scale);
+        for (int p = 0; p < 128; ++p) scaleMask[p] = ProjectKey::inScale(p, root, scale);
+        mask = scaleMask;
+      }
+    }
+#endif
+    return SeqtrakRollPitchMap::build(snapshot.count, snapshot.steps, zoomBars,
+        activeStep, state_->focus_.step, anchor, pitchScroll_, mask, noteAt);
+  }
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
   static const char* barErrorText(BarClipboardError error) {
     switch (error) {
@@ -875,24 +920,16 @@ class Editor {
   // Select notes sounding at the beginning of an empty grid cell. Onsets in
   // the cell keep precedence, so inserting notes in empty cells still works.
   int sustainedNotes(const Snapshot& snapshot, bool cycle) {
-    constexpr int rollRows = 17;
     auto& focus = state_->focus_;
     const int anchor = focus.index < 0 ? 60 : snapshot.raw[focus.index][3];
-    int low = anchor;
-    int high = anchor;
-    for (unsigned i = 0; i < snapshot.count; ++i) {
-      if (focus.stepFor(snapshot, i) != focus.step) continue;
-      low = std::min(low, int(snapshot.raw[i][3]));
-      high = std::max(high, int(snapshot.raw[i][3]));
-    }
-    const int lowest = std::clamp(
-        (high - low < rollRows ? (high + low) / 2 - 8 : anchor - 8) + pitchScroll_, 0, 111);
+    auto noteAt = [&](unsigned i) { return PhraseNotesView::event(snapshot, i, origin_); };
+    const auto map = makeRollPitchMap(snapshot, focus.step, anchor, noteAt).map;
     uint8_t matches[128]{};
     int count = 0;
     int selected = -1;
     for (unsigned i = 0; i < snapshot.count; ++i) {
       const auto& note = snapshot.raw[i];
-      if (note[3] < lowest || note[3] >= lowest + rollRows ||
+      if (map.rowFor(note[3]) < 0 ||
           !visibleSustainAtStep(snapshot, i, origin_, focus.step)) continue;
       int at = count++;
       while (at && snapshot.raw[matches[at-1]][3] > note[3]) {
@@ -912,8 +949,10 @@ class Editor {
     }
     if (focus.index >= 0 && focus.index != previousIndex) {
       // Keep the same visible pitches after selection changes the anchor.
-      pitchScroll_ = std::clamp(lowest - (int(snapshot.raw[focus.index][3]) - 8),
-                                -118, 118);
+      pitchScroll_ = 0;
+      const int newAnchor = snapshot.raw[focus.index][3];
+      const auto recentered = makeRollPitchMap(snapshot, focus.step, newAnchor, noteAt).map;
+      pitchScroll_ = std::clamp(map.first - recentered.first, -118, 118);
     }
     return count;
   }
@@ -1397,6 +1436,7 @@ class Editor {
   uint8_t noteSettingsField_{};
   uint16_t gateStepTicks_{120};
   uint16_t lengthProposalSteps_{};
+  bool lengthProposalShown_{};
   uint32_t lengthProposalRevision_{};
   LengthPreviewError lengthProposalError_{LengthPreviewError::Ok};
   uint8_t rollZoomBars_{1};

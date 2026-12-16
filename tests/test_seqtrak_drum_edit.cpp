@@ -400,6 +400,14 @@ void testPreflightRefusalsAndLocks() {
   peer.lanes[0].condLock[0][4] = 3;
   expectRefusedZeroWrites({1, 3, 0, 0, 16, 4, DrumEditOp::Delete}, 4);
 
+  // Add on an empty step carrying an unseen param lock or cond lock -> Locked (4), zero writes.
+  peer.lanes[0].paramLock[0][5] = {0x02, 0x10};
+  expectRefusedZeroWrites({1, 3, 0, 0, 16, 5, DrumEditOp::Add}, 4);
+  peer.lanes[0].paramLock[0][5].clear();
+  peer.lanes[0].condLock[0][5] = 2;
+  expectRefusedZeroWrites({1, 3, 0, 0, 16, 5, DrumEditOp::Add}, 4);
+  peer.lanes[0].condLock[0][5] = -1;
+
   // Forced Delete succeeds on locked step!
   assert(reader.applyDrumEdit({1, 3, 0, 0, 16, 4, DrumEditOp::Delete, 60, 100, 120, true}));
   peer.run(reader, now);

@@ -59,7 +59,7 @@ AUTO? estimates grid phase when two or more distinct onsets agree modulo 120 tic
 | M | Toggle key-lock & Scale-Fold (`KEY` vs `CHROMATIC`): when `KEY` is active on a non-chromatic project scale, pitch edits follow `ProjectKey::step` and Roll folds unused empty pitches. |
 | Ctrl+C / Ctrl+V | Copy the current bar and preview it in an empty destination bar. `Ctrl+Z`/`Ctrl+Y` undo/redo the preview; `Enter` writes notes one at a time with verification. `Esc` cancels the preview or stops a running paste. A stopped paste may have written some notes; inspect the reported count and refresh. |
 | G | Toggle Gate fine/coarse step size between `120` ticks (1/16) and `1` tick. |
-| L / Alt+L | Preview pattern length presets (`1/2/4/8` bars) locally and verify whether notes fit; change length directly on SEQTRAK, then `R` refresh. |
+| L / Alt+L | Open a length proposal (`1/2/4/8` bars); the screen shows current and target lengths. After checking the proposal, `Enter` writes once with verification, and `Esc` cancels. Notes must fit; for a non-empty pattern align the grid with `K` first. Hardware acceptance remains separate. |
 | J | Cycle Roll horizontal zoom across `1` / `2` / `4` bars. |
 | Hold H | Show the two-line Roll shortcut hint bar without closing full-screen Roll. |
 | Alt+E | Open `NOTE SETTINGS` modal (`PITCH`, `GATE`, `VEL` ±5 or `Ctrl+←/→` ±1, `TIME`). `Enter` writes the draft, `Esc` cancels, `Alt+E` closes. |

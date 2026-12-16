@@ -1,5 +1,6 @@
 #include "synth_sequencer_page.h"
 #include "../phrase_notes_view.h"
+#include "../components/melody_roll_note.h"
 #include "../external_device_studio.h"
 
 #if defined(ARDUINO)
@@ -24,6 +25,7 @@
 #include "../phrase_chord_focus.h"
 #include "../project_key.h"
 #include "src/phrase/melody_bar_vary.h"
+#include "src/phrase/melody_bar_clipboard.h"
 #include "src/dsp/generated_melody.h"
 #include "src/state/generation_shape_state.h"
 #include "src/state/phrase_generation_request_state.h"
@@ -343,7 +345,9 @@ void drawMelodyListHighlight(IGfx& gfx, int y, bool selected, bool inBarSelectio
 
 void drawMelodyBlock(IGfx& gfx, int x0, int audibleX, int y, int h, IGfxColor fill) {
     if (audibleX > x0) {
-      gfx.fillRect(x0, y, audibleX - x0 - (audibleX - x0 > 3 ? 1 : 0), h, fill);
+      MelodyRollNote::drawBody(gfx, x0, y,
+          audibleX - x0 - (audibleX - x0 > 3 ? 1 : 0), h,
+          fill, false, fill, false, fill);
     }
 }
 
@@ -908,9 +912,8 @@ bool SynthSequencerPage::handleMelodyBarKey(UIEvent& ui_event) {
       UI::showToast("NO MEMORY", 900);
       return true;
     }
-    if (RuntimePhraseEdit::extractBarRange(phrase, static_cast<uint8_t>(bar), 1, *slice) !=
-        RuntimePhraseEdit::RangeExtractResult::Ready) {
-      UI::showToast("CANNOT COPY: CHORD OR NOTE ACROSS BAR", 1200);
+    if (MelodyBarClipboard::copy(phrase, bar, *slice) != MelodyBarClipboard::Result::Ready) {
+      UI::showToast("CANNOT COPY: NOTE ACROSS BAR", 1200);
       return true;
     }
     g_melody_bar_clipboard = std::move(slice);
@@ -930,11 +933,11 @@ bool SynthSequencerPage::handleMelodyBarKey(UIEvent& ui_event) {
       UI::showToast("NO MEMORY", 900);
       return true;
     }
-    *after = phrase;
-    if (RuntimePhraseEdit::replaceBarRange(*after, static_cast<uint8_t>(bar), 1,
-                                           *g_melody_bar_clipboard) !=
-        RuntimePhraseEdit::RangeEditResult::Changed) {
-      UI::showToast("PASTE BAR: NO CHANGE", 900);
+    const auto pasted = MelodyBarClipboard::preparePaste(phrase, bar, *g_melody_bar_clipboard, *after);
+    if (pasted != MelodyBarClipboard::Result::Ready || RuntimePhraseEdit::same(phrase, *after)) {
+      UI::showToast(pasted == MelodyBarClipboard::Result::CrossingBoundary ?
+                    "NOTE ACROSS BAR" : pasted == MelodyBarClipboard::Result::Full ?
+                    "PATTERN FULL" : "PASTE BAR: NO CHANGE", 900);
       return true;
     }
     if (!commitRuntimePhraseEditWithUndo(mini_acid_, audio_guard_, voice_index_, phrase, *after)) {
@@ -960,15 +963,13 @@ bool SynthSequencerPage::handleMelodyBarKey(UIEvent& ui_event) {
     UI::showToast("NO MEMORY", 900);
     return true;
   }
-  if (RuntimePhraseEdit::extractBarRange(phrase, static_cast<uint8_t>(bar), 1, *source) !=
-      RuntimePhraseEdit::RangeExtractResult::Ready) {
+  if (MelodyBarClipboard::copy(phrase, bar, *source) != MelodyBarClipboard::Result::Ready) {
     UI::showToast("CANNOT COPY BAR", 1000);
     return true;
   }
   std::unique_ptr<PhraseRuntime::RuntimeSynthEventBuffer> next(
       new (std::nothrow) PhraseRuntime::RuntimeSynthEventBuffer());
-  if (!next || RuntimePhraseEdit::extractBarRange(phrase, static_cast<uint8_t>(target), 1, *next) !=
-                   RuntimePhraseEdit::RangeExtractResult::Ready) {
+  if (!next || MelodyBarClipboard::copy(phrase, target, *next) != MelodyBarClipboard::Result::Ready) {
     UI::showToast("CANNOT READ NEXT BAR", 1000);
     return true;
   }
@@ -977,9 +978,8 @@ bool SynthSequencerPage::handleMelodyBarKey(UIEvent& ui_event) {
     UI::showToast(msg, 1000);
     return true;
   }
-  *after = phrase;
-  if (RuntimePhraseEdit::replaceBarRange(*after, static_cast<uint8_t>(target), 1, *source) !=
-      RuntimePhraseEdit::RangeEditResult::Changed) {
+  if (MelodyBarClipboard::preparePaste(phrase, target, *source, *after) !=
+          MelodyBarClipboard::Result::Ready || RuntimePhraseEdit::same(phrase, *after)) {
     UI::showToast("DUPLICATE: NO CHANGE", 900);
     return true;
   }

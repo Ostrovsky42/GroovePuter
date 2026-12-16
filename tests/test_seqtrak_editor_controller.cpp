@@ -86,11 +86,28 @@ int main() {
   assert(editor.gateStepTicks() == 1);
   send('l');
   assert(editor.lengthProposalSteps() == 64);
+  assert(!editor.rollVisible()); // Length dialog keeps the normal shell/footer.
+  send('\n'); // A proposal that has not yet been drawn cannot send a write.
+  assert(editor.lengthProposalSteps() == 64 && peer.packets == 0);
   send('l');
   assert(editor.lengthProposalSteps() == 128);
   send('l', false, true);
   assert(editor.lengthProposalSteps() == 64);
+  gfx.text.clear();
+  page.draw(gfx);
+  assert(gfx.text.find("32>64 STEPS") != std::string::npos);
+  assert(gfx.text.find("ENTER WRITE") != std::string::npos);
+  UIEvent repeatedEnter{};
+  repeatedEnter.event_type = GROOVEPUTER_KEY_DOWN;
+  repeatedEnter.key = '\n';
+  repeatedEnter.repeat = true;
+  editor.handle(repeatedEnter);
+  assert(editor.lengthProposalSteps() == 64 && peer.packets == 0);
+  send('n');
+  assert(editor.lengthProposalSteps() == 0);
+  send(27);
   send(0, true, false, GROOVEPUTER_LEFT);
+  assert(editor.lengthProposalSteps() == 0);
   send('j');
   assert(editor.rollZoomBars() == 2);
   send(0, true, false, GROOVEPUTER_RIGHT);
@@ -143,7 +160,7 @@ int main() {
   gfx.text.clear();
   page.draw(gfx);
   assert(editor.gateStepTicks() == 1);
-  assert(editor.lengthProposalSteps() == 64);
+  assert(editor.lengthProposalSteps() == 0);
   assert(gfx.text.find("STOP FIRST") != std::string::npos);
   engine.stop();
 

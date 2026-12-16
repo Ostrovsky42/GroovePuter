@@ -1,5 +1,6 @@
 // Included by the synth page, after the shared Roll/List drawing primitives.
 #include "../components/seqtrak_roll_layout.h"
+#include "../components/melody_roll_canvas.h"
 void seqtrak::Editor::draw(IGfx& gfx) {
   using namespace PhraseNotesView;
   if (!state_) return;
@@ -79,6 +80,28 @@ void seqtrak::Editor::draw(IGfx& gfx) {
     showKeys("R RETRY", "ESC BACK");
     return;
   }
+#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+  if (lengthProposalSteps_ && !retained && s->revision == lengthProposalRevision_ &&
+      deviceReader().status() == SessionState::Ready && !refreshPending_ &&
+      !deviceReader().editUnknown() && !(engine_ && engine_->isPlaying())) {
+    std::snprintf(text, sizeof(text), "SEQ %s P%u  %u>%u STEPS",
+                  part_ == 3 ? "SAMPLER" : part_ == 2 ? "DX" : part_ ? "S2" : "S1",
+                  unsigned(s->slot) + 1, unsigned(s->steps), unsigned(lengthProposalSteps_));
+    gfx.drawText(4, y + 12, text);
+    const char* why = lengthProposalError_ == LengthPreviewError::Ok
+        ? ((!originKnown_ && s->count) ? "K ALIGN GRID FIRST" :
+           lengthProposalSteps_ == s->steps ? "LENGTH UNCHANGED" : "ENTER WRITE")
+        : lengthProposalError_ == LengthPreviewError::NoteOutsidePattern
+            ? "NOTE OUTSIDE LENGTH" : "INVALID PATTERN";
+    gfx.drawText(4, y + 32, why);
+    gfx.drawText(4, y + 48, "L/ALT+L CHANGE  ESC CANCEL");
+    showKeys(lengthProposalError_ == LengthPreviewError::Ok &&
+                     (originKnown_ || !s->count) && lengthProposalSteps_ != s->steps
+                 ? "ENTER WRITE" : "L CHANGE", "ESC CANCEL");
+    lengthProposalShown_ = true;
+    return;
+  }
+#endif
 #ifdef SEQTRAK_EDIT_SIMULATOR
   const char* state = "READ ONLY";
 #endif
@@ -297,91 +320,14 @@ void seqtrak::Editor::draw(IGfx& gfx) {
         insertDraft_ ? int(state_->insertDraftData_.pitch) :
 #endif
         (focus.index < 0 ? 60 : int(noteAt(focus.index).pitch));
-    int low = anchor, high = anchor;
-    for (unsigned i = 0; i < s->count; ++i) {
-      if (focus.stepFor(*s, i) != focus.step) continue;
-      const int pitch = int(noteAt(i).pitch);
-      low = std::min(low, pitch);
-      high = std::max(high, pitch);
-    }
-    const int firstStep = SeqtrakRollLayout::firstStep(activeStep, zoomBars);
+    const auto geometry = makeRollPitchMap(*s, activeStep, anchor, noteAt);
+    const auto& pitchMap = geometry.map;
+    const auto* rowPitch = pitchMap.pitch;
+    const int firstStep = geometry.firstStep;
     const int start = firstStep * cell;
     const int cycle = playCycle;
-    int rowPitch[rows]{};
-    bool scaleFolded = false;
-    int vertPos = 0, vertSpan = 128;
-#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
-    if (keyLock_ && engine_) {
-      const auto& gen = engine_->sceneManager().currentScene().generatorParams;
-      if (gen.scale != GroovePuterRhythm::kScaleChromatic) {
-        const uint8_t rootClass = ProjectKey::pitchClass(gen.scaleRoot);
-        const auto scaleType = static_cast<ProjectKey::ScaleTypeValue>(gen.scale);
-        bool include[128]{};
-        for (int p = 0; p < 128; ++p) {
-          include[p] = ProjectKey::inScale(p, rootClass, scaleType);
-        }
-        include[std::clamp(anchor, 0, 127)] = true;
-        if (insertDraft_) {
-          include[std::clamp(int(state_->insertDraftData_.pitch), 0, 127)] = true;
-        }
-        for (unsigned i = 0; i < s->count; ++i) {
-          const auto n = noteAt(i);
-          if (n.pitch >= 128) continue;
-          if (focus.stepFor(*s, i) == focus.step) {
-            include[n.pitch] = true;
-            continue;
-          }
-          for (int offset : {0, cycle, -cycle}) {
-            const int begin = n.start + offset;
-            const int end = std::min<int32_t>(begin + n.length, cycle);
-            if (end > start && begin < start + bar * zoomBars && end > 0 && begin < cycle) {
-              include[n.pitch] = true;
-              break;
-            }
-          }
-        }
-        uint8_t folded[128]{};
-        int foldedCount = 0;
-        for (int p = 0; p < 128; ++p) {
-          if (include[p]) folded[foldedCount++] = static_cast<uint8_t>(p);
-        }
-        if (foldedCount >= rows) {
-          auto foldIndex = [&](int p) {
-            int idx = 0;
-            while (idx + 1 < foldedCount && folded[idx] < p) ++idx;
-            return idx;
-          };
-          const int anchorIdx = foldIndex(anchor);
-          const int lowIdx = foldIndex(low);
-          const int highIdx = foldIndex(high);
-          const int lowestIdx = std::clamp(
-              (highIdx - lowIdx < rows ? (highIdx + lowIdx) / 2 - 8 : anchorIdx - 8) + pitchScroll_,
-              0, foldedCount - rows);
-          for (int row = 0; row < rows; ++row) {
-            rowPitch[row] = folded[lowestIdx + rows - 1 - row];
-          }
-          vertPos = lowestIdx;
-          vertSpan = foldedCount;
-          scaleFolded = true;
-        }
-      }
-    }
-#endif
-    if (!scaleFolded) {
-      const int lowest = std::clamp(
-          (high - low < rows ? (high + low) / 2 - 8 : anchor - 8) + pitchScroll_, 0, 111);
-      for (int row = 0; row < rows; ++row) {
-        rowPitch[row] = lowest + rows - 1 - row;
-      }
-      vertPos = lowest;
-      vertSpan = 128;
-    }
-    auto rowForPitch = [&](int p) -> int {
-      for (int row = 0; row < rows; ++row) {
-        if (rowPitch[row] == p) return row;
-      }
-      return -1;
-    };
+    const int vertPos = pitchMap.first, vertSpan = pitchMap.total;
+    auto rowForPitch = [&](int pitch) { return pitchMap.rowFor(pitch); };
     const auto screenX = [&](int pos) {
       return SeqtrakRollLayout::positionX(pos, firstStep, zoomBars);
     };
@@ -425,49 +371,15 @@ void seqtrak::Editor::draw(IGfx& gfx) {
       std::snprintf(text, sizeof(text), "%d", rulerStep / 16 + 1);
       gfx.drawText(SeqtrakRollLayout::stepX(rulerStep, firstStep, zoomBars) + 2, 12, text);
     }
-    // Label C octaves in a compact 3x5 font and draw the keyboard strip.
-    constexpr uint16_t digits[] = {
-      0x7b6f, 0x2492, 0x73e7, 0x73cf, 0x5bc9,
-      0x79cf, 0x79ef, 0x7249, 0x7bef, 0x7bcf
-    };
-    auto tinyGlyph = [&](int x0, int y0, uint16_t bits) {
-      for (int py = 0; py < 5; ++py)
-        for (int px = 0; px < 3; ++px)
-          if (bits & (1u << (14 - py * 3 - px))) gfx.drawPixel(x0 + px, y0 + py, white);
-    };
-    for (int row = 0; row < rows; ++row) {
-      const int pitch = rowPitch[row];
-      const int rowY = gridY + row * rowH;
-      const int pc = pitch % 12;
-      if (pc == 0) {
-        gfx.fillRect(gridX, rowY, gridW, rowH, root);
-        tinyGlyph(1, rowY, 0x7927); // C
-        const int octave = pitch / 12 - 1;
-        if (octave >= 0 && octave <= 9) tinyGlyph(5, rowY, digits[octave]);
-      }
-      const bool blackKey = pc == 1 || pc == 3 || pc == 6 || pc == 8 || pc == 10;
-      gfx.fillRect(12, rowY, 4, 5, blackKey ? border : IGfxColor(0xb0b0b0));
-    }
-    for (int step = 0; step <= visibleSteps; ++step) {
-      const int xx = SeqtrakRollLayout::stepX(firstStep + step, firstStep, zoomBars);
-      if (xx < 240) gfx.drawLine(xx, gridY, xx, 121,
-                                 step % 16 == 0 ? barline : beat);
-    }
-    for (int row = 0; row <= rows; ++row) {
-      const int yy = gridY + row * rowH;
-      if (yy < 122) gfx.drawLine(gridX, yy, 239, yy, beat);
-    }
     const int tonic = engine_
         ? ((int(engine_->sceneManager().currentScene().generatorParams.scaleRoot) % 12) + 12) % 12
         : -1;
-    if (tonic >= 0) {
-      for (int row = 0; row < rows; ++row) {
-        const int pitch = rowPitch[row];
-        if (pitch % 12 != tonic) continue;
-        const int lineY = gridY + row * rowH + rowH - 1;
-        for (int xx = gridX; xx < 240; xx += 3) gfx.drawPixel(xx, lineY, barline);
-      }
-    }
+    MelodyRollCanvas::drawGrid(gfx, rowPitch, firstStep, visibleSteps, zoomBars,
+        tonic, {white, border, beat, barline, root});
+    const auto& digits = MelodyRollCanvas::digits;
+    auto tinyGlyph = [&](int x, int y, uint16_t bits) {
+      MelodyRollCanvas::tinyGlyph(gfx, x, y, bits, white);
+    };
     const int cursorX = SeqtrakRollLayout::stepX(focus.step, firstStep, zoomBars);
     gfx.drawLine(cursorX, gridY, cursorX, 121, IGfxColor(0x78602a));
     int aboveWindow = 0;
@@ -490,9 +402,9 @@ void seqtrak::Editor::draw(IGfx& gfx) {
           const int x0 = std::clamp(screenX(std::max(begin, start)), gridX, 239);
           const int x1 = std::clamp(screenX(std::min<int32_t>(end, start + bar * zoomBars)), x0 + 1, 240);
           const bool sounding = playing && begin <= playPosTicks && playPosTicks < end;
-          gfx.fillRect(x0, rowY, x1 - x0, 5, sounding ? white : (chosen ? selected : note));
-          if (begin >= start) gfx.drawLine(x0, rowY, x0, rowY + 4, sounding ? selected : attack);
-          if (chosen) gfx.drawRect(x0, rowY, x1 - x0, 5, sounding ? orange : white);
+          MelodyRollNote::drawBody(gfx, x0, rowY, x1 - x0, 5,
+              sounding ? white : (chosen ? selected : note), begin >= start,
+              sounding ? selected : attack, chosen, sounding ? orange : white);
         }
         if (intersectsBar && !visiblePitch) {
           if (n.pitch > rowPitch[0]) ++aboveWindow;

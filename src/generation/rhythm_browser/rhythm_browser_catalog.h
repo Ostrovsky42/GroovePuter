@@ -10,7 +10,7 @@ namespace RhythmBrowser {
 constexpr uint32_t kBrowserPreviewSeed = 0x52485954u;
 
 enum class Source : uint8_t { Vocabulary, Atlas, Preset };
-enum class Group : uint8_t { All, House, Techno, UkGarage, Breaks, HipHop, Acid, Dub, Electro, Count };
+enum class Group : uint8_t { All, House, Techno, UkGarage, Breaks, HipHop, Acid, Dub, Electro, LoFi, Count };
 enum class Provenance : uint8_t { VocabularyGrammar, CompiledAtlasRightsReview, HandAuthoredPreset };
 enum class Renderability : uint8_t { RequiresMaterialization };
 enum class Status : uint8_t { Ok, InvalidSource, UnknownId, InvalidVariant, Unrealizable, EmptyDrums };

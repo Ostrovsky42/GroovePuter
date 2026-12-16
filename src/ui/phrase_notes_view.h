@@ -3,6 +3,7 @@
 #include <cstdint>
 #include "src/phrase/runtime_synth_events.h"
 #include "src/midi/seqtrak/session.h"
+#include "components/melody_roll_geometry.h"
 
 namespace PhraseNotesView {
 // A unit is 1/16 of a Yamaha tick. Signed starts allow a pickup before zero.
@@ -21,7 +22,7 @@ inline Note event(const seqtrak::Snapshot& s, unsigned index, int origin) {
   return {(d[0] * 128 + d[1] - origin) * 16, (d[6] * 128 + d[7]) * 16, d[3], d[4]};
 }
 inline int x(int32_t position, int32_t from, int left, int width) {
-  return left + std::clamp(position - from, int32_t(0), bar) * width / bar;
+  return MelodyRollGeometry::project(position, from, bar, left, width, true);
 }
 template <class Index, class Before>
 inline void order(Index* rows, unsigned count, Before before) {

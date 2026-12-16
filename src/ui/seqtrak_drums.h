@@ -170,10 +170,15 @@ class DrumPatterns {
           UI::showToast(editOp_ == 1 ? "ADDED" : "DELETED", 600);
         } else if (code == 4) {
           targetRow.setCustom(editStep_, true);
-          confirmLocked_ = true;
           lane_ = editLane_;
           step_ = editStep_;
-          UI::showToast("CUSTOM/LOCKED: ENT DEL", 1200);
+          if (editOp_ == 2) {
+            confirmLocked_ = true;
+            UI::showToast("CUSTOM/LOCKED: ENT DEL", 1200);
+          } else {
+            confirmLocked_ = false;
+            UI::showToast("STEP LOCKED", 1200);
+          }
         } else if (code == 3) {
           confirmLocked_ = false;
           UI::showToast("CHECK DEVICE / R", 1200);

@@ -6,6 +6,12 @@ mkdir -p build/seqtrak-sdl
 python3 docs/research/seqtrak/vectors.py
 bash tests/run_seqtrak_flags.sh
 for suite in codec session edit device_edit; do bash tests/run_seqtrak_${suite}.sh; done
+for suite in melody_roll_shared_geometry seqtrak_roll_pitch_map melody_h_gesture melody_bar_clipboard; do
+    bin="build/seqtrak-sdl/test_$suite"
+    "${CXX:-g++}" -I. -std=c++17 -Wall -Wextra -Werror -Wno-c++20-extensions \
+        "tests/test_$suite.cpp" -o "$bin"
+    "$bin"
+done
 for suite in read_link reader matrix quick_midi; do
     bin="build/seqtrak-sdl/test_seqtrak_$suite"
     "${CXX:-g++}" -I. -std=c++17 -Wno-c++20-extensions -Wall -Wextra -Wpedantic -Werror \
@@ -76,6 +82,36 @@ build/seqtrak-device-ui/test_seqtrak_roll_layout
     platform_sdl/felucca_analog_c.o $(sdl2-config --libs) -lSDL2_gfx \
     -o build/seqtrak-device-ui/test_seqtrak_editor_controller
 SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy build/seqtrak-device-ui/test_seqtrak_editor_controller
+
+"${CXX:-g++}" -std=c++17 -I. -Iplatform_sdl -include platform_sdl/arduino_compat.h \
+    -DUSE_RETRO_THEME -DUSE_AMBER_THEME -DGROOVEPUTER_FELUCCA_ANALOG=1 \
+    -DGROOVEPUTER_SEQTRAK_DIAGNOSTIC -DGROOVEPUTER_SEQTRAK_DEVICE_EDIT \
+    -Wno-c++20-extensions $(sdl2-config --cflags) \
+    -c tests/test_seqtrak_fold_selection.cpp -o build/seqtrak-device-ui/test_seqtrak_fold_selection.cpp.o
+"${CXX:-g++}" build/seqtrak-device-ui/test_seqtrak_fold_selection.cpp.o "${grid_objects[@]}" \
+    platform_sdl/felucca_analog_c.o $(sdl2-config --libs) -lSDL2_gfx \
+    -o build/seqtrak-device-ui/test_seqtrak_fold_selection
+SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy build/seqtrak-device-ui/test_seqtrak_fold_selection
+
+"${CXX:-g++}" -std=c++17 -I. -Iplatform_sdl -include platform_sdl/arduino_compat.h \
+    -DUSE_RETRO_THEME -DUSE_AMBER_THEME -DGROOVEPUTER_FELUCCA_ANALOG=1 \
+    -DGROOVEPUTER_SEQTRAK_DIAGNOSTIC -DGROOVEPUTER_SEQTRAK_DEVICE_EDIT \
+    -Wno-c++20-extensions $(sdl2-config --cflags) \
+    -c tests/test_seqtrak_length_modal.cpp -o build/seqtrak-device-ui/test_seqtrak_length_modal.cpp.o
+"${CXX:-g++}" build/seqtrak-device-ui/test_seqtrak_length_modal.cpp.o "${grid_objects[@]}" \
+    platform_sdl/felucca_analog_c.o $(sdl2-config --libs) -lSDL2_gfx \
+    -o build/seqtrak-device-ui/test_seqtrak_length_modal
+SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy build/seqtrak-device-ui/test_seqtrak_length_modal
+
+"${CXX:-g++}" -std=c++17 -I. -Iplatform_sdl -include platform_sdl/arduino_compat.h \
+    -DUSE_RETRO_THEME -DUSE_AMBER_THEME -DGROOVEPUTER_FELUCCA_ANALOG=1 \
+    -DGROOVEPUTER_SEQTRAK_DIAGNOSTIC -DGROOVEPUTER_SEQTRAK_DEVICE_EDIT \
+    -Wno-c++20-extensions $(sdl2-config --cflags) \
+    -c tests/test_melody_chord_bar_clipboard_ui.cpp -o build/seqtrak-device-ui/test_melody_chord_bar_clipboard_ui.cpp.o
+"${CXX:-g++}" build/seqtrak-device-ui/test_melody_chord_bar_clipboard_ui.cpp.o "${grid_objects[@]}" \
+    platform_sdl/felucca_analog_c.o $(sdl2-config --libs) -lSDL2_gfx \
+    -o build/seqtrak-device-ui/test_melody_chord_bar_clipboard_ui
+SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy build/seqtrak-device-ui/test_melody_chord_bar_clipboard_ui
 
 "${CXX:-g++}" -std=c++17 -I. -Iplatform_sdl -include platform_sdl/arduino_compat.h \
     -DUSE_RETRO_THEME -DUSE_AMBER_THEME -DGROOVEPUTER_FELUCCA_ANALOG=1 \
