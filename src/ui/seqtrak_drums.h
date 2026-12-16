@@ -182,6 +182,10 @@ class DrumPatterns {
         } else if (code == 3) {
           confirmLocked_ = false;
           UI::showToast("CHECK DEVICE / R", 1200);
+        } else if (reader.drumLockReadFailed() && !reader.wireLocked()) {
+          // Nothing was sent and the device state is unchanged: keep the row clean.
+          confirmLocked_ = false;
+          UI::showToast("LOCK READ FAILED", 1200);
         } else {
           targetRow.dirty = true;
           grid_->pendingDirtyMask |= static_cast<uint8_t>(1u << editLane_);

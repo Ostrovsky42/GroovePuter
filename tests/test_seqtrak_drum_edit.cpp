@@ -33,6 +33,8 @@ struct Peer {
   bool corruptWitnessAfterWrite{false};
   bool timeoutOnVerifyStep{false};
   bool projectFlipBeforeWrite{false};
+  bool condLockUnsupported{false};  // every cond-lock reply carries 2 payload bytes
+  uint8_t silentProbeGroup{0};      // 0x40 step, 0x50 param lock, 0x60 cond lock: never answered
   unsigned txWrites{0};
   std::vector<Frame> receivedFrames;
 
@@ -93,6 +95,10 @@ struct Peer {
     }
 
     if (f.bytes[2] == 0x30) {
+      if (silentProbeGroup != 0 && f.bytes[6] == 0x70 &&
+          static_cast<uint8_t>(f.bytes[7] & 0xf0) == silentProbeGroup) {
+        return true;  // Probe is consumed and never answered.
+      }
       if (timeoutOnVerifyStep && txWrites > 0 && f.bytes[6] == 0x70 &&
           (f.bytes[7] & 0xf0) == 0x40) {
         return true;  // Silent -> verify timeout!
@@ -135,7 +141,10 @@ struct Peer {
         } else if (grp == 0x50) {
           for (uint8_t b : L.paramLock[s][step]) r.bytes[r.size++] = b;
         } else if (grp == 0x60) {
-          if (L.condLock[s][step] >= 0) {
+          if (condLockUnsupported) {
+            r.bytes[r.size++] = 0x01;
+            r.bytes[r.size++] = 0x02;
+          } else if (L.condLock[s][step] >= 0) {
             r.bytes[r.size++] = static_cast<uint8_t>(L.condLock[s][step]);
           }
         }
@@ -407,12 +416,71 @@ void testPreflightRefusalsAndLocks() {
   peer.lanes[0].condLock[0][5] = 2;
   expectRefusedZeroWrites({1, 3, 0, 0, 16, 5, DrumEditOp::Add}, 4);
   peer.lanes[0].condLock[0][5] = -1;
+  assert(!reader.drumLockReadFailed());
+
+  // An unreadable cond-lock reply (2 payload bytes) is not a lock: Refused, zero writes,
+  // and the dedicated lock-read-failure flag is set. Empty Add and default-hit Delete.
+  peer.condLockUnsupported = true;
+  expectRefusedZeroWrites({1, 3, 0, 0, 16, 5, DrumEditOp::Add}, 2);
+  assert(reader.drumLockReadFailed());
+  expectRefusedZeroWrites({1, 3, 0, 0, 16, 4, DrumEditOp::Delete}, 2);
+  assert(reader.drumLockReadFailed());
+  peer.condLockUnsupported = false;
+  // A later ordinary refusal (duplicate Add on a default hit) starts with the flag cleared.
+  expectRefusedZeroWrites({1, 3, 0, 0, 16, 4, DrumEditOp::Add}, 2);
+  assert(!reader.drumLockReadFailed());
 
   // Forced Delete succeeds on locked step!
   assert(reader.applyDrumEdit({1, 3, 0, 0, 16, 4, DrumEditOp::Delete, 60, 100, 120, true}));
   peer.run(reader, now);
   assert(reader.editFinished() && reader.editSucceeded());
   assert(!peer.lanes[0].hasHit[0][4]);
+}
+
+void testSilentLockProbesAndCancel() {
+  Peer peer;
+  Reader reader({true, true, true, true, 0}, 0x3ffffu);
+  uint32_t now = 9000;
+  peer.pullLane(reader, 0, now);
+
+  // Silence on a lock probe is an unreadable lock: Refused (2), flag set, zero writes.
+  // Silence on an ordinary probe (step read) is a plain Refused: flag clear.
+  auto expectSilent = [&](uint8_t group, bool lockFlag) {
+    const unsigned writesBefore = peer.txWrites;
+    peer.silentProbeGroup = group;
+    assert(reader.applyDrumEdit({1, 3, 0, 0, 16, 5, DrumEditOp::Add, 60, 100, 120, false}));
+    peer.run(reader, now);
+    peer.silentProbeGroup = 0;
+    assert(reader.editFinished() && !reader.editSucceeded());
+    assert(reader.editOutcomeCode() == 2);
+    assert(reader.drumLockReadFailed() == lockFlag);
+    assert(peer.txWrites == writesBefore);
+  };
+  expectSilent(0x60, true);   // cond-lock probe never answered
+  expectSilent(0x50, true);   // param-lock probe never answered
+  expectSilent(0x40, false);  // ordinary step-read probe never answered
+
+  // A user cancel while a cond-lock probe is outstanding is a plain Refused, not a lock read failure.
+  peer.silentProbeGroup = 0x60;
+  const unsigned writesBeforeCancel = peer.txWrites;
+  assert(reader.applyDrumEdit({1, 3, 0, 0, 16, 5, DrumEditOp::Add, 60, 100, 120, false}));
+  unsigned pktCounter = 0;
+  for (int i = 0; i < 40; ++i) {  // 80 ms: well under the 750 ms reply timeout
+    reader.service(now, 1, true, true, true, [&](const Packet& p) {
+      return peer.acceptPacket(p, ++pktCounter);
+    });
+    auto q = std::move(peer.txToHost);
+    peer.txToHost.clear();
+    for (const auto& p : q) reader.receive(p, now, 1);
+    now += 2;
+  }
+  reader.cancelEdit();
+  peer.run(reader, now);
+  peer.silentProbeGroup = 0;
+  assert(reader.editFinished() && !reader.editSucceeded());
+  assert(reader.editOutcomeCode() == 2);
+  assert(!reader.drumLockReadFailed());
+  assert(peer.txWrites == writesBeforeCancel);
 }
 
 void testUnknownLocksAndResolution() {
@@ -629,6 +697,7 @@ int main() {
   testHappyBoundariesAndMixedLengths();
   testPreflightRefusalsAndLocks();
   testUnknownLocksAndResolution();
+  testSilentLockProbesAndCancel();
   testInactiveLaneNotifications();
   testBusyUsbReadRecoveryAndDuringWriteNotify();
   std::printf("sizeof(DrumStepEdit)=%zu sizeof(Reader)=%zu\n",

@@ -107,6 +107,7 @@ class Reader {
     }
     drumEditReq_ = req;
     editResult_.store(0, std::memory_order_relaxed);
+    drumLockReadFailed_.store(false, std::memory_order_relaxed);
     command_.store(kDrumApply, std::memory_order_release);
     return true;
   }
@@ -116,6 +117,8 @@ class Reader {
   bool editUnknown() const { return editResult_.load(std::memory_order_acquire) == 3; }
   bool editLocked() const { return editResult_.load(std::memory_order_acquire) == 4; }
   uint8_t editOutcomeCode() const { return editResult_.load(std::memory_order_acquire); }
+  // Set before the Refused code is published; valid once editFinished().
+  bool drumLockReadFailed() const { return drumLockReadFailed_.load(std::memory_order_acquire); }
   bool unknownIsDrum() const { return editIsDrum_; }
   uint8_t unknownPart() const { return editPart_; }
   uint8_t unknownProject() const { return editProject_; }
@@ -192,6 +195,7 @@ class Reader {
         editResult_.store(2, std::memory_order_release);
       }
     } else if (auto* de = drumEdit()) {
+      drumLockReadFailed_.store(de->lockReadFailed(), std::memory_order_release);
       if (de->active()) {
         if (de->partial()) setFailed(true);
         de->fail();
@@ -475,6 +479,7 @@ class Reader {
       const uint8_t code = outcome == DrumEditOutcome::Verified ? 1
           : outcome == DrumEditOutcome::Unknown ? 3
           : outcome == DrumEditOutcome::Locked ? 4 : 2;
+      drumLockReadFailed_.store(de->lockReadFailed(), std::memory_order_release);
       editResult_.store(code, std::memory_order_release);
       tx_.emplace<std::monostate>();
       if (outcome == DrumEditOutcome::Unknown) {
@@ -732,6 +737,7 @@ class Reader {
   }
   static constexpr uint8_t kApply = 5, kCancel = 6, kDrumApply = 7;
   std::atomic<uint8_t> editResult_{0};
+  std::atomic<bool> drumLockReadFailed_{false};
   uint32_t editRevision_{};
   uint32_t editPermissions_{};
   uint8_t editIndex_{}, editPart_{}, editProject_{}, editSlot_{};

@@ -246,6 +246,9 @@ class DrumRhythmImport {
         if (code == 3) {
           ++unkCount_;
           faultReason_ = "CHECK DEVICE";
+        } else if (reader.drumLockReadFailed()) {
+          // Nothing was sent and the lane is unchanged: no dirty mark.
+          if (!stopRequested_) faultReason_ = "LOCK READ FAILED";
         } else if (!stopRequested_) {
           rows[op.lane].dirty = true;
           faultReason_ = "LANE CHANGED";
@@ -411,7 +414,12 @@ class DrumRhythmImport {
     // Phase::Summary
     const uint16_t left = leftCount();
     const uint16_t totalLocked = lockedSkipped();
-    gfx.drawText(4, b.y, faultReason_ ? "IMPORT STOPPED" : "IMPORT COMPLETE");
+    // Every planned op was skipped by a probe lock: nothing reached the device.
+    const bool nothingWritten = !faultReason_ && opTotal_ > 0 && okCount_ == 0 &&
+                                probeLockedSkipped_ == opTotal_;
+    const char* title = faultReason_ ? "IMPORT STOPPED"
+        : nothingWritten ? "NOTHING WRITTEN" : "IMPORT COMPLETE";
+    gfx.drawText(4, b.y, title);
     gfx.setTextColor(COLOR_WHITE);
     std::snprintf(line, sizeof(line), "OK:%u LCK:%u UNK:%u LEFT:%u",
                   unsigned(okCount_), unsigned(totalLocked),
@@ -426,7 +434,7 @@ class DrumRhythmImport {
       gfx.drawText(4, b.y + 32, line);
     }
     gfx.drawText(4, b.y + 68, "ESC / ENTER BACK TO DRUMS");
-    UI::publishShellInfo(faultReason_ ? "CHECK DRUM GRID" : "IMPORT COMPLETE", "ESC BACK");
+    UI::publishShellInfo(faultReason_ ? "CHECK DRUM GRID" : title, "ESC BACK");
     UI::drawStandardFooter(gfx, "ENT/ESC BACK", "SEQTRAK DRUMS");
   }
 

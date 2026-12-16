@@ -75,6 +75,7 @@ class DrumStepEdit {
     witnessHadHit_ = false;
     witnessBytes_ = {};
     customOrLocked_ = false;
+    lockReadFailed_ = false;
     expectedMode_ = 0;
     last_ = now;
     phaseStart_ = now;
@@ -101,6 +102,9 @@ class DrumStepEdit {
 
   DrumEditOutcome outcome() const { return outcome_; }
   bool customOrLockedDetected() const { return customOrLocked_; }
+  // True when a param or cond lock probe returned a reply that could not be
+  // read as Rest, Hit or Value 0. Such an edit is Refused with nothing sent.
+  bool lockReadFailed() const { return lockReadFailed_; }
   const DrumEditRequest& request() const { return req_; }
 
   bool active() const {
@@ -120,7 +124,7 @@ class DrumStepEdit {
     if (!active()) return {};
     if ((phase_ == Phase::Checking || phase_ == Phase::Verifying) &&
         now - phaseStart_ >= kPhaseTimeoutMs) {
-      fail();
+      failSilentProbe();
       return {};
     }
     if (phase_ == Phase::Sending) {
@@ -128,7 +132,7 @@ class DrumStepEdit {
       return {};
     }
     if (outstanding_) {
-      if (now - last_ >= Session::kTimeoutMs) fail();
+      if (now - last_ >= Session::kTimeoutMs) failSilentProbe();
       return {};
     }
     if (now - last_ < Session::kPaceMs) return {};
@@ -167,6 +171,8 @@ class DrumStepEdit {
     if (r.kind == ReplyKind::Foreign) return;
     outstanding_ = false;
     if (now - phaseStart_ >= kPhaseTimeoutMs || now - last_ >= Session::kTimeoutMs) {
+      // A lock reply that arrives after its timeout is the same silent lock read.
+      if (isLockProbe(expected)) lockReadFailed_ = true;
       fail();
       return;
     }
@@ -232,6 +238,20 @@ class DrumStepEdit {
   enum class Phase : uint8_t { Idle, Checking, Sending, Verifying, Done };
   static constexpr uint32_t kTxTimeoutMs = 50;
   static constexpr uint32_t kPhaseTimeoutMs = 3000;
+
+  bool isLockProbe(Address a) const {
+    return phase_ == Phase::Checking &&
+           (a == drumParamLockAddress(req_.lane, req_.step) ||
+            a == drumCondLockAddress(req_.lane, req_.step));
+  }
+
+  // Timeout with a probe in flight. Silence on a lock probe is an unreadable
+  // lock (Refused, nothing sent). Any other timeout, and cancel/invalidate,
+  // leave the flag clear.
+  void failSilentProbe() {
+    if (outstanding_ && isLockProbe(currentProbeAddress())) lockReadFailed_ = true;
+    fail();
+  }
 
   Address currentProbeAddress() const {
     Address addr{};
@@ -370,20 +390,28 @@ class DrumStepEdit {
         }
       }
     } else if (expected == drumParamLockAddress(req_.lane, req_.step)) {
-      if (r.kind != ReplyKind::Rest) {
+      if (r.kind == ReplyKind::Hit) {
         customOrLocked_ = true;
         outcome_ = DrumEditOutcome::Locked;
         phase_ = Phase::Done;
         return false;
       }
+      if (r.kind != ReplyKind::Rest) {
+        lockReadFailed_ = true;
+        fail();
+        return false;
+      }
     } else if (expected == drumCondLockAddress(req_.lane, req_.step)) {
-      const bool locked =
-          !(r.kind == ReplyKind::Rest ||
-            (r.kind == ReplyKind::Value && r.data[0] == 0));
-      if (locked) {
+      if (r.kind == ReplyKind::Value && r.data[0] != 0) {
         customOrLocked_ = true;
         outcome_ = DrumEditOutcome::Locked;
         phase_ = Phase::Done;
+        return false;
+      }
+      if (!(r.kind == ReplyKind::Rest ||
+            (r.kind == ReplyKind::Value && r.data[0] == 0))) {
+        lockReadFailed_ = true;
+        fail();
         return false;
       }
     } else if (hasWitness_ &&
@@ -493,7 +521,7 @@ class DrumStepEdit {
   DrumEditOutcome outcome_{DrumEditOutcome::None};
   uint8_t probeIdx_{}, txNext_{}, witnessStep_{}, expectedMode_{};
   bool outstanding_{}, started_{}, hasWitness_{}, witnessHadHit_{},
-      customOrLocked_{};
+      customOrLocked_{}, lockReadFailed_{};
 };
 
 }  // namespace seqtrak

@@ -106,6 +106,8 @@ int main() {
       unsigned addFrames{0}, delFrames{0};
       unsigned readsPerLane[kDrumLanes]{};
       bool failNextWriteVerify{false};
+      bool condLockUnsupported{false};  // cond-lock replies carry 2 payload bytes
+      uint8_t silentProbeGroup{0};      // 0x40 step, 0x50 param lock, 0x60 cond lock: never answered
 
       void enqueue(const seqtrak::Frame& f) {
         for (size_t pos = 0; pos < f.size;) {
@@ -136,6 +138,10 @@ int main() {
           }
           if (f.bytes[2] == 0x30) {
             const Address a{f.bytes[6], f.bytes[7], f.bytes[8]};
+            if (silentProbeGroup != 0 && a.high == 0x70 &&
+                static_cast<uint8_t>(a.middle & 0xf0) == silentProbeGroup) {
+              return true;  // Probe is consumed and never answered.
+            }
             if (a.high == 0x01 && a.low == 0x3c && a.middle >= 0x10 && a.middle < 0x10 + kDrumLanes) {
               ++readsPerLane[a.middle - 0x10];
               if (timeoutReads[a.middle - 0x10]) return true;
@@ -164,6 +170,9 @@ int main() {
               } else if (grp == 0x50 && lanes[ln].paramLock[s][a.low]) {
                 rep.bytes[rep.size++] = 0x01;
                 rep.bytes[rep.size++] = 0x40;
+              } else if (grp == 0x60 && condLockUnsupported) {
+                rep.bytes[rep.size++] = 0x01;
+                rep.bytes[rep.size++] = 0x02;
               }
             }
             rep.bytes[rep.size++] = 0xf7;
@@ -560,6 +569,144 @@ int main() {
             gfx.text.find("CHG") == std::string::npos &&
             gfx.text.find("R REFRESH") == std::string::npos) break;
       }
+    }
+
+    // Every planned op is probe-locked (unseen param lock on every step): zero writes,
+    // and the summary must say NOTHING WRITTEN, never IMPORT COMPLETE.
+    {
+      for (auto& ln : peer.lanes)
+        for (auto& slotLocks : ln.paramLock) slotLocks.fill(true);
+      const unsigned writesBeforeAllLocked = peer.addFrames + peer.delFrames;
+      assert(grid.handle(keyEv('r', GROOVEPUTER_R, true, false)));
+      for (int g = 0; g < 12; ++g) {
+        gfx.text.clear(); grid.draw(gfx);
+        if (gfx.text.find("SEQTRAK IMPORT [LO-FI]") != std::string::npos) break;
+        assert(grid.handle(keyEv('g')));
+      }
+      assert(grid.handle(keyEv('\n')));  // Preview
+      assert(grid.handle(keyEv('\n')));  // Apply
+      for (int i = 0; i < 25000; ++i) {
+        peer.pump(reader, grid, t);
+        gfx.text.clear(); grid.draw(gfx);
+        if (gfx.text.find("NOTHING WRITTEN") != std::string::npos ||
+            gfx.text.find("IMPORT STOPPED") != std::string::npos ||
+            gfx.text.find("IMPORT COMPLETE") != std::string::npos) break;
+      }
+      assert(gfx.text.find("NOTHING WRITTEN") != std::string::npos);
+      assert(gfx.text.find("IMPORT COMPLETE") == std::string::npos);
+      assert(gfx.text.find("OK:0") != std::string::npos);
+      assert(peer.addFrames + peer.delFrames == writesBeforeAllLocked);
+      for (int i = 0; i < 100; ++i) peer.pump(reader, grid, t);
+      assert(peer.addFrames + peer.delFrames == writesBeforeAllLocked);
+      assert(grid.handle(keyEv(27)));  // Close summary.
+
+      // Restore: clear the locks, then re-read every lane so probe-skipped steps
+      // no longer carry the custom flag cached on the grid rows.
+      for (auto& ln : peer.lanes)
+        for (auto& slotLocks : ln.paramLock) slotLocks.fill(false);
+      for (unsigned lane = 0; lane < kDrumLanes; ++lane) {
+        assert(grid.handle(keyEv(char('1' + lane))));
+        assert(grid.handle(keyEv('r', GROOVEPUTER_R, false, true)));
+        for (int i = 0; i < 3000; ++i) {
+          t += 5;
+          peer.pump(reader, grid, t);
+          gfx.text.clear(); grid.draw(gfx);
+          if (i > 30 && gfx.text.find("SCANNING") == std::string::npos &&
+              gfx.text.find("CHG") == std::string::npos &&
+              gfx.text.find("R REFRESH") == std::string::npos) break;
+        }
+      }
+      assert(grid.handle(keyEv('1')));
+    }
+
+    // An unreadable cond-lock reply (2 payload bytes) stops the import with
+    // LOCK READ FAILED before any write. The lane is not marked dirty or custom.
+    {
+      peer.condLockUnsupported = true;
+      const unsigned writesBeforeUnreadable = peer.addFrames + peer.delFrames;
+      assert(grid.handle(keyEv('r', GROOVEPUTER_R, true, false)));
+      for (int g = 0; g < 12; ++g) {
+        gfx.text.clear(); grid.draw(gfx);
+        if (gfx.text.find("SEQTRAK IMPORT [LO-FI]") != std::string::npos) break;
+        assert(grid.handle(keyEv('g')));
+      }
+      assert(grid.handle(keyEv('\n')));  // Preview
+      assert(grid.handle(keyEv('\n')));  // Apply
+      for (int i = 0; i < 25000; ++i) {
+        peer.pump(reader, grid, t);
+        gfx.text.clear(); grid.draw(gfx);
+        if (gfx.text.find("IMPORT STOPPED") != std::string::npos ||
+            gfx.text.find("IMPORT COMPLETE") != std::string::npos ||
+            gfx.text.find("NOTHING WRITTEN") != std::string::npos) break;
+      }
+      assert(gfx.text.find("IMPORT STOPPED") != std::string::npos);
+      assert(gfx.text.find("LOCK READ FAILED") != std::string::npos);
+      assert(gfx.text.find("IMPORT COMPLETE") == std::string::npos);
+      assert(!reader.editUnknown());
+      assert(peer.addFrames + peer.delFrames == writesBeforeUnreadable);
+      for (int i = 0; i < 100; ++i) peer.pump(reader, grid, t);
+      assert(peer.addFrames + peer.delFrames == writesBeforeUnreadable);
+      peer.condLockUnsupported = false;
+      assert(grid.handle(keyEv(27)));  // Close summary.
+      assert(grid.handle(keyEv('1')));
+    }
+
+    // Manual Enter-add with an unreadable cond-lock reply: LOCK READ FAILED toast, no
+    // REFRESH LANE / STEP LOCKED, zero writes, row stays clean. Once the reply is readable
+    // the same Enter adds the hit. Then the hit is removed again to restore the lane.
+    {
+      assert(!peer.lanes[0].hit[0][9] && !peer.lanes[0].paramLock[0][9]);
+      assert(grid.handle(keyEv(0, GROOVEPUTER_LEFT, false, true)));  // bar 1 step 0
+      for (int s = 0; s < 9; ++s) assert(grid.handle(keyEv(0, GROOVEPUTER_RIGHT)));
+      peer.condLockUnsupported = true;
+      const unsigned writesBeforeManual = peer.addFrames + peer.delFrames;
+      const unsigned addsBeforeManual = peer.addFrames;
+      assert(grid.handle(keyEv('\n')));
+      for (int i = 0; i < 1000 && !grid.canSwitchView(); ++i) peer.pump(reader, grid, t);
+      gfx.text.clear();
+      UI::drawToast(gfx);  // toast is shown for 1.2 s of real time; read it right away
+      assert(gfx.text.find("LOCK READ FAILED") != std::string::npos);
+      assert(gfx.text.find("REFRESH LANE") == std::string::npos);
+      assert(gfx.text.find("STEP LOCKED") == std::string::npos);
+      assert(peer.addFrames + peer.delFrames == writesBeforeManual);
+      assert(!peer.lanes[0].hit[0][9]);
+      peer.condLockUnsupported = false;
+      assert(grid.handle(keyEv('\n')));
+      for (int i = 0; i < 1000 && !grid.canSwitchView(); ++i) peer.pump(reader, grid, t);
+      assert(peer.addFrames == addsBeforeManual + 1 && peer.lanes[0].hit[0][9]);
+      const unsigned delsBeforeRestore = peer.delFrames;
+      assert(grid.handle(keyEv(8)));  // restore: Delete the step again
+      for (int i = 0; i < 1000 && !grid.canSwitchView(); ++i) peer.pump(reader, grid, t);
+      assert(peer.delFrames == delsBeforeRestore + 1 && !peer.lanes[0].hit[0][9]);
+      assert(grid.handle(keyEv(0, GROOVEPUTER_LEFT, false, true)));
+    }
+
+    // Import whose cond-lock probe is never answered: stops with LOCK READ FAILED and no write.
+    {
+      peer.silentProbeGroup = 0x60;
+      const unsigned writesBeforeSilent = peer.addFrames + peer.delFrames;
+      assert(grid.handle(keyEv('r', GROOVEPUTER_R, true, false)));
+      for (int g = 0; g < 12; ++g) {
+        gfx.text.clear(); grid.draw(gfx);
+        if (gfx.text.find("SEQTRAK IMPORT [LO-FI]") != std::string::npos) break;
+        assert(grid.handle(keyEv('g')));
+      }
+      assert(grid.handle(keyEv('\n')));  // Preview
+      assert(grid.handle(keyEv('\n')));  // Apply
+      for (int i = 0; i < 25000; ++i) {
+        peer.pump(reader, grid, t);
+        gfx.text.clear(); grid.draw(gfx);
+        if (gfx.text.find("IMPORT STOPPED") != std::string::npos ||
+            gfx.text.find("IMPORT COMPLETE") != std::string::npos ||
+            gfx.text.find("NOTHING WRITTEN") != std::string::npos) break;
+      }
+      assert(gfx.text.find("IMPORT STOPPED") != std::string::npos);
+      assert(gfx.text.find("LOCK READ FAILED") != std::string::npos);
+      assert(gfx.text.find("IMPORT COMPLETE") == std::string::npos);
+      assert(peer.addFrames + peer.delFrames == writesBeforeSilent);
+      peer.silentProbeGroup = 0;
+      assert(grid.handle(keyEv(27)));  // Close summary.
+      assert(grid.handle(keyEv('1')));
     }
 
     // Next import with fault after op 0: verify halts immediately showing OK:0/1 UNK:1 LEFT:>0!
