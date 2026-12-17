@@ -238,6 +238,37 @@ void seqtrak::Editor::draw(IGfx& gfx) {
     gfx.drawText(mx + 6, my + 69, notice_ ? notice_ : "ENT WRITE  ESC CANCEL");
 #endif
   };
+  // Alt+E on an empty step: same panel as NOTE SETTINGS, for the note to insert.
+  auto drawNewNoteModal = [&]() {
+#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+    if (!newNoteWindowOpen()) return;
+    const auto& d = state_->insertDraftData_;
+    constexpr int mx = 26, my = 26, mw = 188, mh = 82;
+    const IGfxColor modalPanel(0x10141a);
+    gfx.fillRect(mx, my, mw, mh, modalPanel);
+    gfx.drawRect(mx, my, mw, mh, orange);
+    char name[8];
+    formatNoteName(d.pitch, name, sizeof(name));
+    std::snprintf(text, sizeof(text), "NEW NOTE  %s", name);
+    gfx.setTextColor(orange);
+    gfx.drawText(mx + 6, my + 4, text);
+    const char* const kLabels[3] = {"PITCH", "GATE", "VEL"};
+    char vals[3][16]{};
+    std::snprintf(vals[0], sizeof(vals[0]), "%s (%u)", name, unsigned(d.pitch));
+    std::snprintf(vals[1], sizeof(vals[1]), "%u", unsigned(d.gate));
+    std::snprintf(vals[2], sizeof(vals[2]), "%u", unsigned(d.velocity));
+    for (int i = 0; i < 3; ++i) {
+      const int ry = my + 18 + i * 12;
+      const bool sel = i == noteSettingsField_;
+      if (sel) gfx.fillRect(mx + 3, ry - 1, mw - 6, 10, orange);
+      gfx.setTextColor(sel ? IGfxColor::Black() : COLOR_WHITE);
+      gfx.drawText(mx + 6, ry, kLabels[i]);
+      gfx.drawText(mx + mw - 6 - gfx.textWidth(vals[i]), ry, vals[i]);
+    }
+    gfx.setTextColor(notice_ ? orange : COLOR_LABEL);
+    gfx.drawText(mx + 6, my + 69, notice_ ? notice_ : "ENT INSERT  ESC CANCEL");
+#endif
+  };
   const bool playing = engine_ && engine_->isPlaying() && s->steps > 0;
   const uint32_t elapsedTicks = playing ? engine_->transportElapsedTicks() : 0u;
   const int playStep = playing ? int((elapsedTicks / 24u) % uint32_t(s->steps)) : 0;
@@ -579,7 +610,20 @@ void seqtrak::Editor::draw(IGfx& gfx) {
 #endif
       gfx.drawText(4, 125, text);
     } else {
+#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+      // Empty step: show the length the next Enter, N or Alt+E inserts.
+      const uint16_t gate = part_ < 4 ? state_->insertDefaults_[part_].gate : 120;
+      const char* label = newNoteLengthName(gate);
+      if (label) {
+        std::snprintf(text, sizeof(text), "B%d.%02d  ENTER ADD  NEW %s", focus.step / 16 + 1,
+                      focus.step % 16 + 1, label);
+      } else {
+        std::snprintf(text, sizeof(text), "B%d.%02d  ENTER ADD  NEW %uT", focus.step / 16 + 1,
+                      focus.step % 16 + 1, unsigned(gate));
+      }
+#else
       std::snprintf(text, sizeof(text), "B%d.%02d  ENTER ADD", focus.step / 16 + 1, focus.step % 16 + 1);
+#endif
       gfx.drawText(4, 125, text);
     }
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
@@ -618,6 +662,7 @@ void seqtrak::Editor::draw(IGfx& gfx) {
       gfx.drawText(4, 124, "N NEW  A-E EDIT  A-L/R GATE  Q HEAR");
     }
     drawNoteSettingsModal();
+    drawNewNoteModal();
 #else
     if (notice_) {
       gfx.fillRect(0, 123, 240, 12, panel);

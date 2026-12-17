@@ -57,12 +57,14 @@ AUTO? estimates grid phase when two or more distinct onsets agree modulo 120 tic
 | Alt+Enter | Add a note to an occupied step when it does not overlap another note of the same pitch. |
 | N | Stage a local pre-insert draft (`NEW`): adjust pitch (`↑/↓`/`A/Z`/`S/X`), gate (`Alt+←/→`), audition (`Q`), then press `Enter` to send one `0x72` insert or `Esc` to cancel. |
 | M | Toggle key-lock & Scale-Fold (`KEY` vs `CHROMATIC`): when `KEY` is active on a non-chromatic project scale, pitch edits follow `ProjectKey::step` and Roll folds unused empty pitches. |
-| Ctrl+C / Ctrl+V | Copy the current bar and preview it in an empty destination bar. `Ctrl+Z`/`Ctrl+Y` undo/redo the preview; `Enter` writes notes one at a time with verification. `Esc` cancels the preview or stops a running paste. A stopped paste may have written some notes; inspect the reported count and refresh. |
+| Ctrl+C / Ctrl+V | Copy the current bar (also bridges Local SYNTH MELODY ↔ SEQTRAK MELODY and across S1/S2/DX/SAMPLER parts) and preview it in an empty destination bar. `Ctrl+Z`/`Ctrl+Y` undo/redo the preview; `Enter` writes notes one at a time with verification. `Esc` cancels the preview or stops a running paste. A stopped paste may have written some notes; inspect the reported count and refresh. |
 | G | Toggle Gate fine/coarse step size between `120` ticks (1/16) and `1` tick. |
 | L / Alt+L | Open a length proposal (`1/2/4/8` bars); the screen shows current and target lengths. After checking the proposal, `Enter` writes once with verification, and `Esc` cancels. Notes must fit; for a non-empty pattern align the grid with `K` first. Hardware acceptance remains separate. |
 | J | Cycle Roll horizontal zoom across `1` / `2` / `4` bars. |
 | Hold H | Show the two-line Roll shortcut hint bar without closing full-screen Roll. |
-| Alt+E | Open `NOTE SETTINGS` modal (`PITCH`, `GATE`, `VEL` ±5 or `Ctrl+←/→` ±1, `TIME`). `Enter` writes the draft, `Esc` cancels, `Alt+E` closes. |
+| Alt+E | Open `NOTE SETTINGS` modal (`PITCH`, `GATE`, `VEL` ±5 or `Ctrl+←/→` ±1, `TIME`). `Enter` writes the draft, `Esc` cancels, `Alt+E` closes. On an empty step it opens `NEW NOTE` (`PITCH`, `GATE`, `VEL`): `Enter` inserts the note, `Esc` or `Alt+E` closes with no write. |
+| Aa / Ctrl+G | Length of the next new note: 1/32, 1/16, 1/8, 1/4, 1/2, 1 BAR, then wraps. It changes only the next insert, never a note already on the Melody. |
+| Left / Right | Moves one step; wraps at the ends of the loop. Ctrl+Left/Right moves one bar and wraps the same way. |
 | Q | Audition the focused note (or staged `N` draft) over USB MIDI when the reader is idle. |
 | D | Copy the selected note by its duration rounded up to whole sixteenths. Preserve timing offset, pitch, velocities and gate. |
 | Backspace | Delete the selected event. |
@@ -98,11 +100,12 @@ From any DRUMS tab press **Alt+T** with both transports stopped. From the orange
 | 1–7 or ↑ / ↓ | Select Kick, Snare, Clap, Hat 1 (`4`), Hat 2, Perc 1 or Perc 2 |
 | ← / → | Inspect one step |
 | Ctrl+← / Ctrl+→ | Jump one bar (16 steps). BAR shows current/total bars for this lane, STEP shows exact position/length |
+| Ctrl+C / Ctrl+V | Copy the current 7-lane drum bar and open verified paste preview (`PASTE BAR X -> BAR Y`) on the destination bar, skipping locked steps |
 | Enter | Add hit (`note=60, vel=100, gate=120`) on empty step or delete on hit (asks confirmation if custom/locked) |
 | Backspace / Del | Delete hit on occupied step (asks confirmation if custom/locked) |
 | Ctrl+R | Refresh only the selected drum track |
 | R | Request all 7 drum tracks again |
-| Alt+R | Open Rhythm Browser with a 7×16 miniature of the cursor bar. -/= shortens/extends the repeat range through bar 8. Short lanes never wrap. ↑/↓ rhythm, ←/→ variant, G/Alt+G group. Enter opens the 8->7 mapping preview (`OPS`, `MRG`, `SKIP`, `LCK`, `LEN!=16`, `OMIT:TIM/FX/PRB/VEL`) and sequential verified USB import |
+| Alt+R, Aa or Opt | Open Rhythm Browser (the same keys close it while browsing; Aa/Opt do nothing in the preview, writing and summary screens) with a 7×16 miniature of the cursor bar. -/= shortens/extends the repeat range through bar 8. Short lanes never wrap. ↑/↓ rhythm, ←/→ variant, G/Alt+G group (the same rules as the local DRUMS browser; the position is remembered). Space or Tab hears the rhythm on the SEQTRAK drum tracks (solo, no SysEx, no MIDI Start/Stop/Clock: the pattern stored in the SEQTRAK does not play), M toggles SOLO / WITH SONG, a change waits for the next bar; Enter, Esc, Aa, Opt, Alt+T, [ ], a lost USB link, a stopped transport or an external clock end it. Enter opens the 8->7 mapping preview (`OPS`, `MRG`, `SKIP`, `LCK`, `LEN!=16`, `OMIT:TIM/FX/PRB/VEL`) and sequential verified USB import |
 | Space | Start/Stop transport (or toggle External Follow mute when synced to SEQTRAK clock) |
 | [ / ] | Cycle `HUB ↔ MELODY ↔ DRUMS` (when no edit/import is in flight) |
 | Esc or Alt+T | Return to the previous DRUMS tab, melody editor, or GroovePuter page |

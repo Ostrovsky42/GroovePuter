@@ -128,6 +128,11 @@ class BarPastePreview {
     }
     return result;
   }
+  void adopt(const Snapshot& candidate) {
+    draft_ = candidate;
+    active_ = true;
+    redoAvailable_ = false;
+  }
   const Snapshot* get() const { return active_ ? &draft_ : nullptr; }
   bool undo() {
     if (!active_) return false;

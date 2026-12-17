@@ -26,6 +26,7 @@
 #include "../components/label_option.h"
 #include "../components/pattern_selection_bar.h"
 #include "../components/drum_sequencer_grid.h"
+#include "../components/rhythm_browser_view.h"
 #include "../retro_widgets.h"
 #include "../amber_widgets.h"
 #include "../retro_ui_theme.h"
@@ -143,7 +144,7 @@ bool DrumSequencerPage::toggleBrowserMute_(char key) {
   auto main = getPagePtr(0);
   if (!main) return true;
   auto* page = static_cast<DrumSequencerMainPage*>(main.get());
-  if (!browserSession_) {
+  if (!audition_.active()) {
     UI::showToast("TAB HEAR, THEN 1-0 MUTE", 1000);
     return true;
   }
@@ -160,22 +161,7 @@ bool DrumSequencerPage::toggleBrowserMute_(char key) {
 
 void DrumSequencerPage::stopBrowserPreview_() {
   restoreBrowserMutes_();
-  if (!browserSession_) {
-    browserStartedTransport_ = browserPending_ = browserSolo_ = false;
-    return;
-  }
-  if (auto main = getPagePtr(0)) {
-    auto* page = static_cast<DrumSequencerMainPage*>(main.get());
-    page->audio_guard_([&]() {
-      const bool valid = browserSession_ &&
-          page->mini_acid_.rhythmAuditionContextValid(browserSession_);
-      if (browserSession_) (void)page->mini_acid_.endRhythmAudition(browserSession_);
-      if (browserStartedTransport_ && valid && page->mini_acid_.isPlaying())
-        page->mini_acid_.stop();
-    });
-  }
-  browserSession_ = 0;
-  browserStartedTransport_ = browserPending_ = browserSolo_ = false;
+  audition_.stop();
 }
 
 void DrumSequencerPage::closeBrowser_() {
@@ -188,13 +174,8 @@ void DrumSequencerPage::closeBrowser_() {
 // fixed seed), so what is applied is exactly what was heard.
 bool DrumSequencerPage::materializeBrowserCandidate_() {
   if (!browserBuffers_) return false;
-  RhythmBrowser::Descriptor descriptor{};
-  if (!RhythmBrowser::descriptorAt(browserIndex_, descriptor)) return false;
-  const RhythmBrowser::Identity identity{
-      descriptor.source, descriptor.stableId, browserVariant_, RhythmBrowser::kBrowserPreviewSeed,
-      GroovePuterState::sceneRevisionSnapshot().currentRevision};
-  return RhythmBrowser::materialize(identity, browserBuffers_->workspace,
-                                    browserBuffers_->candidate) == RhythmBrowser::Status::Ok;
+  return browser_.materialize(GroovePuterState::sceneRevisionSnapshot().currentRevision,
+                              browserBuffers_->workspace, browserBuffers_->candidate);
 }
 
 // Draw-side cache for the miniature. Materializes the candidate only when the
@@ -205,13 +186,13 @@ void DrumSequencerPage::refreshBrowserMiniature_() {
   if (!browserBuffers_) return;
   auto& mini = browserBuffers_->miniature;
   const uint32_t revision = GroovePuterState::sceneRevisionSnapshot().currentRevision;
-  if (mini.valid && mini.index == browserIndex_ && mini.variant == browserVariant_ &&
+  if (mini.valid && mini.index == browser_.index && mini.variant == browser_.variant &&
       mini.revision == revision) {
     return;
   }
   mini.valid = true;
-  mini.index = browserIndex_;
-  mini.variant = browserVariant_;
+  mini.index = browser_.index;
+  mini.variant = browser_.variant;
   mini.revision = revision;
   std::memset(mini.hit, 0, sizeof(mini.hit));
   std::memset(mini.soft, 0, sizeof(mini.soft));
@@ -230,21 +211,13 @@ void DrumSequencerPage::refreshBrowserMiniature_() {
 }
 
 bool DrumSequencerPage::stageBrowserCandidate_() {
-  auto main = getPagePtr(0);
-  if (!main || !browserBuffers_ || !browserSession_) return false;
-  auto* page = static_cast<DrumSequencerMainPage*>(main.get());
+  if (!browserBuffers_ || !audition_.active()) return false;
   if (!materializeBrowserCandidate_()) {
     UI::showToast("RHYTHM UNAVAILABLE", 1000);
     stopBrowserPreview_();
     return false;
   }
-  bool staged = false;
-  page->audio_guard_([&]() {
-    staged = page->mini_acid_.stageRhythmAudition(browserSession_,
-                                                  browserBuffers_->candidate.drums);
-  });
-  browserPending_ = !staged;
-  return staged;
+  return audition_.stage(browserBuffers_->candidate.drums);
 }
 
 // APPLY: the selected rhythm replaces the 8 drum voices of the current drum
@@ -257,7 +230,7 @@ bool DrumSequencerPage::applyBrowserCandidate_() {
   auto main = getPagePtr(0);
   if (!main || !browserBuffers_) return false;
   auto* page = static_cast<DrumSequencerMainPage*>(main.get());
-  if (!browserSelectionInGroup_()) {
+  if (!browser_.inGroup()) {
     UI::showToast("EMPTY GROUP: NOTHING TO APPLY", 1000);
     return false;
   }
@@ -267,13 +240,7 @@ bool DrumSequencerPage::applyBrowserCandidate_() {
   }
   // Mutes are audition-only; APPLY writes the full candidate, all 8 voices.
   restoreBrowserMutes_();
-  if (browserSession_) {
-    page->audio_guard_([&]() {
-      (void)page->mini_acid_.endRhythmAudition(browserSession_);
-    });
-  }
-  browserSession_ = 0;
-  browserStartedTransport_ = browserPending_ = browserSolo_ = false;
+  audition_.endKeepingTransport();
 
   SceneManager& manager = page->mini_acid_.sceneManager();
   const int bank = manager.getCurrentBankIndex(0);
@@ -297,34 +264,12 @@ bool DrumSequencerPage::applyBrowserCandidate_() {
   return changed || sameAlready;
 }
 
-// True when the selected rhythm belongs to the selected group. False means the
-// group is empty (the browser shows EMPTY); nothing may be heard or applied.
-bool DrumSequencerPage::browserSelectionInGroup_() const {
-  RhythmBrowser::Descriptor descriptor{};
-  return RhythmBrowser::descriptorAt(browserIndex_, descriptor) &&
-         RhythmBrowser::matchesGroup(descriptor, static_cast<RhythmBrowser::Group>(browserGroup_));
-}
-
-// keepCurrent (entering a group with G): stay on the current rhythm when it is
-// in the group, with its variant, instead of skipping it.
-void DrumSequencerPage::selectBrowserStep_(int direction, bool keepCurrent) {
-  if (keepCurrent && browserSelectionInGroup_()) {
-    if (browserSession_) (void)stageBrowserCandidate_();
-    return;
-  }
-  const int count = RhythmBrowser::count();
-  for (int n = 0; n < count; ++n) {
-    browserIndex_ = static_cast<uint8_t>((browserIndex_ + count + direction) % count);
-    RhythmBrowser::Descriptor descriptor{};
-    if (RhythmBrowser::descriptorAt(browserIndex_, descriptor) &&
-        RhythmBrowser::matchesGroup(descriptor, static_cast<RhythmBrowser::Group>(browserGroup_))) {
-      browserVariant_ = 0;
-      if (browserSession_) (void)stageBrowserCandidate_();
-      return;
-    }
-  }
-  // Empty group: the selection stays foreign; stop hearing it.
-  if (browserSession_) stopBrowserPreview_();
+// After the selection moved: restage what is heard, or stop hearing when the
+// group is empty (the selection stays foreign).
+void DrumSequencerPage::followBrowserMove_(RhythmBrowser::Selection::Move move) {
+  if (!audition_.active()) return;
+  if (move == RhythmBrowser::Selection::Move::Empty) stopBrowserPreview_();
+  else (void)stageBrowserCandidate_();
 }
 
 void DrumSequencerPage::tick() {
@@ -336,30 +281,19 @@ void DrumSequencerPage::tick() {
     return;
   }
 #endif
-  if (!browserOpen_ || !browserSession_) return;
-  auto main = getPagePtr(0);
-  if (!main) return;
-  auto* page = static_cast<DrumSequencerMainPage*>(main.get());
-  if (!page->mini_acid_.rhythmAuditionSessionValid(browserSession_)) {
+  if (!browserOpen_ || !audition_.active()) return;
+  const DrumPatternSet* latest = browserBuffers_ ? &browserBuffers_->candidate.drums : nullptr;
+  if (audition_.tick(latest)) {
     restoreBrowserMutes_();
-    page->audio_guard_([&]() { (void)page->mini_acid_.endRhythmAudition(browserSession_); });
-    browserSession_ = 0;
-    browserStartedTransport_ = browserPending_ = false;
     UI::showToast("RHYTHM STOPPED", 900);
-  } else if (browserPending_ && page->mini_acid_.rhythmAuditionCanStage(browserSession_)) {
-    bool staged = false;
-    page->audio_guard_([&]() {
-      staged = page->mini_acid_.stageRhythmAudition(browserSession_,
-                                                    browserBuffers_->candidate.drums);
-    });
-    browserPending_ = !staged;
   }
 }
 
 bool DrumSequencerPage::handleBrowserEvent_(UIEvent& event) {
-  // Opt alone toggles the browser: the same tap that opened it closes it.
+  // Opt alone or Aa toggles the browser: the same tap that opened it closes it.
   if (event.event_type == GROOVEPUTER_APPLICATION_EVENT &&
-      event.app_event_type == GROOVEPUTER_APP_EVENT_TOGGLE_SOURCE) {
+      (event.app_event_type == GROOVEPUTER_APP_EVENT_TOGGLE_SOURCE ||
+       event.app_event_type == GROOVEPUTER_APP_EVENT_CYCLE_GRID)) {
     closeBrowser_();
     return true;
   }
@@ -369,9 +303,7 @@ bool DrumSequencerPage::handleBrowserEvent_(UIEvent& event) {
       !event.meta &&
       (event.key == 'g' || event.key == 'G' || event.scancode == GROOVEPUTER_G);
   if (altGroupBack) {
-    const uint8_t count = static_cast<uint8_t>(RhythmBrowser::Group::Count);
-    browserGroup_ = static_cast<uint8_t>((browserGroup_ + count - 1) % count);
-    selectBrowserStep_(1, true);
+    followBrowserMove_(browser_.changeGroup(-1));
     return true;
   }
   if (event.meta || event.alt || event.ctrl) return false;
@@ -384,50 +316,38 @@ bool DrumSequencerPage::handleBrowserEvent_(UIEvent& event) {
   if (!main) return true;
   auto* page = static_cast<DrumSequencerMainPage*>(main.get());
   if (UIInput::isTab(event) || event.key == ' ') {
-    if (browserSession_) {
+    if (audition_.active()) {
       stopBrowserPreview_();
     } else {
-      if (!browserSelectionInGroup_()) {
+      if (!browser_.inGroup()) {
         UI::showToast("EMPTY GROUP", 900);
         return true;
       }
-      if (!page->mini_acid_.isPlaying() && GroovePuterMidi::externalClockOwnsTransport()) {
-        UI::showToast("START EXTERNAL CLOCK", 1000);
-        return true;
-      }
-      page->audio_guard_([&]() {
-        browserStartedTransport_ = !page->mini_acid_.isPlaying();
-        if (browserStartedTransport_) page->mini_acid_.start();
-        browserSession_ = page->mini_acid_.beginRhythmAudition();
-        if (!browserSession_ && browserStartedTransport_) page->mini_acid_.stop();
-      });
-      if (!browserSession_) {
-        browserStartedTransport_ = false;
-        UI::showToast("RHYTHM BUSY / NO TARGET", 1200);
-      } else {
-        (void)stageBrowserCandidate_();
+      switch (audition_.begin(page->mini_acid_, page->audio_guard_, false)) {
+        case RhythmAuditionSession::Begin::Started:
+          (void)stageBrowserCandidate_();
+          break;
+        case RhythmAuditionSession::Begin::ExternalClock:
+          UI::showToast("START EXTERNAL CLOCK", 1000);
+          break;
+        default:
+          UI::showToast("RHYTHM BUSY / NO TARGET", 1200);
+          break;
       }
     }
     return true;
   }
   if (UIInput::isUp(event) || UIInput::isDown(event)) {
-    selectBrowserStep_(UIInput::isUp(event) ? -1 : 1);
+    followBrowserMove_(browser_.step(UIInput::isUp(event) ? -1 : 1));
     return true;
   }
   if (event.key == 'g' || event.key == 'G') {
-    browserGroup_ = static_cast<uint8_t>((browserGroup_ + 1) %
-        static_cast<uint8_t>(RhythmBrowser::Group::Count));
-    selectBrowserStep_(1, true);
+    followBrowserMove_(browser_.changeGroup(1));
     return true;
   }
   if (UIInput::isLeft(event) || UIInput::isRight(event)) {
-    RhythmBrowser::Descriptor descriptor{};
-    if (browserSelectionInGroup_() && RhythmBrowser::descriptorAt(browserIndex_, descriptor) &&
-        descriptor.variantCount > 1) {
-      const int delta = UIInput::isLeft(event) ? -1 : 1;
-      browserVariant_ = static_cast<uint8_t>((browserVariant_ + descriptor.variantCount + delta) % descriptor.variantCount);
-      if (browserSession_) (void)stageBrowserCandidate_();
-    }
+    if (browser_.cycleVariant(UIInput::isLeft(event) ? -1 : 1) && audition_.active())
+      (void)stageBrowserCandidate_();
     return true;
   }
   // Enter writes the selected rhythm into the drum track and returns to the
@@ -437,128 +357,32 @@ bool DrumSequencerPage::handleBrowserEvent_(UIEvent& event) {
     return true;
   }
   if (toggleBrowserMute_(event.key)) return true;
-  if ((event.key == 'm' || event.key == 'M') && browserSession_) {
-    browserSolo_ = !browserSolo_;
-    page->audio_guard_([&]() { (void)page->mini_acid_.setRhythmAuditionSolo(browserSession_, browserSolo_); });
+  if ((event.key == 'm' || event.key == 'M') && audition_.active()) {
+    audition_.setSolo(!audition_.soloRequested());
     return true;
   }
   return true;
 }
 
 void DrumSequencerPage::drawBrowser_(IGfx& gfx) {
-  static constexpr const char* groups[] = {
-      "ALL", "HOUSE", "TECHNO", "UKG", "BREAKS", "HIP-HOP", "ACID", "DUB", "ELECTRO", "LO-FI"};
-  static_assert(sizeof(groups) / sizeof(groups[0]) ==
-                    static_cast<size_t>(RhythmBrowser::Group::Count),
-                "Browser group labels must match RhythmBrowser::Group");
   const Rect b{Layout::CONTENT.x, Layout::CONTENT.y, Layout::CONTENT.w, Layout::CONTENT.h};
-  gfx.fillRect(b.x, b.y, b.w, b.h, COLOR_BG);
-  gfx.setTextColor(COLOR_ACCENT);
-  char title[32];
-  std::snprintf(title, sizeof(title), "RHYTHMS [%s]", groups[browserGroup_]);
-  gfx.drawText(b.x + 3, b.y + 1, title);
-  const auto neighbor = [&](int direction) {
-    const int count = RhythmBrowser::count();
-    int index = browserIndex_;
-    for (int n = 0; n < count; ++n) {
-      index = (index + count + direction) % count;
-      RhythmBrowser::Descriptor item{};
-      if (RhythmBrowser::descriptorAt(static_cast<uint8_t>(index), item) &&
-          RhythmBrowser::matchesGroup(item, static_cast<RhythmBrowser::Group>(browserGroup_))) return index;
-    }
-    return static_cast<int>(browserIndex_);
-  };
-  RhythmBrowser::Descriptor adjacent{};
-  gfx.setTextColor(COLOR_MUTED);
-  const bool inGroup = browserSelectionInGroup_();
-  if (inGroup && RhythmBrowser::descriptorAt(static_cast<uint8_t>(neighbor(-1)), adjacent))
-    gfx.drawText(b.x + 12, b.y + 11, adjacent.name);
-  RhythmBrowser::Descriptor descriptor{};
-  if (!inGroup) {
-    gfx.setTextColor(COLOR_ACCENT);
-    gfx.drawText(b.x + 3, b.y + 21, ">");
-    gfx.drawText(b.x + 12, b.y + 21, "EMPTY");
-  } else if (RhythmBrowser::descriptorAt(browserIndex_, descriptor)) {
-    gfx.setTextColor(COLOR_ACCENT);
-    gfx.drawText(b.x + 3, b.y + 21, ">");
-    gfx.drawText(b.x + 12, b.y + 21, descriptor.name);
-    gfx.setTextColor(COLOR_MUTED);
-    const int nextIndex = neighbor(1);
-    if (RhythmBrowser::descriptorAt(static_cast<uint8_t>(nextIndex), adjacent)) {
-      gfx.drawText(b.x + 12, b.y + 31, adjacent.name);
-      // The fourth line: the rhythm after the next one, in the same group.
-      const int count = RhythmBrowser::count();
-      int after = nextIndex;
-      for (int n = 0; n < count; ++n) {
-        after = (after + 1) % count;
-        RhythmBrowser::Descriptor item{};
-        if (RhythmBrowser::descriptorAt(static_cast<uint8_t>(after), item) &&
-            RhythmBrowser::matchesGroup(item, static_cast<RhythmBrowser::Group>(browserGroup_))) {
-          if (after != browserIndex_) gfx.drawText(b.x + 12, b.y + 41, item.name);
-          break;
-        }
-      }
-    }
-    // VAR, not P: P is the STYLE level elsewhere on DRUMS.
-    char info[40];
-    if (descriptor.bpmMin && descriptor.bpmMax > descriptor.bpmMin)
-      std::snprintf(info, sizeof(info), "VAR %u/%u %u-%u",
-                    unsigned(browserVariant_ + 1), unsigned(descriptor.variantCount),
-                    unsigned(descriptor.bpmMin), unsigned(descriptor.bpmMax));
-    else if (descriptor.bpmMin)
-      std::snprintf(info, sizeof(info), "VAR %u/%u %u",
-                    unsigned(browserVariant_ + 1), unsigned(descriptor.variantCount),
-                    unsigned(descriptor.bpmMin));
-    else
-      std::snprintf(info, sizeof(info), "VAR %u/%u",
-                    unsigned(browserVariant_ + 1), unsigned(descriptor.variantCount));
-    gfx.setTextColor(COLOR_TEXT);
-    gfx.drawText(b.x + 125, b.y + 1, info);   // on the title line: frees y+41 for a rhythm
-  }
-  bool actualSolo = false;
-  bool pending = browserPending_;
-  if (auto main = getPagePtr(0)) {
-    auto* page = static_cast<DrumSequencerMainPage*>(main.get());
-    actualSolo = page->mini_acid_.rhythmAuditionSolo(browserSession_);
-    pending = pending || page->mini_acid_.rhythmAuditionPending(browserSession_);
-  }
   // The audition state line exists only in a session; browsing shows no line.
-  if (browserSession_) {
-    const char* hear = pending ? "PENDING NEXT BAR" : browserSolo_ != actualSolo ? "MODE / NEXT BAR" :
-        (actualSolo ? "SOLO" : "WITH SONG");
-    gfx.drawText(b.x + 3, b.y + 51, hear);
-  }
-  gfx.setTextColor(COLOR_MUTED);
-  gfx.drawText(b.x + 3, b.y + 61, "UP/DN RHYTHM L/R VAR G/Alt+G GRP");
-  // Miniature of the selected rhythm at the right: 16 steps x 8 drum voices,
-  // 3 px per step (2 px cell) and 6 px per voice (4 px cell), x 186..233,
-  // y 10..55 relative to the content top. The title's VAR text sits above y 10,
-  // the hint at y 61 below. Mutes are not drawn here; they show on the track
-  // screens. Faint vertical lines mark each beat (every 4 steps) in the gap
-  // column before that step. Soft hits are a dim dot, the rest solid.
+  const char* hear = audition_.stateLine();
+  // Mutes are not drawn here; they show on the track screens.
   refreshBrowserMiniature_();
+  RhythmBrowserView::Miniature mini;
   if (browserBuffers_) {
-    const auto& mini = browserBuffers_->miniature;
-    const int mx = b.x + 186;
-    const int my = b.y + 10;
-    const int gridBottom = my + NUM_DRUM_VOICES * 6 - 2;
-    for (int step = 4; step < DrumPattern::kSteps; step += 4) {
-      gfx.drawLine(mx + step * 3 - 1, my, mx + step * 3 - 1, gridBottom, COLOR_LIGHT_GRAY);
-    }
-    for (int voice = 0; voice < NUM_DRUM_VOICES; ++voice) {
-      const int rowY = my + voice * 6;
-      for (int step = 0; step < DrumPattern::kSteps; ++step) {
-        const uint16_t bit = static_cast<uint16_t>(1u << step);
-        if (!(mini.hit[voice] & bit)) continue;
-        const int cellX = mx + step * 3;
-        if (mini.soft[voice] & bit) {
-          gfx.fillRect(cellX, rowY + 1, 2, 1, COLOR_MUTED);
-        } else {
-          gfx.fillRect(cellX, rowY, 2, 4, COLOR_TEXT);
-        }
-      }
-    }
+    mini.rows = NUM_DRUM_VOICES;
+    mini.hit = browserBuffers_->miniature.hit;
+    mini.soft = browserBuffers_->miniature.soft;
   }
+  RhythmBrowserView::Options options;
+  options.title = "RHYTHMS";
+  options.state = hear;
+  RhythmBrowserView::draw(gfx, b, browser_,
+                          {COLOR_BG, COLOR_ACCENT, COLOR_TEXT, COLOR_MUTED, COLOR_LIGHT_GRAY,
+                           COLOR_MUTED},
+                          options, mini);
   // The APPLY target is the slot the grid edits: the current drum pattern.
   char apply[40];
   int bank = 0;
@@ -572,7 +396,7 @@ void DrumSequencerPage::drawBrowser_(IGfx& gfx) {
                 bank == 1 ? 'B' : 'A', slot + 1);
   gfx.setTextColor(COLOR_ACCENT);
   gfx.drawText(b.x + 3, b.y + 71, apply);   // no blank line above it
-  const char* info = browserSession_ ? "1-0 MUTE  M SOLO" : "TAB HEAR  G GROUP";
+  const char* info = audition_.active() ? "1-0 MUTE  M SOLO" : "TAB HEAR  G GROUP";
   char infoText[24];
   std::snprintf(infoText, sizeof(infoText), "%s%s",
                 GroovePuterState::sceneDirty() ? "* " : "", info);
@@ -621,22 +445,23 @@ void DrumSequencerPage::openRhythmBrowser_() {
   browserOpen_ = true;
   // The last position (rhythm, group, variant) is kept between openings; only
   // an out-of-range value (catalog changed) falls back to the start.
-  if (browserGroup_ >= static_cast<uint8_t>(RhythmBrowser::Group::Count)) browserGroup_ = 0;
-  RhythmBrowser::Descriptor remembered{};
-  if (browserIndex_ >= RhythmBrowser::count() ||
-      !RhythmBrowser::descriptorAt(browserIndex_, remembered)) {
-    browserIndex_ = browserVariant_ = 0;
-  } else if (browserVariant_ >= remembered.variantCount) {
-    browserVariant_ = 0;
-  }
-  browserPending_ = browserSolo_ = false;
+  browser_.normalize();
 }
 
 bool DrumSequencerPage::handleEvent(UIEvent& ui_event) {
 #if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC)
   if (seqtrak::studio().anyOpen()) {
 #ifdef GROOVEPUTER_SEQTRAK_DIAGNOSTIC
-    if (seqtrak::drumPatterns().open()) return seqtrak::drumPatterns().handle(ui_event);
+    if (seqtrak::drumPatterns().open()) {
+      auto main = getPagePtr(0);
+      seqtrak::AuditionHost host;
+      if (main) {
+        auto* page = static_cast<DrumSequencerMainPage*>(main.get());
+        host.engine = &page->mini_acid_;
+        host.guard = page->audio_guard_;
+      }
+      return seqtrak::drumPatterns().handle(ui_event, &host);
+    }
 #endif
     if (seqtrak::editor().open()) return seqtrak::editor().handle(ui_event);
     return true;
@@ -667,20 +492,20 @@ bool DrumSequencerPage::handleEvent(UIEvent& ui_event) {
   }
 
 #endif
-  // STEP SETTINGS is modal: Opt is ignored while the window is open.
-  if (ui_event.event_type == GROOVEPUTER_APPLICATION_EVENT &&
-      ui_event.app_event_type == GROOVEPUTER_APP_EVENT_TOGGLE_SOURCE &&
-      activePageIndex() == 0) {
+  // STEP SETTINGS is modal: Opt and Aa are ignored while the window is open.
+  const bool opensBrowser =
+      ui_event.event_type == GROOVEPUTER_APPLICATION_EVENT &&
+      (ui_event.app_event_type == GROOVEPUTER_APP_EVENT_TOGGLE_SOURCE ||
+       ui_event.app_event_type == GROOVEPUTER_APP_EVENT_CYCLE_GRID);
+  if (opensBrowser && activePageIndex() == 0) {
     std::shared_ptr<Container> main = getPagePtr(0);
     auto* mainPage =
         main ? static_cast<DrumSequencerMainPage*>(main.get()) : nullptr;
     if (mainPage && mainPage->step_settings_open_) return true;
   }
-  // Opt alone (firmware sends TOGGLE_SOURCE for a bare Opt tap) opens the
-  // rhythm browser on the DRUMS grid, the same as Alt+R.
-  if (ui_event.event_type == GROOVEPUTER_APPLICATION_EVENT &&
-      ui_event.app_event_type == GROOVEPUTER_APP_EVENT_TOGGLE_SOURCE &&
-      activePageIndex() == 0) {
+  // Opt alone (firmware sends TOGGLE_SOURCE for a bare Opt tap) and Aa
+  // (CYCLE_GRID) open the rhythm browser on the DRUMS grid, the same as Alt+R.
+  if (opensBrowser && activePageIndex() == 0) {
     openRhythmBrowser_();
     return true;
   }

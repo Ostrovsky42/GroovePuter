@@ -99,7 +99,40 @@ struct RemoteFocus {
     return n;
   }
   void move(const seqtrak::Snapshot& s, int delta) {
-    step = std::clamp(step + delta, 0, int(s.steps) - 1);
+    select(s, std::clamp(step + delta, 0, int(s.steps) - 1));
+  }
+  // Interactive Roll moves only. move() keeps clamping for every other caller.
+  // Plain Left/Right wrap around the whole pattern.
+  void wrapStep(const seqtrak::Snapshot& s, int dir) {
+    if (s.steps == 0) return;
+    const int steps = int(s.steps);
+    int next = std::clamp(step, 0, steps - 1) + (dir > 0 ? 1 : -1);
+    if (next < 0) next = steps - 1;
+    else if (next >= steps) next = 0;
+    select(s, next);
+  }
+  // Ctrl+Left/Right move one bar. From the last bar Right goes to bar 1 at the
+  // same position; from bar 1 Left goes to the last bar, clamped to its last step.
+  // Anything else inside the pattern clamps exactly as move() does.
+  void wrapBar(const seqtrak::Snapshot& s, int dir) {
+    if (s.steps == 0) return;
+    const int steps = int(s.steps);
+    const int cur = std::clamp(step, 0, steps - 1);
+    const int lastBar = ((steps - 1) / 16) * 16;
+    int next;
+    if (dir > 0) {
+      if (cur + 16 < steps) next = cur + 16;
+      else if (cur >= lastBar) next = cur % 16;
+      else next = steps - 1;
+    } else {
+      next = cur - 16 >= 0 ? cur - 16 : std::min(lastBar + cur % 16, steps - 1);
+    }
+    select(s, next);
+  }
+
+ private:
+  void select(const seqtrak::Snapshot& s, int next) {
+    step = next;
     index = -1;
     int position = 0;
     chord(s, position, true);

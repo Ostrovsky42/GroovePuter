@@ -61,7 +61,7 @@ class DrumPatterns {
     playing_ = false;
     editing_ = false;
     confirmLocked_ = false;
-    import_.reset();
+    closeImport();
     lane_ = 0;
     grid_->wasPlaying = false;
     grid_->sawConnected = deviceReader().usbConnected();
@@ -105,6 +105,14 @@ class DrumPatterns {
     if (open()) selectLane(lane);
   }
 
+  // The rhythm browser is showing its choices: Space and Tab are its keys.
+  bool browsing() const { return open() && import_ && import_->browsing(); }
+  bool auditioning() const { return open() && import_ && import_->auditioning(); }
+  // Stop hearing a rhythm (view change). The transport it started stops with it.
+  void endAudition() {
+    if (import_) import_->endAudition();
+  }
+
   void close() {
     if (!open_ && !grid_ && !import_) return;
     open_ = false;
@@ -112,7 +120,7 @@ class DrumPatterns {
     scanning_ = false;
     editing_ = false;
     confirmLocked_ = false;
-    import_.reset();
+    closeImport();
     grid_.reset();
     quickMidi().cancelPending();
     deviceReader().close();
@@ -138,8 +146,11 @@ class DrumPatterns {
     }
     if (usbGen != 0) grid_->lastUsbGen = usbGen;
 
-    const bool stoppedNow = grid_->wasPlaying && !playing;
-    grid_->wasPlaying = playing;
+    // Playback the browser started to hear a rhythm touches nothing on the
+    // device: the grid stays valid and is not scanned again when it stops.
+    const bool gridPlaying = playing && !(import_ && import_->auditioning());
+    const bool stoppedNow = grid_->wasPlaying && !gridPlaying;
+    grid_->wasPlaying = gridPlaying;
     playing_ = playing;
 
     const uint8_t dirty = reader.takeDrumDirtyMask();
@@ -195,10 +206,11 @@ class DrumPatterns {
         }
       }
     }
+#endif
+    // Not inside DEVICE_EDIT: browsing and hearing need it in every build.
     if (import_) {
       import_->tick(playing_, project_, generation_, grid_->rows, reader);
     }
-#endif
 
     if (playing) {
       if (scanning_ || grid_->awaiting) {
@@ -370,14 +382,28 @@ class DrumPatterns {
     }
   }
 
-  bool handle(const UIEvent& e) {
+  bool handle(const UIEvent& e, const AuditionHost* host = nullptr) {
     if (!open()) return true;
-    if (e.event_type != GROOVEPUTER_KEY_DOWN) return true;
+    // Aa and Opt open and close the rhythm browser like Alt+R.
+    const bool toggle = e.event_type == GROOVEPUTER_APPLICATION_EVENT &&
+        (e.app_event_type == GROOVEPUTER_APP_EVENT_TOGGLE_SOURCE ||
+         e.app_event_type == GROOVEPUTER_APP_EVENT_CYCLE_GRID);
+    if (e.event_type != GROOVEPUTER_KEY_DOWN && !toggle) return true;
     auto& reader = deviceReader();
 
     if (import_) {
-      import_->handle(e, grid_->rows, playing_, reader);
-      if (import_->closed()) import_.reset();
+      AuditionHost busy{};
+      if (host) {
+        busy = *host;
+        busy.gridBusy = scanning_ || editing_ || grid_->awaiting || grid_->retryWait ||
+                        grid_->pendingDirtyMask != 0 || grid_->scanMask != 0;
+      }
+      import_->handle(e, grid_->rows, playing_, reader, host ? &busy : nullptr);
+      if (import_->closed()) closeImport();
+      return true;
+    }
+    if (toggle) {
+      openImport(reader);
       return true;
     }
 
@@ -402,12 +428,27 @@ class DrumPatterns {
     if (e.alt && !e.ctrl && !e.meta &&
         (e.key == 'r' || e.key == 'R' || e.scancode == GROOVEPUTER_R)) {
       if (e.repeat) return true;
-      if (playing_) {
-        UI::showToast("STOP FIRST", 900);
-        return true;
-      }
+      openImport(reader);
+      return true;
+    }
+    if (e.meta || e.alt) return true;
+
+    const int nav = UIInput::navCode(e);
+    const bool enter = e.key == '\n' || e.key == '\r';
+    const bool backspace = e.key == 8 || e.key == 127;
+    const bool copyBar = e.ctrl && !e.alt && !e.meta &&
+        (e.key == 'c' || e.key == 'C' || e.key == 0x03 || e.scancode == GROOVEPUTER_C);
+    const bool pasteBar = e.ctrl && !e.alt && !e.meta &&
+        (e.key == 'v' || e.key == 'V' || e.key == 0x16 || e.scancode == GROOVEPUTER_V);
+    if (copyBar || pasteBar) {
+      if (e.repeat) return true;
+      confirmLocked_ = false;
       if (editing_ || scanning_) {
         UI::showToast("WAIT FOR SYNC", 900);
+        return true;
+      }
+      if (reader.wireLocked()) {
+        UI::showToast("USB LOCKED: REPLUG", 1200);
         return true;
       }
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
@@ -416,17 +457,53 @@ class DrumPatterns {
         return true;
       }
 #endif
-      import_.reset(new (std::nothrow) DrumRhythmImport{step_ / 16, project_, generation_});
-      if (!import_) UI::showToast("IMPORT: NO MEMORY", 1200);
+      const int bar = std::clamp(step_ / 16, 0, 7);
+      if (copyBar) {
+        DrumBarClipboard clip{};
+        clip.sourceBar = static_cast<uint8_t>(bar);
+        for (uint8_t lane = 0; lane < kDrumLanes; ++lane) {
+          const auto& row = grid_->rows[lane];
+          if (row.state != DrumRowState::Ready || row.dirty ||
+              int(row.steps) <= bar * 16) {
+            continue;
+          }
+          const int valid = std::min<int>(16, int(row.steps) - bar * 16);
+          clip.validLaneMask |= static_cast<uint8_t>(1u << lane);
+          clip.validSteps[lane] = static_cast<uint8_t>(valid);
+          uint16_t mask = 0;
+          for (int s = 0; s < valid; ++s) {
+            if (row.hit(bar * 16 + s)) mask |= static_cast<uint16_t>(1u << s);
+          }
+          clip.hits[lane] = mask;
+        }
+        if (clip.validLaneMask == 0) {
+          UI::showToast("BAR NOT READY", 900);
+          return true;
+        }
+        grid_->barClip = clip;
+        char msg[24];
+        std::snprintf(msg, sizeof(msg), "COPIED BAR %d", bar + 1);
+        UI::showToast(msg, 800);
+        return true;
+      }
+      // pasteBar
+      if (grid_->barClip.validLaneMask == 0) {
+        UI::showToast("NO COPIED BAR", 900);
+        return true;
+      }
+      if (playing_) {
+        UI::showToast("STOP FIRST", 900);
+        return true;
+      }
+      import_.reset(new (std::nothrow) DrumRhythmImport{
+          grid_->barClip, bar, grid_->rows, project_, generation_, remembered_});
+      if (!import_) UI::showToast("PASTE: NO MEMORY", 1200);
       return true;
     }
-    if (e.meta || e.alt) return true;
 
-    const int nav = UIInput::navCode(e);
-    const bool enter = e.key == '\n' || e.key == '\r';
-    const bool backspace = e.key == 8 || e.key == 127;
-
-    if (nav == GROOVEPUTER_LEFT || nav == GROOVEPUTER_RIGHT) {
+    const bool ctrlArrowJump = !(e.key == 0x03 && e.scancode == GROOVEPUTER_NO_SCANCODE);
+    if ((nav == GROOVEPUTER_LEFT || nav == GROOVEPUTER_RIGHT) &&
+        (!e.ctrl || ctrlArrowJump)) {
       confirmLocked_ = false;
       const int maxStep = grid_->rows[lane_].steps ? grid_->rows[lane_].steps - 1 : 127;
       step_ = std::clamp(step_ + (nav == GROOVEPUTER_LEFT ? -1 : 1) * (e.ctrl ? 16 : 1),
@@ -708,12 +785,41 @@ class DrumPatterns {
   }
 
  private:
+  // The refusals are the same for Alt+R, Aa and Opt.
+  void openImport(Reader& reader) {
+    if (playing_) {
+      UI::showToast("STOP FIRST", 900);
+      return;
+    }
+    if (editing_ || scanning_) {
+      UI::showToast("WAIT FOR SYNC", 900);
+      return;
+    }
+#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+    if (reader.editUnknown()) {
+      UI::showToast("CHECK DEVICE / R", 1200);
+      return;
+    }
+#else
+    (void)reader;
+#endif
+    import_.reset(new (std::nothrow) DrumRhythmImport{step_ / 16, project_, generation_, remembered_});
+    if (!import_) UI::showToast("IMPORT: NO MEMORY", 1200);
+  }
+
+  // Closing keeps the position (group, rhythm, variant) for the next opening.
+  void closeImport() {
+    if (import_) remembered_ = import_->selection();
+    import_.reset();
+  }
+
   static constexpr uint8_t kMaxReadRetries = 2;
   static constexpr uint32_t kReadRetryBackoffMs = 200;
   static constexpr uint32_t kDirtyCoalesceMs = 60;
 
   struct GridState {
     std::array<DrumGridRow, kDrumLanes> rows{};
+    DrumBarClipboard barClip{};
     std::array<uint8_t, kDrumLanes> laneRetries{};
     std::array<uint8_t, kDrumLanes> positions{};
     uint32_t lastUsbGen{};
@@ -824,6 +930,7 @@ class DrumPatterns {
 
   std::unique_ptr<GridState> grid_;
   std::unique_ptr<DrumRhythmImport> import_;
+  RhythmBrowser::Selection remembered_{};
   uint32_t generation_{}, previousRevision_{};
   uint8_t project_{}, lane_{};
   uint8_t editLane_{}, editStep_{}, editOp_{};

@@ -640,7 +640,8 @@ bool MiniAcidDisplay::handleEvent(UIEvent event) {
             (event.key == 'h' || event.key == 'H')) {
             return true;
         }
-        if (event.event_type == GROOVEPUTER_KEY_DOWN && event.key == ' ') {
+        if (event.event_type == GROOVEPUTER_KEY_DOWN && event.key == ' ' &&
+            (event.alt || !GroovePuterUi::ExternalDeviceStudio::rhythmBrowserOwnsTransportKeys())) {
             if (event.alt) {
                 performance_keyboard_.panic();
                 if (mini_acid_.isPlaying()) {

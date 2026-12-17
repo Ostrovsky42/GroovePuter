@@ -4,7 +4,10 @@
 #include "src/midi/seqtrak/config.h"
 #ifdef GROOVEPUTER_SEQTRAK_DIAGNOSTIC
 #include "screen_geometry.h"
+#include "components/rhythm_browser_view.h"
+#include "rhythm_audition_session.h"
 #include "src/generation/rhythm_browser/rhythm_browser_catalog.h"
+#include "src/generation/rhythm_browser/rhythm_browser_selection.h"
 #include "src/midi/seqtrak/reader.h"
 #include "ui_common.h"
 #include "ui_input.h"
@@ -51,7 +54,23 @@ struct DrumGridRow {
   }
 };
 
-// Heap-allocated only while Alt+R Rhythm Import is open.
+struct DrumBarClipboard {
+  std::array<uint16_t, kDrumLanes> hits{};
+  std::array<uint8_t, kDrumLanes> validSteps{};
+  uint8_t validLaneMask{};
+  uint8_t sourceBar{};
+};
+
+// What the import needs from its caller to hear a rhythm: the engine and its
+// audio guard, and whether the drum grid is still settling (a scan under way).
+// Without a host (tests of the plan alone) hearing is simply unavailable.
+struct AuditionHost {
+  MiniAcid* engine{nullptr};
+  AudioGuard guard{};
+  bool gridBusy{false};
+};
+
+// Heap-allocated only while Alt+R Rhythm Import (or Ctrl+V Bar Paste) is open.
 // Reuses the local RhythmBrowser catalog & materializer to prepare an 8->7
 // mapping preview without ever mutating local Scene, UndoOwner or SD storage.
 class DrumRhythmImport {
@@ -71,21 +90,54 @@ class DrumRhythmImport {
     uint16_t steps{};
   };
 
-  explicit DrumRhythmImport(int bar = 0, uint8_t project = 0, uint32_t generation = 0)
+  explicit DrumRhythmImport(int bar = 0, uint8_t project = 0, uint32_t generation = 0,
+                            RhythmBrowser::Selection remembered = {})
       : firstBar_(std::clamp(bar, 0, 7)), lastBar_(firstBar_),
-        project_(project), generation_(generation) {
-    ensureValidSelection();
+        project_(project), generation_(generation), sel_(remembered) {
+    sel_.normalize();
+    if (!sel_.inGroup()) sel_.step(1, true);
     refreshCandidate();
+  }
+  DrumRhythmImport(const DrumRhythmImport&) = delete;
+  DrumRhythmImport& operator=(const DrumRhythmImport&) = delete;
+
+  DrumRhythmImport(const DrumBarClipboard& clip,
+                   int targetBar,
+                   const std::array<DrumGridRow, kDrumLanes>& rows,
+                   uint8_t project,
+                   uint32_t generation,
+                   RhythmBrowser::Selection remembered)
+      : firstBar_(std::clamp(targetBar, 0, 7)), lastBar_(firstBar_),
+        project_(project), generation_(generation),
+        phase_(Phase::Preview), sel_(remembered), barPasteMode_(true), barClip_(clip) {
+    (void)preparePreview(rows);
   }
 
   Phase phase() const { return phase_; }
+  // The position to remember for the next opening (group, rhythm, variant).
+  RhythmBrowser::Selection selection() const { return sel_; }
+  bool auditioning() const { return audition_.active(); }
+  // Space belongs to the browser only while it is browsing.
+  bool browsing() const { return phase_ == Phase::Browse; }
+  void endAudition() { audition_.stop(); }
   bool applying() const { return phase_ == Phase::Applying; }
   bool closed() const { return done_; }
 
   bool handle(const UIEvent& e,
               const std::array<DrumGridRow, kDrumLanes>& rows,
               bool playing,
-              Reader& reader) {
+              Reader& reader,
+              const AuditionHost* host = nullptr) {
+    // Aa and Opt close the browser, like Esc. Preview, Applying and Summary
+    // ignore them: a write in flight is stopped only by Esc.
+    if (e.event_type == GROOVEPUTER_APPLICATION_EVENT) {
+      if ((e.app_event_type == GROOVEPUTER_APP_EVENT_TOGGLE_SOURCE ||
+           e.app_event_type == GROOVEPUTER_APP_EVENT_CYCLE_GRID) &&
+          phase_ == Phase::Browse) {
+        closeBrowse();
+      }
+      return true;
+    }
     if (e.event_type != GROOVEPUTER_KEY_DOWN || e.repeat) return true;
     const bool esc = e.key == 27 || e.key == 96 || e.scancode == GROOVEPUTER_ESCAPE;
     const bool enter = e.key == '\n' || e.key == '\r';
@@ -105,10 +157,10 @@ class DrumRhythmImport {
     }
 
     if (esc) {
-      if (phase_ == Phase::Preview) {
+      if (phase_ == Phase::Preview && !barPasteMode_) {
         phase_ = Phase::Browse;
       } else {
-        done_ = true;
+        closeBrowse();
       }
       return true;
     }
@@ -118,6 +170,21 @@ class DrumRhythmImport {
         if (playing) {
           UI::showToast("STOP FIRST", 900);
           return true;
+        }
+        // After hearing, writes wait until the grid has settled, and the plan
+        // is made again from the grid as it is now.
+        if (auditioned_) {
+          if (host && host->gridBusy) {
+            UI::showToast("WAIT FOR SYNC", 900);
+            return true;
+          }
+          auditioned_ = false;
+          const uint16_t ops = opTotal_;
+          const uint16_t adds = addCount_;
+          if (!preparePreview(rows) || ops != opTotal_ || adds != addCount_) {
+            UI::showToast("PLAN UPDATED", 900);
+            return true;
+          }
         }
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
         if (reader.editUnknown()) {
@@ -158,39 +225,40 @@ class DrumRhythmImport {
         e.alt && !e.ctrl && !e.meta &&
         (e.key == 'g' || e.key == 'G' || e.scancode == GROOVEPUTER_G);
     if (altGroupBack) {
-      const uint8_t cnt = static_cast<uint8_t>(RhythmBrowser::Group::Count);
-      group_ = static_cast<uint8_t>((group_ + cnt - 1) % cnt);
-      stepSelection(1, true);
+      follow(sel_.changeGroup(-1));
       return true;
     }
     if (e.alt || e.ctrl || e.meta) return true;
 
     const int nav = UIInput::navCode(e);
     if (nav == GROOVEPUTER_UP || nav == GROOVEPUTER_DOWN) {
-      stepSelection(nav == GROOVEPUTER_UP ? -1 : 1, false);
+      follow(sel_.step(nav == GROOVEPUTER_UP ? -1 : 1));
       return true;
     }
     if (e.key == 'g' || e.key == 'G') {
-      const uint8_t cnt = static_cast<uint8_t>(RhythmBrowser::Group::Count);
-      group_ = static_cast<uint8_t>((group_ + 1) % cnt);
-      stepSelection(1, true);
+      follow(sel_.changeGroup(1));
       return true;
     }
     if (nav == GROOVEPUTER_LEFT || nav == GROOVEPUTER_RIGHT) {
-      RhythmBrowser::Descriptor d{};
-      if (selectionInGroup() && RhythmBrowser::descriptorAt(index_, d) &&
-          d.variantCount > 1) {
-        const int delta = (nav == GROOVEPUTER_LEFT) ? -1 : 1;
-        variant_ = static_cast<uint8_t>(
-            (int(variant_) + int(d.variantCount) + delta) % d.variantCount);
-      }
+      if (sel_.cycleVariant(nav == GROOVEPUTER_LEFT ? -1 : 1) && audition_.active()) restage();
+      return true;
+    }
+    if (UIInput::isTab(e) || e.key == ' ') {
+      if (audition_.active()) audition_.stop();
+      else startAudition(host, reader);
+      return true;
+    }
+    if ((e.key == 'm' || e.key == 'M') && audition_.active()) {
+      audition_.setSolo(!audition_.soloRequested());
       return true;
     }
     if (enter) {
-      if (!selectionInGroup()) {
+      if (!sel_.inGroup()) {
         UI::showToast("EMPTY GROUP", 900);
         return true;
       }
+      // Enter ends hearing first; the write waits for the transport to stop.
+      audition_.stop();
       if (preparePreview(rows)) {
         phase_ = Phase::Preview;
       } else {
@@ -206,13 +274,21 @@ class DrumRhythmImport {
             uint32_t generation,
             std::array<DrumGridRow, kDrumLanes>& rows,
             Reader& reader) {
-    (void)project;
-    (void)generation;
-    (void)rows;
-    (void)reader;
+    (void)playing;
     if (phase_ == Phase::Browse) {
       refreshCandidate();
       refreshMiniature(rows);
+    }
+    if (audition_.active()) {
+      // Hearing ends with the browser phase, the USB link or its context, or
+      // when the engine drops the session (transport stopped elsewhere,
+      // external clock). The session also clears its MIDI holds when it ends.
+      if (phase_ != Phase::Browse || !reader.usbConnected() ||
+          project != project_ || generation != generation_) {
+        audition_.stop();
+      } else if (audition_.tick(candidateValid_ ? &candidate_.drums : nullptr)) {
+        UI::showToast("RHYTHM STOPPED", 900);
+      }
     }
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
     if (phase_ != Phase::Applying) return;
@@ -287,17 +363,10 @@ class DrumRhythmImport {
       return;
     }
     waitVerify_ = true;
-#else
-    (void)playing;
 #endif
   }
 
   void draw(IGfx& gfx) const {
-    static constexpr const char* kGroups[] = {
-        "ALL", "HOUSE", "TECHNO", "UKG", "BREAKS", "HIP-HOP", "ACID", "DUB", "ELECTRO", "LO-FI"};
-    static_assert(sizeof(kGroups) / sizeof(kGroups[0]) ==
-                      static_cast<size_t>(RhythmBrowser::Group::Count),
-                  "SEQTRAK import group labels must match RhythmBrowser::Group");
     const auto& b = Layout::CONTENT;
     const IGfxColor orange(0xFF8A3D);
     UI::publishShellFeelOverlay(false);
@@ -309,81 +378,57 @@ class DrumRhythmImport {
     else std::snprintf(range, sizeof(range), "BARS %c-%c", '1' + firstBar_, '1' + lastBar_);
     gfx.setTextColor(orange);
     if (phase_ == Phase::Browse) {
-      std::snprintf(line, sizeof(line), "SEQTRAK IMPORT [%s]", kGroups[group_]);
-      gfx.drawText(4, b.y, line);
-      const bool valid = selectionInGroup();
-      if (!valid) {
-        gfx.setTextColor(COLOR_WHITE);
-        gfx.drawText(8, b.y + 20, "EMPTY GROUP");
-      } else {
-        const auto neighbor = [&](int dir) {
-          const int cnt = RhythmBrowser::count();
-          int idx = index_;
-          for (int n = 0; n < cnt; ++n) {
-            idx = (idx + cnt + dir) % cnt;
-            RhythmBrowser::Descriptor d{};
-            if (RhythmBrowser::descriptorAt(uint8_t(idx), d) &&
-                RhythmBrowser::matchesGroup(d, RhythmBrowser::Group(group_))) {
-              return idx;
-            }
-          }
-          return int(index_);
-        };
-        RhythmBrowser::Descriptor d{};
-        gfx.setTextColor(IGfxColor(0x909090));
-        if (RhythmBrowser::descriptorAt(uint8_t(neighbor(-1)), d)) {
-          std::snprintf(line, sizeof(line), "%.27s", d.name);
-          gfx.drawText(12, b.y + 14, line);
-        }
-        gfx.setTextColor(orange);
-        if (RhythmBrowser::descriptorAt(index_, d)) {
-          gfx.drawText(4, b.y + 26, ">");
-          std::snprintf(line, sizeof(line), "%.27s", d.name);
-          gfx.drawText(12, b.y + 26, line);
-          std::snprintf(line, sizeof(line), "VAR %u/%u",
-                        unsigned(variant_) + 1, unsigned(d.variantCount));
-          gfx.setTextColor(COLOR_WHITE);
-          gfx.drawText(12, b.y + 52, line);
-        }
-        gfx.setTextColor(IGfxColor(0x909090));
-        if (RhythmBrowser::descriptorAt(uint8_t(neighbor(1)), d)) {
-          std::snprintf(line, sizeof(line), "%.27s", d.name);
-          gfx.drawText(12, b.y + 38, line);
-        }
-      }
-      if (valid && candidateValid_ && candidateIndex_ == index_ &&
-          candidateVariant_ == variant_) {
-        const int mx = b.x + 186, my = b.y + 14;
-        for (int step = 4; step < 16; step += 4)
-          gfx.drawLine(mx + step * 3 - 1, my, mx + step * 3 - 1,
-                       my + 6 * 6 + 4, COLOR_LIGHT_GRAY);
+      RhythmBrowserView::Miniature mini;
+      mini.y = 14;
+      if (sel_.inGroup() && candidateValid_ && candidateIndex_ == sel_.index &&
+          candidateVariant_ == sel_.variant) {
+        mini.rows = kDrumLanes;
+        mini.hit = miniature_.data();
         for (int lane = 0; lane < kDrumLanes; ++lane)
-          for (int step = 0; step < 16; ++step)
-            if (miniature_[lane] & (1u << step))
-              gfx.fillRect(mx + step * 3, my + lane * 6, 2, 4,
-                           miniatureSkipped_[lane] ? IGfxColor(0x909090) : COLOR_WHITE);
+          if (miniatureSkipped_[lane]) mini.skippedRows |= uint16_t(1u << lane);
       }
+      RhythmBrowserView::Options options;
+      options.title = "SEQTRAK IMPORT";
+      options.infoX = 150;
+      options.state = audition_.stateLine();
+      RhythmBrowserView::draw(gfx, Rect{b.x, b.y, b.w, b.h}, sel_,
+                              {IGfxColor::Black(), orange, COLOR_WHITE, IGfxColor(0x909090),
+                               COLOR_LIGHT_GRAY, IGfxColor(0x909090)},
+                              options, mini);
       gfx.setTextColor(COLOR_WHITE);
       std::snprintf(line, sizeof(line), "%s  -/= REPEAT  MINI:B%d", range, firstBar_ + 1);
-      gfx.drawText(12, b.y + 68, line);
-      gfx.drawText(12, b.y + 79, "ENTER PREVIEW   ESC CANCEL");
-      UI::publishShellInfo("U/D RHYTHM  G GROUP", "L/R VAR  ENT PREVIEW");
-      UI::drawStandardFooter(gfx, "U/D RHYTHM  G GROUP", "L/R VAR  ENT NEXT");
+      gfx.drawText(b.x + 3, b.y + RhythmBrowserView::kOwnerY, line);
+      gfx.setTextColor(orange);
+      gfx.drawText(b.x + 3, b.y + RhythmBrowserView::kOwnerY + 10,
+                   audition_.active() ? "ENTER PREVIEW  SPACE STOP  M SOLO" : "ENTER PREVIEW  SPACE HEAR");
+      const char* left = audition_.active() ? "SPACE STOP" : "SPACE HEAR";
+      UI::publishShellInfo(left, "L/R VAR  ENT PREVIEW");
+      UI::drawStandardFooter(gfx, left, "L/R VAR  ENT NEXT");
       return;
     }
 
     if (phase_ == Phase::Preview) {
-      RhythmBrowser::Descriptor d{};
-      RhythmBrowser::descriptorAt(index_, d);
-      std::snprintf(line, sizeof(line), "MAP 8->7: %s", d.name ? d.name : "RHYTHM");
+      if (barPasteMode_) {
+        std::snprintf(line, sizeof(line), "PASTE BAR %u -> BAR %d",
+                      unsigned(barClip_.sourceBar) + 1u, firstBar_ + 1);
+      } else {
+        RhythmBrowser::Descriptor d{};
+        sel_.descriptor(d);
+        std::snprintf(line, sizeof(line), "MAP 8->7: %s", d.name ? d.name : "RHYTHM");
+      }
       gfx.drawText(4, b.y, line);
       gfx.setTextColor(COLOR_WHITE);
       std::snprintf(line, sizeof(line), "OPS +%u -%u (%s)",
                     unsigned(addCount_), unsigned(delCount_), range);
       gfx.drawText(4, b.y + 14, line);
-      std::snprintf(line, sizeof(line), "MRG(PERC1):%u SKIP:%u KNOWN LCK:%u",
-                    unsigned(mergeConflicts_), unsigned(skippedLanes_),
-                    unsigned(knownLockedSkipped_));
+      if (barPasteMode_) {
+        std::snprintf(line, sizeof(line), "7 LANES  SKIP:%u KNOWN LCK:%u",
+                      unsigned(skippedLanes_), unsigned(knownLockedSkipped_));
+      } else {
+        std::snprintf(line, sizeof(line), "MRG(PERC1):%u SKIP:%u KNOWN LCK:%u",
+                      unsigned(mergeConflicts_), unsigned(skippedLanes_),
+                      unsigned(knownLockedSkipped_));
+      }
       gfx.drawText(4, b.y + 27, line);
       std::snprintf(line, sizeof(line), "LEN!=16:%u  OMIT:TIM/FX/PRB/VEL",
                     unsigned(lengthMismatches_));
@@ -391,14 +436,18 @@ class DrumRhythmImport {
       gfx.drawText(4, b.y + 52, "UNSEEN P/C LOCKS SKIPPED ON TX");
       gfx.drawText(4, b.y + 62, "LOCAL SCENE UNTOUCHED");
       gfx.setTextColor(orange);
-      gfx.drawText(4, b.y + 74, "ENTER WRITE VERIFIED   ESC BACK");
-      UI::publishShellInfo("ENT WRITE  ESC BACK", "READS & VERIFIES EACH OP");
-      UI::drawStandardFooter(gfx, "ENT WRITE  ESC BACK", "LOCAL UNTOUCHED");
+      gfx.drawText(4, b.y + 74, barPasteMode_ ? "ENTER WRITE VERIFIED   ESC CANCEL"
+                                              : "ENTER WRITE VERIFIED   ESC BACK");
+      UI::publishShellInfo(barPasteMode_ ? "ENT WRITE  ESC CANCEL" : "ENT WRITE  ESC BACK",
+                           "READS & VERIFIES EACH OP");
+      UI::drawStandardFooter(gfx, barPasteMode_ ? "ENT WRITE  ESC CANCEL" : "ENT WRITE  ESC BACK",
+                             "LOCAL UNTOUCHED");
       return;
     }
 
     if (phase_ == Phase::Applying) {
-      gfx.drawText(4, b.y, stopRequested_ ? "STOPPING / CHECKING..." : "SEQTRAK IMPORTING...");
+      gfx.drawText(4, b.y, stopRequested_ ? "STOPPING / CHECKING..."
+          : (barPasteMode_ ? "SEQTRAK PASTING BAR..." : "SEQTRAK IMPORTING..."));
       gfx.setTextColor(COLOR_WHITE);
       std::snprintf(line, sizeof(line), "OP %u/%u  OK:%u LCK:%u",
                     unsigned(opCursor_) + (opCursor_ < opTotal_ ? 1u : 0u),
@@ -417,8 +466,9 @@ class DrumRhythmImport {
     // Every planned op was skipped by a probe lock: nothing reached the device.
     const bool nothingWritten = !faultReason_ && opTotal_ > 0 && okCount_ == 0 &&
                                 probeLockedSkipped_ == opTotal_;
-    const char* title = faultReason_ ? "IMPORT STOPPED"
-        : nothingWritten ? "NOTHING WRITTEN" : "IMPORT COMPLETE";
+    const char* title = faultReason_ ? (barPasteMode_ ? "PASTE STOPPED" : "IMPORT STOPPED")
+        : nothingWritten ? "NOTHING WRITTEN"
+        : (barPasteMode_ ? "PASTE COMPLETE" : "IMPORT COMPLETE");
     gfx.drawText(4, b.y, title);
     gfx.setTextColor(COLOR_WHITE);
     std::snprintf(line, sizeof(line), "OK:%u LCK:%u UNK:%u LEFT:%u",
@@ -472,44 +522,82 @@ class DrumRhythmImport {
     phase_ = Phase::Summary;
   }
 
-  bool selectionInGroup() const {
-    RhythmBrowser::Descriptor d{};
-    return RhythmBrowser::descriptorAt(index_, d) &&
-           RhythmBrowser::matchesGroup(d, RhythmBrowser::Group(group_));
+  // The selection moved: heard rhythm follows it; an empty group stops hearing.
+  void follow(RhythmBrowser::Selection::Move move) {
+    if (!audition_.active()) return;
+    if (move == RhythmBrowser::Selection::Move::Empty) audition_.stop();
+    else restage();
   }
 
-  void ensureValidSelection() {
-    if (!selectionInGroup()) stepSelection(1, true);
+  void restage() {
+    refreshCandidate();
+    if (!candidateValid_) {
+      UI::showToast("RHYTHM UNAVAILABLE", 1000);
+      audition_.stop();
+      return;
+    }
+    (void)audition_.stage(candidate_.drums);
   }
 
-  void stepSelection(int dir, bool fromStart) {
-    const int cnt = RhythmBrowser::count();
-    if (cnt <= 0) return;
-    int idx = fromStart ? (dir > 0 ? cnt - 1 : 0) : int(index_);
-    for (int n = 0; n < cnt; ++n) {
-      idx = (idx + cnt + dir) % cnt;
-      RhythmBrowser::Descriptor d{};
-      if (RhythmBrowser::descriptorAt(uint8_t(idx), d) &&
-          RhythmBrowser::matchesGroup(d, RhythmBrowser::Group(group_))) {
-        index_ = uint8_t(idx);
-        if (variant_ >= d.variantCount) variant_ = 0;
-        return;
-      }
+  // Hear the selected rhythm on the device's drum tracks, solo, and never the
+  // pattern stored in it: no SysEx, and no Start/Stop/Clock leave GroovePuter.
+  void startAudition(const AuditionHost* host, Reader& reader) {
+    if (!host || !host->engine) return;
+    if (!sel_.inGroup()) {
+      UI::showToast("EMPTY GROUP", 900);
+      return;
+    }
+    if (!reader.usbConnected()) {
+      UI::showToast("NO USB", 900);
+      return;
+    }
+    refreshCandidate();
+    if (!candidateValid_) {
+      UI::showToast("RHYTHM UNAVAILABLE", 1000);
+      return;
+    }
+    switch (audition_.begin(*host->engine, host->guard, true, &candidate_.drums, true)) {
+      case RhythmAuditionSession::Begin::Started:
+        auditioned_ = true;
+        break;
+      case RhythmAuditionSession::Begin::ExternalClock:
+        UI::showToast("START EXTERNAL CLOCK", 1000);
+        break;
+      case RhythmAuditionSession::Begin::Playing:
+        UI::showToast("STOP FIRST", 900);
+        break;
+      case RhythmAuditionSession::Begin::NoMidiOut:
+        UI::showToast("DRUMS OUT: MIDI OFF", 1100);
+        break;
+      default:
+        UI::showToast("RHYTHM BUSY", 1000);
+        break;
     }
   }
 
+  void closeBrowse() {
+    audition_.stop();
+    done_ = true;
+  }
+
+  // The same candidate the local browser hears and applies (fixed seed).
   void refreshCandidate() {
-    if (candidateCached_ && candidateIndex_ == index_ && candidateVariant_ == variant_) return;
+    if (candidateCached_ && candidateIndex_ == sel_.index && candidateVariant_ == sel_.variant) return;
     candidateCached_ = true;
-    candidateIndex_ = index_;
-    candidateVariant_ = variant_;
-    RhythmBrowser::Descriptor d{};
-    candidateValid_ = RhythmBrowser::descriptorAt(index_, d) &&
-        RhythmBrowser::materialize({d.source, d.stableId, variant_, RhythmBrowser::kBrowserPreviewSeed, 1u},
-                                   workspace_, candidate_) == RhythmBrowser::Status::Ok;
+    candidateIndex_ = sel_.index;
+    candidateVariant_ = sel_.variant;
+    candidateValid_ = sel_.materialize(1u, workspace_, candidate_);
   }
 
   int mappedVoices(int lane, int step) const {
+    if (barPasteMode_) {
+      if (lane < 0 || lane >= kDrumLanes || step < 0 || step >= 16) return 0;
+      if (!(barClip_.validLaneMask & (1u << lane)) ||
+          step >= int(barClip_.validSteps[lane])) {
+        return 0;
+      }
+      return (barClip_.hits[lane] & (1u << step)) ? 1 : 0;
+    }
     int count = 0;
     for (int lv = 0; lv < 8; ++lv)
       if (kLocalToSeqtrak[lv] == lane && candidate_.drums.voices[lv].steps[step].hit != 0)
@@ -535,8 +623,12 @@ class DrumRhythmImport {
   }
 
   bool preparePreview(const std::array<DrumGridRow, kDrumLanes>& rows) {
-    refreshCandidate();
-    if (!candidateValid_) return false;
+    if (!barPasteMode_) {
+      refreshCandidate();
+      if (!candidateValid_) return false;
+    } else if (barClip_.validLaneMask == 0) {
+      return false;
+    }
 
     opTotal_ = 0;
     addCount_ = 0;
@@ -551,14 +643,20 @@ class DrumRhythmImport {
     scan_ = firstBar_ * kDrumLanes * 16;
     for (uint8_t lane = 0; lane < kDrumLanes; ++lane) {
       const auto& row = rows[lane];
-      if (row.state != DrumRowState::Ready || row.dirty || row.steps <= firstBar_ * 16) {
+      const bool clipMissing =
+          barPasteMode_ && !(barClip_.validLaneMask & (1u << lane));
+      if (clipMissing || row.state != DrumRowState::Ready || row.dirty ||
+          row.steps <= firstBar_ * 16) {
         ++skippedLanes_;
         continue;
       }
       slots_[lane] = row.slot;
       lengths_[lane] = row.steps;
       if (row.steps != 16) ++lengthMismatches_;
-      const int end = std::min<int>(row.steps, (lastBar_ + 1) * 16);
+      int end = std::min<int>(row.steps, (lastBar_ + 1) * 16);
+      if (barPasteMode_) {
+        end = std::min<int>(end, firstBar_ * 16 + int(barClip_.validSteps[lane]));
+      }
       for (int step = firstBar_ * 16; step < end; ++step) {
         const int voices = mappedVoices(lane, step % 16);
         if (voices > 1) ++mergeConflicts_;
@@ -598,7 +696,9 @@ class DrumRhythmImport {
   std::array<uint8_t, kDrumLanes> slots_{};
   std::array<uint16_t, kDrumLanes> lengths_{};
   Phase phase_{Phase::Browse};
-  uint8_t group_{0}, index_{0}, variant_{0};
+  RhythmBrowser::Selection sel_;
+  RhythmAuditionSession audition_;
+  bool auditioned_{false};
   RhythmBrowser::Workspace workspace_{};
   RhythmBrowser::Candidate candidate_{};
   uint8_t candidateIndex_{0}, candidateVariant_{0};
@@ -610,6 +710,8 @@ class DrumRhythmImport {
       lengthMismatches_{0}, knownLockedSkipped_{0}, probeLockedSkipped_{0};
   uint16_t okCount_{0}, unkCount_{0};
   bool waitVerify_{false}, done_{false}, stopRequested_{false};
+  bool barPasteMode_{false};
+  DrumBarClipboard barClip_{};
   const char* faultReason_{nullptr};
 };
 

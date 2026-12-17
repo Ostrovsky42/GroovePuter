@@ -25,6 +25,7 @@
 #include "src/midi/seqtrak/quick_midi.h"
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
 #include "src/midi/seqtrak/bar_clipboard.h"
+#include "src/phrase/shared_melody_bar_clipboard.h"
 #endif
 
 namespace seqtrak {
@@ -71,6 +72,17 @@ class Editor {
   const Snapshot* barPreview() const { return state_ && state_->barPaste_ ? state_->barPaste_->get() : nullptr; }
   uint8_t barClipboardCount() const { return state_ && state_->barClipboard_ ? state_->barClipboard_->count() : 0; }
   uint16_t gateStepTicks() const { return gateStepTicks_; }
+  // Length of the next inserted note (remembered insert gate, in Yamaha ticks).
+  uint16_t newNoteGate() const { return state_ && part_ < 4 ? state_->insertDefaults_[part_].gate : 0; }
+  bool newNoteWindowOpen() const { return open_ && insertDraft_ && newNoteWindow_; }
+  // The window flag without its draft: must never be true (a stale flag leaks Ctrl chords).
+  bool newNoteWindowStale() const { return newNoteWindow_ && !insertDraft_; }
+  bool insertDraftOpen() const { return open_ && insertDraft_; }
+  uint16_t insertDraftGate() const { return state_ && insertDraft_ ? state_->insertDraftData_.gate : 0; }
+  uint8_t insertDraftPitch() const { return state_ && insertDraft_ ? state_->insertDraftData_.pitch : 0; }
+  uint8_t insertDraftVelocity() const { return state_ && insertDraft_ ? state_->insertDraftData_.velocity : 0; }
+  int focusStep() const { return state_ ? state_->focus_.step : -1; }
+  int focusIndex() const { return state_ ? state_->focus_.index : -1; }
   uint16_t lengthProposalSteps() const { return lengthProposalSteps_; }
   LengthPreviewError lengthProposalError() const { return lengthProposalError_; }
   uint8_t rollZoomBars() const { return rollZoomBars_; }
@@ -106,6 +118,7 @@ class Editor {
     hardwareDelta_ = 0;
     hardwareConfirm_ = hardwareApplying_ = false;
     insertDraft_ = false;
+    newNoteWindow_ = false;
     noteSettingsOpen_ = false;
     noteSettingsField_ = 0;
     calibrating_ = false;
@@ -147,6 +160,7 @@ class Editor {
     pendingImport_ = 0;
     pendingPull_ = false;
     insertDraft_ = false;
+    newNoteWindow_ = false;
     noteSettingsOpen_ = false;
     lengthProposalSteps_ = 0;
     lengthProposalRevision_ = 0;
@@ -208,6 +222,9 @@ class Editor {
         refreshPending_ = false;
         if (finishedField != DeviceField::Delete && finishedField != DeviceField::Length) {
           syncInsertDefaultsFromRaw(state_->hardwareAfter_);
+          if (finishedField == DeviceField::Gate || finishedField == DeviceField::Add) {
+            rememberGateFromRaw(state_->hardwareAfter_);
+          }
         }
       }
       hardwareDelta_ = 0;
@@ -233,6 +250,7 @@ class Editor {
       hardwareDelta_=0;
       hardwareConfirm_=calibrating_=false;
       insertDraft_=noteSettingsOpen_=false;
+      newNoteWindow_=false;
       state_->import_.reset();
       if (hardwareField_>=DeviceField::Add) hardwareField_=DeviceField::Gate;
     }
@@ -325,6 +343,12 @@ class Editor {
     }
   }
   bool handle(UIEvent& e) {
+    if (e.event_type == GROOVEPUTER_APPLICATION_EVENT) {
+#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+      if (e.app_event_type == GROOVEPUTER_APP_EVENT_CYCLE_GRID) return cycleNewNoteLength();
+#endif
+      return true;
+    }
     if (e.event_type != GROOVEPUTER_KEY_DOWN) return true;
     if (!state_) return true;
     const bool esc = e.key == 27 || e.key == 8 || e.scancode == GROOVEPUTER_ESCAPE;
@@ -422,20 +446,51 @@ class Editor {
           state_->import_ || pendingImport_ || insertDraft_ || noteSettingsOpen_) {
         notice_ = "FINISH EDIT FIRST"; return true;
       }
-      if (!originKnown_) { notice_ = "K ALIGN GRID FIRST"; return true; }
+      const bool effectiveOriginKnown = originKnown_ || s->count == 0;
+      const int32_t effectiveOrigin = originKnown_ ? origin_ : 0;
+      if (!effectiveOriginKnown) { notice_ = "K ALIGN GRID FIRST"; return true; }
+      const uint16_t targetBar = static_cast<uint16_t>(state_->focus_.step / 16);
       if (copyBar) {
         auto clipboard = std::unique_ptr<BarClipboard>(new (std::nothrow) BarClipboard);
         if (!clipboard) { notice_ = "NO MEMORY"; return true; }
-        const auto result = clipboard->copy(*s, state_->focus_.step / 16, origin_, originKnown_);
+        const auto result = clipboard->copy(*s, targetBar, effectiveOrigin, effectiveOriginKnown);
         if (result != BarClipboardError::Ok) { notice_ = barErrorText(result); return true; }
         state_->barClipboard_ = std::move(clipboard);
+        (void)SharedMelodyBarClipboard::storeFromSeqtrak(
+            *s, targetBar, effectiveOrigin, effectiveOriginKnown);
+        state_->nativeClipSeq_ = SharedMelodyBarClipboard::sequence();
         notice_ = "BAR COPIED";
       } else {
-        if (!state_->barClipboard_ || !state_->barClipboard_->valid()) { notice_ = "NO COPIED BAR"; return true; }
+        const bool tryNative =
+            state_->barClipboard_ && state_->barClipboard_->valid() &&
+            state_->nativeClipSeq_ == SharedMelodyBarClipboard::sequence();
+        if (!tryNative && !SharedMelodyBarClipboard::hasBar()) {
+          notice_ = "NO COPIED BAR";
+          return true;
+        }
         auto preview = std::unique_ptr<BarPastePreview>(new (std::nothrow) BarPastePreview);
         if (!preview) { notice_ = "NO MEMORY"; return true; }
-        const auto result = preview->begin(*state_->barClipboard_, *s, state_->focus_.step / 16, origin_, originKnown_);
-        if (result != BarClipboardError::Ok) { notice_ = barErrorText(result); return true; }
+        BarClipboardError result = BarClipboardError::EmptyClipboard;
+        if (tryNative) {
+          result = preview->begin(*state_->barClipboard_, *s, targetBar,
+                                  effectiveOrigin, effectiveOriginKnown);
+        }
+        if (!tryNative ||
+            ((result == BarClipboardError::DifferentContext ||
+              result == BarClipboardError::StaleRevision) &&
+             SharedMelodyBarClipboard::hasBar())) {
+          auto candidate = std::unique_ptr<Snapshot>(new (std::nothrow) Snapshot);
+          if (!candidate) { notice_ = "NO MEMORY"; return true; }
+          result = SharedMelodyBarClipboard::previewPasteToSeqtrak(
+              *s, targetBar, effectiveOrigin, effectiveOriginKnown, *candidate);
+          if (result == BarClipboardError::Ok) preview->adopt(*candidate);
+        }
+        if (result != BarClipboardError::Ok || !preview->get()) {
+          notice_ = barErrorText(result);
+          return true;
+        }
+        state_->pasteOrigin_ = effectiveOrigin;
+        state_->pasteTotal_ = static_cast<uint16_t>(preview->get()->count - s->count);
         state_->barPaste_ = std::move(preview);
         list_ = false;
         notice_ = "ENTER WRITE ESC CANCEL";
@@ -449,7 +504,7 @@ class Editor {
         !hardwareApplying_ && !hardwareConfirm_ && !hardwareDelta_ && !calibrating_ && !state_->import_ &&
         !insertDraft_ && !noteSettingsOpen_ &&
         (nav==GROOVEPUTER_LEFT || nav==GROOVEPUTER_RIGHT)) {
-      state_->focus_.move(*s,nav==GROOVEPUTER_RIGHT ? 16 : -16);
+      state_->focus_.wrapBar(*s,nav==GROOVEPUTER_RIGHT ? 1 : -1);
       if (list_ && state_->focus_.index<0) list_=false;
       if (state_->focus_.index >= 0 && state_->focus_.index < s->count) {
         syncInsertDefaultsFromRaw(s->raw[state_->focus_.index]);
@@ -457,7 +512,7 @@ class Editor {
       notice_=nullptr;
       return true;
     }
-    if (e.meta || (e.ctrl && !noteSettingsOpen_)) return true;
+    if (e.meta || (e.ctrl && !noteSettingsOpen_ && !newNoteWindowOpen())) return true;
 #else
     if (e.ctrl || e.meta) return true;
 #endif
@@ -512,6 +567,7 @@ class Editor {
         (hardwareDelta_ || calibrating_ || hardwareConfirm_ || insertDraft_ || noteSettingsOpen_)) {
       hardwareDelta_=0;
       hardwareConfirm_=calibrating_=insertDraft_=noteSettingsOpen_=false;
+      newNoteWindow_=false;
       hardwareField_=DeviceField::Gate;
       notice_="STALE";
       return true;
@@ -647,7 +703,7 @@ class Editor {
         } else if (list_ && (nav==GROOVEPUTER_UP || nav==GROOVEPUTER_DOWN))
           focus.selectRow(*old,nav==GROOVEPUTER_UP ? -1 : 1);
         else if (!list_ && (nav==GROOVEPUTER_LEFT || nav==GROOVEPUTER_RIGHT))
-          focus.move(*old,nav==GROOVEPUTER_LEFT ? -1 : 1);
+          focus.wrapStep(*old,nav==GROOVEPUTER_LEFT ? -1 : 1);
       }
 #endif
       return true;
@@ -751,7 +807,7 @@ class Editor {
           (fresh && part_ < 4) ? state_->insertDefaults_[part_] : InsertDefaults{};
       const auto err = DeviceEdit::previewDetailed(*s, draftIndex_, op, delta, state_->hardwareAfter_, origin_, insertCfg);
       if (err != PreviewError::Ok) {
-        notice_ = previewErrorText(err); return true;
+        notice_ = fresh ? insertErrorText(err) : previewErrorText(err); return true;
       }
       hardwareField_=op;
       hardwareDelta_=delta;
@@ -765,6 +821,7 @@ class Editor {
     }
     if (!e.alt && (e.key == 'n' || e.key == 'N' || e.scancode == GROOVEPUTER_N)) {
       insertDraft_ = true;
+      newNoteWindow_ = false;
       insertDraftStep_ = state_->focus_.step;
       state_->insertDraftData_ = part_ < 4 ? state_->insertDefaults_[part_] : InsertDefaults{};
       notice_ = nullptr;
@@ -795,7 +852,16 @@ class Editor {
       if (!list_ && focus.index < 0 && sustainedNotes(*s, false) > 1) {
         notice_ = "C SELECT NOTE"; return true;
       }
-      if (focus.index < 0) { notice_ = "NO NOTE"; return true; }
+      if (focus.index < 0) {
+        // An empty step (or the one sustained note covering it) opens NEW NOTE.
+        insertDraft_ = true;
+        newNoteWindow_ = true;
+        insertDraftStep_ = focus.step;
+        state_->insertDraftData_ = part_ < 4 ? state_->insertDefaults_[part_] : InsertDefaults{};
+        noteSettingsField_ = 0;
+        notice_ = nullptr;
+        return true;
+      }
       int position = 0;
       if (focus.chord(*s, position) > 1 && !focus.explicitChoice && !list_) {
         notice_ = "C SELECT NOTE"; return true;
@@ -845,7 +911,7 @@ class Editor {
     } else if (list_ && (nav == GROOVEPUTER_UP || nav == GROOVEPUTER_DOWN)) {
       state_->focus_.selectRow(*s, nav == GROOVEPUTER_UP ? -1 : 1);
     } else if (!list_ && (nav == GROOVEPUTER_LEFT || nav == GROOVEPUTER_RIGHT)) {
-      state_->focus_.move(*s, nav == GROOVEPUTER_LEFT ? -1 : 1);
+      state_->focus_.wrapStep(*s, nav == GROOVEPUTER_LEFT ? -1 : 1);
     }
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
     if (state_->focus_.index >= 0 && state_->focus_.index < s->count) {
@@ -1035,6 +1101,7 @@ class Editor {
     saveBookmark();
     refreshPending_=false;
     insertDraft_=false;
+    newNoteWindow_=false;
     noteSettingsOpen_=false;
     lengthProposalSteps_=0;
     lengthProposalRevision_=0;
@@ -1203,6 +1270,52 @@ class Editor {
 #endif
 #endif
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+  // Aa cycles the length of the next insert: 1/32 1/16 1/8 1/4 1/2 1 BAR.
+  // A length between two steps goes to the next larger one; above 1 BAR it wraps to 1/32.
+  static constexpr uint16_t nextNewNoteLength(uint16_t current) {
+    constexpr uint16_t kLengths[6] = {60, 120, 240, 480, 960, 1920};
+    for (const uint16_t value : kLengths)
+      if (value > current) return value;
+    return kLengths[0];
+  }
+  // Short label for the Roll, or nullptr for a length that is not in the cycle.
+  static const char* newNoteLengthName(uint16_t ticks) {
+    switch (ticks) {
+      case 60: return "1/32";
+      case 120: return "1/16";
+      case 240: return "1/8";
+      case 480: return "1/4";
+      case 960: return "1/2";
+      case 1920: return "1 BAR";
+      default: return nullptr;
+    }
+  }
+  static const char* insertErrorText(PreviewError err) {
+    return err == PreviewError::EndOfCycle ? "END OF LOOP: Aa LENGTH" : previewErrorText(err);
+  }
+  // Aa changes only the next insert length (and an open NEW draft). It never
+  // edits a note and never sends anything to the device.
+  bool cycleNewNoteLength() {
+    if (!state_ || part_ >= 4 || !open_) return true;
+    if (hardwareApplying_ || hardwareDelta_ || hardwareConfirm_ || calibrating_ ||
+        state_->import_ || pendingImport_ || barPreview() || state_->pasteWriting_) {
+      return true;
+    }
+    const uint16_t base = insertDraft_ ? state_->insertDraftData_.gate
+                                       : state_->insertDefaults_[part_].gate;
+    const uint16_t next = nextNewNoteLength(base);
+    state_->insertDefaults_[part_].gate = next;
+    if (insertDraft_) state_->insertDraftData_.gate = next;
+    switch (next) {
+      case 60: notice_ = "NEW NOTE 1/32"; break;
+      case 120: notice_ = "NEW NOTE 1/16"; break;
+      case 240: notice_ = "NEW NOTE 1/8"; break;
+      case 480: notice_ = "NEW NOTE 1/4"; break;
+      case 960: notice_ = "NEW NOTE 1/2"; break;
+      default: notice_ = "NEW NOTE 1 BAR"; break;
+    }
+    return true;
+  }
   static const char* previewErrorText(PreviewError err) {
     switch (err) {
       case PreviewError::MaxNotes: return "MAX 127 NOTES";
@@ -1214,10 +1327,16 @@ class Editor {
       default: return "LIMIT OR OVERLAP";
     }
   }
+  // Focus, moves and pitch/velocity edits remember pitch and velocity only.
+  // The remembered gate (the length of the next insert) changes only through
+  // rememberGateFromRaw(), on an explicit and verified gate edit or insert.
   void syncInsertDefaultsFromRaw(const std::array<uint8_t, 8>& raw) {
     if (!state_ || part_ >= 4) return;
     state_->insertDefaults_[part_].pitch = std::min<uint8_t>(raw[3], 127);
     state_->insertDefaults_[part_].velocity = std::clamp<uint8_t>(raw[4], 1, 127);
+  }
+  void rememberGateFromRaw(const std::array<uint8_t, 8>& raw) {
+    if (!state_ || part_ >= 4) return;
     const int gate = int(raw[6]) * 128 + int(raw[7]);
     state_->insertDefaults_[part_].gate = static_cast<uint16_t>(std::clamp(gate, 1, 16383));
   }
@@ -1241,22 +1360,26 @@ class Editor {
   bool handleInsertDraft(const UIEvent& e, const Snapshot* s, bool esc, bool enter, int nav) {
     if (!s || s->revision != revision_) {
       insertDraft_ = false;
+      newNoteWindow_ = false;
       notice_ = "STALE";
       return true;
     }
-    if (esc) {
+    const bool altE = newNoteWindow_ && e.alt && !e.ctrl && !e.meta &&
+        (e.key == 'e' || e.key == 'E' || e.scancode == GROOVEPUTER_E);
+    if (esc || altE) {
       insertDraft_ = false;
+      newNoteWindow_ = false;
       notice_ = "DRAFT CANCELLED";
       return true;
     }
     auto& draftData = state_->insertDraftData_;
-    if (enter && !e.alt) {
+    if (enter && !e.alt && !e.ctrl && !e.meta) {
       std::array<uint8_t, 8> candidate{};
       const auto err = DeviceEdit::previewDetailed(
           *s, s->count, DeviceField::Add, insertDraftStep_ + 1,
           candidate, origin_, draftData);
       if (err != PreviewError::Ok) {
-        notice_ = previewErrorText(err);
+        notice_ = insertErrorText(err);
         return true;
       }
       if (part_ < 4) state_->insertDefaults_[part_] = draftData;
@@ -1267,10 +1390,37 @@ class Editor {
         draftIndex_ = s->count;
         state_->hardwareAfter_ = candidate;
         insertDraft_ = false;
+        newNoteWindow_ = false;
         notice_ = nullptr;
       } else {
         notice_ = "BUSY";
       }
+      return true;
+    }
+    if (newNoteWindow_ && !e.alt && !e.ctrl && !e.meta &&
+        (nav == GROOVEPUTER_UP || nav == GROOVEPUTER_DOWN)) {
+      noteSettingsField_ = static_cast<uint8_t>(
+          std::clamp(int(noteSettingsField_) + (nav == GROOVEPUTER_DOWN ? 1 : -1), 0, 2));
+      notice_ = nullptr;
+      return true;
+    }
+    if (newNoteWindow_ && !e.alt && (nav == GROOVEPUTER_LEFT || nav == GROOVEPUTER_RIGHT)) {
+      const int dir = nav == GROOVEPUTER_RIGHT ? 1 : -1;
+      if (noteSettingsField_ == 0) {
+        const int delta = pitchStepDelta(int(draftData.pitch), dir);
+        if (delta == 0) { notice_ = "VALUE LIMIT"; return true; }
+        draftData.pitch = static_cast<uint8_t>(std::clamp(int(draftData.pitch) + delta, 0, 127));
+        requestAuditionNote(draftData.pitch, draftData.velocity);
+      } else if (noteSettingsField_ == 1) {
+        draftData.gate = static_cast<uint16_t>(
+            std::clamp(int(draftData.gate) + dir * int(gateStepTicks_), 1, 16383));
+      } else {
+        const int curVel = int(draftData.velocity);
+        const int target = std::clamp(curVel + (e.ctrl ? dir : dir * 5), 1, 127);
+        if (target == curVel) { notice_ = "VALUE LIMIT"; return true; }
+        draftData.velocity = static_cast<uint8_t>(target);
+      }
+      notice_ = nullptr;
       return true;
     }
     if (!e.alt && (e.key == 'q' || e.key == 'Q' || e.scancode == GROOVEPUTER_Q)) {
@@ -1431,6 +1581,7 @@ class Editor {
   }
   int insertDraftStep_{};
   bool insertDraft_{};
+  bool newNoteWindow_{};  // The insert draft is the NEW NOTE window (Alt+E on an empty step).
   bool keyLock_{};
   bool noteSettingsOpen_{};
   uint8_t noteSettingsField_{};
@@ -1459,14 +1610,16 @@ class Editor {
     std::unique_ptr<Snapshot> displayed_;
     std::unique_ptr<BarClipboard> barClipboard_;
     std::unique_ptr<BarPastePreview> barPaste_;
-    uint16_t pasteBaseCount_{}, pasteIndex_{};
+    uint32_t nativeClipSeq_{};
+    int32_t pasteOrigin_{};
+    uint16_t pasteBaseCount_{}, pasteIndex_{}, pasteTotal_{};
     bool pasteWriting_{}, pasteWaiting_{}, pasteStop_{}, wasPlaying_{};
 #endif
   };
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
   void finishBarPaste(const char* reason) {
     auto& st = *state_;
-    const unsigned total = st.barClipboard_ ? st.barClipboard_->count() : 0;
+    const unsigned total = st.pasteTotal_;
     std::snprintf(st.problem_, sizeof(st.problem_), "%s %u/%u", reason,
                   unsigned(st.pasteIndex_), total);
     notice_ = st.problem_;
@@ -1492,7 +1645,7 @@ class Editor {
     if (st.pasteStop_) { finishBarPaste("PASTE STOPPED"); return; }
     const auto* target = st.barPaste_ ? st.barPaste_->get() : nullptr;
     const auto* currentSnapshot = reader.view();
-    const unsigned total = st.barClipboard_ ? st.barClipboard_->count() : 0;
+    const unsigned total = st.pasteTotal_;
     if (!target || !currentSnapshot || reader.editUnknown() || refreshPending_) {
       finishBarPaste("PASTE STALE"); return;
     }
@@ -1513,9 +1666,18 @@ class Editor {
       }
       if (!found) { finishBarPaste("PASTE STALE"); return; }
     }
-    if (st.pasteIndex_ >= total) { finishBarPaste("PASTE OK"); return; }
+    if (st.pasteIndex_ >= total) {
+      if (!originKnown_ && st.pasteIndex_ > 0) {
+        origin_ = st.pasteOrigin_;
+        originKnown_ = true;
+        calibrationProject_ = currentSnapshot->project;
+        calibrationPart_ = currentSnapshot->localPart;
+      }
+      finishBarPaste("PASTE OK");
+      return;
+    }
     const auto& row = target->raw[st.pasteBaseCount_ + st.pasteIndex_];
-    const int position = int(row[0]) * 128 + row[1] - origin_;
+    const int position = int(row[0]) * 128 + row[1] - st.pasteOrigin_;
     if (position < 0) { finishBarPaste("PASTE RANGE"); return; }
     InsertDefaults insert{};
     insert.pitch = row[3]; insert.velocity = row[4]; insert.releaseVelocity = row[5];
@@ -1524,10 +1686,10 @@ class Editor {
     std::array<uint8_t, 8> candidate{};
     const int step = position / 120 + 1;
     if (DeviceEdit::previewDetailed(*currentSnapshot, currentSnapshot->count, DeviceField::Add,
-                                    step, candidate, origin_, insert) != PreviewError::Ok ||
+                                    step, candidate, st.pasteOrigin_, insert) != PreviewError::Ok ||
         candidate != row) { finishBarPaste("PASTE INVALID"); return; }
     if (!reader.applyEdit(currentSnapshot->revision, currentSnapshot->count, DeviceField::Add,
-                          step, origin_, insert)) { finishBarPaste("PASTE BUSY"); return; }
+                          step, st.pasteOrigin_, insert)) { finishBarPaste("PASTE BUSY"); return; }
     st.pasteWaiting_ = true;
   }
 #endif

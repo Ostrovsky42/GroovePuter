@@ -97,6 +97,18 @@ public:
         followOutputMuted_.storeRelease(muted ? 1u : 0u);
     }
 
+    // Runtime only, never persisted. A SEQTRAK rhythm audition plays notes
+    // without owning the SEQTRAK transport: while this is set the audio task
+    // publishes no outbound Start, Stop, Continue or Clock. Set and cleared by
+    // the audition session, under the audio guard, around MiniAcid start/stop.
+    bool outboundTransportSuppressed() const {
+        return outboundSuppressed_.loadAcquire() != 0u;
+    }
+
+    void setOutboundTransportSuppressed(bool suppressed) {
+        outboundSuppressed_.storeRelease(suppressed ? 1u : 0u);
+    }
+
     // Applies decoded settings before registering the persistence callback.
     // This avoids rewriting NVS merely because a record was loaded or migrated.
     void applyPersistedControl(TransportClockSource source,
@@ -191,6 +203,7 @@ private:
     MidiRealtimeWord source_;
     MidiRealtimeWord externalFollowDisabled_;
     MidiRealtimeWord followOutputMuted_;
+    MidiRealtimeWord outboundSuppressed_;
     MidiRealtimeWord version_;
     MidiRealtimeWord externalState_;
     MidiRealtimeWord externalRunning_;
@@ -216,6 +229,15 @@ inline bool externalClockOwnsTransport() {
     const TransportClockRuntime& runtime = transportClockRuntime();
     return runtime.source() == TransportClockSource::SeqtrakExternal &&
            runtime.externalFollowEnabled();
+}
+
+// What the audio task asks before publishing Start/Stop/Clock to MIDI OUT:
+// the clock source publishes, and no rhythm audition holds the transport.
+inline bool publishesOutboundTransport(bool sourcePublishes) {
+    return sourcePublishes && !transportClockRuntime().outboundTransportSuppressed();
+}
+inline bool publishesOutboundTransport(TransportClockSource source) {
+    return publishesOutboundTransport(transportClockSourcePublishesOutboundClock(source));
 }
 
 // The mute takes effect only while GroovePuter actually follows; leaving MIDI

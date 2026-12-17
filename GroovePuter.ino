@@ -241,8 +241,8 @@ void audioTask(void *param) {
           g_miniAcid->bpm(),
           static_cast<float>(kSampleRate),
           g_miniAcid->isPlaying(),
-          GroovePuterMidi::transportClockSourcePublishesOutboundClock(
-              clockSource),
+          GroovePuterMidi::publishesOutboundTransport(
+              transportClockSourcePublishesOutboundClock(clockSource)),
           restartFromBeginning,
           static_cast<float>(startedAtPhaseSteps));
 #if defined(GROOVEPUTER_BLOCK_HIST)

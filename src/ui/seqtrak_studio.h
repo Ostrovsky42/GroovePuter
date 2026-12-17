@@ -41,6 +41,9 @@ class Studio {
       UI::showToast("SELECT SEQTRAK PROFILE", 1300);
       return;
     }
+#ifdef GROOVEPUTER_SEQTRAK_DIAGNOSTIC
+    drumPatterns().endAudition();  // a view change ends hearing (and its transport)
+#endif
     if (engine.isPlaying()) {
       UI::showToast("STOP FIRST", 900);
       return;
@@ -206,7 +209,10 @@ class Studio {
   bool handleDrums(const UIEvent& e, MiniAcid& engine, AudioGuard guard, int voice) {
 #ifdef GROOVEPUTER_SEQTRAK_DIAGNOSTIC
     if (!drumPatterns().open()) return false;
-    drumPatterns().handle(e);
+    AuditionHost host;
+    host.engine = &engine;
+    host.guard = guard;
+    drumPatterns().handle(e, &host);
     if (!drumPatterns().open() && returnToMelodyOnDrumsClose_) {
       returnToMelodyOnDrumsClose_ = false;
       if (!engine.isPlaying() && Editor::offered()) {

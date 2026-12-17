@@ -26,6 +26,11 @@ struct Device {
   unsigned packets{};
   bool writing{}, copied{}, pickup{};
   bool insertionTest{}, inserted{};
+  // Byte 7 of a part's event frames is part<<4: 0x20 is part 2 (the default here), 0x00 part 1.
+  uint8_t expectByte7{0x20};
+  // Optional note model: Add frames insert at their index, event reads answer from it.
+  bool useModel{};
+  std::vector<std::array<uint8_t, 8>> model;
   bool dropReads{};
   bool barPasteTest{};
   std::vector<std::array<uint8_t, 8>> pasteNotes;
@@ -48,10 +53,16 @@ struct Device {
         writing = false;
         return true;
       }
-      assert(f.bytes[7]==0x20);
+      assert(f.bytes[7]==expectByte7);
       if (insertionTest) {
         assert(f.bytes[6]==0x72 && !inserted);
         for (unsigned i=0;i<8;++i) insertedNote[i]=f.bytes[9+i];
+        if (useModel) {
+          std::array<uint8_t, 8> note{};
+          for (unsigned i=0;i<8;++i) note[i]=f.bytes[9+i];
+          assert(f.bytes[8] <= model.size());
+          model.insert(model.begin()+f.bytes[8], note);
+        }
         inserted=true; writing=false; return true;
       }
       if (!copied) {
@@ -65,13 +76,19 @@ struct Device {
     }
     response=f; response.bytes[2]=0x10; response.size=9;
     if (f.bytes[6]==0x75) {
+      if (useModel && f.bytes[7]==expectByte7) {
+        const unsigned at=f.bytes[8];
+        if (at<model.size()) for (auto b : model[at]) response.bytes[response.size++]=b;
+        response.bytes[response.size++]=0xf7;
+        return true;
+      }
       if (barPasteTest && f.bytes[7] == 0) {
         if (f.bytes[8] < pasteNotes.size())
           for (auto b : pasteNotes[f.bytes[8]]) response.bytes[response.size++] = b;
         response.bytes[response.size++] = 0xf7;
         return true;
       }
-      if (insertionTest && inserted && f.bytes[7]==0x20 && f.bytes[8]==1)
+      if (insertionTest && inserted && f.bytes[7]==expectByte7 && f.bytes[8]==1)
         for (auto b : insertedNote) response.bytes[response.size++]=b;
       if (f.bytes[7]==0x20 && copied && f.bytes[8]==1)
         for (auto b : {1,52,0,126,100,64,0,120}) response.bytes[response.size++]=b;
@@ -410,7 +427,8 @@ int main() {
   assert(reader.view() && reader.view()->count==3);
   // The first C confirms the visible chord note, subsequent C selects the next.
   // Backspace on an ambiguous chord must not choose a note implicitly.
-  for (int i=0;i<16;++i) nav(GROOVEPUTER_LEFT);
+  // Plain Left wraps now, so walk to step 0 and stop there (old: 16 Lefts relied on the clamp).
+  for (int i=0;i<16 && editor.focusStep()!=0;++i) nav(GROOVEPUTER_LEFT);
   key(8);
   gfx.text.clear(); page.draw(gfx);
   assert(gfx.text.find("C SELECT NOTE")!=std::string::npos);

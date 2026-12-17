@@ -102,6 +102,16 @@ inline bool drumsOpen() {
 #endif
 }
 
+// Space and Tab belong to the SEQTRAK rhythm browser while it shows its
+// choices (hear and stop); the transport is not toggled behind it.
+inline bool rhythmBrowserOwnsTransportKeys() {
+#ifdef GROOVEPUTER_SEQTRAK_DIAGNOSTIC
+  return seqtrak::drumPatterns().browsing();
+#else
+  return false;
+#endif
+}
+
 inline bool fullScreenRollVisible() {
 #if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC)
   return seqtrak::editor().rollVisible();

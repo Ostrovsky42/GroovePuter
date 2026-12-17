@@ -132,3 +132,13 @@ SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy build/seqtrak-device-ui/test_seq
     platform_sdl/felucca_analog_c.o $(sdl2-config --libs) -lSDL2_gfx \
     -o build/seqtrak-device-ui/test_seqtrak_drum_import_miniature
 SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy build/seqtrak-device-ui/test_seqtrak_drum_import_miniature
+
+# Hearing a rhythm on the device's drum tracks: no SysEx, no Start/Stop/Clock.
+"${CXX:-g++}" -std=c++17 -I. -Iplatform_sdl -include platform_sdl/arduino_compat.h \
+    -DUSE_RETRO_THEME -DUSE_AMBER_THEME -DGROOVEPUTER_FELUCCA_ANALOG=1 \
+    -DGROOVEPUTER_SEQTRAK_DIAGNOSTIC -DGROOVEPUTER_SEQTRAK_DEVICE_EDIT \
+    -Wno-c++20-extensions $(sdl2-config --cflags) \
+    tests/test_seqtrak_rhythm_audition.cpp "${grid_objects[@]}" \
+    platform_sdl/felucca_analog_c.o $(sdl2-config --libs) -lSDL2_gfx \
+    -o build/seqtrak-device-ui/test_seqtrak_rhythm_audition
+SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy build/seqtrak-device-ui/test_seqtrak_rhythm_audition

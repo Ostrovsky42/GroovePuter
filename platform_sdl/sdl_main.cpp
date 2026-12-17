@@ -222,7 +222,15 @@ static void handleEvents(AppState& s) {
         s_hKeyHeld = true;
       }
 
-      bool handledByUI = s.ui ? s.ui->handleEvent(grooveputerEvent) : false;
+      // Ctrl+G is the Aa key of the Cardputer: same application event as the local screen.
+      UIEvent dispatched = grooveputerEvent;
+      if (grooveputerEvent.ctrl && !grooveputerEvent.alt && !grooveputerEvent.meta &&
+          (keycode == SDLK_g || sc == SDL_SCANCODE_G)) {
+        dispatched = UIEvent{};
+        dispatched.event_type = GROOVEPUTER_APPLICATION_EVENT;
+        dispatched.app_event_type = GROOVEPUTER_APP_EVENT_CYCLE_GRID;
+      }
+      bool handledByUI = s.ui ? s.ui->handleEvent(dispatched) : false;
       if (handledByUI) continue;
 
       if (sc == SDL_SCANCODE_ESCAPE) {

@@ -26,6 +26,7 @@
 #include "../project_key.h"
 #include "src/phrase/melody_bar_vary.h"
 #include "src/phrase/melody_bar_clipboard.h"
+#include "src/phrase/shared_melody_bar_clipboard.h"
 #include "src/dsp/generated_melody.h"
 #include "src/state/generation_shape_state.h"
 #include "src/state/phrase_generation_request_state.h"
@@ -917,13 +918,22 @@ bool SynthSequencerPage::handleMelodyBarKey(UIEvent& ui_event) {
       return true;
     }
     g_melody_bar_clipboard = std::move(slice);
+    (void)SharedMelodyBarClipboard::storeFromLocal(*g_melody_bar_clipboard);
     std::snprintf(msg, sizeof(msg), "COPIED BAR %d", bar + 1);
     UI::showToast(msg, 800);
     return true;
   }
 
   if (isPaste) {
-    if (!g_melody_bar_clipboard) {
+    const bool fromSeqtrak =
+        SharedMelodyBarClipboard::hasBar() &&
+        (!g_melody_bar_clipboard ||
+         SharedMelodyBarClipboard::origin() ==
+             SharedMelodyBarClipboard::Origin::SeqtrakMelody);
+    const PhraseRuntime::RuntimeSynthEventBuffer* clip =
+        fromSeqtrak ? SharedMelodyBarClipboard::buffer()
+                    : g_melody_bar_clipboard.get();
+    if (!clip) {
       UI::showToast("BAR CLIPBOARD EMPTY", 900);
       return true;
     }
@@ -933,7 +943,7 @@ bool SynthSequencerPage::handleMelodyBarKey(UIEvent& ui_event) {
       UI::showToast("NO MEMORY", 900);
       return true;
     }
-    const auto pasted = MelodyBarClipboard::preparePaste(phrase, bar, *g_melody_bar_clipboard, *after);
+    const auto pasted = MelodyBarClipboard::preparePaste(phrase, bar, *clip, *after);
     if (pasted != MelodyBarClipboard::Result::Ready || RuntimePhraseEdit::same(phrase, *after)) {
       UI::showToast(pasted == MelodyBarClipboard::Result::CrossingBoundary ?
                     "NOTE ACROSS BAR" : pasted == MelodyBarClipboard::Result::Full ?
@@ -944,7 +954,9 @@ bool SynthSequencerPage::handleMelodyBarKey(UIEvent& ui_event) {
       UI::showToast("CHANGED MEANWHILE, TRY AGAIN", 1000);
       return true;
     }
-    std::snprintf(msg, sizeof(msg), "PASTED BAR %d  CTRL+Z", bar + 1);
+    std::snprintf(msg, sizeof(msg),
+                  fromSeqtrak ? "PASTED SEQ BAR %d  CTRL+Z" : "PASTED BAR %d  CTRL+Z",
+                  bar + 1);
     UI::showToast(msg, 1000);
     return true;
   }

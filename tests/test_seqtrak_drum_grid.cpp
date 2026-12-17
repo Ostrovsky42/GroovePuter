@@ -571,6 +571,71 @@ int main() {
       }
     }
 
+    // Ctrl+C / Ctrl+V drum bar copy/paste across pages (BAR 1 -> BAR 4):
+    // Raw 0x03 must NOT trigger Ctrl+LEFT; Esc cancels preview with 0 writes;
+    // Enter writes verified ops to long lanes (SNARE 64, PERC2 128) while skipping 16-step lanes.
+    {
+      assert(grid.handle(keyEv('2')));  // SNARE (64 steps = 4 bars)
+      for (int n = 0; n < 8; ++n) grid.handle(left);
+      assert(grid.handle(keyEv(0, GROOVEPUTER_RIGHT)));  // step 1 on BAR 1
+      // Raw ASCII Ctrl+C (0x03) must copy BAR 1 without jumping left!
+      assert(grid.handle(keyEv(0x03, GROOVEPUTER_NO_SCANCODE, false, true)));
+      gfx.text.clear(); grid.draw(gfx);
+      assert(gfx.text.find("SNARE STEP 2/64") != std::string::npos);
+      // Ensure BAR 1 on SNARE (slot 1) and PERC2 (slot 3) differs from BAR 4 so paste has work.
+      peer.lanes[1].hit[1][50] = !peer.lanes[1].hit[1][2];
+      if (peer.lanes[1].hit[1][50]) peer.lanes[1].raw[1][50] = {60, 100, 0, 60, 0, 120};
+      assert(grid.handle(keyEv('r', GROOVEPUTER_R, false, true)));
+      for (int i = 0; i < 3000; ++i) {
+        t += 5;
+        peer.pump(reader, grid, t);
+        gfx.text.clear(); grid.draw(gfx);
+        if (i > 30 && gfx.text.find("SCANNING") == std::string::npos &&
+            gfx.text.find("CHG") == std::string::npos &&
+            gfx.text.find("R REFRESH") == std::string::npos) break;
+      }
+      // Jump to BAR 4 (steps 48..63) via 3x Ctrl+Right.
+      for (int n = 0; n < 3; ++n) grid.handle(right);
+      gfx.text.clear(); grid.draw(gfx);
+      assert(gfx.text.find("BAR 4/4") != std::string::npos);
+      const unsigned writesBeforeBarPaste = peer.addFrames + peer.delFrames;
+      assert(grid.handle(keyEv(0x16, GROOVEPUTER_V, false, true)));  // Ctrl+V -> Preview
+      gfx.text.clear(); grid.draw(gfx);
+      assert(gfx.text.find("PASTE BAR 1 -> BAR 4") != std::string::npos);
+      assert(gfx.text.find("SKIP:5") != std::string::npos);
+      // Esc in bar-paste preview returns straight to the grid with zero writes.
+      assert(grid.handle(keyEv(27)));
+      gfx.text.clear(); grid.draw(gfx);
+      assert(gfx.text.find("PASTE BAR 1 -> BAR 4") == std::string::npos);
+      assert(peer.addFrames + peer.delFrames == writesBeforeBarPaste);
+      // Re-open Ctrl+V and confirm with Enter.
+      assert(grid.handle(keyEv('v', GROOVEPUTER_V, false, true)));
+      assert(grid.handle(keyEv('\n')));
+      for (int i = 0; i < 15000; ++i) {
+        peer.pump(reader, grid, t);
+        gfx.text.clear(); grid.draw(gfx);
+        if (gfx.text.find("PASTE COMPLETE") != std::string::npos ||
+            gfx.text.find("PASTE STOPPED") != std::string::npos) break;
+      }
+      assert(gfx.text.find("PASTE COMPLETE") != std::string::npos);
+      assert(gfx.text.find("UNK:0 LEFT:0") != std::string::npos);
+      assert(peer.addFrames + peer.delFrames > writesBeforeBarPaste);
+      for (int s = 0; s < 16; ++s) {
+        assert(peer.lanes[1].hit[1][48 + s] == peer.lanes[1].hit[1][s]);
+        assert(peer.lanes[6].hit[3][48 + s] == peer.lanes[6].hit[3][s]);
+      }
+      assert(grid.handle(keyEv(27)));
+      for (int i = 0; i < 3000; ++i) {
+        t += 5;
+        peer.pump(reader, grid, t);
+        gfx.text.clear(); grid.draw(gfx);
+        if (i > 30 && gfx.text.find("SCANNING") == std::string::npos &&
+            gfx.text.find("CHG") == std::string::npos &&
+            gfx.text.find("R REFRESH") == std::string::npos) break;
+      }
+      grid.handle(keyEv('1'));
+    }
+
     // Every planned op is probe-locked (unseen param lock on every step): zero writes,
     // and the summary must say NOTHING WRITTEN, never IMPORT COMPLETE.
     {
@@ -750,6 +815,46 @@ int main() {
       if (gfx.text.find("SCANNING") == std::string::npos) break;
     }
     assert(!reader.editUnknown());
+
+    // Hearing before writing: Enter ends the hearing first, and writes start
+    // only once the transport has really stopped; the import then completes.
+    {
+      MiniAcid heard{44100, nullptr};
+      heard.init();
+      heard.setSongMode(false);
+      AuditionHost host{&heard, AudioGuard{}, false};
+      assert(grid.handle(keyEv('r', GROOVEPUTER_R, true, false), &host));
+      assert(grid.handle(keyEv(0, GROOVEPUTER_DOWN), &host));  // a rhythm the lanes do not hold yet
+      assert(grid.handle(keyEv(' '), &host));
+      assert(heard.isPlaying() && grid.auditioning());
+      const unsigned frames = peer.addFrames + peer.delFrames;
+      unsigned reads = 0;
+      for (unsigned n : peer.readsPerLane) reads += n;
+      for (int i = 0; i < 40; ++i) peer.pump(reader, grid, t, heard.isPlaying());
+      assert(peer.addFrames + peer.delFrames == frames);
+      assert(grid.handle(keyEv('\n'), &host));  // ends hearing, shows the plan
+      assert(!heard.isPlaying() && !grid.auditioning());
+      gfx.text.clear(); grid.draw(gfx);
+      assert(gfx.text.find("MAP 8->7") != std::string::npos);
+      // No tick has seen the transport stop yet: the write is refused.
+      assert(grid.handle(keyEv('\n'), &host));  // STOP FIRST
+      gfx.text.clear(); grid.draw(gfx);
+      assert(gfx.text.find("MAP 8->7") != std::string::npos);
+      assert(peer.addFrames + peer.delFrames == frames);
+      for (int i = 0; i < 20; ++i) peer.pump(reader, grid, t, false);
+      unsigned readsNow = 0;
+      for (unsigned n : peer.readsPerLane) readsNow += n;
+      assert(readsNow == reads);  // hearing did not make the grid scan again
+      assert(grid.handle(keyEv('\n'), &host));  // writes begin
+      for (int i = 0; i < 25000; ++i) {
+        peer.pump(reader, grid, t);
+        gfx.text.clear(); grid.draw(gfx);
+        if (gfx.text.find("IMPORT COMPLETE") != std::string::npos) break;
+      }
+      assert(gfx.text.find("IMPORT COMPLETE") != std::string::npos);
+      assert(peer.addFrames + peer.delFrames > frames);
+      assert(grid.handle(keyEv(27), &host));
+    }
 
     // Cancel after a complete write frame, before readback. The result must
     // remain UNKNOWN and there must be no automatic follow-up writes.
