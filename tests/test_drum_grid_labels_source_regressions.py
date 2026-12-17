@@ -10,12 +10,14 @@ def require(condition: bool, message: str) -> None:
 
 
 def main() -> None:
+    # Drawing moved to drum_grid_view.h (e5a1e416); the checks below read both files.
     grid = (ROOT / "src/ui/components/drum_sequencer_grid.cpp").read_text(
         encoding="utf-8"
-    )
+    ) + (ROOT / "src/ui/components/drum_grid_view.h").read_text(encoding="utf-8")
 
     require(
-        'constexpr int kLaneLabelWidth = 24;' in grid
+        'kLaneLabelWidth = DrumGridView::kDefaultLaneLabelWidth;' in grid
+        and 'constexpr int kDefaultLaneLabelWidth = 24;' in grid
         and 'constexpr int kStepHeaderHeight = 8;' in grid
         and 'layout.grid_x = bounds.x + labelWidth;' in grid
         and 'layout.grid_y = bounds.y + kStepHeaderHeight;' in grid,
@@ -39,13 +41,15 @@ def main() -> None:
     )
     require(
         'void drawStepNumbers(' in grid
-        and "label[0] = static_cast<char>('0' + ((step + 1) % 10));" in grid
-        and grid.count('drawStepNumbers(gfx') == 3,
+        and "label[0] = static_cast<char>('0' + ((firstStepNumber + col) % 10));" in grid
+        and 'cfg.firstStepNumber = 1;' in grid
+        and grid.count('drawStepNumbers(gfx') == 2,
         "all visual styles must use compact one-glyph step headers 1..9,0..6",
     )
     require(
         'drawAccentLabel(gfx' not in grid
-        and 'hit && stepData.accent' in grid
+        and 'c.accent = stepData.accent;' in grid
+        and 'c.hit && c.accent' in grid
         and 'drawAccentFrame(gfx' in grid
         and 'DrumGridGeometry::laneHeight(' in grid,
         "accent must be rendered per hit and lane height must come from the shell-aware geometry helper",

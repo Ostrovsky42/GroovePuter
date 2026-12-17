@@ -68,5 +68,29 @@ int main() {
     assert(GroovePuterPlatform::pendingCardputerMidiDeviceProfile() ==
            MidiDeviceProfile::GenericMidi);
     assert(!GroovePuterPlatform::pendingCardputerMidiOutputEnabled());
+
+    // Every known profile, including the five added after the desktop
+    // validator was first written, can be selected for the next boot.
+    const MidiDeviceProfile knownProfiles[] = {
+        MidiDeviceProfile::SeqtrakNative, MidiDeviceProfile::GeneralMidi,
+        MidiDeviceProfile::Custom,        MidiDeviceProfile::GenericMidi,
+        MidiDeviceProfile::Reaper,        MidiDeviceProfile::Fm1,
+        MidiDeviceProfile::RolandS1,      MidiDeviceProfile::RolandP6,
+        MidiDeviceProfile::CircuitTracks,
+    };
+    for (const MidiDeviceProfile profile : knownProfiles) {
+        assert(GroovePuterPlatform::selectCardputerMidiDeviceProfileForNextBoot(
+            profile));
+        assert(GroovePuterPlatform::pendingCardputerMidiDeviceProfile() ==
+               profile);
+    }
+
+    // An unknown raw value is refused and leaves the pending choice unchanged.
+    const MidiDeviceProfile unknown = static_cast<MidiDeviceProfile>(
+        kMidiDeviceProfileCount);
+    assert(!GroovePuterPlatform::selectCardputerMidiDeviceProfileForNextBoot(
+        unknown));
+    assert(GroovePuterPlatform::pendingCardputerMidiDeviceProfile() ==
+           MidiDeviceProfile::CircuitTracks);
     return 0;
 }

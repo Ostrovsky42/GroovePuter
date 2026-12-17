@@ -118,7 +118,7 @@ assert "latest packaged GitHub Release is **v0.9.38**" in docs_index
 assert "latest packaged GitHub Release" in docs_index
 assert "older 0.9.1-era manual" not in docs_index
 
-assert manual.startswith("# GroovePuter Manual — v0.9.38")
+assert manual.startswith("# GroovePuter Manual — v0.9.58-dev integration candidate")
 assert "docs/user/QUICKSTART.md" in manual
 assert "GENERATE: GENRE -> FEEL" in manual
 assert "GEN is the optional local generation-target panel inside GENRE" in manual
