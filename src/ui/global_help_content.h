@@ -463,6 +463,7 @@ constexpr const char* kSeqtrakLines[] = {
     "=== SEQTRAK STUDIO ===",
     "Alt+T       Toggle SEQTRAK Studio",
     "[ / ]       Cycle HUB / MELODY / DRUMS",
+    "Fn+1..0     Mute SYN-A/B, drums (toast)",
     "--- HUB ---",
     "Up/Down     Select channel 1..11",
     "L/R or -/=  Channel CC7 volume (+/-5)",
@@ -499,6 +500,7 @@ constexpr const char* kSeqtrakLines[] = {
     "Aa/Alt+R    Rhythm at bar (-/= range)",
     "  Tab/Space  Hear on SEQTRAK, no PLAY",
     "  M  Solo   Enter  Preview (stops)",
+    "  1..0 / Fn+1..0  Mute (hearing)",
     "Ctrl+R / R  Refresh lane / all 7",
 };
 

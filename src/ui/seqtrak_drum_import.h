@@ -120,6 +120,8 @@ class DrumRhythmImport {
   // Space belongs to the browser only while it is browsing.
   bool browsing() const { return phase_ == Phase::Browse; }
   void endAudition() { audition_.stop(); }
+  // Fn+1..0 from anywhere in the Studio: the same audition mute, with a toast.
+  int toggleAuditionMute(char key) { return audition_.toggleMute(key, true); }
   bool applying() const { return phase_ == Phase::Applying; }
   bool closed() const { return done_; }
 
@@ -250,6 +252,11 @@ class DrumRhythmImport {
     }
     if ((e.key == 'm' || e.key == 'M') && audition_.active()) {
       audition_.setSolo(!audition_.soloRequested());
+      return true;
+    }
+    if (RhythmAuditionSession::isMuteKey(e.key)) {
+      if (audition_.active()) audition_.toggleMute(e.key, true);
+      else UI::showToast("SPACE HEAR, THEN 1-0 MUTE", 1000);
       return true;
     }
     if (enter) {
@@ -402,8 +409,9 @@ class DrumRhythmImport {
       gfx.drawText(b.x + 3, b.y + RhythmBrowserView::kOwnerY + 10,
                    audition_.active() ? "ENTER PREVIEW  SPACE STOP  M SOLO" : "ENTER PREVIEW  SPACE HEAR");
       const char* left = audition_.active() ? "SPACE STOP" : "SPACE HEAR";
-      UI::publishShellInfo(left, "L/R VAR  ENT PREVIEW");
-      UI::drawStandardFooter(gfx, left, "L/R VAR  ENT NEXT");
+      const char* right = audition_.active() ? "1-0 MUTE  M SOLO" : "L/R VAR  ENT NEXT";
+      UI::publishShellInfo(left, audition_.active() ? right : "L/R VAR  ENT PREVIEW");
+      UI::drawStandardFooter(gfx, left, right);
       return;
     }
 

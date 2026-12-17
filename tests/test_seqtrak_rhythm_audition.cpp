@@ -142,7 +142,7 @@ int main() {
     scanLanes();
   };
   // One audio block per call, the way the audio task drives MIDI OUT.
-  struct Counts { int start = 0, stop = 0, cont = 0, clock = 0, drumHits = 0, synthHits = 0; };
+  struct Counts { int start = 0, stop = 0, cont = 0, clock = 0, drumHits = 0, synthHits = 0, kickHits = 0; };
   uint32_t sequence = 1;
   uint32_t tickCounter = 0;
   bool wasPlaying = false;
@@ -167,6 +167,8 @@ int main() {
       while (queue.tryPop(emitted)) {
         if (emitted.event.type != MusicalEventType::NoteOn) continue;
         counts.drumHits += emitted.event.target == MusicalEventTarget::Drums;
+        counts.kickHits += emitted.event.target == MusicalEventTarget::Drums &&
+                           emitted.event.channel == 0;
         counts.synthHits += emitted.event.target != MusicalEventTarget::Drums;
       }
       peers[0].now = now++;
@@ -404,6 +406,149 @@ int main() {
     assert(display.handleEvent(esc));
     assert(display.handleEvent(esc));
     nothingHeld();
+  }
+
+  // --- 1..0 mutes while hearing, on the device's drum tracks -----------------
+  {
+    const auto fn = [&](char k) { UIEvent e = key(k); e.meta = true; return e; };
+    const uint32_t revision = GroovePuterState::sceneRevisionState().currentRevision;
+    engine.setTrackMuted(3, true);  // a mute set before hearing: the snare
+    assert(display.handleEvent(altR));
+    // No hearing: a digit only says how to hear; nothing is muted.
+    assert(display.handleEvent(key('3')));
+    assert(engine.isTrackActive(2) && has("SPACE HEAR, THEN 1-0 MUTE"));
+    assert(display.handleEvent(space));
+    assert(screen.auditioning());
+    assert(has("1-0 MUTE  M SOLO"));
+    Counts counts;
+    blocks(300, counts);
+    assert(counts.kickHits > 0 && counts.drumHits > counts.kickHits);
+    // Mute the kick: no kick NoteOn reaches MIDI, the other voices go on.
+    assert(display.handleEvent(key('3')));
+    assert(!engine.isTrackActive(2));
+    assert(has("KICK MUTED"));
+    Counts muted;
+    blocks(400, muted);
+    assert(muted.kickHits == 0 && muted.drumHits > 0 && muted.synthHits == 0);
+    // The mute survives a restage (rhythm, variant, group).
+    assert(display.handleEvent(scan(GROOVEPUTER_DOWN)));
+    assert(display.handleEvent(scan(GROOVEPUTER_RIGHT)));
+    assert(display.handleEvent(key('g')));
+    Counts restaged;
+    blocks(900, restaged);
+    assert(restaged.kickHits == 0 && restaged.drumHits > 0);
+    // Fn+digit in the browser is the same audition mute: Fn+3 brings the kick back.
+    assert(display.handleEvent(fn('3')));
+    assert(engine.isTrackActive(2) && has("KICK ON"));
+    Counts back;
+    blocks(900, back);
+    assert(back.kickHits > 0);
+    // Key repeat is ignored.
+    UIEvent rep = fn('3');
+    rep.repeat = true;
+    assert(display.handleEvent(rep));
+    assert(engine.isTrackActive(2));
+    // Mute the kick and the snare (it was muted before hearing: toggle = on).
+    assert(display.handleEvent(key('3')));
+    assert(display.handleEvent(key('4')));
+    assert(!engine.isTrackActive(2) && engine.isTrackActive(3));
+    assert(display.handleEvent(key('1')));
+    assert(!engine.isTrackActive(0) && has("SYN-A MUTED"));
+    // Hearing ends: everything is back as it was before, the snare muted.
+    assert(display.handleEvent(space));
+    nothingHeld();
+    assert(engine.isTrackActive(0) && engine.isTrackActive(2) && !engine.isTrackActive(3));
+    assert(GroovePuterState::sceneRevisionState().currentRevision == revision);
+    assert(requests() == scanRequests);
+    // Digits are ignored in the preview.
+    assert(display.handleEvent(key('\n')));
+    assert(has("MAP 8->7"));
+    assert(!display.handleEvent(key('3')) || engine.isTrackActive(2));
+    assert(engine.isTrackActive(2));
+    assert(display.handleEvent(esc));
+    assert(display.handleEvent(esc));
+    // Every way out restores: Esc, Aa, Opt, Enter, the transport stopping elsewhere.
+    for (int how = 0; how < 5; ++how) {
+      assert(display.handleEvent(altR));
+      assert(display.handleEvent(space));
+      assert(display.handleEvent(key('3')));
+      assert(display.handleEvent(fn('5')));
+      assert(!engine.isTrackActive(2) && !engine.isTrackActive(4));
+      if (how == 0) assert(display.handleEvent(esc));
+      if (how == 1) assert(display.handleEvent(aa));
+      if (how == 2) assert(display.handleEvent(opt));
+      if (how == 3) assert(display.handleEvent(key('\n')));
+      if (how == 4) { engine.stop(); display.update(); display.update(); }
+      assert(engine.isTrackActive(2) && engine.isTrackActive(4) && !engine.isTrackActive(3));
+      assert(!screen.auditioning());
+      if (how == 3) assert(display.handleEvent(esc));
+      if (how == 3 || how == 4) {
+        while (screen.browsing()) assert(display.handleEvent(esc));
+      }
+      nothingHeld();
+    }
+    engine.setTrackMuted(3, false);
+    assert(requests() == scanRequests);
+    assert(GroovePuterState::sceneRevisionState().currentRevision == revision);
+  }
+
+  // --- Fn+1..0 on every SEQTRAK screen ---------------------------------------
+  {
+    const auto fn = [&](char k) { UIEvent e = key(k); e.meta = true; return e; };
+    const bool before = engine.isTrackActive(2);
+    // DRUMS grid: the lane stays, nothing is asked of the device.
+    assert(screen.open() && !screen.browsing());
+    assert(display.handleEvent(key('5')));  // plain 5 selects a lane
+    assert(has("HAT2 STEP"));
+    assert(display.handleEvent(fn('3')));
+    assert(engine.isTrackActive(2) != before && has("HAT2 STEP"));
+    assert(has(before ? "KICK MUTED" : "KICK ON"));
+    assert(engine.isTrackActive(2) != before);
+    assert(display.handleEvent(fn('3')));
+    assert(engine.isTrackActive(2) == before);
+    assert(requests() == scanRequests);
+    // Plain digits are not mutes here.
+    assert(display.handleEvent(key('3')));
+    assert(engine.isTrackActive(2) == before && has("CLAP STEP"));
+    // HUB.
+    assert(display.handleEvent(key(']')));  // DRUMS -> HUB
+    assert(!screen.open() && GroovePuterUi::ExternalDeviceStudio::hubOpen());
+    assert(display.handleEvent(fn('5')));
+    assert(!engine.isTrackActive(4) && GroovePuterUi::ExternalDeviceStudio::hubOpen());
+    assert(display.handleEvent(fn('5')));
+    assert(engine.isTrackActive(4) && requests() == scanRequests);
+    // SP12 swaps 9 and 0, like the global keys.
+    engine.setDrumEngine("SP12");
+    assert(engine.currentDrumEngineName() == "SP12");
+    assert(display.handleEvent(fn('9')));
+    assert(!engine.isTrackActive(9) && engine.isTrackActive(8));
+    assert(display.handleEvent(fn('9')));
+    assert(display.handleEvent(fn('0')));
+    assert(!engine.isTrackActive(8) && engine.isTrackActive(9));
+    assert(display.handleEvent(fn('0')));
+    engine.setDrumEngine("808");
+    assert(display.handleEvent(fn('9')));
+    assert(!engine.isTrackActive(8));
+    assert(display.handleEvent(fn('9')));
+    // Back to the drums grid for the rest.
+    openDrums();
+  }
+
+  // On a normal page Fn+digit still jumps and plain digits still mute.
+  {
+    GroovePuterUi::ExternalDeviceStudio::close();
+    display.goToPage(WorkflowPages::kSynthA);
+    const bool kick = engine.isTrackActive(2);
+    assert(display.handleEvent(key('3')));
+    assert(engine.isTrackActive(2) != kick);
+    assert(display.handleEvent(key('3')));
+    UIEvent jump = key('4');
+    jump.meta = true;
+    const int page = display.currentPageIndex();
+    assert(display.handleEvent(jump));
+    assert(display.currentPageIndex() != page || WorkflowPages::directJumpPage('4') == page);
+    assert(engine.isTrackActive(2) == kick);
+    openDrums();
   }
 
   // --- Hearing never touches Scene, Undo, mutes or the device ----------------

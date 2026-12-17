@@ -281,6 +281,37 @@ int main() {
     melodyPull(2);
     gfx.text.clear(); display.update();
     assert(gfx.text.find("B1.06  ENTER ADD")!=std::string::npos && !device.packets);
+    // Fn+1..0 mutes on MELODY too: the part and the cursor stay, nothing is
+    // sent to the device, a NEW NOTE draft is not touched, repeat is ignored.
+    {
+      const auto revision = GroovePuterState::sceneRevisionState().currentRevision;
+      UIEvent fn3{}; fn3.event_type=GROOVEPUTER_KEY_DOWN; fn3.key='3'; fn3.meta=true;
+      const bool kickActive = engine.isTrackActive(2);
+      assert(display.handleEvent(fn3));
+      assert(engine.isTrackActive(2) != kickActive && editor.open() && !screen.open());
+      gfx.text.clear(); display.update();
+      assert(gfx.text.find("B1.06  ENTER ADD")!=std::string::npos);
+      assert(gfx.text.find(kickActive ? "KICK MUTED" : "KICK ON")!=std::string::npos);
+      fn3.repeat=true;
+      assert(display.handleEvent(fn3));
+      assert(engine.isTrackActive(2) != kickActive);
+      fn3.repeat=false;
+      UIEvent altE{}; altE.event_type=GROOVEPUTER_KEY_DOWN; altE.alt=true; altE.key='e';
+      assert(display.handleEvent(altE));
+      gfx.text.clear(); display.update();
+      assert(gfx.text.find("NEW NOTE")!=std::string::npos);
+      assert(display.handleEvent(fn3));
+      assert(engine.isTrackActive(2) == kickActive);
+      gfx.text.clear(); display.update();
+      assert(gfx.text.find("NEW NOTE")!=std::string::npos);
+      UIEvent esc{}; esc.event_type=GROOVEPUTER_KEY_DOWN; esc.key=27;
+      assert(display.handleEvent(esc));
+      gfx.text.clear(); display.update();
+      assert(gfx.text.find("NEW NOTE")==std::string::npos);
+      assert(editor.open() && !device.packets);
+      // Outside a hearing it is the normal global mute, scene mark included.
+      assert(GroovePuterState::sceneRevisionState().currentRevision != revision);
+    }
     // Switching is blocked while a destructive action is being reviewed.
     for (int i=0;i<4;++i) {
       right.scancode=GROOVEPUTER_LEFT;

@@ -7,6 +7,7 @@
 #include "src/ui/project_key.h"
 #include "src/state/undo_owner.h"
 #include "undo_ux.h"
+#include "rhythm_audition_session.h"
 #include "src/platform/cardputer_ui_session.h"
 #include "src/platform/cardputer_smf_route_persistence.h"
 
@@ -622,6 +623,17 @@ void MiniAcidDisplay::dismissSplash() {
     splash_active_ = false;
 }
 
+void MiniAcidDisplay::toggleGlobalMute_(char key, bool showToast) {
+    const int track = RhythmAuditionSession::trackForKey(
+        key, mini_acid_.currentDrumEngineName() == "SP12");
+    if (track < 0) return;
+    withAudioGuard([&]() { mini_acid_.setTrackMuted(track, mini_acid_.isTrackActive(track)); });
+    IPage* currentPage = getPage_(page_index_);
+    if (!currentPage || !currentPage->recordTrackMute())
+        GroovePuterState::markSceneMutated();
+    if (showToast) RhythmAuditionSession::toastMute(&mini_acid_, track);
+}
+
 bool MiniAcidDisplay::handleEvent(UIEvent event) {
     // Consume shortcuts before global save, reset and page navigation.
     if (GroovePuterUi::ExternalDeviceStudio::blocksGlobalNav()) {
@@ -638,6 +650,15 @@ bool MiniAcidDisplay::handleEvent(UIEvent event) {
         if (event.event_type == GROOVEPUTER_KEY_DOWN &&
             !event.alt && !event.ctrl && !event.meta &&
             (event.key == 'h' || event.key == 'H')) {
+            return true;
+        }
+        // Fn+1..0 mutes on every SEQTRAK screen. While a rhythm is heard it is
+        // the audition mute; otherwise the normal global mute. Key repeat is
+        // swallowed; nothing is sent to the device and no draft is touched.
+        if (event.event_type == GROOVEPUTER_KEY_DOWN && event.meta && !event.alt &&
+            !event.ctrl && RhythmAuditionSession::isMuteKey(event.key)) {
+            if (!event.repeat && !GroovePuterUi::ExternalDeviceStudio::toggleAuditionMute(event.key))
+                toggleGlobalMute_(event.key, true);
             return true;
         }
         if (event.event_type == GROOVEPUTER_KEY_DOWN && event.key == ' ' &&
@@ -1014,39 +1035,13 @@ bool MiniAcidDisplay::handleEvent(UIEvent event) {
             return true;
         }
 
-        if (!event.alt && !event.ctrl && !event.meta) {
-            const bool sp12Swap90 = (mini_acid_.currentDrumEngineName() == "SP12");
-            if (event.key >= '1' && event.key <= '9') {
-                int trackIdx = event.key - '1';
-                withAudioGuard([&]() {
-                    if (trackIdx == 0) mini_acid_.toggleMute303(0);
-                    else if (trackIdx == 1) mini_acid_.toggleMute303(1);
-                    else if (trackIdx == 2) mini_acid_.toggleMuteKick();
-                    else if (trackIdx == 3) mini_acid_.toggleMuteSnare();
-                    else if (trackIdx == 4) mini_acid_.toggleMuteHat();
-                    else if (trackIdx == 5) mini_acid_.toggleMuteOpenHat();
-                    else if (trackIdx == 6) mini_acid_.toggleMuteMidTom();
-                    else if (trackIdx == 7) mini_acid_.toggleMuteHighTom();
-                    else if (trackIdx == 8) {
-                        if (sp12Swap90) mini_acid_.toggleMuteClap();
-                        else mini_acid_.toggleMuteRim();
-                    }
-                });
-                if (!currentPage || !currentPage->recordTrackMute())
-                    GroovePuterState::markSceneMutated();
-                return true;
-            } else if (event.key == '0') {
-                withAudioGuard([&]() {
-                    if (sp12Swap90) mini_acid_.toggleMuteRim();
-                    else mini_acid_.toggleMuteClap();
-                });
-                if (!currentPage || !currentPage->recordTrackMute())
-                    GroovePuterState::markSceneMutated();
-                return true;
-            }
+        if (!event.alt && !event.ctrl && !event.meta &&
+            RhythmAuditionSession::isMuteKey(event.key)) {
+            toggleGlobalMute_(event.key, false);
+            return true;
         }
     }
-    
+
     // If the active page declined Undo, do not restore another domain here.
     // A retained receipt remains intact so the user can return to its owner.
     if (GroovePuterUndoUx::isUndoEvent(event)) {

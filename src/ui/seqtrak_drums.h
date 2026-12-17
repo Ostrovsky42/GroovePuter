@@ -108,6 +108,10 @@ class DrumPatterns {
   // The rhythm browser is showing its choices: Space and Tab are its keys.
   bool browsing() const { return open() && import_ && import_->browsing(); }
   bool auditioning() const { return open() && import_ && import_->auditioning(); }
+  // Fn+1..0: the audition mute while hearing, -1 when nothing is heard.
+  int toggleAuditionMute(char key) {
+    return open() && import_ ? import_->toggleAuditionMute(key) : -1;
+  }
   // Stop hearing a rhythm (view change). The transport it started stops with it.
   void endAudition() {
     if (import_) import_->endAudition();

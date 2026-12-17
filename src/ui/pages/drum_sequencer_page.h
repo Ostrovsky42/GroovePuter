@@ -54,13 +54,6 @@ class DrumSequencerPage : public DrumSequencerLegacyMultiPage,
   bool browserOpen_ = false;
   RhythmBrowser::Selection browser_;
   RhythmAuditionSession audition_;
-  // Audition-only mutes reuse the engine track mutes (1..0, isTrackActive
-  // index). The state before HEAR is kept here and restored when the audition
-  // ends (Tab, Enter, Esc, leaving DRUMS, transport stop).
-  bool browserMuteSnapshotValid_ = false;
-  bool browserMuteSnapshot_[10] = {};
-  void snapshotBrowserMutes_();
-  void restoreBrowserMutes_();
   bool toggleBrowserMute_(char key);
   void stopBrowserPreview_();
   void closeBrowser_();

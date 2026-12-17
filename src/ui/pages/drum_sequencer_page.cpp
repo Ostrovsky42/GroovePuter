@@ -113,54 +113,18 @@ class PatternLockedDrumContainer : public Container {
 #undef Container
 #undef drawStandardFooter
 
-void DrumSequencerPage::snapshotBrowserMutes_() {
-  auto main = getPagePtr(0);
-  if (!main) return;
-  auto* page = static_cast<DrumSequencerMainPage*>(main.get());
-  for (int i = 0; i < 10; ++i)
-    browserMuteSnapshot_[i] = !page->mini_acid_.isTrackActive(i);
-  browserMuteSnapshotValid_ = true;
-}
-
-// Mutes are audition-only: whatever 1..0 changed while hearing goes back to
-// the state before HEAR. Not a scene edit, so the scene is not marked dirty.
-void DrumSequencerPage::restoreBrowserMutes_() {
-  if (!browserMuteSnapshotValid_) return;
-  browserMuteSnapshotValid_ = false;
-  auto main = getPagePtr(0);
-  if (!main) return;
-  auto* page = static_cast<DrumSequencerMainPage*>(main.get());
-  page->audio_guard_([&]() {
-    for (int i = 0; i < 10; ++i)
-      page->mini_acid_.setTrackMuted(i, browserMuteSnapshot_[i]);
-  });
-}
-
-// 1/2 mute SYN-A/SYN-B, 3..0 the drum voices (the candidate replaces the drum
-// track while hearing), with the same map as the global 1..0 and the grid
-// lane labels, SP12 swap included.
+// Mutes are audition-only; the session keeps and restores them.
 bool DrumSequencerPage::toggleBrowserMute_(char key) {
-  if (key < '0' || key > '9') return false;
-  auto main = getPagePtr(0);
-  if (!main) return true;
-  auto* page = static_cast<DrumSequencerMainPage*>(main.get());
+  if (!RhythmAuditionSession::isMuteKey(key)) return false;
   if (!audition_.active()) {
     UI::showToast("TAB HEAR, THEN 1-0 MUTE", 1000);
     return true;
   }
-  const bool sp12 = page->mini_acid_.currentDrumEngineName() == "SP12";
-  int track = key == '0' ? 9 : key - '1';
-  if (key == '9' && sp12) track = 9;
-  else if (key == '0' && sp12) track = 8;
-  if (!browserMuteSnapshotValid_) snapshotBrowserMutes_();
-  page->audio_guard_([&]() {
-    page->mini_acid_.setTrackMuted(track, page->mini_acid_.isTrackActive(track));
-  });
+  audition_.toggleMute(key);
   return true;
 }
 
 void DrumSequencerPage::stopBrowserPreview_() {
-  restoreBrowserMutes_();
   audition_.stop();
 }
 
@@ -239,7 +203,6 @@ bool DrumSequencerPage::applyBrowserCandidate_() {
     return false;
   }
   // Mutes are audition-only; APPLY writes the full candidate, all 8 voices.
-  restoreBrowserMutes_();
   audition_.endKeepingTransport();
 
   SceneManager& manager = page->mini_acid_.sceneManager();
@@ -284,7 +247,6 @@ void DrumSequencerPage::tick() {
   if (!browserOpen_ || !audition_.active()) return;
   const DrumPatternSet* latest = browserBuffers_ ? &browserBuffers_->candidate.drums : nullptr;
   if (audition_.tick(latest)) {
-    restoreBrowserMutes_();
     UI::showToast("RHYTHM STOPPED", 900);
   }
 }

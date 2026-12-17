@@ -112,6 +112,16 @@ inline bool rhythmBrowserOwnsTransportKeys() {
 #endif
 }
 
+// Fn+1..0 on a SEQTRAK screen while a rhythm is heard: the audition mute.
+inline bool toggleAuditionMute(char key) {
+#ifdef GROOVEPUTER_SEQTRAK_DIAGNOSTIC
+  return seqtrak::drumPatterns().toggleAuditionMute(key) >= 0;
+#else
+  (void)key;
+  return false;
+#endif
+}
+
 inline bool fullScreenRollVisible() {
 #if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC)
   return seqtrak::editor().rollVisible();
