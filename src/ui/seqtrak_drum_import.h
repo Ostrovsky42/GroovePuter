@@ -9,6 +9,7 @@
 #include "src/generation/rhythm_browser/rhythm_browser_catalog.h"
 #include "src/generation/rhythm_browser/rhythm_browser_selection.h"
 #include "src/midi/seqtrak/reader.h"
+#include "src/ui/seqtrak_drum_paste.h"
 #include "ui_common.h"
 #include "ui_input.h"
 #include "ui_widgets.h"
@@ -54,13 +55,6 @@ struct DrumGridRow {
   }
 };
 
-struct DrumBarClipboard {
-  std::array<uint16_t, kDrumLanes> hits{};
-  std::array<uint8_t, kDrumLanes> validSteps{};
-  uint8_t validLaneMask{};
-  uint8_t sourceBar{};
-};
-
 // What the import needs from its caller to hear a rhythm: the engine and its
 // audio guard, and whether the drum grid is still settling (a scan under way).
 // Without a host (tests of the plan alone) hearing is simply unavailable.
@@ -90,28 +84,20 @@ class DrumRhythmImport {
     uint16_t steps{};
   };
 
+  // host (optional) hears each verified write, so the grid's packed cells follow the
+  // browser. Without one (tests of the browse and plan) nothing else changes.
   explicit DrumRhythmImport(int bar = 0, uint8_t project = 0, uint32_t generation = 0,
-                            RhythmBrowser::Selection remembered = {})
+                            RhythmBrowser::Selection remembered = {},
+                            SeqtrakDrumPaste::DrumBarHost* host = nullptr)
       : firstBar_(std::clamp(bar, 0, 7)), lastBar_(firstBar_),
         project_(project), generation_(generation), sel_(remembered) {
+    host_ = host;
     sel_.normalize();
     if (!sel_.inGroup()) sel_.step(1, true);
     refreshCandidate();
   }
   DrumRhythmImport(const DrumRhythmImport&) = delete;
   DrumRhythmImport& operator=(const DrumRhythmImport&) = delete;
-
-  DrumRhythmImport(const DrumBarClipboard& clip,
-                   int targetBar,
-                   const std::array<DrumGridRow, kDrumLanes>& rows,
-                   uint8_t project,
-                   uint32_t generation,
-                   RhythmBrowser::Selection remembered)
-      : firstBar_(std::clamp(targetBar, 0, 7)), lastBar_(firstBar_),
-        project_(project), generation_(generation),
-        phase_(Phase::Preview), sel_(remembered), barPasteMode_(true), barClip_(clip) {
-    (void)preparePreview(rows);
-  }
 
   Phase phase() const { return phase_; }
   // The position to remember for the next opening (group, rhythm, variant).
@@ -159,7 +145,7 @@ class DrumRhythmImport {
     }
 
     if (esc) {
-      if (phase_ == Phase::Preview && !barPasteMode_) {
+      if (phase_ == Phase::Preview) {
         phase_ = Phase::Browse;
       } else {
         closeBrowse();
@@ -309,6 +295,7 @@ class DrumRhythmImport {
       if (code == 1) {
         rows[op.lane].setHit(op.step, op.op == 1);
         if (op.op == 2) rows[op.lane].setCustom(op.step, false);
+        if (host_) host_->stepWritten(op.lane, op.step, op.op == 1, SeqtrakDrumPaste::Cell{});
         ++okCount_;
         ++opCursor_;
         if (stopRequested_) {
@@ -319,6 +306,7 @@ class DrumRhythmImport {
         // Preflight discovered an unseen param/cond/custom lock (0 writes sent).
         // Cache the lock on the grid row and safely skip to remaining steps.
         rows[op.lane].setCustom(op.step, true);
+        if (host_) host_->stepLocked(op.lane, op.step);
         ++probeLockedSkipped_;
         ++opCursor_;
         if (stopRequested_) {
@@ -416,10 +404,7 @@ class DrumRhythmImport {
     }
 
     if (phase_ == Phase::Preview) {
-      if (barPasteMode_) {
-        std::snprintf(line, sizeof(line), "PASTE BAR %u -> BAR %d",
-                      unsigned(barClip_.sourceBar) + 1u, firstBar_ + 1);
-      } else {
+      {
         RhythmBrowser::Descriptor d{};
         sel_.descriptor(d);
         std::snprintf(line, sizeof(line), "MAP 8->7: %s", d.name ? d.name : "RHYTHM");
@@ -429,14 +414,9 @@ class DrumRhythmImport {
       std::snprintf(line, sizeof(line), "OPS +%u -%u (%s)",
                     unsigned(addCount_), unsigned(delCount_), range);
       gfx.drawText(4, b.y + 14, line);
-      if (barPasteMode_) {
-        std::snprintf(line, sizeof(line), "7 LANES  SKIP:%u KNOWN LCK:%u",
-                      unsigned(skippedLanes_), unsigned(knownLockedSkipped_));
-      } else {
-        std::snprintf(line, sizeof(line), "MRG(PERC1):%u SKIP:%u KNOWN LCK:%u",
-                      unsigned(mergeConflicts_), unsigned(skippedLanes_),
-                      unsigned(knownLockedSkipped_));
-      }
+      std::snprintf(line, sizeof(line), "MRG(PERC1):%u SKIP:%u KNOWN LCK:%u",
+                    unsigned(mergeConflicts_), unsigned(skippedLanes_),
+                    unsigned(knownLockedSkipped_));
       gfx.drawText(4, b.y + 27, line);
       std::snprintf(line, sizeof(line), "LEN!=16:%u  OMIT:TIM/FX/PRB/VEL",
                     unsigned(lengthMismatches_));
@@ -444,18 +424,14 @@ class DrumRhythmImport {
       gfx.drawText(4, b.y + 52, "UNSEEN P/C LOCKS SKIPPED ON TX");
       gfx.drawText(4, b.y + 62, "LOCAL SCENE UNTOUCHED");
       gfx.setTextColor(orange);
-      gfx.drawText(4, b.y + 74, barPasteMode_ ? "ENTER WRITE VERIFIED   ESC CANCEL"
-                                              : "ENTER WRITE VERIFIED   ESC BACK");
-      UI::publishShellInfo(barPasteMode_ ? "ENT WRITE  ESC CANCEL" : "ENT WRITE  ESC BACK",
-                           "READS & VERIFIES EACH OP");
-      UI::drawStandardFooter(gfx, barPasteMode_ ? "ENT WRITE  ESC CANCEL" : "ENT WRITE  ESC BACK",
-                             "LOCAL UNTOUCHED");
+      gfx.drawText(4, b.y + 74, "ENTER WRITE VERIFIED   ESC BACK");
+      UI::publishShellInfo("ENT WRITE  ESC BACK", "READS & VERIFIES EACH OP");
+      UI::drawStandardFooter(gfx, "ENT WRITE  ESC BACK", "LOCAL UNTOUCHED");
       return;
     }
 
     if (phase_ == Phase::Applying) {
-      gfx.drawText(4, b.y, stopRequested_ ? "STOPPING / CHECKING..."
-          : (barPasteMode_ ? "SEQTRAK PASTING BAR..." : "SEQTRAK IMPORTING..."));
+      gfx.drawText(4, b.y, stopRequested_ ? "STOPPING / CHECKING..." : "SEQTRAK IMPORTING...");
       gfx.setTextColor(COLOR_WHITE);
       std::snprintf(line, sizeof(line), "OP %u/%u  OK:%u LCK:%u",
                     unsigned(opCursor_) + (opCursor_ < opTotal_ ? 1u : 0u),
@@ -474,9 +450,9 @@ class DrumRhythmImport {
     // Every planned op was skipped by a probe lock: nothing reached the device.
     const bool nothingWritten = !faultReason_ && opTotal_ > 0 && okCount_ == 0 &&
                                 probeLockedSkipped_ == opTotal_;
-    const char* title = faultReason_ ? (barPasteMode_ ? "PASTE STOPPED" : "IMPORT STOPPED")
+    const char* title = faultReason_ ? "IMPORT STOPPED"
         : nothingWritten ? "NOTHING WRITTEN"
-        : (barPasteMode_ ? "PASTE COMPLETE" : "IMPORT COMPLETE");
+        : "IMPORT COMPLETE";
     gfx.drawText(4, b.y, title);
     gfx.setTextColor(COLOR_WHITE);
     std::snprintf(line, sizeof(line), "OK:%u LCK:%u UNK:%u LEFT:%u",
@@ -598,14 +574,6 @@ class DrumRhythmImport {
   }
 
   int mappedVoices(int lane, int step) const {
-    if (barPasteMode_) {
-      if (lane < 0 || lane >= kDrumLanes || step < 0 || step >= 16) return 0;
-      if (!(barClip_.validLaneMask & (1u << lane)) ||
-          step >= int(barClip_.validSteps[lane])) {
-        return 0;
-      }
-      return (barClip_.hits[lane] & (1u << step)) ? 1 : 0;
-    }
     int count = 0;
     for (int lv = 0; lv < 8; ++lv)
       if (kLocalToSeqtrak[lv] == lane && candidate_.drums.voices[lv].steps[step].hit != 0)
@@ -631,12 +599,8 @@ class DrumRhythmImport {
   }
 
   bool preparePreview(const std::array<DrumGridRow, kDrumLanes>& rows) {
-    if (!barPasteMode_) {
-      refreshCandidate();
-      if (!candidateValid_) return false;
-    } else if (barClip_.validLaneMask == 0) {
-      return false;
-    }
+    refreshCandidate();
+    if (!candidateValid_) return false;
 
     opTotal_ = 0;
     addCount_ = 0;
@@ -651,9 +615,7 @@ class DrumRhythmImport {
     scan_ = firstBar_ * kDrumLanes * 16;
     for (uint8_t lane = 0; lane < kDrumLanes; ++lane) {
       const auto& row = rows[lane];
-      const bool clipMissing =
-          barPasteMode_ && !(barClip_.validLaneMask & (1u << lane));
-      if (clipMissing || row.state != DrumRowState::Ready || row.dirty ||
+      if (row.state != DrumRowState::Ready || row.dirty ||
           row.steps <= firstBar_ * 16) {
         ++skippedLanes_;
         continue;
@@ -661,10 +623,7 @@ class DrumRhythmImport {
       slots_[lane] = row.slot;
       lengths_[lane] = row.steps;
       if (row.steps != 16) ++lengthMismatches_;
-      int end = std::min<int>(row.steps, (lastBar_ + 1) * 16);
-      if (barPasteMode_) {
-        end = std::min<int>(end, firstBar_ * 16 + int(barClip_.validSteps[lane]));
-      }
+      const int end = std::min<int>(row.steps, (lastBar_ + 1) * 16);
       for (int step = firstBar_ * 16; step < end; ++step) {
         const int voices = mappedVoices(lane, step % 16);
         if (voices > 1) ++mergeConflicts_;
@@ -718,8 +677,7 @@ class DrumRhythmImport {
       lengthMismatches_{0}, knownLockedSkipped_{0}, probeLockedSkipped_{0};
   uint16_t okCount_{0}, unkCount_{0};
   bool waitVerify_{false}, done_{false}, stopRequested_{false};
-  bool barPasteMode_{false};
-  DrumBarClipboard barClip_{};
+  SeqtrakDrumPaste::DrumBarHost* host_{nullptr};
   const char* faultReason_{nullptr};
 };
 

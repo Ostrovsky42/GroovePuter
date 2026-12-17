@@ -81,7 +81,12 @@ def main() -> None:
 
     require('{"3KIK", "4SNR", "5HH1", "6HH2", "7PR1", "8PR2", "9RIM", "0CLP"}' in drum,
             "drum lanes must show the mute digit next to the semantic label")
-    require("((step + 1) % 10)" in drum,
+    # Step headers moved to drum_grid_view.h (e5a1e416): one glyph, numbered from
+    # the local grid's firstStepNumber = 1 (1..9, 0..6).
+    grid_view = (ROOT / "src/ui/components/drum_grid_view.h").read_text(encoding="utf-8")
+    grid_local = (ROOT / "src/ui/components/drum_sequencer_grid.cpp").read_text(encoding="utf-8")
+    require("((firstStepNumber + col) % 10)" in grid_view
+            and "cfg.firstStepNumber = 1;" in grid_local,
             "drum step headers must stay one glyph wide after step 9")
     require("cb.onToggle = [this](int step, int voice)" in hub
             and "toggleDrumStep(voice, step)" in hub,

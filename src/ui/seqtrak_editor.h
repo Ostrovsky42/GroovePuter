@@ -55,6 +55,15 @@ class Editor {
            GroovePuterMidi::MidiDeviceProfile::SeqtrakNative;
   }
   bool open() const { return open_; }
+  // Alt+Up/Down scrolls the pitch window (and key repeat follows it) only on the
+  // plain Roll: no modal, draft, preview, confirmation or import is open.
+  bool plainRollView() const {
+#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+    return rollVisible() && canSwitchToDrums();
+#else
+    return rollVisible();
+#endif
+  }
   bool rollVisible() const {
     if (!open_ || list_ || !state_) return false;
 #if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DEVICE_EDIT)
@@ -72,6 +81,16 @@ class Editor {
   const Snapshot* barPreview() const { return state_ && state_->barPaste_ ? state_->barPaste_->get() : nullptr; }
   uint8_t barClipboardCount() const { return state_ && state_->barClipboard_ ? state_->barClipboard_->count() : 0; }
   uint16_t gateStepTicks() const { return gateStepTicks_; }
+  int noteOrigin() const { return origin_; }
+  // TIME as the 1-based step of the nearest 1/16 grid line plus a signed offset
+  // in Yamaha ticks: first step "1 +0", "5 +3". A position before the loop start
+  // stays on step 1 with a negative offset ("1 -10", "1 -70"); the grid line is
+  // never below step 1.
+  static void formatTimeTicks(int ticks, char* out, unsigned size) {
+    int cell = (ticks + 60 >= 0) ? (ticks + 60) / 120 : -((-(ticks + 60) + 119) / 120);
+    if (cell < 0) cell = 0;
+    std::snprintf(out, size, "%d %+d", cell + 1, ticks - cell * 120);
+  }
   // Length of the next inserted note (remembered insert gate, in Yamaha ticks).
   uint16_t newNoteGate() const { return state_ && part_ < 4 ? state_->insertDefaults_[part_].gate : 0; }
   bool newNoteWindowOpen() const { return open_ && insertDraft_ && newNoteWindow_; }
@@ -85,6 +104,8 @@ class Editor {
   int focusIndex() const { return state_ ? state_->focus_.index : -1; }
   uint16_t lengthProposalSteps() const { return lengthProposalSteps_; }
   LengthPreviewError lengthProposalError() const { return lengthProposalError_; }
+  // Lowest pitch row of the Roll window (tests: the view holds through redraws).
+  int rollLowPitch() const { return rollView_.lowPitch; }
   uint8_t rollZoomBars() const { return rollZoomBars_; }
   bool canSwitchToDrums() const {
     return open_ && state_ && !barPreview() && !hardwareApplying_ && !hardwareDelta_ && !hardwareConfirm_ &&
@@ -106,6 +127,7 @@ class Editor {
   void enter(MiniAcid& engine, AudioGuard guard, int voice) {
     ownerVoice_ = voice == 1 ? 1 : 0;
     engine_ = &engine;
+    rollView_.invalidate();
 #if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DEVICE_EDIT)
     guard_ = guard;
     voice_ = voice;
@@ -307,7 +329,7 @@ class Editor {
       const auto oldTop=focus.top;
       const bool explicitChoice=focus.explicitChoice;
       const int oldRow=same ? focus.row(*disp) : 0;
-      if (!same) pitchScroll_=0;
+      if (!same) rollView_.invalidate();
       focus.load(*s,origin_);
       if (same || followEdit) {
         focus.top=std::min<unsigned>(oldTop,s->count>5 ? s->count-5 : 0);
@@ -337,7 +359,7 @@ class Editor {
       if (!state_->displayed_) state_->displayed_.reset(new (std::nothrow) Snapshot);
       if (state_->displayed_) *state_->displayed_=*s;
 #else
-      pitchScroll_=0;
+      rollView_.invalidate();
       state_->focus_.load(*s,origin_);
 #endif
     }
@@ -614,7 +636,7 @@ class Editor {
       if (enter && s) {
         hardwareConfirm_ = false;
         if (deviceReader().applyEdit(s->revision, draftIndex_,
-                                     hardwareField_, hardwareDelta_, origin_, {}, gateStepTicks_)) {
+                                     hardwareField_, hardwareDelta_, origin_, {}, hardwareUnit_)) {
           hardwareApplying_ = true;
         } else {
           hardwareConfirm_=hardwareField_>=DeviceField::Add;
@@ -732,8 +754,9 @@ class Editor {
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
     if (!e.alt && !e.ctrl && !e.meta &&
         (e.key == 'g' || e.key == 'G' || e.scancode == GROOVEPUTER_G)) {
-      gateStepTicks_ = gateStepTicks_ == 120 ? 1 : 120;
-      notice_ = gateStepTicks_ == 1 ? "GATE STEP 1 TICK" : "GATE STEP 120 TICKS";
+      gateStepTicks_ = gateStepTicks_ == 120 ? 10 : gateStepTicks_ == 10 ? 1 : 120;
+      notice_ = gateStepTicks_ == 1 ? "GATE STEP 1 TICK" :
+          gateStepTicks_ == 10 ? "GATE STEP 10 TICKS" : "GATE STEP 120 TICKS";
       return true;
     }
     if (lengthProposalSteps_ && lengthProposalRevision_ == s->revision && enter && !e.alt && !e.ctrl) {
@@ -829,6 +852,7 @@ class Editor {
     }
     if (!e.alt && (e.key == 'm' || e.key == 'M' || e.scancode == GROOVEPUTER_M)) {
       keyLock_ = !keyLock_;
+      rollView_.invalidate();
       notice_ = keyLock_ ? "KEY LOCK" : "CHROMATIC";
       return true;
     }
@@ -886,11 +910,10 @@ class Editor {
     }
 #endif
     if (e.alt && !list_ && (nav==GROOVEPUTER_UP || nav==GROOVEPUTER_DOWN)) {
-      pitchScroll_=std::clamp(pitchScroll_+(nav==GROOVEPUTER_UP ? 1 : -1),-118,118);
+      rollView_.scroll += nav==GROOVEPUTER_UP ? 1 : -1;
       return true;
     }
     if (e.alt) return true;
-    if (e.key != 'c' && e.key != 'C') pitchScroll_=0;
     notice_ = nullptr;
     if ((e.key == 'v' || e.key == 'V') && calibrated_) {
       list_ = !list_;
@@ -946,7 +969,7 @@ class Editor {
   template <class NoteAt>
   SeqtrakRollPitchMap::Result makeRollPitchMap(const Snapshot& snapshot,
                                                int activeStep, int anchor,
-                                               NoteAt noteAt) const {
+                                               bool pinAnchor, int targetId, NoteAt noteAt) {
     int zoomBars = 1;
     const bool* mask = nullptr;
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
@@ -963,7 +986,7 @@ class Editor {
     }
 #endif
     return SeqtrakRollPitchMap::build(snapshot.count, snapshot.steps, zoomBars,
-        activeStep, state_->focus_.step, anchor, pitchScroll_, mask, noteAt);
+        activeStep, state_->focus_.step, anchor, pinAnchor, targetId, rollView_, mask, noteAt);
   }
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
   static const char* barErrorText(BarClipboardError error) {
@@ -989,7 +1012,7 @@ class Editor {
     auto& focus = state_->focus_;
     const int anchor = focus.index < 0 ? 60 : snapshot.raw[focus.index][3];
     auto noteAt = [&](unsigned i) { return PhraseNotesView::event(snapshot, i, origin_); };
-    const auto map = makeRollPitchMap(snapshot, focus.step, anchor, noteAt).map;
+    const auto map = makeRollPitchMap(snapshot, focus.step, anchor, focus.index >= 0, focus.index, noteAt).map;
     uint8_t matches[128]{};
     int count = 0;
     int selected = -1;
@@ -1006,19 +1029,11 @@ class Editor {
     }
     for (int i = 0; i < count; ++i)
       if (matches[i] == focus.index) selected = i;
-    const int previousIndex = focus.index;
     if (cycle && count) {
       focus.index = matches[(selected + 1) % count];
       focus.explicitChoice = true;
     } else if (!cycle && count == 1 && focus.index < 0) {
       focus.index = matches[0];
-    }
-    if (focus.index >= 0 && focus.index != previousIndex) {
-      // Keep the same visible pitches after selection changes the anchor.
-      pitchScroll_ = 0;
-      const int newAnchor = snapshot.raw[focus.index][3];
-      const auto recentered = makeRollPitchMap(snapshot, focus.step, newAnchor, noteAt).map;
-      pitchScroll_ = std::clamp(map.first - recentered.first, -118, 118);
     }
     return count;
   }
@@ -1029,7 +1044,6 @@ class Editor {
     uint8_t anchorPitch{}, steps{};
     bool aligned{};
     uint8_t project{}, slot{}, pitch{}, top{};
-    int8_t pitchScroll{};
     bool valid{}, list{}, selected{}, explicitChoice{};
   };
   static_assert(sizeof(Bookmark) * 6 <= 200, "SEQTRAK bookmarks must stay small");
@@ -1046,7 +1060,7 @@ class Editor {
     b.anchorTick = anchorTick_;
     b.anchorPitch = anchorPitch_;
     b.steps = uint8_t(s->steps);
-    b.step=focus.step; b.top=focus.top; b.pitchScroll=pitchScroll_;
+    b.step=focus.step; b.top=focus.top;
     b.list=list_; b.explicitChoice=focus.explicitChoice;
     b.selected=focus.index>=0 && focus.index<s->count;
     if (b.selected) {
@@ -1080,7 +1094,7 @@ class Editor {
     if (!b.valid || b.project!=s.project || b.slot!=s.slot || b.generation!=s.usbGeneration) return;
     auto& focus = state_->focus_;
     list_=b.list && calibrated_;
-    pitchScroll_=b.pitchScroll;
+    rollView_.invalidate();
     focus.top=std::min<unsigned>(b.top,s.count>5 ? s.count-5 : 0);
     focus.move(s, int(b.step)-focus.step);
     // Keep the step, but respect a note added there since the last visit.
@@ -1412,8 +1426,9 @@ class Editor {
         draftData.pitch = static_cast<uint8_t>(std::clamp(int(draftData.pitch) + delta, 0, 127));
         requestAuditionNote(draftData.pitch, draftData.velocity);
       } else if (noteSettingsField_ == 1) {
+        // NEW NOTE gate in ticks: plain 10, Ctrl 1 (the Alt step is below).
         draftData.gate = static_cast<uint16_t>(
-            std::clamp(int(draftData.gate) + dir * int(gateStepTicks_), 1, 16383));
+            std::clamp(int(draftData.gate) + dir * (e.ctrl ? 1 : 10), 1, 16383));
       } else {
         const int curVel = int(draftData.velocity);
         const int target = std::clamp(curVel + (e.ctrl ? dir : dir * 5), 1, 127);
@@ -1428,7 +1443,10 @@ class Editor {
       return true;
     }
     if (e.alt && (nav == GROOVEPUTER_LEFT || nav == GROOVEPUTER_RIGHT)) {
-      const int stepTicks = nav == GROOVEPUTER_RIGHT ? int(gateStepTicks_) : -int(gateStepTicks_);
+      // In the NEW NOTE window Alt moves the gate by one cell (120 ticks) only.
+      if (newNoteWindow_ && noteSettingsField_ != 1) return true;
+      const int cell = newNoteWindow_ ? 120 : int(gateStepTicks_);
+      const int stepTicks = nav == GROOVEPUTER_RIGHT ? cell : -cell;
       draftData.gate = static_cast<uint16_t>(
           std::clamp(int(draftData.gate) + stepTicks, 1, 16383));
       notice_ = nullptr;
@@ -1480,7 +1498,7 @@ class Editor {
       noteSettingsOpen_ = false;
       if (hardwareDelta_ != 0) {
         if (deviceReader().applyEdit(s->revision, draftIndex_,
-                                     hardwareField_, hardwareDelta_, origin_, {}, gateStepTicks_)) {
+                                     hardwareField_, hardwareDelta_, origin_, {}, hardwareUnit_)) {
           hardwareApplying_ = true;
           notice_ = nullptr;
         } else {
@@ -1508,12 +1526,17 @@ class Editor {
       notice_ = nullptr;
       return true;
     }
-    if (!e.alt && (nav == GROOVEPUTER_LEFT || nav == GROOVEPUTER_RIGHT)) {
+    if (nav == GROOVEPUTER_LEFT || nav == GROOVEPUTER_RIGHT) {
       static constexpr DeviceField kFields[4] = {
           DeviceField::Pitch, DeviceField::Gate, DeviceField::Velocity, DeviceField::Move};
       const int dir = nav == GROOVEPUTER_RIGHT ? 1 : -1;
       hardwareField_ = kFields[noteSettingsField_];
-      if (noteSettingsField_ == 2) {
+      if (noteSettingsField_ == 1 || noteSettingsField_ == 3) {
+        // GATE and TIME are ticks: plain 10, Ctrl 1, Alt 120 (one 1/16 cell).
+        adjustHardware(*s, dir * (e.alt ? 120 : e.ctrl ? 1 : 10), 1);
+      } else if (e.alt) {
+        // PITCH and VELOCITY keep their plain keys; Alt does nothing.
+      } else if (noteSettingsField_ == 2) {
         const int curVel = (hardwareDelta_ && hardwareField_ == DeviceField::Velocity)
             ? int(state_->hardwareAfter_[4]) : int(s->raw[focus.index][4]);
         const int targetVel = std::clamp(curVel + (e.ctrl ? dir : dir * 5), 1, 127);
@@ -1530,7 +1553,9 @@ class Editor {
     }
     return true;
   }
-  void adjustHardware(const Snapshot& s, int direction) {
+  // unit: gate ticks per unit of a Gate draft (0 = the outside-window step).
+  // Gate and Move drafts are totals in ticks; the draft keeps its unit.
+  void adjustHardware(const Snapshot& s, int direction, uint16_t unit = 0) {
     auto& focus = state_->focus_;
     if (!list_ && focus.index >= 0 &&
         PhraseNotesView::event(s, focus.index, origin_).start >=
@@ -1563,8 +1588,9 @@ class Editor {
       }
       return;
     }
+    if (hardwareDelta_ == 0) hardwareUnit_ = unit ? unit : gateStepTicks_;
     const auto err = DeviceEdit::previewDetailed(s, uint8_t(focus.index), hardwareField_,
-                                                 hardwareDelta_ + direction, candidate, origin_, {}, gateStepTicks_);
+                                                 hardwareDelta_ + direction, candidate, origin_, {}, hardwareUnit_);
     if (err != PreviewError::Ok) {
       notice_ = previewErrorText(err);
       UI::showToast(notice_, 900);
@@ -1586,6 +1612,7 @@ class Editor {
   bool noteSettingsOpen_{};
   uint8_t noteSettingsField_{};
   uint16_t gateStepTicks_{120};
+  uint16_t hardwareUnit_{1};  // gate ticks per unit of the current Gate draft
   uint16_t lengthProposalSteps_{};
   bool lengthProposalShown_{};
   uint32_t lengthProposalRevision_{};
@@ -1703,7 +1730,7 @@ class Editor {
   uint8_t part_{};
   uint8_t rememberedPart_[2]{0, 1};
   uint8_t ownerVoice_{};
-  int pitchScroll_{};
+  SeqtrakRollPitchMap::View rollView_{};
   bool open_{}, list_{!calibrated_};
   const char* notice_{};
 };

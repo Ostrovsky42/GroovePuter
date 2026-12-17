@@ -5,6 +5,7 @@
 #include "components/drum_grid_view.h"
 #include "screen_geometry.h"
 #include "seqtrak_drum_import.h"
+#include "src/ui/seqtrak_drum_paste.h"
 #include "src/midi/midi_device_profile_runtime.h"
 #include "src/midi/seqtrak/quick_midi.h"
 #include "src/midi/seqtrak/reader.h"
@@ -14,6 +15,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <cstring>
 #include <memory>
 #include <new>
 
@@ -21,11 +23,66 @@ namespace seqtrak {
 
 // Seven-lane SEQTRAK drum grid backed by verified USB SysEx reads & writes.
 // Cached per-lane state is allocated lazily so closed UI costs zero extra BSS.
-class DrumPatterns {
+class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
  public:
   bool open() const { return open_ && grid_ != nullptr; }
+
+  // ---- SeqtrakDrumPaste::DrumBarHost: the paste and the browser write through these,
+  // so the packed cells and the row bits move together.
+  void fill(std::array<SeqtrakDrumPaste::LaneView, kDrumLanes>& views,
+            SeqtrakDrumPaste::Context& ctx) override {
+    ctx = SeqtrakDrumPaste::Context{};
+    for (uint8_t lane = 0; lane < kDrumLanes; ++lane) views[lane] = SeqtrakDrumPaste::LaneView{};
+    if (!grid_) return;
+    ctx.generation = generation_;
+    ctx.project = project_;
+    for (uint8_t lane = 0; lane < kDrumLanes; ++lane) {
+      const DrumGridRow& row = grid_->rows[lane];
+      SeqtrakDrumPaste::LaneView& v = views[lane];
+      v.cells = grid_->cells[lane].get();
+      v.steps = row.steps;
+      v.usable = row.state == DrumRowState::Ready && !row.dirty && v.cells != nullptr &&
+                 row.steps > 0;
+      const bool inClip = (grid_->barClip.laneMask & (1u << lane)) != 0;
+      v.clip = inClip ? grid_->barClip.lane(lane) : nullptr;
+      v.clipSteps = inClip ? grid_->barClip.steps[lane] : uint8_t{0};
+      ctx.slot[lane] = row.slot;
+      ctx.steps[lane] = row.steps;
+      ctx.usable[lane] = v.usable;
+    }
+  }
+  void stepWritten(uint8_t lane, uint8_t step, bool hit,
+                   const SeqtrakDrumPaste::Cell& cell) override {
+    if (!grid_ || lane >= kDrumLanes) return;
+    DrumGridRow& row = grid_->rows[lane];
+    if (SeqtrakDrumPaste::Cell* cells = grid_->cells[lane].get(); cells && step < row.steps) {
+      SeqtrakDrumPaste::Cell c = cell;
+      c.flags = hit ? static_cast<uint8_t>(SeqtrakDrumPaste::kFlagHit |
+                                           (cell.flags & SeqtrakDrumPaste::kFlagUnrepresentable))
+                    : uint8_t{0};
+      cells[step] = c;
+    }
+    row.setHit(step, hit);
+    row.setCustom(step, hit && (!SeqtrakDrumPaste::representable(cell) ||
+                                !SeqtrakDrumPaste::isDefaultCell(cell)));
+  }
+  void stepLocked(uint8_t lane, uint8_t step) override {
+    if (!grid_ || lane >= kDrumLanes) return;
+    DrumGridRow& row = grid_->rows[lane];
+    if (SeqtrakDrumPaste::Cell* cells = grid_->cells[lane].get(); cells && step < row.steps) {
+      cells[step].flags |= SeqtrakDrumPaste::kFlagUnrepresentable;
+    }
+    row.setCustom(step, true);
+  }
+  void laneDirty(uint8_t lane) override {
+    if (!grid_ || lane >= kDrumLanes) return;
+    grid_->rows[lane].dirty = true;
+    grid_->pendingDirtyMask |= static_cast<uint8_t>(1u << lane);
+    grid_->dirtySinceMs = nowMs_;
+    grid_->changed = true;
+  }
   bool canSwitchView() const {
-    return !editing_ && !(import_ && import_->applying());
+    return !editing_ && !(import_ && import_->applying()) && !pasteBusy();
   }
   static bool offered() {
     return GroovePuterMidi::midiDeviceProfileRuntime().profile() ==
@@ -118,6 +175,8 @@ class DrumPatterns {
   }
 
   void close() {
+    if (pasteBusy()) return;  // no exit while it writes: Esc stops it first
+    paste_.reset();
     if (!open_ && !grid_ && !import_) return;
     open_ = false;
     playing_ = false;
@@ -169,6 +228,8 @@ class DrumPatterns {
       }
       grid_->dirtySinceMs = now;
     }
+    nowMs_ = now;
+    dropDirtyCells();
     if (reader.status() == SessionState::Ready && reader.takeRefresh()) {
       grid_->changed = true;
     }
@@ -180,11 +241,10 @@ class DrumPatterns {
         const uint8_t code = reader.editOutcomeCode();
         DrumGridRow& targetRow = grid_->rows[editLane_];
         if (code == 1) {
-          targetRow.setHit(editStep_, editOp_ == 1);
-          if (editOp_ == 2) targetRow.setCustom(editStep_, false);
+          stepWritten(editLane_, editStep_, editOp_ == 1, SeqtrakDrumPaste::Cell{});
           UI::showToast(editOp_ == 1 ? "ADDED" : "DELETED", 600);
         } else if (code == 4) {
-          targetRow.setCustom(editStep_, true);
+          stepLocked(editLane_, editStep_);
           lane_ = editLane_;
           step_ = editStep_;
           if (editOp_ == 2) {
@@ -211,6 +271,12 @@ class DrumPatterns {
       }
     }
 #endif
+#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+    if (paste_ && paste_->busy()) {
+      if (playing) paste_->requestStop();  // STOP FIRST: stop after the current verified step
+      paste_->tick(reader, *this);
+    }
+#endif
     // Not inside DEVICE_EDIT: browsing and hearing need it in every build.
     if (import_) {
       import_->tick(playing_, project_, generation_, grid_->rows, reader);
@@ -227,7 +293,7 @@ class DrumPatterns {
       return;
     }
 
-    if (editing_ || (import_ && import_->applying())) return;
+    if (editing_ || (import_ && import_->applying()) || pasteBusy()) return;
     if (reconnect && !reader.editUnknown() && !reader.wireLocked()) {
       beginScan();
     } else if (stoppedNow && !reader.editUnknown() && !reader.wireLocked()) {
@@ -302,8 +368,16 @@ class DrumPatterns {
         if (scanLane == lane_ && row.steps) {
           step_ = std::min<int>(step_, row.steps - 1);
         }
+        // Packed cells: one block per lane, sized to the lane (a rescan replaces it).
+        // A failed allocation leaves the lane without cells: copy and paste say NO MEMORY.
+        grid_->cells[scanLane].reset(
+            row.steps ? new (std::nothrow) SeqtrakDrumPaste::Cell[row.steps] : nullptr);
         for (unsigned step = 0; step < snapshot->steps && step < 128; ++step) {
-          if (snapshot->hit(step)) {
+          const bool hit = snapshot->hit(step);
+          if (SeqtrakDrumPaste::Cell* cells = grid_->cells[scanLane].get(); cells) {
+            cells[step] = SeqtrakDrumPaste::cellFromScan(snapshot->raw[step], hit);
+          }
+          if (hit) {
             row.setHit(int(step), true);
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
             if (!DrumStepEdit::isDefaultStandardHit(snapshot->raw[step])) {
@@ -395,6 +469,10 @@ class DrumPatterns {
     if (e.event_type != GROOVEPUTER_KEY_DOWN && !toggle) return true;
     auto& reader = deviceReader();
 
+    if (paste_) {
+      handlePaste(e);
+      return true;
+    }
     if (import_) {
       AuditionHost busy{};
       if (host) {
@@ -463,7 +541,13 @@ class DrumPatterns {
 #endif
       const int bar = std::clamp(step_ / 16, 0, 7);
       if (copyBar) {
-        DrumBarClipboard clip{};
+        // The copy reads the packed cells: velocity, gate and timing come with the hit.
+        SeqtrakDrumPaste::BarClip clip{};
+        clip.cells.reset(new (std::nothrow) SeqtrakDrumPaste::Cell[kDrumLanes * 16]);
+        if (!clip.cells) {
+          UI::showToast("NO MEMORY", 1200);
+          return true;
+        }
         clip.sourceBar = static_cast<uint8_t>(bar);
         for (uint8_t lane = 0; lane < kDrumLanes; ++lane) {
           const auto& row = grid_->rows[lane];
@@ -471,27 +555,28 @@ class DrumPatterns {
               int(row.steps) <= bar * 16) {
             continue;
           }
-          const int valid = std::min<int>(16, int(row.steps) - bar * 16);
-          clip.validLaneMask |= static_cast<uint8_t>(1u << lane);
-          clip.validSteps[lane] = static_cast<uint8_t>(valid);
-          uint16_t mask = 0;
-          for (int s = 0; s < valid; ++s) {
-            if (row.hit(bar * 16 + s)) mask |= static_cast<uint16_t>(1u << s);
+          const SeqtrakDrumPaste::Cell* cells = grid_->cells[lane].get();
+          if (!cells) {
+            UI::showToast("NO MEMORY", 1200);
+            return true;
           }
-          clip.hits[lane] = mask;
+          const uint8_t valid = static_cast<uint8_t>(std::min<int>(16, int(row.steps) - bar * 16));
+          clip.laneMask |= static_cast<uint8_t>(1u << lane);
+          clip.steps[lane] = valid;
+          for (uint8_t s = 0; s < valid; ++s) clip.cells[lane * 16 + s] = cells[bar * 16 + s];
         }
-        if (clip.validLaneMask == 0) {
+        if (clip.laneMask == 0) {
           UI::showToast("BAR NOT READY", 900);
           return true;
         }
-        grid_->barClip = clip;
+        grid_->barClip = std::move(clip);
         char msg[24];
         std::snprintf(msg, sizeof(msg), "COPIED BAR %d", bar + 1);
         UI::showToast(msg, 800);
         return true;
       }
       // pasteBar
-      if (grid_->barClip.validLaneMask == 0) {
+      if (grid_->barClip.laneMask == 0) {
         UI::showToast("NO COPIED BAR", 900);
         return true;
       }
@@ -499,9 +584,25 @@ class DrumPatterns {
         UI::showToast("STOP FIRST", 900);
         return true;
       }
-      import_.reset(new (std::nothrow) DrumRhythmImport{
-          grid_->barClip, bar, grid_->rows, project_, generation_, remembered_});
-      if (!import_) UI::showToast("PASTE: NO MEMORY", 1200);
+#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+      for (uint8_t lane = 0; lane < kDrumLanes; ++lane) {
+        if ((grid_->barClip.laneMask & (1u << lane)) &&
+            grid_->rows[lane].state == DrumRowState::Ready && !grid_->rows[lane].dirty &&
+            !grid_->cells[lane]) {
+          UI::showToast("NO MEMORY", 1200);
+          return true;
+        }
+      }
+      paste_.reset(new (std::nothrow) SeqtrakDrumPaste::DrumBarPaste{});
+      if (!paste_) {
+        UI::showToast("NO MEMORY", 1200);
+        return true;
+      }
+      pasteBar_ = static_cast<uint8_t>(bar);
+      paste_->prepare(*this, static_cast<uint16_t>(bar * 16), pasteTiming_);
+#else
+      UI::showToast("PASTE NEEDS DEVICE EDIT", 1200);
+#endif
       return true;
     }
 
@@ -632,6 +733,10 @@ class DrumPatterns {
 
   void draw(IGfx& gfx) const {
     if (!open()) return;
+    if (paste_) {
+      drawPaste(gfx);
+      return;
+    }
     if (import_) {
       import_->draw(gfx);
       return;
@@ -807,7 +912,7 @@ class DrumPatterns {
 #else
     (void)reader;
 #endif
-    import_.reset(new (std::nothrow) DrumRhythmImport{step_ / 16, project_, generation_, remembered_});
+    import_.reset(new (std::nothrow) DrumRhythmImport{step_ / 16, project_, generation_, remembered_, this});
     if (!import_) UI::showToast("IMPORT: NO MEMORY", 1200);
   }
 
@@ -823,7 +928,8 @@ class DrumPatterns {
 
   struct GridState {
     std::array<DrumGridRow, kDrumLanes> rows{};
-    DrumBarClipboard barClip{};
+    SeqtrakDrumPaste::BarClip barClip{};
+    std::array<std::unique_ptr<SeqtrakDrumPaste::Cell[]>, kDrumLanes> cells{};
     std::array<uint8_t, kDrumLanes> laneRetries{};
     std::array<uint8_t, kDrumLanes> positions{};
     uint32_t lastUsbGen{};
@@ -932,7 +1038,124 @@ class DrumPatterns {
     scanning_ = true;
   }
 
+  bool pasteBusy() const { return paste_ && paste_->busy(); }
+
+  // Drops the packed cells of a dirty lane: the copy and the paste read the cells only
+  // of a clean READY lane, and a rescan fills them again.
+  void dropDirtyCells() {
+    if (!grid_) return;
+    for (unsigned i = 0; i < kDrumLanes; ++i) {
+      if (grid_->rows[i].dirty) grid_->cells[i].reset();
+    }
+  }
+
+  // Keys while the paste is open. Esc stops a write after its verified step, or closes
+  // the preview. Enter writes (stopped transport only), T toggles TIMING in the preview.
+  void handlePaste(const UIEvent& e) {
+    if (e.repeat) return;
+    const bool esc = e.key == 27 || e.key == 96 || e.scancode == GROOVEPUTER_ESCAPE;
+    const bool enter = e.key == '\n' || e.key == '\r';
+    const bool timingKey = e.key == 't' || e.key == 'T';
+    if (esc) {
+      if (paste_->busy()) {
+        paste_->requestStop();
+      } else {
+        paste_.reset();
+      }
+      return;
+    }
+    if (paste_->phase() == SeqtrakDrumPaste::Phase::Summary) {
+      if (enter) paste_.reset();
+      return;
+    }
+    if (paste_->busy()) return;
+    if (timingKey) {
+      pasteTiming_ = !paste_->timingOn();
+      paste_->setTiming(*this, pasteTiming_);
+      return;
+    }
+    if (enter) {
+      if (playing_) {
+        UI::showToast("STOP FIRST", 900);
+        return;
+      }
+      if (scanning_ || grid_->awaiting) {
+        UI::showToast("WAIT FOR SYNC", 900);
+        return;
+      }
+      if (!paste_->start(*this)) UI::showToast("PLAN UPDATED", 900);
+    }
+  }
+
+  void drawPaste(IGfx& gfx) const {
+    const auto& b = Layout::CONTENT;
+    const IGfxColor orange(0xFF8A3D);
+    UI::publishShellFeelOverlay(false);
+    gfx.fillRect(b.x, b.y, b.w, b.h, IGfxColor::Black());
+    char line[64];
+    std::snprintf(line, sizeof(line), "PASTE BAR %u -> BAR %u",
+                  unsigned(grid_->barClip.sourceBar) + 1u, unsigned(pasteBar_) + 1u);
+    gfx.drawText(4, b.y, line);
+    gfx.setTextColor(COLOR_WHITE);
+    if (paste_->phase() == SeqtrakDrumPaste::Phase::Summary) {
+      const SeqtrakDrumPaste::Summary& s = paste_->summary();
+      const char* title = s.stop != SeqtrakDrumPaste::Stop::None ? "PASTE STOPPED"
+          : paste_->plan().size() == 0 ? "NOTHING TO WRITE" : "PASTE COMPLETE";
+      gfx.drawText(4, b.y + 14, title);
+      std::snprintf(line, sizeof(line), "WRITTEN %u  DELETED %u  LOCKED %u",
+                    unsigned(s.written), unsigned(s.deleted), unsigned(s.lockedSkipped));
+      gfx.drawText(4, b.y + 28, line);
+      const char* reason = SeqtrakDrumPaste::reasonText(s);
+      if (*reason) gfx.drawText(4, b.y + 42, reason);
+      if (s.hole) {
+        std::snprintf(line, sizeof(line), "OLD HIT REMOVED, LANE %u, STEP %u",
+                      unsigned(s.holeLane) + 1u, unsigned(s.holeStep) + 1u);
+        gfx.drawText(4, b.y + 54, line);
+      }
+      if (s.stop == SeqtrakDrumPaste::Stop::TimingNotAccepted) {
+        gfx.setTextColor(orange);
+        gfx.drawText(4, b.y + 66, "T OFF, PASTE AGAIN");
+        gfx.setTextColor(COLOR_WHITE);
+      }
+      UI::publishShellInfo("ENT/ESC CLOSE", "");
+      UI::drawStandardFooter(gfx, "ENT/ESC CLOSE", "");
+      return;
+    }
+    if (paste_->busy()) {
+      std::size_t op = paste_->index() + 1;
+      if (op > paste_->plan().size()) op = paste_->plan().size();
+      std::snprintf(line, sizeof(line), "OP %u/%u", unsigned(op), unsigned(paste_->plan().size()));
+      gfx.drawText(4, b.y + 14, line);
+      std::snprintf(line, sizeof(line), "WRITTEN %u  LOCKED %u",
+                    unsigned(paste_->summary().written), unsigned(paste_->summary().lockedSkipped));
+      gfx.drawText(4, b.y + 28, line);
+      UI::publishShellInfo("WRITING & VERIFYING", "ESC STOP");
+      UI::drawStandardFooter(gfx, "WRITING & VERIFYING", "ESC STOP");
+      return;
+    }
+    // Preview lines: pitch 11 from b.y + 13. The preview has at most six lines, and the
+    // guard keeps every line box inside CONTENT (the footer keys are drawn by the shell).
+    char text[192];
+    SeqtrakDrumPaste::previewText(*paste_, text, sizeof(text));
+    int y = b.y + 13;
+    for (const char* p = text; *p && y + 11 <= b.y + b.h;) {
+      const char* nl = std::strchr(p, '\n');
+      const std::size_t n = nl ? static_cast<std::size_t>(nl - p) : std::strlen(p);
+      std::snprintf(line, sizeof(line), "%.*s", int(n), p);
+      gfx.drawText(4, y, line);
+      y += 11;
+      p = nl ? nl + 1 : p + n;
+    }
+    const char* right = paste_->plan().counts().offCentre > 0 ? "T TIMING" : "";
+    UI::publishShellInfo("ENT WRITE  ESC CANCEL", right);
+    UI::drawStandardFooter(gfx, "ENT WRITE  ESC CANCEL", right);
+  }
+
   std::unique_ptr<GridState> grid_;
+  std::unique_ptr<SeqtrakDrumPaste::DrumBarPaste> paste_;
+  uint32_t nowMs_{};
+  uint8_t pasteBar_{};
+  bool pasteTiming_{true};  // TIMING starts ON; T keeps the choice for the next paste
   std::unique_ptr<DrumRhythmImport> import_;
   RhythmBrowser::Selection remembered_{};
   uint32_t generation_{}, previousRevision_{};

@@ -43,7 +43,7 @@ inline const char* message(GeneratedPhraseSong::TakeRerollStatus status) {
     case S::SharedSlot: return "SHARED SLOT";
     case S::ContextChanged: return "GEN SETTINGS CHANGED";
     case S::GraphStateUnavailable: return "GRAPH SD ERROR";
-    case S::NoVariation: return "NO VARIATION";
+    case S::NoVariation: return "NOTHING TO CHANGE";
     case S::DrumsFixed: return "DRUMS FIXED BY RECIPE";
     case S::PreparationFailed: return "PREPARE FAILED";
     case S::CommitFailed: return "COMMIT FAILED";
@@ -55,7 +55,7 @@ inline const char* message(GeneratedPhraseSong::TakeRerollStatus status) {
     case S::IncompatibleRecipe: return "RECIPE OR RHYTHM CONFLICT";
     case S::StopFirst: return "STOP FIRST";
   }
-  return "UNKNOWN STATUS";
+  return "TAKE FAILED";
 }
 
 template<class Guard>

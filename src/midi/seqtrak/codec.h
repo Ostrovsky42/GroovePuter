@@ -182,7 +182,10 @@ inline Reply decodeReply(const Frame& frame, Address expected) {
 // Pinned community commands from docs/04-sequencer-editing.md (7bcc3d287966):
 // Add step: 70 (00|lane) 00 step note vel gateH gateL (15 bytes).
 // Delete step: 70 (20|lane) 00 step (11 bytes).
-// 70 (10|lane) and 30 00 70..73 remain unverified and must NEVER be encoded.
+// Micro timing (one form only, from the official app, HARDWARE CONFIRMATION
+// PENDING): F0 43 10 7F 1C 0C 70 (10|lane) 00 step mt F7 (12 bytes), mt 0..119.
+// Every other 70 (10|p) form (velocity 01, retrigger 03, cond lock 04) and
+// 30 00 70..73 remain unverified and must NEVER be encoded.
 inline bool encodeDrumAdd(uint8_t lane, uint8_t step, uint8_t note,
                           uint8_t velocity, uint16_t gate, Frame& out) {
   out = {};
@@ -206,6 +209,28 @@ inline bool encodeDrumAdd(uint8_t lane, uint8_t step, uint8_t note,
                static_cast<uint8_t>(gate & 0x7f),
                0xf7};
   out.size = 15;
+  return true;
+}
+constexpr uint8_t kDrumMicrotimingMax = 119;
+inline bool encodeDrumMicroTiming(uint8_t lane, uint8_t step, uint8_t microtiming,
+                                  Frame& out) {
+  out = {};
+  if (lane >= kDrumLanes || step >= 128 || microtiming > kDrumMicrotimingMax) {
+    return false;
+  }
+  out.bytes = {0xf0,
+               0x43,
+               0x10,
+               0x7f,
+               0x1c,
+               0x0c,
+               0x70,
+               static_cast<uint8_t>(0x10 | lane),
+               0x00,
+               step,
+               microtiming,
+               0xf7};
+  out.size = 12;
   return true;
 }
 inline bool encodeDrumDelete(uint8_t lane, uint8_t step, Frame& out) {
@@ -242,7 +267,7 @@ inline bool packetizeFrameBytes(const Frame& frame, uint8_t cable, PacketList& o
 }
 inline bool packetizeDrumWrite(const Frame& frame, uint8_t cable, PacketList& out) {
   out = {};
-  if (cable > 15 || (frame.size != 11 && frame.size != 15)) return false;
+  if (cable > 15 || (frame.size != 11 && frame.size != 12 && frame.size != 15)) return false;
   if (frame.bytes[0] != 0xf0 || frame.bytes[frame.size - 1] != 0xf7) return false;
   if (frame.bytes[1] != 0x43 || frame.bytes[2] != 0x10 || frame.bytes[3] != 0x7f ||
       frame.bytes[4] != 0x1c || frame.bytes[5] != 0x0c || frame.bytes[6] != 0x70) {
@@ -256,8 +281,11 @@ inline bool packetizeDrumWrite(const Frame& frame, uint8_t cable, PacketList& ou
     for (std::size_t i = 10; i < 14; ++i) {
       if (frame.bytes[i] > 0x7f) return false;
     }
-  } else {
+  } else if (frame.size == 11) {
     if (grp != 0x20) return false;
+  } else {
+    // The single allowed 70 (10|lane) form: al=00, mt 0..119, nothing else.
+    if (grp != 0x10 || frame.bytes[10] > kDrumMicrotimingMax) return false;
   }
   return packetizeFrameBytes(frame, cable, out);
 }

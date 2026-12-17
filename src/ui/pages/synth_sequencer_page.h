@@ -4,6 +4,7 @@
 #include "../ui_view_continuity.h"
 #include "../phrase_notes_cursor.h"
 #include "../phrase_selection_state.h"
+#include "src/phrase/runtime_phrase_timing.h"
 #include "../pages/help_dialog.h"
 #include "../ui_colors.h"
 #include "../ui_utils.h"
@@ -62,6 +63,8 @@ class SynthSequencerPage : public MultiPage, public IMultiHelpFramesProvider {
   void tick() override;
   // Alt+Up/Down scrolls the Melody piano roll's pitch window: held, it repeats.
   bool repeatsAltVertical() const override;
+  bool ownsBracketKeys() const override { return note_settings_open_; }
+  bool timingTargetInChord(int target) const;
   const char* helpAnchor() const override;
 
   std::unique_ptr<MultiPageHelpDialog> getHelpDialog() override;
@@ -149,6 +152,11 @@ class SynthSequencerPage : public MultiPage, public IMultiHelpFramesProvider {
   bool handleNoteSettingsKey(const UIEvent& ui_event);
   void adjustNoteSetting(int field, int direction);
   void resetNoteSetting(int field);
+  void adjustNoteTiming(int field, int direction, int ticks);
+  void resetNoteTiming(int field);
+  void finishNoteTiming(const PhraseRuntime::RuntimeSynthEventBuffer& phrase,
+                        PhraseRuntime::RuntimeSynthEventBuffer& after, uint16_t newIndex,
+                        RuntimePhraseTiming::Result result, bool chord);
   void drawNoteSettings(IGfx& gfx) const;
   bool noteSettingsOpen() const { return note_settings_open_; }
   bool generateMelodyPhrase();

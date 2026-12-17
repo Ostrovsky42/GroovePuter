@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstdlib>
 #include <initializer_list>
 #include "components/melody_roll_geometry.h"
 
@@ -15,15 +16,41 @@ struct Result {
   bool folded{};
 };
 
+// Persistent pitch window of the SEQTRAK Roll. It is fitted when the visible
+// bar window or zoom changes (and after invalidate()), then stays still while
+// the cursor moves. `lowPitch` is the MIDI pitch of the lowest row, so the view
+// survives a change of the scale-folded row list. `scroll` is a pending manual
+// Alt+Up/Down step (rows), applied and cleared by the next build().
+constexpr int kDraftTarget = -2;
+
+struct View {
+  bool valid{};
+  int firstStep{-1};
+  int zoomBars{};
+  int lowPitch{};
+  // Last pinned target: the focus index (or kDraftTarget for an insert draft)
+  // and its pitch. A pin moves the view only when this pair changes.
+  int targetId{};
+  int targetPitch{};
+  int scroll{};
+  void invalidate() { valid = false; scroll = 0; }
+};
+
 // noteAt(i) returns the *displayed* projection {start, length, pitch}, in
 // 1/16 Yamaha ticks. The caller applies origin and draft substitutions.
 // scaleMask is null for chromatic or points to 128 scale membership flags.
-// anchor incorporates any insert draft. No pointers are retained.
+// anchor is the focused note or the insert draft pitch; it is kept on screen
+// when pinAnchor is set (an empty cell passes false and never moves the view).
+// targetId identifies the pinned note (focus index or kDraftTarget). The view
+// moves for a pin only when (targetId, anchor) differs from the last pin, and
+// then only if the target is off screen. Manual scroll is never undone here.
+// No pointers are retained.
 template <typename NoteAt>
 Result build(unsigned count, int steps, int zoomBars, int activeStep,
-             int focusStep, int anchor, int scroll, const bool* scaleMask,
-             NoteAt noteAt) {
+             int focusStep, int anchor, bool pinAnchor, int targetId, View& view,
+             const bool* scaleMask, NoteAt noteAt) {
   using namespace MelodyRollGeometry;
+  constexpr int kMargin = 2;
   Result out{};
   steps = std::clamp(steps, 1, 128);
   if (zoomBars != 1 && zoomBars != 2 && zoomBars != 4) zoomBars = 1;
@@ -36,28 +63,24 @@ Result build(unsigned count, int steps, int zoomBars, int activeStep,
   out.cycle = steps * kTickUnitsPerStep;
   const int32_t start = out.firstStep * kTickUnitsPerStep;
   const int32_t endWindow = start + windowSteps * kTickUnitsPerStep;
-  int low = anchor, high = anchor;
   bool included[128]{};
+  bool visible[128]{};
   if (scaleMask) for (int p=0; p<128; ++p) included[p] = scaleMask[p];
   if (scaleMask) included[anchor] = true;
   for (unsigned i=0; i<count; ++i) {
     const auto note = noteAt(i);
     const int pitch = int(note.pitch);
     if (pitch < 0 || pitch > 127) continue;
-    // Preserve RemoteFocus::stepFor semantics for pickup and out-of-range
-    // onsets. Membership of the row itself is shared with the renderer.
+    // Preserve RemoteFocus::stepFor semantics for pickup and out-of-range onsets.
     const int onsetStep = note.start < 0 ? steps - 1 :
         std::min(steps - 1, int(note.start / kTickUnitsPerStep));
-    if (onsetStep == focusStep) {
-      low = std::min(low, pitch); high = std::max(high, pitch);
-      if (scaleMask) included[pitch] = true;
-    }
-    if (!scaleMask) continue;
+    if (scaleMask && onsetStep == focusStep) included[pitch] = true;
     for (int offset : {0, int(out.cycle), -int(out.cycle)}) {
       const int64_t begin = int64_t(note.start) + offset;
       const int64_t end = std::min<int64_t>(begin + note.length, out.cycle);
       if (end > start && begin < endWindow && end > 0 && begin < out.cycle) {
-        included[pitch] = true;
+        visible[pitch] = true;
+        if (scaleMask) included[pitch] = true;
         break;
       }
     }
@@ -65,8 +88,74 @@ Result build(unsigned count, int steps, int zoomBars, int activeStep,
   unsigned includedCount = 0;
   if (scaleMask) for (bool value : included) includedCount += value;
   out.folded = scaleMask && includedCount >= kRows;
-  out.map = PitchMap::make(anchor, low, high, scroll,
-                           out.folded ? included : nullptr);
+  const bool* mask = out.folded ? included : nullptr;
+
+  // Same list PitchMap::make builds: the rows the view can scroll through.
+  uint8_t available[128];
+  int n = 0;
+  for (int p=0; p<128; ++p)
+    if (!mask || mask[p] || p == anchor) available[n++] = uint8_t(p);
+  if (n < kRows) { n = 128; for (int p=0; p<128; ++p) available[p] = uint8_t(p); }
+  auto indexOf = [&](int p) { int i=0; while (i+1<n && available[i]<p) ++i; return i; };
+  const int maxFirst = n - kRows;
+  const int aIdx = indexOf(anchor);
+  bool present[128]{};
+  int visibleCount = 0;
+  int lo = n, hi = -1;
+  for (int i=0; i<n; ++i) if (visible[available[i]]) {
+    present[i] = true; ++visibleCount; lo = std::min(lo, i); hi = std::max(hi, i);
+  }
+  const bool pin = pinAnchor;
+
+  int first = view.valid ? indexOf(view.lowPitch) : aIdx - kRows / 2;
+  const bool sameWindow = view.valid && view.firstStep == out.firstStep && view.zoomBars == zoomBars;
+  if (!sameWindow && (visibleCount > 0 || pin)) {
+    // Fit to what sounds in the visible window; the pinned note must fit too.
+    if (pin) { lo = std::min(lo, aIdx); hi = std::max(hi, aIdx); }
+    if (hi - lo + 1 <= kRows) {
+      first = (lo + hi) / 2 - kRows / 2;
+    } else {
+      int tMin = pin ? std::max(0, aIdx - (kRows - 1)) : 0;
+      int tMax = pin ? std::min(aIdx, maxFirst) : maxFirst;
+      int prefix[129]{};
+      for (int i=0; i<n; ++i) prefix[i+1] = prefix[i] + (present[i] ? 1 : 0);
+      const int mid2 = lo + hi;  // twice the span centre
+      int best = -1, bestCount = -1, bestDistance = 0;
+      for (int t = tMin; t <= tMax; ++t) {
+        const int c = prefix[t + kRows] - prefix[t];
+        const int distance = std::abs(2 * t + kRows - 1 - mid2);
+        if (c > bestCount || (c == bestCount && distance < bestDistance)) {
+          best = t; bestCount = c; bestDistance = distance;
+        }
+      }
+      first = best;
+    }
+  } else if (sameWindow && pin && n >= kRows) {
+    // Same window: a new target moves the view only when it is off screen,
+    // by the minimum, leaving kMargin rows. A note already on screen never moves it.
+    const bool changed = targetId != view.targetId || anchor != view.targetPitch;
+    if (changed) {
+      if (aIdx < first) first = aIdx - kMargin;
+      else if (aIdx > first + kRows - 1) first = aIdx - (kRows - 1 - kMargin);
+    }
+  }
+  if (pin) {
+    view.targetId = targetId;
+    view.targetPitch = anchor;
+  }
+  if (view.scroll) {
+    first += view.scroll;
+    view.scroll = 0;
+  }
+  first = std::clamp(first, 0, std::max(0, maxFirst));
+
+  out.map.first = first;
+  out.map.total = n;
+  for (int r=0; r<kRows; ++r) out.map.pitch[r] = available[first + kRows - 1 - r];
+  view.valid = true;
+  view.firstStep = out.firstStep;
+  view.zoomBars = zoomBars;
+  view.lowPitch = available[first];
   return out;
 }
 }

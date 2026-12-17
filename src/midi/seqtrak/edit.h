@@ -4,6 +4,7 @@
 #if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DEVICE_EDIT)
 #include "session.h"
 #include "pattern_length.h"
+#include <algorithm>
 #include <array>
 #include <cstdint>
 
@@ -104,8 +105,11 @@ class EditTransaction {
     if (field == EditField::Delete)
       return delta == 1 ? PreviewError::Ok : PreviewError::BadEvent;
     if (field == EditField::Move || field == EditField::Add) {
-      const int64_t time = fresh ? context.origin + (delta - 1) * 120LL + insert.timeOffset :
-          candidate[0] * 128 + candidate[1] + delta * 120LL;
+      // Move: delta is in Yamaha ticks (120 per 1/16 step). Add: delta is the cell.
+      int64_t time = 0;
+      if (fresh) time = context.origin + (delta - 1) * 120LL + insert.timeOffset;
+      else time = candidate[0] * 128 + candidate[1] +
+               (field == EditField::Move ? int64_t(delta) : int64_t(delta) * 120);
       if (time < 0 || time > 16383) return PreviewError::ValueRange;
       candidate[0] = static_cast<uint8_t>(time / 128);
       candidate[1] = static_cast<uint8_t>(time % 128);

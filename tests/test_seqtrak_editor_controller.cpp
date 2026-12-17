@@ -176,6 +176,8 @@ int main() {
   send('r');
   for (unsigned i = 0; i < 5000 && (!reader.view() || reader.view()->count != 2); ++i) tick();
   assert(reader.view() && reader.view()->count == 2);
+  send('g');  // G cycles the outside-window step 120 -> 10 -> 1 -> 120
+  assert(editor.gateStepTicks() == 10);
   send('g');
   assert(editor.gateStepTicks() == 1);
   send('l');
@@ -373,7 +375,7 @@ int main() {
   assert(gfx.text.find("ENT INSERT  ESC CANCEL") != std::string::npos);
   send(0, false, false, GROOVEPUTER_DOWN);
   send(0, false, false, GROOVEPUTER_RIGHT);
-  assert(editor.insertDraftGate() == 240 + editor.gateStepTicks());
+  assert(editor.insertDraftGate() == 240 + 10);  // plain Right in NEW NOTE = 10 ticks
   send(27);
   assert(!editor.insertDraftOpen() && editor.newNoteGate() == 240);
   assert(peer.packets == packetsBeforeWindow);
@@ -386,7 +388,7 @@ int main() {
   send(0, false, false, GROOVEPUTER_DOWN);
   send(0, false, false, GROOVEPUTER_RIGHT);
   const uint16_t wantGate = editor.insertDraftGate();
-  assert(wantGate == 240 + editor.gateStepTicks());
+  assert(wantGate == 240 + 10);
   peer.inserted = false;
   send('\n');
   waitWrite();

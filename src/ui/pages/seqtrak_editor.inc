@@ -225,7 +225,7 @@ void seqtrak::Editor::draw(IGfx& gfx) {
     std::snprintf(vals[0], sizeof(vals[0]), "%s (%u)", name, unsigned(raw[3]));
     std::snprintf(vals[1], sizeof(vals[1]), "%d", int(raw[6]) * 128 + int(raw[7]));
     std::snprintf(vals[2], sizeof(vals[2]), "%u", unsigned(raw[4]));
-    std::snprintf(vals[3], sizeof(vals[3]), "%d", int(raw[0]) * 128 + int(raw[1]));
+    formatTimeTicks(int(raw[0]) * 128 + int(raw[1]) - origin_, vals[3], sizeof(vals[3]));
     for (int i = 0; i < 4; ++i) {
       const int ry = my + 18 + i * 12;
       const bool sel = i == noteSettingsField_;
@@ -351,7 +351,17 @@ void seqtrak::Editor::draw(IGfx& gfx) {
         insertDraft_ ? int(state_->insertDraftData_.pitch) :
 #endif
         (focus.index < 0 ? 60 : int(noteAt(focus.index).pitch));
-    const auto geometry = makeRollPitchMap(*s, activeStep, anchor, noteAt);
+#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+    const bool pinAnchor = insertDraft_ || focus.index >= 0;
+#else
+    const bool pinAnchor = focus.index >= 0;
+#endif
+#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+    const int targetId = insertDraft_ ? SeqtrakRollPitchMap::kDraftTarget : focus.index;
+#else
+    const int targetId = focus.index;
+#endif
+    const auto geometry = makeRollPitchMap(*s, activeStep, anchor, pinAnchor, targetId, noteAt);
     const auto& pitchMap = geometry.map;
     const auto* rowPitch = pitchMap.pitch;
     const int firstStep = geometry.firstStep;
@@ -604,8 +614,16 @@ void seqtrak::Editor::draw(IGfx& gfx) {
         const char* field = hardwareField_ == DeviceField::Move ? "TIME" :
             hardwareField_ == DeviceField::Gate ? "GATE" :
             hardwareField_ == DeviceField::Pitch ? "PITCH" : "VEL";
-        std::snprintf(text, sizeof(text), "%s %s %d>%d", name, field,
-                      value(old), value(state_->hardwareAfter_));
+        if (hardwareField_ == DeviceField::Move) {
+          char before[16], after[16];
+          formatTimeTicks(int(old[0] * 128 + old[1]) - origin_, before, sizeof(before));
+          formatTimeTicks(int(state_->hardwareAfter_[0] * 128 + state_->hardwareAfter_[1]) - origin_,
+                          after, sizeof(after));
+          std::snprintf(text, sizeof(text), "%s %s %s>%s", name, field, before, after);
+        } else {
+          std::snprintf(text, sizeof(text), "%s %s %d>%d", name, field,
+                        value(old), value(state_->hardwareAfter_));
+        }
       }
 #endif
       gfx.drawText(4, 125, text);
@@ -744,8 +762,16 @@ void seqtrak::Editor::draw(IGfx& gfx) {
       };
       const char* nameField = hardwareField_==DeviceField::Move ? "TIME" : hardwareField_ == DeviceField::Gate ? "GATE"
           : hardwareField_ == DeviceField::Pitch ? "PITCH" : "VEL";
-      std::snprintf(text, sizeof(text), "%s %s %d>%d", name, nameField,
-                    value(old), value(state_->hardwareAfter_));
+      if (hardwareField_ == DeviceField::Move) {
+        char before[16], after[16];
+        formatTimeTicks(int(old[0]*128+old[1]) - origin_, before, sizeof(before));
+        formatTimeTicks(int(state_->hardwareAfter_[0]*128+state_->hardwareAfter_[1]) - origin_,
+                        after, sizeof(after));
+        std::snprintf(text, sizeof(text), "%s %s %s>%s", name, nameField, before, after);
+      } else {
+        std::snprintf(text, sizeof(text), "%s %s %d>%d", name, nameField,
+                      value(old), value(state_->hardwareAfter_));
+      }
     }
 #endif
     gfx.drawText(4, y + 72, text);

@@ -122,6 +122,17 @@ inline bool toggleAuditionMute(char key) {
 #endif
 }
 
+// Alt+Up/Down repeats only while the SEQTRAK melody editor shows its plain Roll.
+// The editor takes the keys before drums, so hub and drums never repeat.
+inline bool melodyRollRepeatsAltVertical() {
+#if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC)
+  return melodyOpen() && !hubOpen() && !drumsOpen() && !rhythmBrowserOwnsTransportKeys() &&
+         seqtrak::editor().plainRollView();
+#else
+  return false;
+#endif
+}
+
 inline bool fullScreenRollVisible() {
 #if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC)
   return seqtrak::editor().rollVisible();

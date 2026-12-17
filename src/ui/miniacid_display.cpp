@@ -615,6 +615,9 @@ bool MiniAcidDisplay::repeatsAltVertical() {
         global_help_overlay_.isVisible() || workspace_launcher_.isVisible()) {
         return false;
     }
+    if (GroovePuterUi::ExternalDeviceStudio::blocksGlobalNav()) {
+        return GroovePuterUi::ExternalDeviceStudio::melodyRollRepeatsAltVertical();
+    }
     IPage* page = getPage_(page_index_);
     return page != nullptr && page->repeatsAltVertical();
 }
@@ -635,6 +638,20 @@ void MiniAcidDisplay::toggleGlobalMute_(char key, bool showToast) {
 }
 
 bool MiniAcidDisplay::handleEvent(UIEvent event) {
+    // A modal page that owns [ and ] (NOTE SETTINGS) takes them before any
+    // global view or page switch; the modal swallows them.
+    // Not while a global overlay or a SEQTRAK screen is open: those own [ and ].
+    if (event.event_type == GROOVEPUTER_KEY_DOWN &&
+        !global_help_overlay_.isVisible() &&
+        !GroovePuterUi::ExternalDeviceStudio::blocksGlobalNav() &&
+        (event.key == '[' || event.key == ']' || event.key == '{' || event.key == '}')) {
+        if (IPage* modal = getPage_(page_index_)) {
+            if (modal->ownsBracketKeys()) {
+                modal->handleEvent(event);
+                return true;
+            }
+        }
+    }
     // Consume shortcuts before global save, reset and page navigation.
     if (GroovePuterUi::ExternalDeviceStudio::blocksGlobalNav()) {
         if (global_help_overlay_.isVisible()) {

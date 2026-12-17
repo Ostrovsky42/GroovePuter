@@ -73,12 +73,19 @@ class Reader {
 #endif
   }
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+  // Move and Gate drafts are totals in ticks (up to a 128-step cycle); PreviewError
+  // stays the authority for the actual range. Add and Length are cells.
+  static bool deltaInRange(DeviceField field, int delta) {
+    if (field == DeviceField::Move || field == DeviceField::Gate) return delta >= -16383 && delta <= 16383;
+    if (field == DeviceField::Add || field == DeviceField::Length) return delta >= -127 && delta <= 128;
+    return delta >= -127 && delta <= 127;
+  }
   bool applyEdit(uint32_t revision, uint8_t index, DeviceField field, int delta,
                  int origin = 0, InsertDefaults insert = {}, uint16_t gateStepTicks = 120) {
     if (gateStepTicks == 0 || gateStepTicks > 120) return false;
     if (command_.load(std::memory_order_acquire) || editUnknown() ||
         status() != SessionState::Ready ||
-        delta < -127 || delta > ((field == DeviceField::Add || field == DeviceField::Length) ? 128 : 127) || !delta || origin < 0 || origin >= 120) return false;
+        !deltaInRange(field, delta) || !delta || origin < 0 || origin >= 120) return false;
     const Snapshot* base = view();
     if (!base || base->revision != revision || base->localPart > 3 ||
         static_cast<unsigned>(field) > 6 ||
@@ -198,6 +205,8 @@ class Reader {
       drumLockReadFailed_.store(de->lockReadFailed(), std::memory_order_release);
       if (de->active()) {
         if (de->partial()) setFailed(true);
+        // A reset is a USB loss or replug: the device state is not known.
+        de->noteConflict();
         de->fail();
       }
       if (de->outcome() == DrumEditOutcome::Verified) {
@@ -206,6 +215,8 @@ class Reader {
         editResult_.store(3, std::memory_order_release);
       } else if (de->outcome() == DrumEditOutcome::Locked) {
         editResult_.store(4, std::memory_order_release);
+      } else if (de->outcome() == DrumEditOutcome::HitWrittenTimingNotApplied) {
+        editResult_.store(5, std::memory_order_release);
       } else if (de->state() != DeviceState::Idle &&
                  editResult_.load(std::memory_order_relaxed) == 0) {
         editResult_.store(2, std::memory_order_release);
@@ -476,9 +487,11 @@ class Reader {
     } else if (auto* de = drumEdit(); active_ && !published_ && de && !de->active() &&
                de->state() != DeviceState::Idle) {
       const auto outcome = de->outcome();
+      // 5: the hit was written, the micro timing was not applied (state known).
       const uint8_t code = outcome == DrumEditOutcome::Verified ? 1
           : outcome == DrumEditOutcome::Unknown ? 3
-          : outcome == DrumEditOutcome::Locked ? 4 : 2;
+          : outcome == DrumEditOutcome::Locked ? 4
+          : outcome == DrumEditOutcome::HitWrittenTimingNotApplied ? 5 : 2;
       drumLockReadFailed_.store(de->lockReadFailed(), std::memory_order_release);
       editResult_.store(code, std::memory_order_release);
       tx_.emplace<std::monostate>();

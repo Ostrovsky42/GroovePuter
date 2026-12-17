@@ -232,13 +232,12 @@ bool GenrePage::setProjectKey(uint8_t root, uint8_t scale) {
   auto& project = mini_acid_.sceneManager().currentScene().generatorParams;
   auto& session = TakeUi::grid.take_session_;
   if (session.active) {
-    const bool playing = mini_acid_.isPlaying();
-    if (playing) mini_acid_.stop();
+    // The key change keeps the transport running: no stop, no start, no MIDI
+    // Start or Stop. transposeTakeDraft stages everything before it publishes.
     const auto status = TakeUi::prepareTakeEdit(mini_acid_, [&] {
       return GeneratedPhraseSong::transposeTakeDraft(mini_acid_, session, root, scale,
           [&](auto&& fn) { withAudioGuard(std::forward<decltype(fn)>(fn)); });
     });
-    if (playing) mini_acid_.start();
     if (status != GeneratedPhraseSong::TakeRerollStatus::Applied) {
       UI::showToast(TakeUi::message(status), 1100);
       return true;

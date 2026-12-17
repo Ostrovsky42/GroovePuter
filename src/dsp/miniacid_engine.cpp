@@ -4889,6 +4889,15 @@ bool MiniAcid::publishPreparedPatternRuntimeEvents(
       static_cast<uint8_t>(patternIndex), candidate);
 }
 
+bool MiniAcid::canPublishPreparedPatternRuntimeEvents(
+    int synthIndex, int bankIndex, int patternIndex) const {
+  return PatternPagingService::activePageIndex() == currentPageIndex() &&
+      patternRuntimeBank_.pageIdentity() == currentPageIndex() &&
+      synthIndex >= 0 && synthIndex < NUM_303_VOICES && bankIndex >= 0 &&
+      bankIndex < kBankCount && patternIndex >= 0 &&
+      patternIndex < Bank<SynthPattern>::kPatterns;
+}
+
 const PhraseRuntime::RuntimePatternEventBuffer&
 MiniAcid::activePatternRuntimeEvents(int synthIndex) const {
   if (draftMask_ && synthIndex >= 0 && synthIndex < NUM_303_VOICES) {

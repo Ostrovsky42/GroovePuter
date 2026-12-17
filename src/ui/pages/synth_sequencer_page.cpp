@@ -43,6 +43,7 @@
 #include "src/dsp/slot_reuse.h"
 #include "../phrase_notes_pitch_edit.h"
 #include "../phrase_notes_viewport.h"
+#include "src/phrase/runtime_phrase_timing.h"
 #include "../phrase_instrument_controls.h"
 #include "../screen_geometry.h"
 #include "../ui_common.h"
@@ -1729,8 +1730,11 @@ bool SynthSequencerPage::handlePhraseNotesEvent(UIEvent& ui_event) {
         : (chordNote >= 0
                ? PhraseNotesDeleteEdit::prepareSelected(
                      phrase, static_cast<uint16_t>(chordNote), prepared)
-               : PhraseNotesDeleteEdit::prepare(
-                     phrase, PhraseNotesCursor::tick(phrase_cursor_), prepared));
+               : (editTargetNote() >= 0
+                      ? PhraseNotesDeleteEdit::prepareSelected(
+                            phrase, static_cast<uint16_t>(editTargetNote()), prepared)
+                      : PhraseNotesDeleteEdit::prepare(
+                            phrase, PhraseNotesCursor::tick(phrase_cursor_), prepared)));
     chord_focus_event_ = -1;  // indices after it shift
     if (barSel) melody_bar_selected_ = false;
     if (result != PhraseNotesDeleteEdit::Result::Ready) {
@@ -1805,12 +1809,15 @@ bool SynthSequencerPage::handlePhraseNotesEvent(UIEvent& ui_event) {
     const uint32_t audibleBefore =
         before.active ? audibleEndTick(phrase, before.eventIndex) : 0;
     const int chordNote = chordFocusInCell();
+    // The target is the note in the cell, so an off-grid note (moved by TIME) is
+    // still found; the exact tick is only the fallback for "no note".
+    const int durationTarget = chordNote >= 0 ? chordNote : editTargetNote();
     const auto result = barSel
         ? PhraseNotesDurationEdit::prepareBar(
               phrase, focusBar, phrase_cursor_.grid, direction, prepared)
-        : (chordNote >= 0
+        : (durationTarget >= 0
                ? PhraseNotesDurationEdit::prepareSelected(
-                     phrase, static_cast<uint16_t>(chordNote),
+                     phrase, static_cast<uint16_t>(durationTarget),
                      phrase_cursor_.grid, direction, prepared)
                : PhraseNotesDurationEdit::prepare(
                      phrase,
@@ -1983,9 +1990,16 @@ int SynthSequencerPage::editTargetNote() const {
   const auto& phrase = mini_acid_.currentPhraseBuffer(voice_index_);
   const int focus = chordFocusInCell();
   if (focus >= 0) return focus;
+  const PhraseNotesCursor::State cursor =
+      PhraseNotesCursor::clamp(phrase_cursor_, phrase.lengthTicks);
   const PhraseNotesSelection::Selection selection = PhraseNotesSelection::derive(
-      phrase, PhraseNotesCursor::tick(PhraseNotesCursor::clamp(phrase_cursor_, phrase.lengthTicks)));
-  return selection.active ? static_cast<int>(selection.eventIndex) : -1;
+      phrase, PhraseNotesCursor::tick(cursor));
+  if (selection.active) return static_cast<int>(selection.eventIndex);
+  // A note moved off the 1/16 line starts inside the cell, not at its tick.
+  const PhraseNotesSelection::Selection inCell = PhraseNotesSelection::deriveInCell(
+      phrase, PhraseNotesCursor::tick(cursor),
+      PhraseNotesCursor::quantumTicks(cursor.grid));
+  return inCell.active ? static_cast<int>(inCell.eventIndex) : -1;
 }
 
 int SynthSequencerPage::countEventsInFocusBar() const {
@@ -2439,7 +2453,11 @@ bool SynthSequencerPage::toggleSlide() {
 }
 
 namespace {
-constexpr int kNoteSettingsFields = 4;
+constexpr int kNoteSettingsFields = 6;  // VEL PROB SLIDE CHANCE TIME LENGTH
+constexpr int kNoteSettingsStepFields = 4;  // fields 0..3 are STEPS-shared
+constexpr int kNoteTimeField = 4;
+constexpr int kNoteLengthField = 5;
+constexpr int kNoteCellTicks = 24;  // one 1/16 cell (PhraseRuntime::kTicksPerBar / 16)
 constexpr int kNoteVelMin = 1;
 constexpr int kNoteVelMax = 127;
 constexpr int kNoteVelStep = 5;
@@ -2460,7 +2478,7 @@ void SynthSequencerPage::openNoteSettings() {
 }
 
 void SynthSequencerPage::adjustNoteSetting(int field, int direction) {
-  if (field < 0 || field >= kNoteSettingsFields) return;
+  if (field < 0 || field >= kNoteSettingsStepFields) return;
   const auto& phrase = mini_acid_.currentPhraseBuffer(voice_index_);
   const bool barSel = melodyBarSelected();
   const int first = barSel ? firstEventInFocusBar() : editTargetNote();
@@ -2532,7 +2550,7 @@ void SynthSequencerPage::adjustNoteSetting(int field, int direction) {
 }
 
 void SynthSequencerPage::resetNoteSetting(int field) {
-  if (field < -1 || field >= kNoteSettingsFields) return;
+  if (field < -1 || field >= kNoteSettingsStepFields) return;
   const auto& phrase = mini_acid_.currentPhraseBuffer(voice_index_);
   const bool barSel = melodyBarSelected();
   const int first = barSel ? firstEventInFocusBar() : editTargetNote();
@@ -2586,6 +2604,135 @@ void SynthSequencerPage::resetNoteSetting(int field) {
   }
 }
 
+// True when the target note shares its 1/16 cell with another note (a real chord).
+bool SynthSequencerPage::timingTargetInChord(int target) const {
+  const auto& phrase = mini_acid_.currentPhraseBuffer(voice_index_);
+  if (target < 0 || target >= static_cast<int>(phrase.count)) return false;
+  const uint16_t quantum = PhraseNotesCursor::quantumTicks(phrase_cursor_.grid);
+  if (quantum == 0) return false;
+  const uint16_t start = phrase.events[target].startTick;
+  const uint16_t cell = static_cast<uint16_t>((start / quantum) * quantum);
+  int inCell = 0;
+  for (uint16_t i = 0; i < phrase.count; ++i) {
+    const uint16_t s = phrase.events[i].startTick;
+    if (s >= cell && s < cell + quantum) ++inCell;
+  }
+  return inCell > 1;
+}
+
+// TIME (field 4) and LENGTH (field 5) in the Alt+E window. Ticks are the local
+// phrase ticks (24 per 1/16 cell); plain Left/Right moves 2, Ctrl 1, Alt one cell.
+// Only the selected note moves (a chord voice moves alone); a refusal shows a toast.
+void SynthSequencerPage::adjustNoteTiming(int field, int direction, int ticks) {
+  if (field != kNoteTimeField && field != kNoteLengthField) return;
+  if (melodyBarSelected()) {
+    UI::showToast("SELECT ONE NOTE FOR TIME/LENGTH", 1000);
+    return;
+  }
+  const auto& phrase = mini_acid_.currentPhraseBuffer(voice_index_);
+  const int target = editTargetNote();
+  if (target < 0 || target >= static_cast<int>(phrase.count)) {
+    note_settings_open_ = false;
+    return;
+  }
+  const bool chord = timingTargetInChord(target);
+  std::unique_ptr<PhraseRuntime::RuntimeSynthEventBuffer> after(
+      new (std::nothrow) PhraseRuntime::RuntimeSynthEventBuffer());
+  if (!after) {
+    UI::showToast("EDIT FAILED", 900);
+    return;
+  }
+  *after = phrase;
+  uint16_t newIndex = static_cast<uint16_t>(target);
+  RuntimePhraseTiming::Result result = RuntimePhraseTiming::Result::NoChange;
+  if (field == kNoteTimeField) {
+    result = RuntimePhraseTiming::moveByTicks(*after, static_cast<uint16_t>(target),
+                                              direction * ticks, newIndex);
+  } else {
+    result = RuntimePhraseTiming::lengthByTicks(*after, static_cast<uint16_t>(target),
+                                                direction * ticks, newIndex);
+  }
+  finishNoteTiming(phrase, *after, newIndex, result, chord);
+}
+
+// Backspace on TIME snaps to the nearest 1/16 line; on LENGTH it sets one cell.
+void SynthSequencerPage::resetNoteTiming(int field) {
+  if (field != kNoteTimeField && field != kNoteLengthField) return;
+  if (melodyBarSelected()) {
+    UI::showToast("SELECT ONE NOTE FOR TIME/LENGTH", 1000);
+    return;
+  }
+  const auto& phrase = mini_acid_.currentPhraseBuffer(voice_index_);
+  const int target = editTargetNote();
+  if (target < 0 || target >= static_cast<int>(phrase.count)) {
+    note_settings_open_ = false;
+    return;
+  }
+  const bool chord = timingTargetInChord(target);
+  std::unique_ptr<PhraseRuntime::RuntimeSynthEventBuffer> after(
+      new (std::nothrow) PhraseRuntime::RuntimeSynthEventBuffer());
+  if (!after) {
+    UI::showToast("EDIT FAILED", 900);
+    return;
+  }
+  *after = phrase;
+  uint16_t newIndex = static_cast<uint16_t>(target);
+  RuntimePhraseTiming::Result result = RuntimePhraseTiming::Result::NoChange;
+  if (field == kNoteTimeField) {
+    result = RuntimePhraseTiming::snapToGrid(*after, static_cast<uint16_t>(target), newIndex);
+  } else {
+    result = RuntimePhraseTiming::setLengthTicks(*after, static_cast<uint16_t>(target),
+                                                 kNoteCellTicks, newIndex);
+  }
+  finishNoteTiming(phrase, *after, newIndex, result, chord);
+}
+
+// Commits one undoable step for a timing edit and moves the cursor and chord focus
+// to the moved note. Refusals keep the phrase unchanged and say why.
+void SynthSequencerPage::finishNoteTiming(
+    const PhraseRuntime::RuntimeSynthEventBuffer& phrase,
+    PhraseRuntime::RuntimeSynthEventBuffer& after, uint16_t newIndex,
+    RuntimePhraseTiming::Result result, bool chord) {
+  using R = RuntimePhraseTiming::Result;
+  if (result == R::NoChange) return;
+  const char* why = nullptr;
+  switch (result) {
+    case R::AtStart: why = "TICK 0"; break;
+    case R::AtEnd: why = "MELODY END"; break;
+    case R::TooShort: why = "ONE TICK MINIMUM"; break;
+    case R::ChordFull: why = "CHORD FULL"; break;
+    case R::Overlap: why = "SAME-PITCH OVERLAP"; break;
+    case R::NoTarget:
+    case R::Rejected: why = "NOTE EDIT FAILED"; break;
+    default: break;
+  }
+  if (why) {
+    if (chord) {
+      char msg[40];
+      std::snprintf(msg, sizeof(msg), "CHORD NOTE ONLY: %s", why);
+      UI::showToast(msg, 1000);
+    } else {
+      UI::showToast(why, 1000);
+    }
+    return;
+  }
+  if (!commitRuntimePhraseEditWithUndo(mini_acid_, audio_guard_, voice_index_,
+                                       phrase, after)) {
+    UI::showToast("NOTE EDIT FAILED", 800);
+    return;
+  }
+  const uint16_t quantum = PhraseNotesCursor::quantumTicks(phrase_cursor_.grid);
+  const uint16_t start = after.events[newIndex].startTick;
+  phrase_cursor_.cell = static_cast<uint8_t>(quantum > 0 ? start / quantum : 0);
+  phrase_cursor_ = PhraseNotesCursor::clamp(phrase_cursor_, after.lengthTicks);
+  // The moved note keeps the focus wherever it lands; the chord helper drops it
+  // again when the cursor leaves a cell that does not hold it.
+  chord_focus_event_ = static_cast<int16_t>(newIndex);
+  const uint16_t retainedInsertTick = phrase_selection_.insertTick;
+  phrase_selection_ = PhraseSelectionState::at(after, newIndex);
+  phrase_selection_.insertTick = retainedInsertTick;
+}
+
 bool SynthSequencerPage::handleNoteSettingsKey(const UIEvent& ui_event) {
   const char lower = ui_event.key
       ? static_cast<char>(std::tolower(static_cast<unsigned char>(ui_event.key)))
@@ -2600,8 +2747,13 @@ bool SynthSequencerPage::handleNoteSettingsKey(const UIEvent& ui_event) {
     return true;
   }
   if (ui_event.key == '\b' || ui_event.key == 0x7F) {
-    // Backspace resets the field to its default, Ctrl+Backspace all fields.
-    resetNoteSetting(ui_event.ctrl ? -1 : note_settings_field_);
+    // Backspace resets the field to its default, Ctrl+Backspace all fields
+    // (TIME and LENGTH are not part of the all-fields reset).
+    if (!ui_event.ctrl && note_settings_field_ >= kNoteSettingsStepFields) {
+      resetNoteTiming(note_settings_field_);
+    } else {
+      resetNoteSetting(ui_event.ctrl ? -1 : note_settings_field_);
+    }
     return true;
   }
   const int nav = UIInput::navCode(ui_event);
@@ -2611,11 +2763,16 @@ bool SynthSequencerPage::handleNoteSettingsKey(const UIEvent& ui_event) {
   } else if (nav == GROOVEPUTER_DOWN) {
     note_settings_field_ = static_cast<uint8_t>(
         (note_settings_field_ + 1) % kNoteSettingsFields);
-  } else if (nav == GROOVEPUTER_LEFT || ui_event.key == '-') {
-    adjustNoteSetting(note_settings_field_, -1);
-  } else if (nav == GROOVEPUTER_RIGHT || ui_event.key == '=' ||
-             ui_event.key == '+') {
-    adjustNoteSetting(note_settings_field_, 1);
+  } else if (nav == GROOVEPUTER_LEFT || nav == GROOVEPUTER_RIGHT ||
+             ui_event.key == '-' || ui_event.key == '=' || ui_event.key == '+') {
+    const int direction =
+        (nav == GROOVEPUTER_LEFT || ui_event.key == '-') ? -1 : 1;
+    if (note_settings_field_ >= kNoteSettingsStepFields) {
+      const int ticks = ui_event.alt ? kNoteCellTicks : (ui_event.ctrl ? 1 : 2);
+      adjustNoteTiming(note_settings_field_, direction, ticks);
+    } else {
+      adjustNoteSetting(note_settings_field_, direction);
+    }
   }
   // Modal: every other key is swallowed so a stray press cannot edit the roll.
   return true;
@@ -2646,14 +2803,14 @@ void SynthSequencerPage::drawNoteSettings(IGfx& gfx) const {
   const uint32_t hi = lo + PhraseRuntime::kTicksPerBar;
 
   int count = 1;
-  bool mixed[kNoteSettingsFields] = {false, false, false, false};
+  bool mixed[kNoteSettingsFields] = {};
   if (barSel) {
     count = countEventsInFocusBar();
     for (uint16_t i = 0; i < phrase.count; ++i) {
       if (phrase.events[i].startTick < lo || phrase.events[i].startTick >= hi) {
         continue;
       }
-      for (int f = 0; f < kNoteSettingsFields; ++f) {
+      for (int f = 0; f < kNoteSettingsStepFields; ++f) {
         if (GroovePuterUndo::StepSettingMarks::melodyFieldDiffers(
                 anchor, phrase.events[i], f)) {
           mixed[f] = true;
@@ -2691,17 +2848,46 @@ void SynthSequencerPage::drawNoteSettings(IGfx& gfx) const {
   } else {
     std::snprintf(values[3], sizeof(values[3]), "%s", ghost ? "80%" : "100%");
   }
+  // TIME: 1-based step of the nearest 1/16 line plus the signed offset (e.g. "5 +3").
+  // LENGTH: whole cells plus ticks. A group (Ctrl+A bar) shows "--": it is refused.
+  if (barSel) {
+    std::snprintf(values[kNoteTimeField], sizeof(values[kNoteTimeField]), "--");
+    std::snprintf(values[kNoteLengthField], sizeof(values[kNoteLengthField]), "--");
+  } else {
+    const int start = static_cast<int>(anchor.startTick);
+    const int nearest = (start + kNoteCellTicks / 2) / kNoteCellTicks;
+    std::snprintf(values[kNoteTimeField], sizeof(values[kNoteTimeField]), "%d %+d",
+                  nearest + 1, start - nearest * kNoteCellTicks);
+    const int lenTicks = static_cast<int>(anchor.durationSubticks / PhraseRuntime::kSubticksPerTick);
+    const int cells = lenTicks / kNoteCellTicks;
+    const int rest = lenTicks % kNoteCellTicks;
+    if (rest == 0) {
+      std::snprintf(values[kNoteLengthField], sizeof(values[kNoteLengthField]), "%dc", cells);
+    } else {
+      std::snprintf(values[kNoteLengthField], sizeof(values[kNoteLengthField]), "%dc %dt",
+                    cells, rest);
+    }
+  }
   for (int i = 0; i < kNoteSettingsFields; ++i) {
     if (mixed[i]) std::snprintf(values[i], sizeof(values[i]), "MIXED");
   }
 
-  static const char* const kLabels[kNoteSettingsFields] = {"VEL", "PROB", "SLIDE", "CHANCE"};
+  static const char* const kLabels[kNoteSettingsFields] = {
+      "VEL", "PROB", "SLIDE", "CHANCE", "TIME", "LENGTH"};
   for (int i = 0; i < kNoteSettingsFields; ++i) {
     const int ry = y + 3 + lineH * (i + 1);
     const bool sel = i == note_settings_field_;
     if (sel) gfx.fillRect(x + 2, ry - 1, w - 4, lineH - 1, p.focus);
-    const bool custom =
-        GroovePuterUndo::StepSettingMarks::melodyFieldCustom(anchor, i) || mixed[i];
+    bool custom = mixed[i];
+    if (i == kNoteTimeField) {
+      custom = custom || (!barSel && (anchor.startTick % kNoteCellTicks) != 0);
+    } else if (i == kNoteLengthField) {
+      custom = custom || (!barSel &&
+               anchor.durationSubticks != kNoteCellTicks * PhraseRuntime::kSubticksPerTick);
+    } else {
+      custom = custom ||
+               GroovePuterUndo::StepSettingMarks::melodyFieldCustom(anchor, i);
+    }
     if (custom) {
       gfx.fillRect(x + 3, ry + gfx.fontHeight() / 2 - 1, 2, 2,
                    sel ? p.invert : p.accent);

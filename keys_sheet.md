@@ -41,7 +41,7 @@ Use a copy of the project for your first write and stop both transports.
 - Left / Right moves the cursor in Roll. C cycles notes in the cursor cell.
 - K aligns the grid to the selected note after confirmation; only confirm when the note starts on a grid line.
 - I previews import into a free local melody slot; Enter confirms. Grid alignment is required. Turn off MIDI clock follow before importing.
-- In Roll and List, `Alt+←` / `Alt+→` is pinned to Gate (`±120` ticks). Use `Alt+E` (`NOTE SETTINGS`) to edit `PITCH`, `GATE`, `VEL` or `TIME`. If another field draft is active, press `Enter` to write or `Esc` to cancel first.
+- In Roll and List, `Alt+←` / `Alt+→` changes Gate by the step `G` selects (120, 10 or 1 ticks; `G` cycles 120 → 10 → 1). Use `Alt+E` (`NOTE SETTINGS`) to edit `PITCH`, `GATE`, `VEL` or `TIME`. If another field draft is active, press `Enter` to write or `Esc` to cancel first.
 - Gate, Pitch, Velocity and Time drafts show inline before applying. Enter writes once. Esc cancels. Keep the selected project and pattern unchanged until VERIFIED.
 - CHECK / VERIFY means the complete pattern is being read again. VERIFIED means the expected event and its neighbours matched. CHECK DEVICE means the outcome is unknown and requires inspection on SEQTRAK.
 - Esc cancels before transmission. After transmission starts, an interruption can leave the outcome unknown.
@@ -63,7 +63,7 @@ AUTO? estimates grid phase when two or more distinct onsets agree modulo 120 tic
 | L / Alt+L | Open a length proposal (`1/2/4/8` bars); the screen shows current and target lengths. After checking the proposal, `Enter` writes once with verification, and `Esc` cancels. Notes must fit; for a non-empty pattern align the grid with `K` first. Hardware acceptance remains separate. |
 | J | Cycle Roll horizontal zoom across `1` / `2` / `4` bars. |
 | Hold H | Show the two-line Roll shortcut hint bar without closing full-screen Roll. |
-| Alt+E | Open `NOTE SETTINGS` modal (`PITCH`, `GATE`, `VEL` ±5 or `Ctrl+←/→` ±1, `TIME`). `Enter` writes the draft, `Esc` cancels, `Alt+E` closes. On an empty step it opens `NEW NOTE` (`PITCH`, `GATE`, `VEL`): `Enter` inserts the note, `Esc` or `Alt+E` closes with no write. |
+| Alt+E | Open `NOTE SETTINGS` modal (`PITCH`, `GATE`, `VEL` ±5 or `Ctrl+←/→` ±1, `TIME`). In the modal `GATE` and `TIME` move in ticks: `←/→` 10, `Ctrl+←/→` 1, `Alt+←/→` 120 (one 1/16 cell); `TIME` keeps the length and shows the cell and offset, e.g. `5 +3`. `Enter` writes the draft, `Esc` cancels, `Alt+E` closes. On an empty step it opens `NEW NOTE` (`PITCH`, `GATE`, `VEL`): `Enter` inserts the note, `Esc` or `Alt+E` closes with no write. |
 | Aa / Ctrl+G | Length of the next new note: 1/32, 1/16, 1/8, 1/4, 1/2, 1 BAR, then wraps. It changes only the next insert, never a note already on the Melody. |
 | Left / Right | Moves one step; wraps at the ends of the loop. Ctrl+Left/Right moves one bar and wraps the same way. |
 | Q | Audition the focused note (or staged `N` draft) over USB MIDI when the reader is idle. |
@@ -101,7 +101,7 @@ From any DRUMS tab press **Alt+T** with both transports stopped. From the orange
 | 1–7 or ↑ / ↓ | Select Kick, Snare, Clap, Hat 1 (`4`), Hat 2, Perc 1 or Perc 2 |
 | ← / → | Inspect one step |
 | Ctrl+← / Ctrl+→ | Jump one bar (16 steps). BAR shows current/total bars for this lane, STEP shows exact position/length |
-| Ctrl+C / Ctrl+V | Copy the current 7-lane drum bar and open verified paste preview (`PASTE BAR X -> BAR Y`) on the destination bar, skipping locked steps |
+| Ctrl+C / Ctrl+V | Copy the current 7-lane drum bar (hit, note, velocity, gate, timing) and open the verified paste preview (`PASTE BAR X -> BAR Y`) on the destination bar. `T` toggles timing (starts ON), `Enter` writes one verified step at a time, `Esc` stops after the current step. Locks are not copied; locked target steps are skipped |
 | Enter | Add hit (`note=60, vel=100, gate=120`) on empty step or delete on hit (asks confirmation if custom/locked) |
 | Backspace / Del | Delete hit on occupied step (asks confirmation if custom/locked) |
 | Ctrl+R | Refresh only the selected drum track |

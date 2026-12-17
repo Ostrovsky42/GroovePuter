@@ -360,6 +360,9 @@ class IPage : public Container {
   // Modified keys never auto-repeat (a held Alt+Enter or Ctrl+Z must not fire
   // twice). A page whose Alt+Up/Down only scrolls its view opts in here.
   virtual bool repeatsAltVertical() const { return false; }
+  // A modal page (NOTE SETTINGS) owns [ and ]: the display must not switch
+  // pages or views for them while it is open.
+  virtual bool ownsBracketKeys() const { return false; }
   // Prefix of the help line to open Alt+H at; nullptr opens at the top.
   virtual const char* helpAnchor() const { return nullptr; }
   virtual void setContext(int context) { onEnter(context); }

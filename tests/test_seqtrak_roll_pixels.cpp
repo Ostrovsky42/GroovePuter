@@ -294,6 +294,27 @@ int main() {
   assert(gfx.text.find("END OF LOOP: Aa LENGTH") != std::string::npos);
   writePng(shots / "roll-end-of-loop.png", endFrame);
 
+  // Alt+Up/Down scroll is free: after the keys, redraws do not pull the view back.
+  UIEvent altUp{};
+  altUp.event_type = GROOVEPUTER_KEY_DOWN;
+  altUp.alt = true;
+  altUp.scancode = GROOVEPUTER_UP;
+  const int lowBefore = editor.rollLowPitch();
+  for (int i = 0; i < 5; ++i) assert(display.handleEvent(altUp));
+  display.update();
+  const int lowScrolled = editor.rollLowPitch();
+  assert(lowScrolled != lowBefore);
+  for (int i = 0; i < 5; ++i) display.update();
+  assert(editor.rollLowPitch() == lowScrolled);
+
+  // Key repeat for Alt+Up/Down: on the plain Roll only; a modal window refuses it.
+  assert(display.repeatsAltVertical());
+  assert(display.handleEvent(altE));
+  assert(editor.newNoteWindowOpen());
+  assert(!display.repeatsAltVertical());
+  assert(display.handleEvent(esc));
+  assert(display.repeatsAltVertical());
+
   editor.close();
   std::puts("SEQTRAK roll final-frame pixels PASS");
 }

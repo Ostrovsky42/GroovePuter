@@ -19,7 +19,7 @@ for suite in read_link reader matrix quick_midi; do
         -DSEQTRAK_EDIT_SIMULATOR "tests/test_seqtrak_$suite.cpp" -o "$bin"
     ASAN_OPTIONS="${ASAN_OPTIONS:-detect_leaks=0}" "$bin"
 done
-for suite in device_reader notifications partial_notifications nested_notifications drums drum_edit bar_model transport_recovery transport_recovery_gate; do
+for suite in device_reader notifications partial_notifications nested_notifications drums drum_edit drum_paste bar_model transport_recovery transport_recovery_gate; do
     bin="build/seqtrak-sdl/test-$suite"
     "${CXX:-g++}" -std=c++17 -Wall -Wextra -Werror -I. \
         -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie \
@@ -72,6 +72,22 @@ SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy build/seqtrak-device-ui/test_seq
 "${CXX:-g++}" -std=c++17 -I. tests/test_seqtrak_roll_layout.cpp \
     -o build/seqtrak-device-ui/test_seqtrak_roll_layout
 build/seqtrak-device-ui/test_seqtrak_roll_layout
+
+"${CXX:-g++}" -std=c++17 -Wall -Wextra -I. tests/test_seqtrak_roll_pitch_view.cpp \
+    -o build/seqtrak-device-ui/test_seqtrak_roll_pitch_view
+build/seqtrak-device-ui/test_seqtrak_roll_pitch_view
+
+"${CXX:-g++}" -std=c++17 -Wall -Wextra -I. -DGROOVEPUTER_SEQTRAK_DEVICE_EDIT -DSEQTRAK_EDIT_SIMULATOR tests/test_seqtrak_fine_timing.cpp \
+    -o build/seqtrak-device-ui/test_seqtrak_fine_timing
+build/seqtrak-device-ui/test_seqtrak_fine_timing
+
+"${CXX:-g++}" -std=c++17 -I. -DGROOVEPUTER_SEQTRAK_DEVICE_EDIT -DSEQTRAK_EDIT_SIMULATOR tests/test_melody_off_grid_copy.cpp \
+    -o build/seqtrak-device-ui/test_melody_off_grid_copy
+build/seqtrak-device-ui/test_melody_off_grid_copy
+
+"${CXX:-g++}" -std=c++17 -Wall -Wextra -I. tests/test_melody_phrase_timing.cpp \
+    -o build/seqtrak-device-ui/test_melody_phrase_timing
+build/seqtrak-device-ui/test_melody_phrase_timing
 
 "${CXX:-g++}" -std=c++17 -I. -Iplatform_sdl -include platform_sdl/arduino_compat.h \
     -DUSE_RETRO_THEME -DUSE_AMBER_THEME -DGROOVEPUTER_FELUCCA_ANALOG=1 \

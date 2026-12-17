@@ -297,7 +297,7 @@ class Studio {
       gfx.fillRect(vsbX, thumbY, vsbW, thumbH, orange);
     }
 
-    UI::publishShellInfo("?:UNKNOWN >:REQUESTED", "[ ] VIEW  ESC BACK");
+    UI::publishShellInfo("?:NO DATA >:REQUESTED", "[ ] VIEW  ESC BACK");
     UI::drawStandardFooter(gfx, "U/D CH  L/R,-/= VOL",
                            selectedTrack_ == 10 ? "1-7 PADS  M MUTE" : "ENT OPEN  M MUTE");
   }

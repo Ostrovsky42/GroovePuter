@@ -1959,12 +1959,16 @@ inline bool copyTakeCells(MiniAcid& engine,
   return true;
 }
 
+// allowPlayback is set only by the key change, which stages every prepared
+// buffer before it publishes anything. Every other draft edit still refuses
+// while the transport runs.
 inline TakeRerollStatus validateTakeEdit(MiniAcid& engine,
-    const GroovePuterMaterial::TakeRerollSession& session, uint16_t openMask) {
+    const GroovePuterMaterial::TakeRerollSession& session, uint16_t openMask,
+    bool allowPlayback = false) {
   if (!session.active) return TakeRerollStatus::InactiveSession;
   openMask &= session.enabledCells();
   if (openMask == 0) return TakeRerollStatus::NoOpenCells;
-  if (engine.isPlaying()) return TakeRerollStatus::TargetChanged;
+  if (!allowPlayback && engine.isPlaying()) return TakeRerollStatus::TargetChanged;
   const auto& recipe = session.recipe;
   Scene& scene = engine.sceneManager().currentScene();
   if ((session.draft && session.sceneGeneration != SceneManager::replaceGeneration()) ||
@@ -2164,7 +2168,8 @@ TakeRerollStatus transposeTakeDraft(MiniAcid& engine,
     Guard&& guard) {
   using Status = TakeRerollStatus;
   if (!session.draft) return Status::InactiveSession;
-  const auto status = validateTakeEdit(engine, session, session.enabledCells() & 0xff0u);
+  const auto status = validateTakeEdit(engine, session, session.enabledCells() & 0xff0u,
+      /*allowPlayback=*/true);
   if (status != Status::Applied) return status;
   if (root >= 12 || !GroovePuterRhythm::isCatalogScaleTypeValue(scale))
     return Status::TransposeFailed;
@@ -2194,8 +2199,13 @@ TakeRerollStatus transposeTakeDraft(MiniAcid& engine,
         return Status::TransposeFailed;
       if (!engine.preparePatternRuntimeEvents(v, voice.pattern, voice.events))
         return Status::PreparationFailed;
+      // Refuse before the guard if the publish would be refused, so that no
+      // partial publication can happen.
+      if (!engine.canPublishPreparedPatternRuntimeEvents(v, slot/n, slot%n))
+        return Status::PreparationFailed;
     }
   }
+  bool published = true;
   guard([&] {
     for (int bar = 0; bar < 4; ++bar) {
       if (!(session.onBars & (1u << bar))) continue;
@@ -2203,12 +2213,14 @@ TakeRerollStatus transposeTakeDraft(MiniAcid& engine,
       for (int v = 0; v < 2; ++v) {
         const auto& voice = staged[bar][v];
         (v ? scene.synthBBanks : scene.synthABanks)[slot/n].patterns[slot%n] = voice.pattern;
-        (void)engine.publishPreparedPatternRuntimeEvents(v, slot/n, slot%n, voice.events);
+        published = engine.publishPreparedPatternRuntimeEvents(
+                        v, slot/n, slot%n, voice.events) && published;
       }
     }
     scene.generatorParams.scaleRoot = root;
     scene.generatorParams.scale = static_cast<ScaleType>(scale);
   });
+  if (!published) return Status::PreparationFailed;
   applied = next;
   session.recipe.genre = harmony.settings;
   session.clipboard.armed = false;

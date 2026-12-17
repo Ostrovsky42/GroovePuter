@@ -9,6 +9,7 @@
 #include "src/ui/pages/drum_sequencer_page.h"
 #include "src/ui/seqtrak_editor.h"
 #include "platform_sdl/scene_storage_sdl.h"
+#include <algorithm>
 #include <cassert>
 #include <cstdio>
 #include <cstring>
@@ -35,6 +36,10 @@ struct Device {
   bool barPasteTest{};
   std::vector<std::array<uint8_t, 8>> pasteNotes;
   std::array<uint8_t,8> insertedNote{};
+  // Move/Gate writes (frame type 0x73): the replaced event, as it went on the wire.
+  unsigned moveWrites{};
+  uint8_t moveIndex{};
+  std::array<uint8_t,8> movedNote{};
   uint8_t project{};
   bool send(Packet packet) {
     if (packet.bytes[0]==4 && packet.bytes[1]==0xf0 && packet.bytes[3]==0x10)
@@ -44,6 +49,14 @@ struct Device {
     auto f=assembler.frame();
     if (dropReads && f.bytes[2]!=0x10) return true;
     if (f.bytes[2]==0x10) {
+      if (f.bytes[6]==0x73) {
+        ++moveWrites;
+        moveIndex=f.bytes[8];
+        for (unsigned i=0;i<8;++i) movedNote[i]=f.bytes[9+i];
+        if (useModel && moveIndex<model.size()) model[moveIndex]=movedNote;
+        writing=false;
+        return true;
+      }
       if (barPasteTest) {
         assert(f.bytes[7] == 0);
         assert(f.bytes[6] == 0x72);
@@ -607,7 +620,35 @@ int main() {
   nav(GROOVEPUTER_DOWN); nav(GROOVEPUTER_DOWN); nav(GROOVEPUTER_DOWN); // TIME
   nav(GROOVEPUTER_RIGHT);
   gfx.text.clear(); page.draw(gfx);
-  assert(gfx.text.find("TIME 60>180")!=std::string::npos);
+  assert(gfx.text.find("TIME 1 +0>1 +10")!=std::string::npos);  // plain Right = 10 ticks
+  // Step labels are 1-based; the longest line must fit 240 px at 6 px per character.
+  {
+    char buf[32];
+    seqtrak::Editor::formatTimeTicks(-10, buf, sizeof buf);
+    assert(std::strcmp(buf, "1 -10") == 0);
+    seqtrak::Editor::formatTimeTicks(0, buf, sizeof buf);
+    assert(std::strcmp(buf, "1 +0") == 0);
+    seqtrak::Editor::formatTimeTicks(-70, buf, sizeof buf);
+    assert(std::strcmp(buf, "1 -70") == 0);
+    seqtrak::Editor::formatTimeTicks(128 * 120 - 61, buf, sizeof buf);
+    assert(std::strcmp(buf, "128 +59") == 0);
+    char longest[64];
+    std::snprintf(longest, sizeof longest, "%s TIME %s>%s", "B-1", "128 +59", "128 -60");
+    assert(std::strlen(longest) * 6 <= 240);
+  }
+  // Ctrl+Right adds one tick, Alt+Right one cell (120), inside the same draft.
+  {
+    UIEvent ctrlRight{}; ctrlRight.event_type=GROOVEPUTER_KEY_DOWN; ctrlRight.ctrl=true;
+    ctrlRight.scancode=GROOVEPUTER_RIGHT;
+    editor.handle(ctrlRight);
+    gfx.text.clear(); page.draw(gfx);
+    assert(gfx.text.find("TIME 1 +0>1 +11")!=std::string::npos);
+    UIEvent altRight{}; altRight.event_type=GROOVEPUTER_KEY_DOWN; altRight.alt=true;
+    altRight.scancode=GROOVEPUTER_RIGHT;
+    editor.handle(altRight);
+    gfx.text.clear(); page.draw(gfx);
+    assert(gfx.text.find("TIME 1 +0>2 +11")!=std::string::npos);
+  }
   press(27);
   {
     UIEvent altE{}; altE.event_type=GROOVEPUTER_KEY_DOWN; altE.alt=true; altE.key='e';
@@ -648,6 +689,11 @@ int main() {
     uint8_t project{1};
     unsigned addWrites{};
     unsigned editWrites{};
+    // When set, Move/Gate writes are counted but not stored: the read-back shows
+    // the old event, so the verify step fails.
+    bool dropEditWrites{};
+    // The device keeps its list sorted by time after an edit (the read-back index moves).
+    bool sortOnEdit{};
     bool send(Packet packet) {
       if (assembler.consume(packet) != AssembleResult::Complete) return true;
       auto f = assembler.frame();
@@ -662,8 +708,16 @@ int main() {
         } else if (f.bytes[6] == 0x73) {
           const uint8_t idx = f.bytes[8];
           assert(idx < notesByPart[p].size());
-          for (unsigned i = 0; i < 8; ++i) notesByPart[p][idx][i] = f.bytes[9 + i];
           ++editWrites;
+          if (!dropEditWrites) {
+            for (unsigned i = 0; i < 8; ++i) notesByPart[p][idx][i] = f.bytes[9 + i];
+            if (sortOnEdit) {
+              std::stable_sort(notesByPart[p].begin(), notesByPart[p].end(),
+                               [](const std::array<uint8_t, 8>& a, const std::array<uint8_t, 8>& b) {
+                                 return a[0] * 128 + a[1] < b[0] * 128 + b[1];
+                               });
+            }
+          }
         } else if (f.bytes[6] == 0x74) {
           const uint8_t idx = f.bytes[8];
           assert(idx < notesByPart[p].size());
@@ -937,6 +991,133 @@ int main() {
     const auto afterVel = s2dev.notesByPart[1][0];
     assert(afterVel[4] == initialRaw[4] + 5);
 
+    // Real path for TIME and GATE drafts: key presses -> Enter -> reader -> device
+    // edit -> 0x73 frame on the wire -> read-back. Each draft is one write. Exact
+    // bytes: only the time (or gate) changes; pitch, velocity and the other gate
+    // byte stay as they were.
+    {
+      auto arrow = [&](KeyScanCode sc, bool alt, bool ctrl) {
+        UIEvent e{}; e.event_type = GROOVEPUTER_KEY_DOWN; e.scancode = sc; e.alt = alt; e.ctrl = ctrl;
+        editor.handle(e);
+      };
+      auto openField = [&](unsigned field) {
+        UIEvent altE{}; altE.event_type = GROOVEPUTER_KEY_DOWN; altE.alt = true; altE.key = 'e';
+        editor.handle(altE);
+        for (int i = 0; i < 4; ++i) nav(GROOVEPUTER_UP);
+        for (unsigned i = 0; i < field; ++i) nav(GROOVEPUTER_DOWN);
+      };
+      auto commit = [&]() {
+        const unsigned writesBefore = s2dev.editWrites;
+        press('\n');
+        for (unsigned i = 0; i < 500 && !reader.editFinished(); ++i) step2();
+        assert(reader.editSucceeded());
+        assert(s2dev.editWrites == writesBefore + 1);
+        return s2dev.notesByPart[1][0];
+      };
+      auto timeOf = [](const std::array<uint8_t, 8>& n) { return n[0] * 128 + n[1]; };
+      auto gateOf = [](const std::array<uint8_t, 8>& n) { return n[6] * 128 + n[7]; };
+      const auto start = s2dev.notesByPart[1][0];
+      const int t0 = timeOf(start), g0 = gateOf(start);
+
+      // TIME +130: Alt+Right (120) then Right (10).
+      openField(3);
+      arrow(GROOVEPUTER_RIGHT, true, false);
+      arrow(GROOVEPUTER_RIGHT, false, false);
+      // The modal row shows TIME as cell and offset (1-based), not raw ticks.
+      {
+        char want[32];
+        seqtrak::Editor::formatTimeTicks(t0 + 130 - editor.noteOrigin(), want, sizeof want);
+        gfx.text.clear(); page.draw(gfx);
+        assert(gfx.text.find(std::string("TIME\n") + want + "\n") != std::string::npos ||
+               gfx.text.find(std::string(want) + "\n") != std::string::npos);
+      }
+      auto n1 = commit();
+      assert(timeOf(n1) == t0 + 130);
+      assert(n1[3] == start[3] && n1[4] == start[4] && gateOf(n1) == g0);
+      // Moving into the next cell: the cursor follows the note to step 2 (index 1).
+      assert(editor.focusIndex() == 0 && editor.focusStep() == 1);
+
+      // A write the device does not keep: the verify fails, the stored note and the
+      // cursor stay as they were, and the next draft starts from the same note.
+      {
+        const auto before = s2dev.notesByPart[1][0];
+        const int focusBefore = editor.focusStep();
+        s2dev.dropEditWrites = true;
+        openField(3);
+        arrow(GROOVEPUTER_RIGHT, true, false);
+        press('\n');
+        for (unsigned i = 0; i < 800 && !reader.editFinished(); ++i) step2();
+        assert(!reader.editSucceeded());
+        s2dev.dropEditWrites = false;
+        assert(s2dev.notesByPart[1][0] == before);
+        assert(editor.focusStep() == focusBefore && editor.focusIndex() == 0);
+        // Re-read so the displayed snapshot matches the device again.
+        press('r');
+        for (unsigned i = 0; i < 500 && (!reader.view() || reader.editUnknown()); ++i) step2();
+      }
+
+      // TIME +240: Alt+Right twice.
+      openField(3);
+      arrow(GROOVEPUTER_RIGHT, true, false);
+      arrow(GROOVEPUTER_RIGHT, true, false);
+      auto n2 = commit();
+      assert(timeOf(n2) == t0 + 130 + 240);
+
+      // TIME -130: Alt+Left (120) then Left (10).
+      openField(3);
+      arrow(GROOVEPUTER_LEFT, true, false);
+      arrow(GROOVEPUTER_LEFT, false, false);
+      auto n3 = commit();
+      assert(timeOf(n3) == t0 + 130 + 240 - 130);
+
+      // TIME +1: Ctrl+Right.
+      openField(3);
+      arrow(GROOVEPUTER_RIGHT, false, true);
+      auto n4 = commit();
+      assert(timeOf(n4) == t0 + 130 + 240 - 130 + 1);
+
+      // Mixed draft in one write: Alt+Right (120), Right (10), Ctrl+Right (1) = +131.
+      openField(3);
+      arrow(GROOVEPUTER_RIGHT, true, false);
+      arrow(GROOVEPUTER_RIGHT, false, false);
+      arrow(GROOVEPUTER_RIGHT, false, true);
+      auto n5 = commit();
+      assert(timeOf(n5) == t0 + 130 + 240 - 130 + 1 + 131);
+
+      // GATE +130 and +250 (field 1). The time stays where it was.
+      const int tNow = timeOf(n5);
+      openField(1);
+      arrow(GROOVEPUTER_RIGHT, true, false);
+      arrow(GROOVEPUTER_RIGHT, false, false);
+      auto g1 = commit();
+      assert(gateOf(g1) == g0 + 130 && timeOf(g1) == tNow);
+      openField(1);
+      arrow(GROOVEPUTER_RIGHT, true, false);
+      arrow(GROOVEPUTER_RIGHT, true, false);
+      arrow(GROOVEPUTER_RIGHT, false, false);
+      auto g2 = commit();
+      assert(gateOf(g2) == g0 + 130 + 250 && timeOf(g2) == tNow);
+      // Restore the note to where it started (one write each), so the later
+      // List-view checks see the original values: TIME -372, GATE -380.
+      openField(1);
+      arrow(GROOVEPUTER_LEFT, true, false);
+      arrow(GROOVEPUTER_LEFT, true, false);
+      arrow(GROOVEPUTER_LEFT, true, false);
+      arrow(GROOVEPUTER_LEFT, false, false);
+      arrow(GROOVEPUTER_LEFT, false, false);
+      auto r1 = commit();
+      assert(gateOf(r1) == g0);
+      openField(3);
+      arrow(GROOVEPUTER_LEFT, true, false);
+      arrow(GROOVEPUTER_LEFT, true, false);
+      arrow(GROOVEPUTER_LEFT, true, false);
+      arrow(GROOVEPUTER_LEFT, false, false);
+      arrow(GROOVEPUTER_LEFT, false, true);
+      arrow(GROOVEPUTER_LEFT, false, true);
+      auto r2 = commit();
+      assert(timeOf(r2) == t0 && gateOf(r2) == g0);
+      std::puts("TIME and GATE drafts through Enter, reader and device edit PASS");
+    }
     key('v');  // List view
     altNav(GROOVEPUTER_LEFT);  // Must adjust Gate 360->240 in List view too!
     gfx.text.clear(); page.draw(gfx);
@@ -947,6 +1128,80 @@ int main() {
     const auto afterListGate = s2dev.notesByPart[1][0];
     assert((afterListGate[6] * 128 + afterListGate[7]) == 240);
     for (int bi : {0, 1, 2, 3, 4, 5}) assert(afterListGate[bi] == afterVel[bi]);
+  }
+  // Reorder keeps focus (item 3 step 7). A TIME edit that moves a note past a later one
+  // makes the device re-sort its list: the read-back index of the moved note changes, and
+  // the focus must stay on the moved note, so the next edit lands on it.
+  {
+    auto timeOf2 = [](const std::array<uint8_t, 8>& n) { return n[0] * 128 + n[1]; };
+    auto openTime = [&]() {
+      UIEvent altE{}; altE.event_type = GROOVEPUTER_KEY_DOWN; altE.alt = true; altE.key = 'e';
+      editor.handle(altE);
+      for (int i = 0; i < 4; ++i) nav(GROOVEPUTER_UP);
+      for (int i = 0; i < 3; ++i) nav(GROOVEPUTER_DOWN);  // TIME is field 3
+    };
+    auto plusTicks = [&](bool alt) {
+      UIEvent e{}; e.event_type = GROOVEPUTER_KEY_DOWN; e.scancode = GROOVEPUTER_RIGHT; e.alt = alt;
+      editor.handle(e);
+    };
+    auto commitEdit = [&]() {
+      const unsigned before = s2dev.editWrites;
+      press('\n');
+      for (unsigned i = 0; i < 500 && !reader.editFinished(); ++i) step2();
+      assert(reader.editSucceeded() && s2dev.editWrites == before + 1);
+    };
+    s2dev.sortOnEdit = true;
+    s2dev.notesByPart[1].push_back({0, 120, 0, 62, 90, 64, 0, 120});  // D4 one bar later
+    press('r');
+    for (unsigned i = 0; i < 500 && (!reader.view() || reader.editUnknown() ||
+                                    reader.view()->count != 2); ++i) step2();
+    assert(reader.view() && reader.view()->count == 2);
+    const int t0 = timeOf2(s2dev.notesByPart[1][0]);  // the focused E4
+    const uint8_t pitch0 = s2dev.notesByPart[1][0][3];  // earlier cases moved it: not always E4
+    assert(t0 < 120 && t0 + 130 > 120);             // the move passes the D4
+    openTime();
+    plusTicks(true);   // +120
+    plusTicks(false);  // +10
+    commitEdit();
+    // read-back: the moved E4 is second now
+    assert(timeOf2(s2dev.notesByPart[1][0]) == 120 && s2dev.notesByPart[1][0][3] == 62);
+    assert(timeOf2(s2dev.notesByPart[1][1]) == t0 + 130 && s2dev.notesByPart[1][1][3] == pitch0);
+    // focus stayed on the moved note: its TIME row shows it, and the next edit lands on it
+    openTime();
+    char want[32];
+    seqtrak::Editor::formatTimeTicks(t0 + 130 - editor.noteOrigin(), want, sizeof want);
+    gfx.text.clear(); page.draw(gfx);
+    assert(gfx.text.find(std::string(want) + "\n") != std::string::npos);
+    plusTicks(false);  // +10 more
+    commitEdit();
+    assert(timeOf2(s2dev.notesByPart[1][1]) == t0 + 140 && s2dev.notesByPart[1][1][3] == pitch0);
+    assert(timeOf2(s2dev.notesByPart[1][0]) == 120 && s2dev.notesByPart[1][0][3] == 62);
+    s2dev.sortOnEdit = false;
+    std::puts("reordered read-back keeps focus on the moved note PASS");
+  }
+
+  // Alt+T with the local Alt+E window open: refused (FINISH MELODY EDIT) and the window
+  // stays; after Esc Alt+T opens DRUMS; [ and ] (cycleView) then switch the SEQTRAK views.
+  {
+    namespace ExS = GroovePuterUi::ExternalDeviceStudio;
+    UIEvent altE{}; altE.event_type = GROOVEPUTER_KEY_DOWN; altE.alt = true; altE.key = 'e';
+    editor.handle(altE);
+    assert(!editor.canSwitchToDrums());
+    UIEvent altT{}; altT.event_type = GROOVEPUTER_KEY_DOWN; altT.alt = true; altT.key = 't';
+    assert(ExS::trySwitchMelodyToDrums(altT, engine, guard, 0));  // handled, but refused
+    assert(!ExS::drumsOpen() && ExS::melodyOpen());
+    assert(!editor.canSwitchToDrums());  // the window is still open
+    UIEvent esc{}; esc.event_type = GROOVEPUTER_KEY_DOWN; esc.key = 27;
+    editor.handle(esc);
+    assert(editor.canSwitchToDrums());
+    assert(ExS::trySwitchMelodyToDrums(altT, engine, guard, 0));
+    assert(ExS::drumsOpen());
+    // [ and ] move between the SEQTRAK views
+    assert(ExS::cycleView(-1, engine, guard, 0));
+    assert(ExS::melodyOpen() && !ExS::drumsOpen());
+    assert(ExS::cycleView(1, engine, guard, 0));
+    assert(ExS::drumsOpen());
+    std::puts("Alt+T with Alt+E window open, [ and ] switch views PASS");
   }
   std::puts("device UI stage 2 PASS");
 }

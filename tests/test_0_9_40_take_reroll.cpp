@@ -8,6 +8,8 @@
 #include "platform_sdl/scene_storage_sdl.h"
 #include "src/dsp/generated_phrase_song.h"
 #include "src/state/take_reroll_session.h"
+#include "src/input/musical_event_queue.h"
+#include <vector>
 
 SerialMock Serial;
 SDMock SD;
@@ -513,6 +515,172 @@ static void draftVariety(bool automatic) {
   assert(passed);
 }
 
+
+// A key change with an open draft keeps PLAY running. Playback is rendered on
+// the real engine with a MIDI queue, so the NoteOff of a note sounding at the
+// change is checked against its original pitch.
+float readPlayPhase(void* context) {
+  return static_cast<MiniAcid*>(context)->transportPhaseSteps();
+}
+
+struct PlayedNote {
+  MusicalEventType type;
+  uint8_t note;
+  uint32_t block;
+};
+
+struct PlayHarness {
+  static constexpr int kFrames = 512;
+  static constexpr float kPlayRate = 44100.0f;
+  MiniAcid& engine;
+  MusicalEventQueue queue;
+  std::vector<int16_t> buffer = std::vector<int16_t>(kFrames);
+  std::vector<PlayedNote> seen;
+  uint32_t block = 1;
+
+  explicit PlayHarness(MiniAcid& e) : engine(e) {
+    engine.setPatternEventQueue(&queue);
+    queue.setPhaseReader(readPlayPhase, &engine);
+  }
+  void render(int blocks) {
+    for (int i = 0; i < blocks; ++i, ++block) {
+      queue.beginMidiRenderBlock(block, kFrames, engine.transportPhaseSteps(),
+                                 engine.bpm(), kPlayRate, engine.isPlaying(),
+                                 false, true);
+      engine.generateAudioBuffer(buffer.data(), kFrames);
+      queue.endMidiRenderBlock();
+      ScheduledMusicalEvent e{};
+      while (queue.tryPop(e)) {
+        if (e.event.source != MusicalEventSource::PatternPlayer ||
+            e.event.target != MusicalEventTarget::SynthA) continue;
+        seen.push_back({e.event.type, e.event.note, block});
+      }
+    }
+  }
+  bool renderUntil(MusicalEventType type, uint8_t note, int maxBlocks) {
+    for (int i = 0; i < maxBlocks; ++i) {
+      render(1);
+      for (const auto& n : seen) if (n.type == type && n.note == note) return true;
+    }
+    return false;
+  }
+  int count(MusicalEventType type, uint8_t note, uint32_t afterBlock) const {
+    int c = 0;
+    for (const auto& n : seen)
+      if (n.type == type && n.note == note && n.block > afterBlock) ++c;
+    return c;
+  }
+  int countType(MusicalEventType type, uint32_t afterBlock) const {
+    int c = 0;
+    for (const auto& n : seen) if (n.type == type && n.block > afterBlock) ++c;
+    return c;
+  }
+};
+
+// Bass C3 on step 0 for all four bars of an open draft, both voices.
+void setPlayableBass(MiniAcid& e, const GroovePuterMaterial::TakeRerollSession& draft,
+                     uint8_t note) {
+  auto& scene = e.sceneManager().currentScene();
+  constexpr int n = Bank<SynthPattern>::kPatterns;
+  for (int bar = 0; bar < 4; ++bar) {
+    const int slot = draft.recipe.firstLocalSlot + bar;
+    SynthPattern bass{};
+    bass.steps[0].note = note;
+    scene.synthABanks[slot/n].patterns[slot%n] = bass;
+    scene.synthBBanks[slot/n].patterns[slot%n] = bass;
+    assert(e.refreshPatternRuntimeEvents(0, slot/n, slot%n));
+    assert(e.refreshPatternRuntimeEvents(1, slot/n, slot%n));
+  }
+}
+
+static void keyChangeDuringPlay() {
+  using S = TakeRerollStatus;
+  Fixture f;
+  auto& e = f.engine;
+  auto& scene = e.sceneManager().currentScene();
+  scene.generatorParams.scaleRoot = 0;
+  scene.generatorParams.scale = static_cast<ScaleType>(GroovePuterRhythm::kScaleMinor);
+  GroovePuterMaterial::TakeRerollSession draft{};
+  assert(beginTakeDraft(e, draft, scene.genre, kGuard) == S::Applied);
+  assert(draft.onBars == 15);
+  constexpr int n = Bank<SynthPattern>::kPatterns;
+  const int first = draft.recipe.firstLocalSlot;
+  setPlayableBass(e, draft, 48);
+
+  PlayHarness play(e);
+  e.start();
+  assert(play.renderUntil(MusicalEventType::NoteOn, 48, 200));
+  const uint32_t changeBlock = play.block;
+  const float phaseBefore = e.transportPhaseSteps();
+
+  // (1) Key change while PLAY with the C3 still sounding.
+  assert(transposeTakeDraft(e, draft, 2, GroovePuterRhythm::kScaleMinor, kGuard) == S::Applied);
+  assert(e.isPlaying());
+  assert(e.transportPhaseSteps() >= phaseBefore);
+  assert(scene.generatorParams.scaleRoot == 2);
+  assert(scene.generatorParams.scale == static_cast<ScaleType>(GroovePuterRhythm::kScaleMinor));
+  for (int bar = 0; bar < 4; ++bar) {
+    const int slot = first + bar;
+    assert(scene.synthABanks[slot/n].patterns[slot%n].steps[0].note == 50);
+    assert(scene.synthBBanks[slot/n].patterns[slot%n].steps[0].note == 50);
+  }
+  // The projection helper switches to song mode, which ends PLAY; it runs
+  // only after stop (step 5).
+
+  // (2) The note that was sounding ends at its original pitch; the new key plays on.
+  assert(play.renderUntil(MusicalEventType::NoteOff, 48, 200));
+  assert(play.count(MusicalEventType::NoteOff, 48, changeBlock) >= 1);
+  assert(play.count(MusicalEventType::NoteOff, 50, changeBlock) == 0);
+  assert(play.countType(MusicalEventType::AllNotesOff, changeBlock) == 0);
+  assert(play.renderUntil(MusicalEventType::NoteOn, 50, 200));
+  assert(e.isPlaying());
+
+  // (3) A refused key change changes nothing, while still playing.
+  for (int bar = 0; bar < 4; ++bar) {
+    const int slot = first + bar;
+    e.sceneManager().currentScene().synthABanks[slot/n].patterns[slot%n].steps[0].note = 127;
+    assert(e.refreshPatternRuntimeEvents(0, slot/n, slot%n));
+  }
+  const Scene beforeRefusal = e.sceneManager().currentScene();
+  const auto sessionBefore = draft;
+  const float phaseRefusal = e.transportPhaseSteps();
+  assert(transposeTakeDraft(e, draft, 4, GroovePuterRhythm::kScaleMinor, kGuard) ==
+         S::TransposeFailed);
+  assert(e.isPlaying());
+  assert(e.transportPhaseSteps() >= phaseRefusal);
+  assert(!memcmp(&beforeRefusal.synthABanks, &e.sceneManager().currentScene().synthABanks,
+                 sizeof beforeRefusal.synthABanks));
+  assert(!memcmp(&beforeRefusal.synthBBanks, &e.sceneManager().currentScene().synthBBanks,
+                 sizeof beforeRefusal.synthBBanks));
+  assert(e.sceneManager().currentScene().generatorParams.scaleRoot == 2);
+  assert(!memcmp(&sessionBefore.recipe.materialization, &draft.recipe.materialization,
+                 sizeof draft.recipe.materialization));
+  assert(e.sceneManager().currentScene().generatorParams.scale ==
+         static_cast<ScaleType>(GroovePuterRhythm::kScaleMinor));
+
+  // (4) Every other draft edit still refuses while PLAY.
+  const uint16_t mask = 1u;
+  assert(rerollOpenTakeCells(e, draft, mask, kGuard) == S::TargetChanged);
+  assert(e.isPlaying());
+
+  // (5) The same key change while stopped gives the same result.
+  e.stop();
+  for (int bar = 0; bar < 4; ++bar) {
+    const int slot = first + bar;
+    e.sceneManager().currentScene().synthABanks[slot/n].patterns[slot%n].steps[0].note = 50;
+    assert(e.refreshPatternRuntimeEvents(0, slot/n, slot%n));
+  }
+  assert(transposeTakeDraft(e, draft, 4, GroovePuterRhythm::kScaleMinor, kGuard) == S::Applied);
+  assert(!e.isPlaying());
+  assert(e.sceneManager().currentScene().generatorParams.scaleRoot == 4);
+  for (int bar = 0; bar < 4; ++bar) {
+    const int slot = first + bar;
+    assert(e.sceneManager().currentScene().synthABanks[slot/n].patterns[slot%n].steps[0].note == 52);
+  }
+  assertRuntimeProjectionMatchesTake(e, draft.recipe);
+  discardTakeDraft(e, draft, kGuard);
+}
+
 int main() {
   defaultPasteProbe();
   Fixture f;
@@ -945,6 +1113,7 @@ int main() {
   pinnedDrums();
   optionalGhosts();
   overwritePlacement();
+  keyChangeDuringPlay();
   std::puts("0.9.40 TAKE reroll core: PASS");
   return 0;
 }

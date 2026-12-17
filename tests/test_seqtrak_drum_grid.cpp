@@ -602,7 +602,7 @@ int main() {
       assert(grid.handle(keyEv(0x16, GROOVEPUTER_V, false, true)));  // Ctrl+V -> Preview
       gfx.text.clear(); grid.draw(gfx);
       assert(gfx.text.find("PASTE BAR 1 -> BAR 4") != std::string::npos);
-      assert(gfx.text.find("SKIP:5") != std::string::npos);
+      assert(gfx.text.find("SKIPPED LANES 5") != std::string::npos);  // was SKIP:5 (paste rewrite)
       // Esc in bar-paste preview returns straight to the grid with zero writes.
       assert(grid.handle(keyEv(27)));
       gfx.text.clear(); grid.draw(gfx);
@@ -618,7 +618,7 @@ int main() {
             gfx.text.find("PASTE STOPPED") != std::string::npos) break;
       }
       assert(gfx.text.find("PASTE COMPLETE") != std::string::npos);
-      assert(gfx.text.find("UNK:0 LEFT:0") != std::string::npos);
+      assert(gfx.text.find("WRITTEN ") != std::string::npos);  // was UNK:0 LEFT:0 (paste rewrite)
       assert(peer.addFrames + peer.delFrames > writesBeforeBarPaste);
       for (int s = 0; s < 16; ++s) {
         assert(peer.lanes[1].hit[1][48 + s] == peer.lanes[1].hit[1][s]);
@@ -634,6 +634,116 @@ int main() {
             gfx.text.find("R REFRESH") == std::string::npos) break;
       }
       grid.handle(keyEv('1'));
+    }
+
+    // Paste preview (FIX 1, FIX 3, FIX 4). Every drawn line must sit inside CONTENT.
+    {
+      auto insideContent = [&gfx]() {
+        for (const auto& bx : gfx.boxes) {
+          assert(bx.x >= 0 && bx.y >= Layout::CONTENT.y &&
+                 bx.y + bx.h <= Layout::CONTENT.y + Layout::CONTENT.h);
+        }
+      };
+      auto drawNow = [&gfx, &grid]() {
+        gfx.text.clear();
+        gfx.boxes.clear();
+        grid.draw(gfx);
+      };
+      auto rescanSnare = [&]() {
+        assert(grid.handle(keyEv('2')));
+        assert(grid.handle(keyEv('r', GROOVEPUTER_R, false, true)));
+        for (int i = 0; i < 3000; ++i) {
+          t += 5;
+          peer.pump(reader, grid, t);
+          drawNow();
+          if (i > 30 && gfx.text.find("SCANNING") == std::string::npos &&
+              gfx.text.find("CHG") == std::string::npos &&
+              gfx.text.find("R REFRESH") == std::string::npos) break;
+        }
+      };
+      auto copyBar1PasteBar4Preview = [&]() {
+        for (int n = 0; n < 8; ++n) grid.handle(left);
+        assert(grid.handle(keyEv(0x03, GROOVEPUTER_NO_SCANCODE, false, true)));  // Ctrl+C bar 1
+        for (int n = 0; n < 3; ++n) grid.handle(right);
+        assert(grid.handle(keyEv(0x16, GROOVEPUTER_V, false, true)));            // Ctrl+V preview
+      };
+
+      // (1) An off-centre source hit: TIMING starts ON and T toggles it. Preview only:
+      // the mock refuses a 70 10|p write, so nothing is sent here.
+      const bool oldHit1 = peer.lanes[1].hit[1][1];
+      const auto oldRaw1 = peer.lanes[1].raw[1][1];
+      peer.lanes[1].hit[1][1] = true;
+      peer.lanes[1].raw[1][1] = {60, 100, 0, 40, 0, 120};
+      rescanSnare();
+      copyBar1PasteBar4Preview();
+      drawNow();
+      assert(gfx.text.find("TIMING ON (T)") != std::string::npos);
+      insideContent();
+      assert(grid.handle(keyEv('t')));
+      drawNow();
+      assert(gfx.text.find("TIMING OFF (T)") != std::string::npos);
+      assert(grid.handle(keyEv('T')));
+      drawNow();
+      assert(gfx.text.find("TIMING ON (T)") != std::string::npos);
+      assert(grid.handle(keyEv(27)));  // Esc: closes with nothing written
+      drawNow();
+      assert(gfx.text.find("PASTE BAR") == std::string::npos);
+      peer.lanes[1].hit[1][1] = oldHit1;
+      peer.lanes[1].raw[1][1] = oldRaw1;
+      rescanSnare();
+
+      // (2) USB lost before the first write: the summary says USB LOST: REPLUG, nothing
+      // is sent, Esc closes it, and after the reconnect (generation 2) the grid scans again.
+      const bool oldHit55 = peer.lanes[1].hit[1][55], oldHit57 = peer.lanes[1].hit[1][57];
+      const auto oldRaw55 = peer.lanes[1].raw[1][55], oldRaw57 = peer.lanes[1].raw[1][57];
+      peer.lanes[1].hit[1][55] = true;
+      peer.lanes[1].raw[1][55] = {60, 100, 0, 60, 0, 120};
+      peer.lanes[1].hit[1][57] = true;
+      peer.lanes[1].raw[1][57] = {60, 100, 0, 60, 0, 120};
+      rescanSnare();
+      copyBar1PasteBar4Preview();
+      drawNow();
+      assert(gfx.text.find("PASTE BAR 1 -> BAR 4") != std::string::npos);
+      insideContent();
+      const unsigned writesBeforeUsbLoss = peer.addFrames + peer.delFrames;
+      peer.connected = false;
+      assert(grid.handle(keyEv('\n')));
+      for (int i = 0; i < 300; ++i) {
+        peer.pump(reader, grid, t);
+        drawNow();
+        if (gfx.text.find("PASTE STOPPED") != std::string::npos) break;
+      }
+      assert(gfx.text.find("PASTE STOPPED") != std::string::npos);
+      assert(gfx.text.find("USB LOST: REPLUG") != std::string::npos);
+      insideContent();
+      assert(peer.addFrames + peer.delFrames == writesBeforeUsbLoss);
+      for (int i = 0; i < 50; ++i) peer.pump(reader, grid, t);
+      assert(peer.addFrames + peer.delFrames == writesBeforeUsbLoss);
+      assert(grid.handle(keyEv(27)));  // Esc closes the summary
+      drawNow();
+      assert(gfx.text.find("PASTE") == std::string::npos);
+
+      peer.connected = true;
+      peer.generation = 2;
+      peer.rxAsm.reset();
+      peer.toHost.clear();
+      bool scannedAgain = false;
+      for (int i = 0; i < 6000; ++i) {
+        t += 5;
+        peer.pump(reader, grid, t);
+        drawNow();
+        if (gfx.text.find("SCANNING") != std::string::npos) scannedAgain = true;
+        if (scannedAgain && gfx.text.find("SCANNING") == std::string::npos) break;
+      }
+      assert(scannedAgain);
+      assert(gfx.text.find("SCANNING") == std::string::npos);
+
+      peer.lanes[1].hit[1][55] = oldHit55;
+      peer.lanes[1].raw[1][55] = oldRaw55;
+      peer.lanes[1].hit[1][57] = oldHit57;
+      peer.lanes[1].raw[1][57] = oldRaw57;
+      rescanSnare();
+      assert(grid.handle(keyEv('1')));
     }
 
     // Every planned op is probe-locked (unseen param lock on every step): zero writes,

@@ -15,7 +15,10 @@ enum class DrumEditOutcome : uint8_t {
   Verified = 1,
   Refused = 2,
   Unknown = 3,
-  Locked = 4
+  Locked = 4,
+  // The Add was verified (the hit is on the device) but the micro timing command
+  // was refused, mismatched, timed out or lost. Nothing more is sent after it.
+  HitWrittenTimingNotApplied = 5
 };
 
 struct DrumEditRequest {
@@ -30,6 +33,14 @@ struct DrumEditRequest {
   uint8_t velocity{100};
   uint16_t gate{120};
   bool forceDeleteLocked{false};
+  // Optional micro timing after a verified Add: sent only when the value is not
+  // the neutral centre (60). Ignored for Delete.
+  bool withTiming{false};
+  uint8_t microtiming{kDrumDefaultMicrotiming};
+  // REPLACE: a Delete of a hit that must still read back exactly as expectedRaw,
+  // with the default retrigger, and both lock probes clear. Never forced.
+  bool replaceExpected{false};
+  std::array<uint8_t, 8> expectedRaw{};
 };
 
 // Dispatcher-only single-step verified drum editor.
@@ -41,6 +52,9 @@ class DrumStepEdit {
   bool start(const DrumEditRequest& req, uint32_t now) {
     if (active() || req.lane >= kDrumLanes || req.slot > 5 ||
         req.steps < 1 || req.steps > 128 || req.step >= req.steps) {
+      return false;
+    }
+    if (req.replaceExpected && (req.op != DrumEditOp::Delete || req.forceDeleteLocked)) {
       return false;
     }
     if (req.op == DrumEditOp::Add) {
@@ -60,8 +74,19 @@ class DrumStepEdit {
       return false;
     }
     if (!packetizeDrumWrite(txFrame_, 0, txPackets_)) return false;
+    // The timing stage exists only for a non-neutral value on an Add.
+    const bool timing = req.op == DrumEditOp::Add && req.withTiming &&
+                        req.microtiming != kDrumDefaultMicrotiming;
+    if (timing) {
+      if (!encodeDrumMicroTiming(req.lane, req.step, req.microtiming, timingFrame_) ||
+          !packetizeDrumWrite(timingFrame_, 0, timingPackets_)) {
+        return false;
+      }
+    }
 
     req_ = req;
+    timing_ = timing;
+    timingStage_ = false;
     phase_ = Phase::Checking;
     outcome_ = DrumEditOutcome::None;
     probeIdx_ = 0;
@@ -76,6 +101,8 @@ class DrumStepEdit {
     witnessBytes_ = {};
     customOrLocked_ = false;
     lockReadFailed_ = false;
+    conflict_ = false;
+    microOnlyMismatch_ = false;
     expectedMode_ = 0;
     last_ = now;
     phaseStart_ = now;
@@ -148,18 +175,27 @@ class DrumStepEdit {
     return q;
   }
 
+  // Something outside this edit changed the device or the link (USB reset, a
+  // conflicting frame). Only matters for the timing stage's outcome.
+  void noteConflict() { conflict_ = true; }
+
   void observe(const Frame& frame, uint32_t generation) {
     if (!active()) return;
-    if (generation != req_.usbGeneration || contextConflicts(frame)) fail();
+    if (generation != req_.usbGeneration || contextConflicts(frame)) {
+      conflict_ = true;
+      fail();
+    }
   }
 
   void onFrame(const Frame& frame, uint32_t generation, uint32_t now) {
     if (!active()) return;
     if (generation != req_.usbGeneration) {
+      conflict_ = true;
       fail();
       return;
     }
     if (contextConflicts(frame)) {
+      conflict_ = true;
       fail();
       return;
     }
@@ -213,6 +249,18 @@ class DrumStepEdit {
 
   void fail() {
     if (!active()) return;
+    if (timingStage_) {
+      // The hit was verified before this stage. Code 5 (hit written, timing not
+      // applied) only when no timing packet was accepted and nothing conflicted;
+      // every other failure here leaves the device state unknown (3).
+      const bool beforeFirstPacket = phase_ == Phase::Sending && !started_;
+      outcome_ = (beforeFirstPacket && !conflict_)
+          ? DrumEditOutcome::HitWrittenTimingNotApplied
+          : DrumEditOutcome::Unknown;
+      phase_ = Phase::Done;
+      outstanding_ = false;
+      return;
+    }
     if (outcome_ == DrumEditOutcome::Locked) {
       phase_ = Phase::Done;
       outstanding_ = false;
@@ -357,6 +405,23 @@ class DrumStepEdit {
             fail();
             return false;
           }
+        } else if (req_.replaceExpected) {
+          // REPLACE: the hit must be exactly the one previewed. Nothing is sent on
+          // any mismatch; a custom retrigger is Locked, the rest Refused.
+          if (r.kind != ReplyKind::Hit) {
+            fail();
+            return false;
+          }
+          if (decodeDrumStepData(r.data).retrigger != kDrumDefaultRetrigger) {
+            customOrLocked_ = true;
+            outcome_ = DrumEditOutcome::Locked;
+            phase_ = Phase::Done;
+            return false;
+          }
+          if (r.data != req_.expectedRaw) {
+            fail();
+            return false;
+          }
         } else {
           if (r.kind != ReplyKind::Hit) {
             fail();
@@ -374,13 +439,22 @@ class DrumStepEdit {
       } else {
         if (req_.op == DrumEditOp::Add) {
           const DrumStepRecord rec = decodeDrumStepData(r.data);
+          const uint8_t wantMicro =
+              timingStage_ ? req_.microtiming : kDrumDefaultMicrotiming;
           if (r.kind != ReplyKind::Hit || rec.note != req_.note ||
               rec.velocity != req_.velocity ||
               rec.retrigger != kDrumDefaultRetrigger ||
-              rec.microtiming != kDrumDefaultMicrotiming ||
               rec.gate != req_.gate) {
             fail();
             return false;
+          }
+          if (rec.microtiming != wantMicro) {
+            // Only the micro timing differs. Keep probing: the witness decides.
+            if (!timingStage_) {
+              fail();
+              return false;
+            }
+            microOnlyMismatch_ = true;
           }
         } else {
           if (r.kind != ReplyKind::Rest) {
@@ -443,6 +517,27 @@ class DrumStepEdit {
       return true;
     }
     if (phase_ == Phase::Verifying && probeIdx_ == lastVerifyProbe()) {
+      if (timingStage_) {
+        // Witness and context were read last and matched: code 5 only when the
+        // target differed in micro timing alone.
+        outcome_ = microOnlyMismatch_ ? DrumEditOutcome::HitWrittenTimingNotApplied
+                                      : DrumEditOutcome::Verified;
+        phase_ = Phase::Done;
+        return true;
+      }
+      if (timing_ && !timingStage_) {
+        // The hit is verified. Now the micro timing command, pinned form only.
+        timingStage_ = true;
+        txPackets_ = timingPackets_;
+        txNext_ = 0;
+        started_ = false;
+        outstanding_ = false;
+        probeIdx_ = 0;
+        phase_ = Phase::Sending;
+        last_ = now;
+        phaseStart_ = now;
+        return true;
+      }
       outcome_ = DrumEditOutcome::Verified;
       phase_ = Phase::Done;
       return true;
@@ -472,6 +567,17 @@ class DrumStepEdit {
           }
           if (req_.op == DrumEditOp::Delete && grp == 0x20 && frame.size == 11) {
             return false;
+          }
+          // Accept the exact echo of our own micro timing write.
+          if (timingStage_ && grp == 0x10 && frame.size == 12) {
+            bool exact = true;
+            for (std::size_t i = 0; i < 12; ++i) {
+              if (frame.bytes[i] != timingFrame_.bytes[i]) {
+                exact = false;
+                break;
+              }
+            }
+            if (exact) return false;
           }
         }
         if (targetStep == req_.step ||
@@ -515,13 +621,16 @@ class DrumStepEdit {
   DrumEditRequest req_{};
   Frame txFrame_{};
   PacketList txPackets_{};
+  Frame timingFrame_{};
+  PacketList timingPackets_{};
   std::array<uint8_t, 8> witnessBytes_{};
   uint32_t last_{}, phaseStart_{};
   Phase phase_{Phase::Idle};
   DrumEditOutcome outcome_{DrumEditOutcome::None};
   uint8_t probeIdx_{}, txNext_{}, witnessStep_{}, expectedMode_{};
   bool outstanding_{}, started_{}, hasWitness_{}, witnessHadHit_{},
-      customOrLocked_{}, lockReadFailed_{};
+      customOrLocked_{}, lockReadFailed_{}, timing_{}, timingStage_{},
+      conflict_{}, microOnlyMismatch_{};
 };
 
 }  // namespace seqtrak

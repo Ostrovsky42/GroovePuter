@@ -338,8 +338,8 @@ With the SEQTRAK profile and USB OUT enabled, stop both devices. Press `Alt+T` t
 | `Alt+S` on MELODY | Toggle slide (`SL`) on the focused note (or uniformly across the selected bar) |
 | `Aa` on MELODY | Length of the next new note (`NEW 1/8` etc.); changes nothing already on the Melody |
 | `Alt+E` on an empty step (MELODY) | `NEW NOTE` window for the next note: `PITCH`, `GATE`, `VEL`; `Up/Down` picks, `Left/Right` changes (`Ctrl` for VEL by 1). `Enter` inserts it on that step, `Esc` or `Alt+E` closes without a write |
-| `Alt+E` on MELODY | `NOTE SETTINGS` window for the focused note (or all notes in the selected bar when `Ctrl+A` is active, showing `MIXED` when values differ): `VEL` (1..127, step 5), `PROB` (0..100%, step 5), `SLIDE` (`OFF`/`ON`), `CHANCE` (`100%`/`80%`). `Backspace` resets the field, `Ctrl+Backspace` resets all fields; each step is one `Ctrl+Z` |
-| `Ctrl+C` / `Ctrl+V` / `Ctrl+D` on MELODY | Copy the current bar / replace the target bar with it / duplicate into the next empty bar; one Undo. A note or chord crossing the bar edge is refused. The copied bar also crosses to and from the SEQTRAK melody screen; there `Ctrl+V` needs an empty target bar, shows a preview, and `Enter` writes it. On SEQTRAK DRUMS, `Ctrl+C` / `Ctrl+V` copies one bar of all 7 lanes (hits only), with a preview before writing |
+| `Alt+E` on MELODY | `NOTE SETTINGS` window for the focused note (or all notes in the selected bar when `Ctrl+A` is active, showing `MIXED` when values differ): `VEL` (1..127, step 5), `PROB` (0..100%, step 5), `SLIDE` (`OFF`/`ON`), `CHANCE` (`100%`/`80%`), `TIME` and `LENGTH`. `TIME` shows the 1-based step and the signed offset from that step (e.g. `5 +3`); `Left/Right` moves the note 2 ticks, `Ctrl+Left/Right` 1 tick, `Alt+Left/Right` one 1/16 cell (24 ticks); the note keeps the same focus after it moves or crosses a cell or bar, and a note of another pitch may share its tick (a chord). `LENGTH` changes the duration by the same steps (2, 1 or 24 ticks). A move that would pass tick 0, the melody end, or overlap a note of the same pitch is refused with a toast and no change; with a chord, the toast says `CHORD NOTE ONLY`. `Ctrl+A` (bar selected) refuses `TIME` and `LENGTH` with `SELECT ONE NOTE`. `Backspace` on `TIME` snaps the note to the nearest 1/16 line; on `LENGTH` it sets one cell. `Ctrl+Backspace` resets only VEL, PROB, SLIDE and CHANCE, never TIME or LENGTH. `[` and `]` do nothing while the window is open. `Backspace` resets the field, `Ctrl+Backspace` resets all fields; each key press is one edit, and `Ctrl+Z` takes back the last press only (a second `Ctrl+Z` redoes it). |
+| `Ctrl+C` / `Ctrl+V` / `Ctrl+D` on MELODY | Copy the current bar / replace the target bar with it / duplicate into the next empty bar; one Undo. A note or chord crossing the bar edge is refused. The copied bar also crosses to and from the SEQTRAK melody screen; there `Ctrl+V` needs an empty target bar, shows a preview, and `Enter` writes it. On SEQTRAK DRUMS, `Ctrl+C` / `Ctrl+V` copies one bar of all 7 lanes (hit, note, velocity, gate, timing) and opens a preview before writing: `T` toggles TIMING (starts ON), `Enter` writes one verified step at a time, `Esc` stops after the current step. Locked target steps are skipped and locks are not copied |
 | `C` in NOTE ENTRY | Repeat the last entered pitch on the current step |
 | `F` | Toggle audible step Retrig (starts at R2) |
 | `Alt+Up/Down` | Retrig count 1..8 when Retrig is active |
@@ -369,11 +369,17 @@ to the previous/next bar, wrapping from the last bar to the first and back. `[` 
 `Q..I` and `B` pick a saved Melody;
 `Alt+Up/Down` scroll the
 roll's pitch window freely (held, it repeats; elsewhere modified keys never
-repeat); it comes back to the selected note when that note changes. The left
-column names the top and bottom rows and every C; `^3` / `v2` count the notes
-of the bar above / below the window.
+repeat). The window fits the notes that sound in the visible bar window when
+the bar window or the zoom changes; inside the same window it stays still while
+the cursor moves. When the focused note (or the draft pitch) changes and that note
+is off screen, the view moves by the least needed, keeping 2 rows of margin; a
+note already on screen never moves it. Alt+Up/Down is free: the view stays where
+you put it through redraws until the window changes or the next note is off
+screen. Empty cells never move it. The left column names
+the top and bottom rows and every C; `^3` / `v2` count the notes of the bar
+above / below the window.
 `L` / `Alt+L` change Melody length when the added/removed bar does not truncate a
-note. `Ctrl+Z` undoes a retained note edit.
+note. `Ctrl+Z` undoes a retained note edit. In the `NOTE SETTINGS` window (`Alt+E` on a note) `GATE` and `TIME` move in ticks: Left/Right 10, Ctrl+Left/Right 1, Alt+Left/Right 120 (one cell); `TIME` shows the cell and the offset, e.g. `5 +3`.
 
 The STEPS letters work on the Melody too: `A`/`Z` move the note one key note
 up/down, `S`/`X` an octave, `Alt+A` toggles its accent, `Alt+S` toggles slide,

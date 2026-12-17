@@ -189,7 +189,7 @@ int main() {
         assert(b.session.snapshot(b.device.pull(b.session,part)));
       }
       const auto field=mode==0 ? DeviceField::Move : mode==2 || mode==4 ? DeviceField::Delete : DeviceField::Add;
-      assert(b.edit.start(b.base(),0,field,1,b.now,60));
+      assert(b.edit.start(b.base(),0,field,field==DeviceField::Move?120:1,b.now,60));
       b.check();
       assert(b.edit.state()==DeviceState::Sending);
       for (int i=0;i<(field==DeviceField::Delete?4:6);++i) {

@@ -2,6 +2,7 @@
 #include <array>
 #include <cassert>
 #include <cstdint>
+#include <cstring>
 #include <cstdio>
 #include <vector>
 
@@ -36,6 +37,20 @@ struct Peer {
   bool condLockUnsupported{false};  // every cond-lock reply carries 2 payload bytes
   uint8_t silentProbeGroup{0};      // 0x40 step, 0x50 param lock, 0x60 cond lock: never answered
   unsigned txWrites{0};
+  // Micro timing (70 10|lane, 12 bytes): ignored or stored wrong by the device, and
+  // USB lost after the Add's verify reads (the timing write never reaches it).
+  bool timingIgnored{false};
+  bool timingWrong{false};
+  // 1 witness, 2 project, 3 slot, 4 note, 5 velocity: changed by the timing write.
+  unsigned disturbOnTiming{0};
+  bool cutTiming{false};        // refuse the timing frame after its third packet
+  bool silentAfterTiming{false};  // no reply to any read once the timing write landed
+  bool stopAfterVerify{false};  // refuse every packet after the Add's verify reads
+  bool replugAfterVerify{false};  // USB generation changes after the Add's verify reads
+  unsigned timingWrites{0};
+  bool addAccepted{false};
+  bool usbLost{false};
+  unsigned readsAfterAdd{0};
   std::vector<Frame> receivedFrames;
 
   Assembler rxAsm{0};
@@ -67,6 +82,12 @@ struct Peer {
   }
 
   bool acceptPacket(const Packet& p, unsigned& pktCounter) {
+    if (usbLost) return false;  // the cable is gone: nothing more reaches the device
+    // Timing frame cut half way: the device has the first packets, never the rest.
+    if (cutTiming && rxAsm.inProgress() && rxAsm.frame().size >= 9 &&
+        rxAsm.frame().bytes[6] == 0x70 && (rxAsm.frame().bytes[7] & 0xf0) == 0x10) {
+      return false;
+    }
     if (dropMidWrite && pktCounter >= 1 && (p.bytes[0] & 0x0f) == 4 &&
         receivedFrames.empty()) {
       // Wait for actual write TX (after preflight reads finish) before dropping mid-write.
@@ -88,7 +109,11 @@ struct Peer {
     const Frame f = rxAsm.frame();
     receivedFrames.push_back(f);
     // Assert forbidden opcodes are NEVER emitted on the wire.
-    if (f.bytes[6] == 0x70 && (f.bytes[7] & 0xf0) == 0x10) assert(false && "70 1p forbidden");
+    // The one allowed 70 (10|lane) form: 12 bytes, al 00, mt 0..119. Any other 1p is forbidden.
+    if (f.bytes[6] == 0x70 && (f.bytes[7] & 0xf0) == 0x10 &&
+        !(f.size == 12 && f.bytes[8] == 0x00 && f.bytes[10] <= 119)) {
+      assert(false && "70 1p forbidden");
+    }
     if (f.bytes[6] == 0x30 && f.bytes[7] == 0x00 && f.bytes[8] >= 0x70 &&
         f.bytes[8] <= 0x73) {
       assert(false && "30 00 70..73 forbidden");
@@ -106,6 +131,11 @@ struct Peer {
       Frame r{};
       r.bytes = {0xf0, 0x43, 0x10, 0x7f, 0x1c, 0x0c,
                  f.bytes[6], f.bytes[7], f.bytes[8]};
+      if (addAccepted && (stopAfterVerify || replugAfterVerify) && ++readsAfterAdd == 8) {
+        if (stopAfterVerify) usbLost = true;
+        if (replugAfterVerify) ++generation;
+      }
+      if (timingWrites > 0 && silentAfterTiming) return true;  // read times out
       r.size = 9;
       const Address a{f.bytes[6], f.bytes[7], f.bytes[8]};
       if (a == statusAddress()) {
@@ -175,6 +205,29 @@ struct Peer {
         assert(f.size == 11);
         L.hasHit[s][step] = false;
         L.raw[s][step] = {};
+      } else if (grp == 0x10) {
+        assert(f.size == 12);
+        ++timingWrites;
+        if (!timingIgnored && L.hasHit[s][step]) {
+          L.raw[s][step][3] = timingWrong
+              ? static_cast<uint8_t>((f.bytes[10] + 1) % 120)
+              : f.bytes[10];
+        }
+        if (L.hasHit[s][step]) {
+          if (disturbOnTiming == 4) L.raw[s][step][0] = static_cast<uint8_t>(L.raw[s][step][0] + 1);
+          if (disturbOnTiming == 5) L.raw[s][step][1] = static_cast<uint8_t>(L.raw[s][step][1] % 127 + 1);
+        }
+        if (disturbOnTiming == 1) {
+          const uint8_t w = static_cast<uint8_t>((step + 1) % L.steps[s]);
+          L.hasHit[s][w] = !L.hasHit[s][w];
+          if (L.hasHit[s][w]) L.raw[s][w] = {60, 100, kDrumDefaultRetrigger, kDrumDefaultMicrotiming, 0x00, 0x78};
+        }
+        if (disturbOnTiming == 2) project = static_cast<uint8_t>((project + 1) % 8);
+        if (disturbOnTiming == 3) L.slot = static_cast<uint8_t>((L.slot + 1) % 6);
+      }
+      if (grp == 0x00 && f.size == 15) {
+        addAccepted = true;
+        readsAfterAdd = 0;
       }
     }
     if (corruptWitnessAfterWrite) {
@@ -310,10 +363,210 @@ void testCodecEncodingAndRejection() {
   lockWrite.bytes = {0xf0, 0x43, 0x10, 0x7f, 0x1c, 0x0c, 0x30, 0x00, 0x70, 0x01, 0xf7};
   lockWrite.size = 11;
   assert(!packetizeDrumWrite(lockWrite, 0, pl));
+
+  // The one allowed 70 (10|lane) form: micro timing, exact 12 bytes (official app,
+  // hardware confirmation pending). Every other 10|lane form stays refused.
+  assert(encodeDrumMicroTiming(2, 9, 59, f));
+  assert(f.size == 12);
+  assert((f.bytes == std::array<uint8_t, kMaxFrame>{
+      0xf0, 0x43, 0x10, 0x7f, 0x1c, 0x0c, 0x70, 0x12, 0x00, 0x09, 59, 0xf7}));
+  assert(packetizeDrumWrite(f, 0, pl) && pl.size == 4);
+  // Last packet: CIN 7 (three bytes), then step 09, micro timing 59, F7.
+  assert(pl.packets[3].bytes[0] == 7 && pl.packets[3].bytes[1] == 9 &&
+         pl.packets[3].bytes[2] == 59 && pl.packets[3].bytes[3] == 0xf7);
+  for (uint8_t mt : {uint8_t(0), uint8_t(60), uint8_t(61), uint8_t(119)}) {
+    assert(encodeDrumMicroTiming(0, 127, mt, f) && packetizeDrumWrite(f, 0, pl));
+  }
+  assert(!encodeDrumMicroTiming(0, 0, 120, f));
+  assert(!encodeDrumMicroTiming(7, 0, 60, f));
+  assert(!encodeDrumMicroTiming(0, 128, 60, f));
+  Frame micro{};
+  assert(encodeDrumMicroTiming(0, 3, 60, micro));
+  Frame bad = micro;
+  bad.bytes[10] = 120;  // mt above 119 on the wire
+  assert(!packetizeDrumWrite(bad, 0, pl));
+  bad = micro;
+  bad.bytes[8] = 0x01;  // al other than 00 (velocity/retrigger/lock forms)
+  assert(!packetizeDrumWrite(bad, 0, pl));
+  bad = micro;
+  bad.bytes[7] = 0x30;  // 30|lane is not the 10|lane form
+  assert(!packetizeDrumWrite(bad, 0, pl));
+  bad = micro;
+  bad.bytes[9] = 128;  // step out of range
+  assert(!packetizeDrumWrite(bad, 0, pl));
+  bad = micro;
+  bad.bytes[7] = 0x17;  // lane 7 does not exist
+  assert(!packetizeDrumWrite(bad, 0, pl));
   assert(!encodeDrumAdd(7, 0, 60, 100, 120, f));
   assert(!encodeDrumAdd(0, 128, 60, 100, 120, f));
   assert(!encodeDrumAdd(0, 0, 60, 0, 120, f));
   assert(!encodeDrumDelete(7, 0, f));
+}
+
+
+// Add with micro timing: exact bytes, round trip, and the three ways the timing
+// stage can fail after the hit is verified. Neutral timing never sends 70 10|p.
+// Writes of 70 (grp|lane) with the given frame size that reached the device.
+unsigned countWrites(const Peer& peer, uint8_t grp, uint8_t size) {
+  unsigned n = 0;
+  for (const auto& f : peer.receivedFrames) {
+    if (f.bytes[6] == 0x70 && (f.bytes[7] & 0xf0) == grp && f.size == size) ++n;
+  }
+  return n;
+}
+
+void testMicroTimingStage() {
+  // (a) Exact bytes and round trip; velocity 1 and 127, non-default gate, edge timings.
+  struct Case { uint8_t mt; uint8_t vel; uint16_t gate; };
+  for (Case c : {Case{0, 1, 120}, Case{59, 127, 250}, Case{61, 100, 120}, Case{119, 64, 120}}) {
+    Peer peer;
+    Reader reader({true, true, true, true, 0}, 0x3ffffu);
+    uint32_t now = 1000;
+    peer.pullLane(reader, 0, now);
+    peer.receivedFrames.clear();
+    assert(reader.applyDrumEdit({1, 3, 0, 0, 16, 5, DrumEditOp::Add, 60, c.vel, c.gate, false, true, c.mt}));
+    peer.run(reader, now);
+    assert(reader.editFinished() && reader.editSucceeded());
+    assert(peer.lanes[0].hasHit[0][5]);
+    const auto& raw = peer.lanes[0].raw[0][5];
+    assert(raw[1] == c.vel && raw[3] == c.mt);
+    assert(raw[4] * 128 + raw[5] == c.gate);
+    assert(countWrites(peer, 0x10, 12) == 1);
+    // The 12-byte frame is exactly the pinned form.
+    for (const auto& f : peer.receivedFrames) {
+      if (f.size == 12) {
+        assert((f.bytes == std::array<uint8_t, kMaxFrame>{
+            0xf0, 0x43, 0x10, 0x7f, 0x1c, 0x0c, 0x70, 0x10, 0x00, 0x05, c.mt, 0xf7}));
+      }
+    }
+  }
+
+  // (b) Neutral timing (60): the Add alone, and no 70 10|p frame is ever sent.
+  {
+    Peer peer;
+    Reader reader({true, true, true, true, 0}, 0x3ffffu);
+    uint32_t now = 1000;
+    peer.pullLane(reader, 0, now);
+    peer.receivedFrames.clear();
+    assert(reader.applyDrumEdit({1, 3, 0, 0, 16, 6, DrumEditOp::Add, 60, 100, 120, false, true, 60}));
+    peer.run(reader, now);
+    assert(reader.editSucceeded());
+    assert(countWrites(peer, 0x10, 12) == 0 && peer.timingWrites == 0);
+    assert(peer.lanes[0].raw[0][6][3] == 60);
+  }
+
+  // Failures after the hit is verified. Code 5 (hit written, timing not applied) only
+  // when the target differs in micro timing alone, or no timing packet was accepted
+  // and nothing conflicted. Everything else after the Add is Unknown (3). In every
+  // case nothing more is sent after the failure (no retry, no delete).
+  struct Mode {
+    const char* name;
+    void (*setup)(Peer&);
+    uint8_t expectCode;
+    bool timingReachedDevice;
+  };
+  const Mode modes[] = {
+      {"target timing ignored", [](Peer& p) { p.timingIgnored = true; }, 5, true},
+      {"target timing wrong", [](Peer& p) { p.timingWrong = true; }, 5, true},
+      {"USB replug after verify", [](Peer& p) { p.replugAfterVerify = true; }, 3, false},
+      {"wrong note on timing", [](Peer& p) { p.disturbOnTiming = 4; }, 3, true},
+      {"wrong velocity on timing", [](Peer& p) { p.disturbOnTiming = 5; }, 3, true},
+      {"witness changed", [](Peer& p) { p.disturbOnTiming = 1; }, 3, true},
+      {"slot changed", [](Peer& p) { p.disturbOnTiming = 3; }, 3, true},
+      {"project changed", [](Peer& p) { p.disturbOnTiming = 2; }, 3, true},
+      {"partial SysEx", [](Peer& p) { p.cutTiming = true; }, 3, false},
+      {"read timeout after timing", [](Peer& p) { p.silentAfterTiming = true; }, 3, true},
+      {"failure before first packet", [](Peer& p) { p.stopAfterVerify = true; }, 5, false},
+  };
+  for (const Mode& m : modes) {
+    Peer peer;
+    m.setup(peer);
+    Reader reader({true, true, true, true, 0}, 0x3ffffu);
+    uint32_t now = 1000;
+    peer.pullLane(reader, 0, now);
+    peer.receivedFrames.clear();
+    assert(reader.applyDrumEdit({1, 3, 0, 0, 16, 7, DrumEditOp::Add, 60, 100, 120, false, true, 90}));
+    peer.run(reader, now, 8000);
+    assert(reader.editFinished());
+    assert(reader.editOutcomeCode() == m.expectCode);
+    assert(!reader.editSucceeded());
+    assert(peer.lanes[0].hasHit[0][7]);      // the hit itself was written and verified
+    assert(countWrites(peer, 0x00, 15) == 1);  // one Add
+    assert(countWrites(peer, 0x10, 12) == (m.timingReachedDevice ? 1u : 0u));
+    assert(peer.timingWrites == (m.timingReachedDevice ? 1u : 0u));
+    assert(countWrites(peer, 0x20, 11) == 0);  // nothing more sent
+    if (std::strcmp(m.name, "target timing ignored") == 0) {
+      assert(peer.lanes[0].raw[0][7][3] == kDrumDefaultMicrotiming);
+    }
+  }
+}
+
+
+// REPLACE (Delete of a non-default hit, exact bytes, no force). A hit with another
+// velocity and micro timing is replaced; every mismatch or lock sends nothing.
+void testReplaceExpected() {
+  const std::array<uint8_t, 8> other{60, 80, 0, 90, 0, 120, 0, 0};
+  {
+    Peer peer;
+    peer.lanes[0].hasHit[0][3] = true;
+    peer.lanes[0].raw[0][3] = {60, 80, 0, 90, 0, 120};
+    Reader reader({true, true, true, true, 0}, 0x3ffffu);
+    uint32_t now = 1000;
+    peer.pullLane(reader, 0, now);
+    peer.receivedFrames.clear();
+    assert(reader.applyDrumEdit({1, 3, 0, 0, 16, 3, DrumEditOp::Delete, 60, 100, 120, false,
+                                 false, 60, true, other}));
+    peer.run(reader, now);
+    assert(reader.editSucceeded());
+    assert(!peer.lanes[0].hasHit[0][3]);
+    assert(countWrites(peer, 0x20, 11) == 1);
+    // Then the Add of the copied hit (velocity and timing), as its own edit.
+    assert(reader.applyDrumEdit({1, 3, 0, 0, 16, 3, DrumEditOp::Add, 62, 127, 250, false, true, 10}));
+    peer.run(reader, now);
+    assert(reader.editSucceeded());
+    assert(peer.lanes[0].hasHit[0][3] && peer.lanes[0].raw[0][3][1] == 127);
+    assert(peer.lanes[0].raw[0][3][3] == 10);
+  }
+
+  struct Refusal {
+    const char* name;
+    void (*setup)(Peer&);
+    std::array<uint8_t, 8> expected;
+    uint8_t code;  // 2 Refused, 4 Locked
+  };
+  const Refusal refusals[] = {
+      {"param lock", [](Peer& p) {
+         p.lanes[0].hasHit[0][3] = true; p.lanes[0].raw[0][3] = {60, 80, 0, 90, 0, 120};
+         p.lanes[0].paramLock[0][3] = {0x02, 0x10}; }, other, 4},
+      {"cond lock", [](Peer& p) {
+         p.lanes[0].hasHit[0][3] = true; p.lanes[0].raw[0][3] = {60, 80, 0, 90, 0, 120};
+         p.lanes[0].condLock[0][3] = 2; }, other, 4},
+      {"unreadable lock", [](Peer& p) {
+         p.lanes[0].hasHit[0][3] = true; p.lanes[0].raw[0][3] = {60, 80, 0, 90, 0, 120};
+         p.silentProbeGroup = 0x50; }, other, 2},
+      {"custom retrigger", [](Peer& p) {
+         p.lanes[0].hasHit[0][3] = true; p.lanes[0].raw[0][3] = {60, 80, 2, 90, 0, 120}; },
+         std::array<uint8_t, 8>{60, 80, 2, 90, 0, 120, 0, 0}, 4},
+      {"changed bytes", [](Peer& p) {
+         p.lanes[0].hasHit[0][3] = true; p.lanes[0].raw[0][3] = {60, 81, 0, 90, 0, 120}; }, other, 2},
+  };
+  for (const Refusal& rf : refusals) {
+    Peer peer;
+    rf.setup(peer);
+    Reader reader({true, true, true, true, 0}, 0x3ffffu);
+    uint32_t now = 1000;
+    peer.pullLane(reader, 0, now);
+    peer.receivedFrames.clear();
+    assert(reader.applyDrumEdit({1, 3, 0, 0, 16, 3, DrumEditOp::Delete, 60, 100, 120, false,
+                                 false, 60, true, rf.expected}));
+    peer.run(reader, now);
+    assert(reader.editFinished() && !reader.editSucceeded());
+    assert(reader.editOutcomeCode() == rf.code);
+    assert(peer.lanes[0].hasHit[0][3]);       // the hit stays
+    assert(countWrites(peer, 0x20, 11) == 0);  // nothing sent: no Delete
+    assert(countWrites(peer, 0x00, 15) == 0 && countWrites(peer, 0x10, 12) == 0);
+    (void)rf.name;
+  }
 }
 
 void testHappyBoundariesAndMixedLengths() {
@@ -700,6 +953,8 @@ int main() {
   testSilentLockProbesAndCancel();
   testInactiveLaneNotifications();
   testBusyUsbReadRecoveryAndDuringWriteNotify();
+  testMicroTimingStage();
+  testReplaceExpected();
   std::printf("sizeof(DrumStepEdit)=%zu sizeof(Reader)=%zu\n",
               sizeof(DrumStepEdit), sizeof(Reader));
   std::puts("SEQTRAK drum edit protocol PASS");

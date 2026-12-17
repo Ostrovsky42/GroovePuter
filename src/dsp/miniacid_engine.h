@@ -644,6 +644,9 @@ public:
   bool publishPreparedPatternRuntimeEvents(
       int synthIndex, int bankIndex, int patternIndex,
       const PhraseRuntime::RuntimePatternEventBuffer& candidate);
+  // Same preconditions as publishPreparedPatternRuntimeEvents, checked without writing.
+  bool canPublishPreparedPatternRuntimeEvents(
+      int synthIndex, int bankIndex, int patternIndex) const;
   const PhraseRuntime::RuntimePatternEventBuffer& activePatternRuntimeEvents(int synthIndex) const;
   void requestPageSwitch(int pageIndex);
   int songLength() const;
