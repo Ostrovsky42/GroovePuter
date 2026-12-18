@@ -21,3 +21,14 @@ suite, and the FS1B release configuration with the 191488-byte DRAM gate. Check
 both sets of shortcuts, SEQTRAK H1–H6 and USB recovery, and TAKE playback and
 persistence on hardware. Never equate simulator results with hardware approval.
 No tag, release, push, or firmware deployment is implied by this candidate.
+
+## Status at 74de23ac
+
+Documentation sync for the 0.9.58-dev candidate. This is not a release and not a hardware acceptance.
+
+- SEQTRAK Studio: `Alt+T` opens HUB, MELODY or DRUMS; `[` and `]` switch between them.
+- Rhythm browser on `Aa`, `Opt` or `Alt+R`. On SEQTRAK drum tracks it can be heard solo; mutes on `1..0` and `Fn+1..0` while hearing.
+- Bar copy: a melody bar between local Melody and SEQTRAK melody; a SEQTRAK drum bar with velocity, gate and micro timing, through a verified preview and verified writes.
+- Drum micro timing (`70 10|p`) is not confirmed on real SEQTRAK hardware. The drum paste starts with TIMING ON; `T` turns it off for the next paste.
+- Fine note timing (`Alt+E`): SEQTRAK in ticks, 120 per 1/16; local Melody 24 per 1/16.
+- SONG TAKE: four-bar draft grid, reroll, `Alt+J` from SONG. A key change in GENRE keeps PLAY running with an open TAKE draft.

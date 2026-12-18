@@ -243,7 +243,7 @@ constexpr const char* kSynthBSoundLines[] = {
 constexpr const char* kDrumLines[] = {
     "=== DRUMS ===",
 #ifdef GROOVEPUTER_SEQTRAK_DIAGNOSTIC
-    "Alt+T       SEQTRAK drums (read only)",
+    "Alt+T       SEQTRAK drums",
 #endif
     "Tab         GRID/SOUND/AUTO/SAMPLES",
     "            SAMPLES: emulator only",

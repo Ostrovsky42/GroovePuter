@@ -75,6 +75,8 @@ Inside GENRE, `Tab` opens the `GEN 2/3` local panel; another `Tab` continues to 
 Latest packaged GitHub Release: [`v0.9.38`](https://github.com/Ostrovsky42/GroovePuter/releases/tag/v0.9.38).
 Earlier hardware-accepted foundation: [`v0.9.16`](https://github.com/Ostrovsky42/GroovePuter/releases/tag/v0.9.16).
 
+Unpublished integration candidate: **v0.9.58-dev** (SEQTRAK Studio, fine note timing, SEQTRAK drum bar copy with micro timing, SONG TAKE). It is not released, and its SEQTRAK and SONG TAKE features still need hardware acceptance. See [MANUAL.md](MANUAL.md).
+
 ## First musical win
 
 The current bounded development gesture is:

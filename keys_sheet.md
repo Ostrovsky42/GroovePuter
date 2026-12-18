@@ -72,7 +72,7 @@ AUTO? estimates grid phase when two or more distinct onsets agree modulo 120 tic
 | Up/Down in Roll, Left/Right in List, A/Z | Raise/lower pitch by one semitone (or one scale step when `KEY` lock is enabled) |
 | S/X | Raise/lower pitch by an octave |
 | Ctrl+Left/Right | Move the cursor by one bar |
-| Alt+Up/Down | Scroll pitch range in Roll (`^N`/`vN` indicate off-window notes in the current bar) |
+| Alt+Up/Down | Scroll pitch range in Roll; held, it repeats (SEQTRAK melody Roll only). `^N`/`vN` indicate off-window notes in the current bar |
 | Alt+Left/Right | Adjust Gate of the selected note (`±120` ticks) in Roll or List |
 
 Enter on a draft applies it once. D and Backspace show the target inline, then Enter applies or Esc cancels. Invalid previews report exact reasons (`END OF LOOP`, `SAME NOTE OVERLAP`, `MAX 127 NOTES`, `VALUE LIMIT`, `OUT OF RANGE`). New events must fit within the cycle, avoid same-pitch overlaps and keep the total at or below 127. CHECK DEVICE requires manual inspection before another edit.

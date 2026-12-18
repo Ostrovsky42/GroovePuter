@@ -42,8 +42,8 @@ Full record: [`../tests/EXTERNAL_MIDI_COMPATIBILITY_ACCEPTANCE.md`](../tests/EXT
 
 ### REAPER DAW
 
-**Status:** `LIKELY` — **NOT `TESTED`** (direct USB; protocol candidate only).  
-**Connection:** direct USB (`DirectUsb` topology, `Usb` recommended wire)  
+**Status:** `LIKELY` — **NOT `TESTED`** (direct USB; protocol candidate only).\
+**Connection:** direct USB (`DirectUsb` topology, `Usb` recommended wire)\
 **USB roles:** GroovePuter class-compliant USB-MIDI device; computer running REAPER acts as USB host.
 
 Built-in profile (`MidiDeviceProfile::Reaper`, `"REAPER DAW"` / `"REAPER"`):
@@ -64,7 +64,7 @@ Before promotion to `TESTED`, verify on Cardputer + REAPER:
 
 ### FM-1
 
-**Status:** `BRIDGE REQUIRED` — explicitly **NOT `TESTED`** until Cardputer hardware acceptance.  
+**Status:** `BRIDGE REQUIRED` — explicitly **NOT `TESTED`** until Cardputer hardware acceptance.\
 **Connection:** DIN/TRS MIDI (`DinTrs` topology, `Din` recommended wire) via M5Stack Unit MIDI (or a USB-MIDI host bridge to DIN/TRS MIDI In).
 
 No direct GroovePuter USB-device connection is claimed.
@@ -108,7 +108,7 @@ Official references:
 
 ### Novation Circuit Tracks
 
-**Status:** `BRIDGE REQUIRED` (explicitly **NOT `TESTED`** until hardware acceptance).  
+**Status:** `BRIDGE REQUIRED` (explicitly **NOT `TESTED`** until hardware acceptance).\
 **Built-in profile (`MidiDeviceProfile::CircuitTracks`, `"CIRCUIT TRACKS"` / `"CIRCUIT"`):** Synth 1 CH1 (`0`), Synth 2 CH2 (`1`), MIDI 1 / DX CH3 (`2`), Drums CH10 (`9`, official drum notes `60, 62, 64, 65`). Conservative transport (`Clock/Start/Stop` TX) and standard CC list without GENRE preset assumptions.
 
 Circuit Tracks documents Note, CC, Program Change, and MIDI Clock receive/transmit over USB and 5-pin DIN. Its USB-C port is documented as a class-compliant interface, but GroovePuter is also a USB device; direct device-to-device USB is therefore not claimed.
@@ -162,7 +162,7 @@ Official reference:
 
 ### Roland P-6
 
-**Status:** `BRIDGE REQUIRED` (explicitly **NOT `TESTED`** until hardware acceptance).  
+**Status:** `BRIDGE REQUIRED` (explicitly **NOT `TESTED`** until hardware acceptance).\
 **Built-in profile (`MidiDeviceProfile::RolandP6`, `"ROLAND P-6"` / `"P-6"`):** Granular Synth CH4 (`3`), Synth B CH3 (`2`), Sample Pads CH11 (`10`, notes `48..55`). Conservative transport (`Clock/Start/Stop` TX, no Continue/SPP) without GENRE synth preset assumptions.
 
 P-6 is class-compliant as a USB audio/MIDI device and supports external MIDI through its TRS MIDI connection. No direct P-6 USB-host role is claimed. Its MIDI implementation recognizes Clock, Start, Continue, and Stop, but Continue is documented as behaving like Start; Song Position is not supported.
@@ -176,7 +176,7 @@ Official references:
 
 ### Roland S-1
 
-**Status:** `BRIDGE REQUIRED` (explicitly **NOT `TESTED`** until hardware acceptance).  
+**Status:** `BRIDGE REQUIRED` (explicitly **NOT `TESTED`** until hardware acceptance).\
 **Built-in profile (`MidiDeviceProfile::RolandS1`, `"ROLAND S-1"` / `"S-1"`):** Synth CH3 (`2`, official default), Synth B CH4 (`3`), DX CH3 (`2`), drums disabled, standard CCs + GENRE presets enabled (`CC74/71/73/75/91`), conservative transport (`Clock/Start/Stop` TX).
 
 S-1 supports MIDI over USB and external MIDI, but the published implementation chart transmits and recognizes Clock, Start, and Stop while Continue and Song Position are unsupported. Use TRS MIDI or a USB host bridge; do not claim position-preserving Continue.
