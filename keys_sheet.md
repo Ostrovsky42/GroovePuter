@@ -102,6 +102,7 @@ From any DRUMS tab press **Alt+T** with both transports stopped. From the orange
 | ← / → | Inspect one step |
 | Ctrl+← / Ctrl+→ | Jump one bar (16 steps). BAR shows current/total bars for this lane, STEP shows exact position/length |
 | Ctrl+C / Ctrl+V | Copy the current 7-lane drum bar (hit, note, velocity, gate, timing) and open the verified paste preview (`PASTE BAR X -> BAR Y`) on the destination bar. `T` toggles timing (starts ON), `Enter` writes one verified step at a time, `Esc` stops after the current step. Locks are not copied; locked target steps are skipped |
+| Alt+E | On a hit: `HIT TIMING` (Left/Right 10 ticks, Ctrl 1, Backspace centre). `Enter` writes once if changed, `Esc` closes. Not an Undo step; the timing write is not yet confirmed on real SEQTRAK hardware, try it on a copy of the project first |
 | Enter | Add hit (`note=60, vel=100, gate=120`) on empty step or delete on hit (asks confirmation if custom/locked) |
 | Backspace / Del | Delete hit on occupied step (asks confirmation if custom/locked) |
 | Ctrl+R | Refresh only the selected drum track |

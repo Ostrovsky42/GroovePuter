@@ -944,6 +944,135 @@ void testBusyUsbReadRecoveryAndDuringWriteNotify() {
   }
 }
 
+// Alt+E hit timing (DrumEditOp::Timing): an existing hit, the pinned 70 10|lane frame
+// only, then a readback. Code 5 when only the micro timing reads back different; code 3
+// when note, velocity, retrigger or gate changed; code 4 on a lock; nothing sent if the
+// link is gone before the write.
+void testHitTimingEdit() {
+  auto timingReq = [](uint8_t mt, bool replace = true) {
+    DrumEditRequest r{};
+    r.usbGeneration = 1;
+    r.project = 3;
+    r.lane = 0;
+    r.slot = 0;
+    r.steps = 16;
+    r.step = 4;
+    r.op = DrumEditOp::Timing;
+    r.note = 60;
+    r.velocity = 100;
+    r.gate = 120;
+    r.microtiming = mt;
+    r.replaceExpected = replace;
+    r.expectedRaw = {60, 100, 0, 60, 0, 120, 0, 0};
+    return r;
+  };
+  auto hitPeer = [](Peer& p) {
+    p.lanes[0].hasHit[0][4] = true;
+    p.lanes[0].raw[0][4] = {60, 100, 0, 60, 0, 120};
+  };
+
+  // Frame: F0 43 10 7F 1C 0C 70 (10|lane) 00 step mt F7; success reads the readback back.
+  for (uint8_t mt : {uint8_t(0), uint8_t(90), uint8_t(119)}) {
+    Peer peer;
+    hitPeer(peer);
+    Reader reader({true, true, true, true, 0}, 0x3ffffu);
+    uint32_t now = 1000;
+    peer.pullLane(reader, 0, now);
+    peer.receivedFrames.clear();
+    assert(reader.applyDrumEdit(timingReq(mt)));
+    peer.run(reader, now);
+    assert(reader.editFinished() && reader.editSucceeded() && reader.editOutcomeCode() == 1);
+    assert(peer.lanes[0].hasHit[0][4] && peer.lanes[0].raw[0][4][3] == mt);
+    assert(countWrites(peer, 0x10, 12) == 1);
+    assert(countWrites(peer, 0x00, 15) == 0 && countWrites(peer, 0x20, 11) == 0);
+    assert(reader.drumEditReadback()[0] == 60 && reader.drumEditReadback()[3] == mt);
+    bool framed = false;
+    for (const auto& f : peer.receivedFrames) {
+      if (f.size == 12 && f.bytes[6] == 0x70 && f.bytes[7] == 0x10) {
+        framed = true;
+        assert(f.bytes[0] == 0xf0 && f.bytes[1] == 0x43 && f.bytes[2] == 0x10);
+        assert(f.bytes[8] == 0x00 && f.bytes[9] == 4 && f.bytes[10] == mt && f.bytes[11] == 0xf7);
+      }
+    }
+    assert(framed);
+  }
+
+  // Micro timing ignored by the device: code 5, and the hit stays on the device.
+  {
+    Peer peer;
+    hitPeer(peer);
+    peer.timingIgnored = true;
+    Reader reader({true, true, true, true, 0}, 0x3ffffu);
+    uint32_t now = 1000;
+    peer.pullLane(reader, 0, now);
+    assert(reader.applyDrumEdit(timingReq(90)));
+    peer.run(reader, now);
+    assert(reader.editFinished() && reader.editOutcomeCode() == 5);
+    assert(peer.lanes[0].hasHit[0][4] && peer.lanes[0].raw[0][4][3] == 60);
+    assert(countWrites(peer, 0x10, 12) == 1);
+  }
+
+  // Note or velocity changed by the write: code 3 (CHECK DEVICE), nothing more is sent.
+  for (unsigned disturb : {4u, 5u}) {
+    Peer peer;
+    hitPeer(peer);
+    peer.disturbOnTiming = disturb;
+    Reader reader({true, true, true, true, 0}, 0x3ffffu);
+    uint32_t now = 1000;
+    peer.pullLane(reader, 0, now);
+    assert(reader.applyDrumEdit(timingReq(90)));
+    peer.run(reader, now);
+    assert(reader.editFinished() && reader.editOutcomeCode() == 3);
+    assert(countWrites(peer, 0x00, 15) == 0 && countWrites(peer, 0x20, 11) == 0);
+  }
+
+  // Locks on the target: code 4, nothing sent (param lock and cond lock).
+  for (int kind : {0, 1}) {
+    Peer peer;
+    hitPeer(peer);
+    if (kind == 0) {
+      peer.lanes[0].paramLock[0][4] = {0x01, 0x20};
+    } else {
+      peer.lanes[0].condLock[0][4] = 1;
+    }
+    Reader reader({true, true, true, true, 0}, 0x3ffffu);
+    uint32_t now = 1000;
+    peer.pullLane(reader, 0, now);
+    peer.receivedFrames.clear();
+    assert(reader.applyDrumEdit(timingReq(90)));
+    peer.run(reader, now);
+    assert(reader.editFinished() && reader.editOutcomeCode() == 4);
+    assert(countWrites(peer, 0x10, 12) == 0 && countWrites(peer, 0x00, 15) == 0 &&
+           countWrites(peer, 0x20, 11) == 0);
+  }
+
+  // Link gone before the write: refused, nothing sent.
+  {
+    Peer peer;
+    hitPeer(peer);
+    Reader reader({true, true, true, true, 0}, 0x3ffffu);
+    uint32_t now = 1000;
+    peer.pullLane(reader, 0, now);
+    peer.receivedFrames.clear();
+    assert(reader.applyDrumEdit(timingReq(90)));
+    reader.service(now, peer.generation, false, true, true, [](const Packet&) { return false; });
+    assert(reader.editFinished() && reader.editOutcomeCode() == 2);
+    assert(countWrites(peer, 0x10, 12) == 0 && peer.receivedFrames.empty());
+  }
+
+  // Start refusals: no replace, or a value outside 0..119. The boundary 119 starts.
+  {
+    Frame f{};
+    assert(!encodeDrumMicroTiming(0, 4, 120, f));
+    assert(encodeDrumMicroTiming(0, 4, 119, f));
+    DrumStepEdit de;
+    assert(!de.start(timingReq(90, false), 0));
+    assert(!de.start(timingReq(120), 0));
+    assert(de.start(timingReq(119), 0));
+  }
+  std::puts("hit timing edit (Timing op) PASS");
+}
+
 int main() {
   testRealHardwareTraceBytes();
   testCodecEncodingAndRejection();
@@ -955,6 +1084,7 @@ int main() {
   testBusyUsbReadRecoveryAndDuringWriteNotify();
   testMicroTimingStage();
   testReplaceExpected();
+  testHitTimingEdit();
   std::printf("sizeof(DrumStepEdit)=%zu sizeof(Reader)=%zu\n",
               sizeof(DrumStepEdit), sizeof(Reader));
   std::puts("SEQTRAK drum edit protocol PASS");

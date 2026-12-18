@@ -497,6 +497,7 @@ constexpr const char* kSeqtrakLines[] = {
     "Enter       Add/delete hit (60/100)",
     "Bksp/Del    Delete hit (lock confirm)",
     "Ctrl+C/V  Copy/paste bar, T timing",
+    "Alt+E       Hit timing (L/R 10)",
     "Aa/Alt+R    Rhythm at bar (-/= range)",
     "  Tab/Space  Hear on SEQTRAK, no PLAY",
     "  M  Solo   Enter  Preview (stops)",

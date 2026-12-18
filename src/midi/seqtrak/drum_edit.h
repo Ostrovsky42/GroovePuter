@@ -9,7 +9,8 @@
 
 namespace seqtrak {
 
-enum class DrumEditOp : uint8_t { Add = 1, Delete = 2 };
+// Timing: one existing hit, micro timing only (the pinned 70 10|lane frame).
+enum class DrumEditOp : uint8_t { Add = 1, Delete = 2, Timing = 3 };
 enum class DrumEditOutcome : uint8_t {
   None = 0,
   Verified = 1,
@@ -54,7 +55,13 @@ class DrumStepEdit {
         req.steps < 1 || req.steps > 128 || req.step >= req.steps) {
       return false;
     }
-    if (req.replaceExpected && (req.op != DrumEditOp::Delete || req.forceDeleteLocked)) {
+    if (req.replaceExpected &&
+        (req.op == DrumEditOp::Add || (req.op == DrumEditOp::Delete && req.forceDeleteLocked))) {
+      return false;
+    }
+    // A timing edit changes one existing hit: it must be the exact hit the user saw.
+    if (req.op == DrumEditOp::Timing &&
+        (!req.replaceExpected || req.forceDeleteLocked || req.microtiming > kDrumMicrotimingMax)) {
       return false;
     }
     if (req.op == DrumEditOp::Add) {
@@ -68,6 +75,10 @@ class DrumStepEdit {
       }
     } else if (req.op == DrumEditOp::Delete) {
       if (!encodeDrumDelete(req.lane, req.step, txFrame_)) {
+        return false;
+      }
+    } else if (req.op == DrumEditOp::Timing) {
+      if (!encodeDrumMicroTiming(req.lane, req.step, req.microtiming, txFrame_)) {
         return false;
       }
     } else {
@@ -103,6 +114,7 @@ class DrumStepEdit {
     lockReadFailed_ = false;
     conflict_ = false;
     microOnlyMismatch_ = false;
+    targetRaw_ = {};
     expectedMode_ = 0;
     last_ = now;
     phaseStart_ = now;
@@ -133,6 +145,9 @@ class DrumStepEdit {
   // read as Rest, Hit or Value 0. Such an edit is Refused with nothing sent.
   bool lockReadFailed() const { return lockReadFailed_; }
   const DrumEditRequest& request() const { return req_; }
+  // The target step as the device read it in the last verify (Timing and Add/Delete
+  // reads). The grid updates its cell from this, not from the request.
+  const std::array<uint8_t, 8>& readback() const { return targetRaw_; }
 
   bool active() const {
     return phase_ == Phase::Checking || phase_ == Phase::Sending ||
@@ -456,6 +471,18 @@ class DrumStepEdit {
             }
             microOnlyMismatch_ = true;
           }
+        } else if (req_.op == DrumEditOp::Timing) {
+          // Timing only: note, velocity, retrigger and gate must read back unchanged.
+          // A micro timing that differs alone is the code-5 case.
+          const DrumStepRecord rec = decodeDrumStepData(r.data);
+          if (r.kind != ReplyKind::Hit || rec.note != req_.note ||
+              rec.velocity != req_.velocity ||
+              rec.retrigger != kDrumDefaultRetrigger || rec.gate != req_.gate) {
+            fail();
+            return false;
+          }
+          targetRaw_ = r.data;
+          if (rec.microtiming != req_.microtiming) microOnlyMismatch_ = true;
         } else {
           if (r.kind != ReplyKind::Rest) {
             fail();
@@ -517,6 +544,12 @@ class DrumStepEdit {
       return true;
     }
     if (phase_ == Phase::Verifying && probeIdx_ == lastVerifyProbe()) {
+      if (req_.op == DrumEditOp::Timing) {
+        outcome_ = microOnlyMismatch_ ? DrumEditOutcome::HitWrittenTimingNotApplied
+                                      : DrumEditOutcome::Verified;
+        phase_ = Phase::Done;
+        return true;
+      }
       if (timingStage_) {
         // Witness and context were read last and matched: code 5 only when the
         // target differed in micro timing alone.
@@ -569,10 +602,11 @@ class DrumStepEdit {
             return false;
           }
           // Accept the exact echo of our own micro timing write.
-          if (timingStage_ && grp == 0x10 && frame.size == 12) {
+          if ((timingStage_ || req_.op == DrumEditOp::Timing) && grp == 0x10 && frame.size == 12) {
+            const Frame& own = req_.op == DrumEditOp::Timing ? txFrame_ : timingFrame_;
             bool exact = true;
             for (std::size_t i = 0; i < 12; ++i) {
-              if (frame.bytes[i] != timingFrame_.bytes[i]) {
+              if (frame.bytes[i] != own.bytes[i]) {
                 exact = false;
                 break;
               }
@@ -624,6 +658,7 @@ class DrumStepEdit {
   Frame timingFrame_{};
   PacketList timingPackets_{};
   std::array<uint8_t, 8> witnessBytes_{};
+  std::array<uint8_t, 8> targetRaw_{};
   uint32_t last_{}, phaseStart_{};
   Phase phase_{Phase::Idle};
   DrumEditOutcome outcome_{DrumEditOutcome::None};

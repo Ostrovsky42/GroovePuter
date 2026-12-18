@@ -126,6 +126,8 @@ class Reader {
   uint8_t editOutcomeCode() const { return editResult_.load(std::memory_order_acquire); }
   // Set before the Refused code is published; valid once editFinished().
   bool drumLockReadFailed() const { return drumLockReadFailed_.load(std::memory_order_acquire); }
+  // The target step as the device read it in the last drum edit (valid for codes 1 and 5).
+  const std::array<uint8_t, 8>& drumEditReadback() const { return drumEditReadback_; }
   bool unknownIsDrum() const { return editIsDrum_; }
   uint8_t unknownPart() const { return editPart_; }
   uint8_t unknownProject() const { return editProject_; }
@@ -203,6 +205,7 @@ class Reader {
       }
     } else if (auto* de = drumEdit()) {
       drumLockReadFailed_.store(de->lockReadFailed(), std::memory_order_release);
+      drumEditReadback_ = de->readback();
       if (de->active()) {
         if (de->partial()) setFailed(true);
         // A reset is a USB loss or replug: the device state is not known.
@@ -493,6 +496,7 @@ class Reader {
           : outcome == DrumEditOutcome::Locked ? 4
           : outcome == DrumEditOutcome::HitWrittenTimingNotApplied ? 5 : 2;
       drumLockReadFailed_.store(de->lockReadFailed(), std::memory_order_release);
+      drumEditReadback_ = de->readback();
       editResult_.store(code, std::memory_order_release);
       tx_.emplace<std::monostate>();
       if (outcome == DrumEditOutcome::Unknown) {
@@ -751,6 +755,7 @@ class Reader {
   static constexpr uint8_t kApply = 5, kCancel = 6, kDrumApply = 7;
   std::atomic<uint8_t> editResult_{0};
   std::atomic<bool> drumLockReadFailed_{false};
+  std::array<uint8_t, 8> drumEditReadback_{};
   uint32_t editRevision_{};
   uint32_t editPermissions_{};
   uint8_t editIndex_{}, editPart_{}, editProject_{}, editSlot_{};

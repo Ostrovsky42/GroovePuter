@@ -82,7 +82,7 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
     grid_->changed = true;
   }
   bool canSwitchView() const {
-    return !editing_ && !(import_ && import_->applying()) && !pasteBusy();
+    return !editing_ && !(import_ && import_->applying()) && !pasteBusy() && !timingOpen_;
   }
   static bool offered() {
     return GroovePuterMidi::midiDeviceProfileRuntime().profile() ==
@@ -177,6 +177,7 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
   void close() {
     if (pasteBusy()) return;  // no exit while it writes: Esc stops it first
     paste_.reset();
+    timingOpen_ = false;
     if (!open_ && !grid_ && !import_) return;
     open_ = false;
     playing_ = false;
@@ -240,7 +241,9 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
         editing_ = false;
         const uint8_t code = reader.editOutcomeCode();
         DrumGridRow& targetRow = grid_->rows[editLane_];
-        if (code == 1) {
+        if (editOp_ == 3) {
+          finishTiming(code, reader);
+        } else if (code == 1) {
           stepWritten(editLane_, editStep_, editOp_ == 1, SeqtrakDrumPaste::Cell{});
           UI::showToast(editOp_ == 1 ? "ADDED" : "DELETED", 600);
         } else if (code == 4) {
@@ -473,6 +476,12 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
       handlePaste(e);
       return true;
     }
+#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+    if (timingOpen_) {
+      handleTiming(e);
+      return true;
+    }
+#endif
     if (import_) {
       AuditionHost busy{};
       if (host) {
@@ -507,6 +516,13 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
     }
 #endif
 
+#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+    if (e.alt && !e.ctrl && !e.meta &&
+        (e.key == 'e' || e.key == 'E' || e.scancode == GROOVEPUTER_E)) {
+      if (!e.repeat) openTiming();
+      return true;
+    }
+#endif
     if (e.alt && !e.ctrl && !e.meta &&
         (e.key == 'r' || e.key == 'R' || e.scancode == GROOVEPUTER_R)) {
       if (e.repeat) return true;
@@ -737,6 +753,12 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
       drawPaste(gfx);
       return;
     }
+#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+    if (timingOpen_) {
+      drawTiming(gfx);
+      return;
+    }
+#endif
     if (import_) {
       import_->draw(gfx);
       return;
@@ -822,6 +844,13 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
           return c;
         }
         c.hit = r.hit(absStep);
+        // Corner mark for an off-centre hit (left early, right late), as on the local grid.
+        if (c.hit) {
+          if (const SeqtrakDrumPaste::Cell* cells = grid_->cells[rowIdx].get()) {
+            c.timing = static_cast<int8_t>(int(cells[absStep].micro) -
+                                           int(SeqtrakDrumPaste::kNeutral));
+          }
+        }
         const bool activeHit = playing_ && c.hit && r.steps > 0 &&
             (totalPlaySteps % int(r.steps)) == absStep;
         c.velocity = c.hit ? (activeHit ? 127 : 100) : 0;
@@ -1051,6 +1080,187 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
 
   // Keys while the paste is open. Esc stops a write after its verified step, or closes
   // the preview. Enter writes (stopped transport only), T toggles TIMING in the preview.
+#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+  // Alt+E on a hit. Nothing is sent until Enter.
+  void openTiming() {
+    if (!grid_) return;
+    if (playing_) {
+      UI::showToast("STOP FIRST", 900);
+      return;
+    }
+    if (editing_ || scanning_ || grid_->awaiting || pasteBusy() || (import_ && import_->applying())) {
+      UI::showToast("WAIT FOR SYNC", 900);
+      return;
+    }
+    const DrumGridRow& row = grid_->rows[lane_];
+    const SeqtrakDrumPaste::Cell* cells = grid_->cells[lane_].get();
+    if (row.state != DrumRowState::Ready || row.dirty || !cells) {
+      UI::showToast("REFRESH LANE", 900);
+      return;
+    }
+    if (step_ < 0 || step_ >= int(row.steps)) {
+      UI::showToast("OUT OF LENGTH", 900);
+      return;
+    }
+    const SeqtrakDrumPaste::Cell c = cells[step_];
+    if (!row.hit(step_) || !SeqtrakDrumPaste::isHit(c)) {
+      UI::showToast("NO HIT", 900);
+      return;
+    }
+    if (!SeqtrakDrumPaste::representable(c)) {
+      UI::showToast("STEP LOCKED", 1200);
+      return;
+    }
+    timingOpen_ = true;
+    timingLane_ = lane_;
+    timingStep_ = uint8_t(step_);
+    timingCell_ = c;
+    timingStart_ = c.micro;
+    timingValue_ = c.micro;
+  }
+
+  // Left/Right by 10 (Ctrl by 1), Backspace to the centre, Enter writes once if the value
+  // changed, Esc closes. Key repeat applies to Left/Right.
+  void handleTiming(const UIEvent& e) {
+    const bool esc = e.key == 27 || e.key == 96 || e.scancode == GROOVEPUTER_ESCAPE;
+    const bool enter = e.key == '\n' || e.key == '\r';
+    const bool backspace = e.key == 8 || e.key == 127;
+    if (esc) {
+      timingOpen_ = false;
+      return;
+    }
+    if (enter) {
+      commitTiming();
+      return;
+    }
+    if (backspace) {
+      timingValue_ = SeqtrakDrumPaste::kNeutral;
+      return;
+    }
+    const int nav = UIInput::navCode(e);
+    const int stepTicks = e.ctrl ? 1 : 10;
+    if (nav == GROOVEPUTER_LEFT) {
+      timingValue_ = uint8_t(std::max(0, int(timingValue_) - stepTicks));
+    } else if (nav == GROOVEPUTER_RIGHT) {
+      timingValue_ = uint8_t(std::min(119, int(timingValue_) + stepTicks));
+    }
+  }
+
+  void commitTiming() {
+    if (timingValue_ == timingStart_) {
+      timingOpen_ = false;  // unchanged: close, nothing sent
+      return;
+    }
+    if (playing_) {
+      UI::showToast("STOP FIRST", 900);
+      return;
+    }
+    if (editing_ || scanning_ || grid_->awaiting || pasteBusy()) {
+      UI::showToast("WAIT FOR SYNC", 900);
+      return;
+    }
+    const DrumGridRow& row = grid_->rows[timingLane_];
+    const SeqtrakDrumPaste::Cell* cells = grid_->cells[timingLane_].get();
+    if (row.state != DrumRowState::Ready || row.dirty || !cells || timingStep_ >= row.steps) {
+      timingOpen_ = false;
+      UI::showToast("REFRESH LANE", 900);
+      return;
+    }
+    const SeqtrakDrumPaste::Cell cur = cells[timingStep_];
+    if (cur.note != timingCell_.note || cur.velocity != timingCell_.velocity ||
+        cur.gate != timingCell_.gate || cur.micro != timingCell_.micro ||
+        SeqtrakDrumPaste::isHit(cur) != SeqtrakDrumPaste::isHit(timingCell_)) {
+      timingOpen_ = false;  // the cell changed under the window: show the new state first
+      UI::showToast("REFRESH LANE", 900);
+      return;
+    }
+    seqtrak::DrumEditRequest req{};
+    req.usbGeneration = generation_;
+    req.project = project_;
+    req.lane = timingLane_;
+    req.slot = row.slot;
+    req.steps = row.steps;
+    req.step = timingStep_;
+    req.op = seqtrak::DrumEditOp::Timing;
+    req.note = cur.note;
+    req.velocity = cur.velocity;
+    req.gate = cur.gate;
+    req.microtiming = timingValue_;
+    req.replaceExpected = true;
+    req.expectedRaw = SeqtrakDrumPaste::rawFromCell(cur);
+    if (!deviceReader().applyDrumEdit(req)) {
+      UI::showToast("EDIT REFUSED", 800);
+      return;
+    }
+    editing_ = true;
+    editLane_ = timingLane_;
+    editStep_ = timingStep_;
+    editOp_ = 3;
+    lane_ = timingLane_;
+    step_ = timingStep_;
+    timingOpen_ = false;
+  }
+
+  // Result of a timing write. The cell takes the device readback, not the request.
+  void finishTiming(uint8_t code, seqtrak::Reader& reader) {
+    if (!grid_) return;
+    if (code == 1 || code == 5) {
+      const SeqtrakDrumPaste::Cell c =
+          SeqtrakDrumPaste::cellFromScan(reader.drumEditReadback(), true);
+      stepWritten(editLane_, editStep_, true, c);
+      if (code == 1) {
+        char text[24];
+        std::snprintf(text, sizeof(text), "TIMING %+d WRITTEN",
+                      int(c.micro) - int(SeqtrakDrumPaste::kNeutral));
+        UI::showToast(text, 1200);
+      } else {
+        UI::showToast("TIMING NOT ACCEPTED", 1500);
+      }
+      return;
+    }
+    if (code == 4) {
+      stepLocked(editLane_, editStep_);
+      UI::showToast("STEP LOCKED", 1200);
+      return;
+    }
+    if (code == 2) {
+      UI::showToast(reader.drumLockReadFailed() ? "LOCK READ FAILED" : "NOT WRITTEN", 1000);
+      return;
+    }
+    // Unknown state: the lane is read again before anything else.
+    DrumGridRow& row = grid_->rows[editLane_];
+    row.dirty = true;
+    grid_->pendingDirtyMask |= static_cast<uint8_t>(1u << editLane_);
+    grid_->dirtySinceMs = nowMs_;
+    grid_->changed = true;
+    UI::showToast(reader.wireLocked() ? "USB LOCKED: REPLUG" : "CHECK DEVICE / R", 1200);
+  }
+
+  void drawTiming(IGfx& gfx) const {
+    const auto& b = Layout::CONTENT;
+    static constexpr const char* kNames[] = {
+        "KICK", "SNARE", "CLAP", "HAT1", "HAT2", "PERC1", "PERC2"};
+    const int value = int(timingValue_) - int(SeqtrakDrumPaste::kNeutral);
+    const int start = int(timingStart_) - int(SeqtrakDrumPaste::kNeutral);
+    const bool changed = timingValue_ != timingStart_;
+    char line[48];
+    gfx.setTextColor(COLOR_WHITE);
+    std::snprintf(line, sizeof(line), "HIT TIMING  %s STEP %u", kNames[timingLane_],
+                  unsigned(timingStep_) + 1u);
+    gfx.drawText(4, b.y + 4, line);
+    std::snprintf(line, sizeof(line), "TIMING %+d TICKS", value);
+    gfx.drawText(4, b.y + 20, line);
+    std::snprintf(line, sizeof(line), "WAS %+d TICKS", start);
+    gfx.drawText(4, b.y + 34, line);
+    gfx.drawText(4, b.y + 48, "120 TICKS PER 1/16, MINUS EARLIER");
+    gfx.drawText(4, b.y + 62, "L/R 10  CTRL+L/R 1  BKSP CENTRE");
+    const char* action = changed ? "ENT WRITE  ESC CANCEL" : "ESC CLOSE";
+    gfx.drawText(4, b.y + 76, action);
+    UI::publishShellInfo(action, "");
+    UI::drawStandardFooter(gfx, action, "");
+  }
+#endif
+
   void handlePaste(const UIEvent& e) {
     if (e.repeat) return;
     const bool esc = e.key == 27 || e.key == 96 || e.scancode == GROOVEPUTER_ESCAPE;
@@ -1156,6 +1366,10 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
   uint32_t nowMs_{};
   uint8_t pasteBar_{};
   bool pasteTiming_{true};  // TIMING starts ON; T keeps the choice for the next paste
+  // Alt+E HIT TIMING window: one existing hit, value 0..119 (centre 60). No heap.
+  bool timingOpen_{};
+  uint8_t timingLane_{}, timingStep_{}, timingStart_{}, timingValue_{};
+  SeqtrakDrumPaste::Cell timingCell_{};
   std::unique_ptr<DrumRhythmImport> import_;
   RhythmBrowser::Selection remembered_{};
   uint32_t generation_{}, previousRevision_{};

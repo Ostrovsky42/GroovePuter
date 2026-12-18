@@ -107,6 +107,9 @@ int main() {
       unsigned readsPerLane[kDrumLanes]{};
       bool failNextWriteVerify{false};
       bool condLockUnsupported{false};  // cond-lock replies carry 2 payload bytes
+      bool timingIgnored{false};        // 70 10|p writes are received but not stored
+      unsigned timingWrites{0};
+      uint8_t lockAfterDeleteLane{0xff}, lockAfterDeleteStep{0};  // a lock appears after this Delete
       uint8_t silentProbeGroup{0};      // 0x40 step, 0x50 param lock, 0x60 cond lock: never answered
 
       void enqueue(const seqtrak::Frame& f) {
@@ -132,7 +135,7 @@ int main() {
           if (!connected) return false;
           if (rxAsm.consume(p) != AssembleResult::Complete) return true;
           const seqtrak::Frame f = rxAsm.frame();
-          if (f.bytes[6] == 0x70 && (f.bytes[7] & 0xf0) == 0x10) assert(false && "70 1p forbidden");
+          if (f.bytes[6] == 0x70 && (f.bytes[7] & 0xf0) == 0x10) assert(f.size == 12 && "pinned micro timing form only");
           if (f.bytes[6] == 0x30 && f.bytes[7] == 0x00 && f.bytes[8] >= 0x70 && f.bytes[8] <= 0x73) {
             assert(false && "30 00 70..73 forbidden");
           }
@@ -191,9 +194,14 @@ int main() {
                 lanes[ln].raw[s][st] = std::array<uint8_t, 6>{
                     f.bytes[10], f.bytes[11], 0, 60, f.bytes[12], f.bytes[13]};
               }
+            } else if (grp == 0x10) {
+              assert(f.size == 12);
+              ++timingWrites;
+              if (!timingIgnored && lanes[ln].hit[s][st]) lanes[ln].raw[s][st][3] = f.bytes[10];
             } else {
               assert(grp == 0x20 && f.size == 11);
               ++delFrames;
+              if (ln == lockAfterDeleteLane && st == lockAfterDeleteStep) lanes[ln].paramLock[s][st] = true;
               if (!failNextWriteVerify) {
                 lanes[ln].hit[s][st] = false;
                 lanes[ln].raw[s][st] = {};
@@ -743,6 +751,237 @@ int main() {
       peer.lanes[1].hit[1][57] = oldHit57;
       peer.lanes[1].raw[1][57] = oldRaw57;
       rescanSnare();
+      assert(grid.handle(keyEv('1')));
+    }
+
+    // HIT TIMING (Alt+E), the paste summary at a hole, and a USB cut in the middle of a
+    // paste (FIX B). The device lanes are saved and restored; every lane is read again.
+    {
+      const auto savedLanes = peer.lanes;
+      auto drawNow = [&]() {
+        gfx.text.clear();
+        gfx.boxes.clear();
+        grid.draw(gfx);
+      };
+      auto toastNow = [&]() {
+        gfx.text.clear();
+        UI::drawToast(gfx);
+        return gfx.text;
+      };
+      auto insideContent = [&]() {
+        for (const auto& bx : gfx.boxes) {
+          assert(bx.x >= 0 && bx.y >= Layout::CONTENT.y &&
+                 bx.y + bx.h <= Layout::CONTENT.y + Layout::CONTENT.h);
+        }
+      };
+      auto settled = [&]() {
+        drawNow();
+        return gfx.text.find("SCANNING") == std::string::npos &&
+               gfx.text.find("CHG") == std::string::npos &&
+               gfx.text.find("R REFRESH") == std::string::npos;
+      };
+      auto rescanLane = [&](char key) {
+        assert(grid.handle(keyEv(key)));
+        assert(grid.handle(keyEv('r', GROOVEPUTER_R, false, true)));
+        for (int i = 0; i < 3000; ++i) {
+          t += 5;
+          peer.pump(reader, grid, t);
+          if (i > 30 && settled()) break;
+        }
+      };
+      auto pumpUntil = [&](auto done) {
+        for (int i = 0; i < 15000 && !done(); ++i) peer.pump(reader, grid, t);
+      };
+
+      // (1) Empty step: NO HIT. Hit at bar 1 step 6: the window opens and edits nothing.
+      peer.lanes[1].hit[1][0] = false;
+      peer.lanes[1].hit[1][5] = true;
+      peer.lanes[1].raw[1][5] = {60, 100, 0, 60, 0, 120};
+      rescanLane('2');
+      for (int n = 0; n < 8; ++n) grid.handle(left);
+      assert(grid.handle(keyEv('e', GROOVEPUTER_E, true, false)));
+      assert(toastNow().find("NO HIT") != std::string::npos);
+      for (int n = 0; n < 5; ++n) grid.handle(keyEv(0, GROOVEPUTER_RIGHT));
+      drawNow();
+      assert(gfx.text.find("SNARE STEP 6/64") != std::string::npos);
+      const unsigned writesBeforeTiming = peer.addFrames + peer.delFrames;
+      assert(grid.handle(keyEv('e', GROOVEPUTER_E, true, false)));
+      drawNow();
+      assert(gfx.text.find("HIT TIMING  SNARE STEP 6") != std::string::npos);
+      assert(gfx.text.find("TIMING +0 TICKS") != std::string::npos);
+      assert(gfx.text.find("WAS +0 TICKS") != std::string::npos);
+      assert(gfx.text.find("120 TICKS PER 1/16") != std::string::npos);
+      insideContent();
+
+      // (2) Left by 10, Ctrl+Left by 1; Esc closes and sends nothing.
+      assert(grid.handle(keyEv(0, GROOVEPUTER_LEFT)));
+      drawNow();
+      assert(gfx.text.find("TIMING -10 TICKS") != std::string::npos);
+      assert(grid.handle(keyEv(0, GROOVEPUTER_LEFT, false, true)));
+      drawNow();
+      assert(gfx.text.find("TIMING -11 TICKS") != std::string::npos);
+      assert(grid.handle(keyEv(27)));
+      drawNow();
+      assert(gfx.text.find("HIT TIMING") == std::string::npos);
+      for (int i = 0; i < 50; ++i) peer.pump(reader, grid, t);
+      assert(peer.timingWrites == 0 && peer.addFrames + peer.delFrames == writesBeforeTiming);
+
+      // (3) Enter with no change closes without a write.
+      assert(grid.handle(keyEv('e', GROOVEPUTER_E, true, false)));
+      assert(grid.handle(keyEv('\n')));
+      drawNow();
+      assert(gfx.text.find("HIT TIMING") == std::string::npos);
+      for (int i = 0; i < 50; ++i) peer.pump(reader, grid, t);
+      assert(peer.timingWrites == 0);
+
+      // (4) Clamp at both ends, Backspace sets the centre.
+      assert(grid.handle(keyEv('e', GROOVEPUTER_E, true, false)));
+      for (int n = 0; n < 7; ++n) grid.handle(keyEv(0, GROOVEPUTER_LEFT));
+      drawNow();
+      assert(gfx.text.find("TIMING -60 TICKS") != std::string::npos);
+      assert(grid.handle(keyEv(8)));  // Backspace
+      drawNow();
+      assert(gfx.text.find("TIMING +0 TICKS") != std::string::npos);
+      for (int n = 0; n < 7; ++n) grid.handle(keyEv(0, GROOVEPUTER_RIGHT));
+      drawNow();
+      assert(gfx.text.find("TIMING +59 TICKS") != std::string::npos);
+      assert(grid.handle(keyEv(8)));
+      for (int n = 0; n < 3; ++n) grid.handle(keyEv(0, GROOVEPUTER_RIGHT));
+      drawNow();
+      assert(gfx.text.find("TIMING +30 TICKS") != std::string::npos);
+
+      // (5) Enter writes once. The toast and the next window come from the readback.
+      assert(grid.handle(keyEv('\n')));
+      pumpUntil([&]() { return toastNow().find("TIMING +30 WRITTEN") != std::string::npos; });
+      assert(toastNow().find("TIMING +30 WRITTEN") != std::string::npos);
+      assert(peer.timingWrites == 1 && peer.lanes[1].raw[1][5][3] == 90);
+      assert(peer.addFrames + peer.delFrames == writesBeforeTiming);
+      // The device echo starts a lane read; Alt+E waits for it (WAIT FOR SYNC) first.
+      pumpUntil([&]() { return settled(); });
+      assert(grid.handle(keyEv('e', GROOVEPUTER_E, true, false)));
+      drawNow();
+      assert(gfx.text.find("WAS +30 TICKS") != std::string::npos);
+      assert(grid.handle(keyEv(27)));
+
+      // (6) A locked step: STEP LOCKED, nothing sent.
+      peer.lanes[1].paramLock[1][5] = true;
+      rescanLane('2');
+      assert(grid.handle(keyEv('e', GROOVEPUTER_E, true, false)));
+      assert(grid.handle(keyEv(0, GROOVEPUTER_RIGHT)));
+      assert(grid.handle(keyEv('\n')));
+      pumpUntil([&]() { return toastNow().find("STEP LOCKED") != std::string::npos; });
+      assert(toastNow().find("STEP LOCKED") != std::string::npos);
+      assert(peer.timingWrites == 1);
+      peer.lanes[1].paramLock[1][5] = false;
+      rescanLane('2');
+
+      // (7) Timing ignored by the device: TIMING NOT ACCEPTED, the cell keeps its value.
+      peer.timingIgnored = true;
+      assert(grid.handle(keyEv('e', GROOVEPUTER_E, true, false)));
+      assert(grid.handle(keyEv(0, GROOVEPUTER_RIGHT)));
+      assert(grid.handle(keyEv('\n')));
+      pumpUntil([&]() { return toastNow().find("TIMING NOT ACCEPTED") != std::string::npos; });
+      assert(toastNow().find("TIMING NOT ACCEPTED") != std::string::npos);
+      assert(peer.timingWrites == 2);
+      peer.timingIgnored = false;
+      pumpUntil([&]() { return settled(); });
+      assert(grid.handle(keyEv('e', GROOVEPUTER_E, true, false)));
+      drawNow();
+      assert(gfx.text.find("WAS +30 TICKS") != std::string::npos);
+      assert(grid.handle(keyEv(27)));
+      rescanLane('2');
+
+      // (8) A paste that stops at a hole: the target hit is removed, its locked ADD is
+      // refused. The summary shows the hole and the lock reason, all inside CONTENT.
+      peer.lanes[1].hit[1][2] = true;
+      peer.lanes[1].raw[1][2] = {60, 100, 0, 60, 0, 120};
+      peer.lanes[1].hit[1][50] = true;
+      peer.lanes[1].raw[1][50] = {60, 50, 0, 60, 0, 120};
+      peer.lockAfterDeleteLane = 1;
+      peer.lockAfterDeleteStep = 50;
+      rescanLane('2');
+      for (int n = 0; n < 8; ++n) grid.handle(left);
+      assert(grid.handle(keyEv(0x03, GROOVEPUTER_NO_SCANCODE, false, true)));  // Ctrl+C bar 1
+      for (int n = 0; n < 3; ++n) grid.handle(right);
+      assert(grid.handle(keyEv(0x16, GROOVEPUTER_V, false, true)));
+      assert(grid.handle(keyEv('\n')));
+      pumpUntil([&]() {
+        drawNow();
+        return gfx.text.find("PASTE STOPPED") != std::string::npos ||
+               gfx.text.find("PASTE COMPLETE") != std::string::npos;
+      });
+      drawNow();
+      assert(gfx.text.find("PASTE STOPPED") != std::string::npos);
+      assert(gfx.text.find("LOCKED AFTER REMOVE") != std::string::npos);
+      assert(gfx.text.find("OLD HIT REMOVED, LANE 2, STEP 51") != std::string::npos);
+      assert(gfx.text.find("WRITTEN") != std::string::npos);
+      insideContent();
+      assert(grid.handle(keyEv(27)));  // Esc closes the summary
+      drawNow();
+      assert(gfx.text.find("PASTE") == std::string::npos);
+      peer.lockAfterDeleteLane = 0xff;
+      peer.lanes[1].paramLock[1][50] = false;
+
+      // (9) USB cut after the first write of a paste: the paste stops, the lane is marked
+      // for re-read, and nothing more is sent.
+      peer.lanes[1].hit[1][52] = true;
+      peer.lanes[1].raw[1][52] = {60, 50, 0, 60, 0, 120};
+      peer.lanes[1].hit[1][4] = true;
+      peer.lanes[1].raw[1][4] = {60, 100, 0, 60, 0, 120};
+      rescanLane('2');
+      for (int n = 0; n < 8; ++n) grid.handle(left);
+      assert(grid.handle(keyEv(0x03, GROOVEPUTER_NO_SCANCODE, false, true)));
+      for (int n = 0; n < 3; ++n) grid.handle(right);
+      assert(grid.handle(keyEv(0x16, GROOVEPUTER_V, false, true)));
+      const unsigned writesBeforeCut = peer.addFrames + peer.delFrames;
+      assert(grid.handle(keyEv('\n')));
+      for (int i = 0; i < 15000; ++i) {
+        peer.pump(reader, grid, t);
+        if (peer.addFrames + peer.delFrames > writesBeforeCut) {
+          peer.connected = false;
+          break;
+        }
+      }
+      const unsigned writesAtCut = peer.addFrames + peer.delFrames;
+      pumpUntil([&]() {
+        drawNow();
+        return gfx.text.find("PASTE STOPPED") != std::string::npos;
+      });
+      for (int i = 0; i < 300; ++i) peer.pump(reader, grid, t);
+      drawNow();
+      assert(gfx.text.find("PASTE STOPPED") != std::string::npos);
+      assert(gfx.text.find("CHECK DEVICE") != std::string::npos);
+      insideContent();
+      assert(peer.addFrames + peer.delFrames == writesAtCut);
+      assert(grid.handle(keyEv(27)));
+      drawNow();
+      assert(gfx.text.find("PASTE") == std::string::npos);
+      // The cut lane is marked for re-read: the device state is unknown (CHECK DEV badge).
+      assert(gfx.text.find("CHECK DEV") != std::string::npos);
+
+      // Put the device and the grid back as they were, then read every lane again.
+      peer.connected = true;
+      peer.generation = 2;
+      peer.rxAsm.reset();
+      peer.toHost.clear();
+      peer.lanes = savedLanes;
+      peer.timingIgnored = false;
+      // Ctrl+R re-reads the lane the device could not confirm: the scan starts.
+      for (int i = 0; i < 20; ++i) peer.pump(reader, grid, t);
+      assert(grid.handle(keyEv('r', GROOVEPUTER_R, false, true)));
+      // The re-read answers the device: the CHECK DEV badge goes away.
+      bool resolved = false;
+      for (int i = 0; i < 6000 && !resolved; ++i) {
+        t += 5;
+        peer.pump(reader, grid, t);
+        drawNow();
+        resolved = gfx.text.find("CHECK DEV") == std::string::npos &&
+                   gfx.text.find("SCANNING") == std::string::npos;
+      }
+      assert(resolved);
+      for (unsigned lane = 0; lane < kDrumLanes; ++lane) {
+        rescanLane(char('1' + lane));
+      }
       assert(grid.handle(keyEv('1')));
     }
 
