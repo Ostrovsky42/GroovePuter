@@ -542,11 +542,11 @@ int main() {
     assert(display.handleEvent(key('3')));
     assert(engine.isTrackActive(2) != kick);
     assert(display.handleEvent(key('3')));
-    UIEvent jump = key('4');
+    UIEvent jump = key('1');  // Fn+1 = SYNTH A (Fn+4 is now HUB OVERVIEW)
     jump.meta = true;
     const int page = display.currentPageIndex();
     assert(display.handleEvent(jump));
-    assert(display.currentPageIndex() != page || WorkflowPages::directJumpPage('4') == page);
+    assert(display.currentPageIndex() == page && page == WorkflowPages::directJumpPage('1'));
     assert(engine.isTrackActive(2) == kick);
     openDrums();
   }

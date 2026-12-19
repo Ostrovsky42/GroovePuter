@@ -253,7 +253,8 @@ int main() {
     assert(engine.sceneManager().getCurrentDrumPatternIndex()==localSlot);
     gfx.text.clear(); display.update();
     assert(gfx.text.find("Alt+T SEQTRAK")!=std::string::npos);
-    assert(display.handleEvent(jumpPage));
+    UIEvent toSynthA=shortcut; toSynthA.key='1';  // Alt+1 = SYNTH A (Alt+4 is now HUB OVERVIEW)
+    assert(display.handleEvent(toSynthA));
     assert(display.currentPageIndex()==WorkflowPages::kSynthA);
     shortcut.key=0; shortcut.scancode=GROOVEPUTER_T;
     assert(display.handleEvent(shortcut) && editor.open());
@@ -750,6 +751,12 @@ int main() {
     bool dropEditWrites{};
     // The device keeps its list sorted by time after an edit (the read-back index moves).
     bool sortOnEdit{};
+    // Pattern length the device reports (steps); a paste into a shorter span needs more.
+    uint16_t steps{16};
+    // Largest row index a delete was sent for (0 when every delete was at index 0).
+    unsigned maxDeleteIndex{};
+    // Index of the last Move/Gate/... edit sent (0x73).
+    unsigned lastEditIndex{~0u};
     bool send(Packet packet) {
       if (assembler.consume(packet) != AssembleResult::Complete) return true;
       auto f = assembler.frame();
@@ -765,6 +772,7 @@ int main() {
           const uint8_t idx = f.bytes[8];
           assert(idx < notesByPart[p].size());
           ++editWrites;
+          lastEditIndex = idx;
           if (!dropEditWrites) {
             for (unsigned i = 0; i < 8; ++i) notesByPart[p][idx][i] = f.bytes[9 + i];
             if (sortOnEdit) {
@@ -778,6 +786,7 @@ int main() {
           const uint8_t idx = f.bytes[8];
           assert(idx < notesByPart[p].size());
           ++deleteWrites;
+          if (idx > maxDeleteIndex) maxDeleteIndex = idx;
           notesByPart[p].erase(notesByPart[p].begin() + idx);
         }
         return true;
@@ -794,8 +803,8 @@ int main() {
       } else if (f.bytes[6] == 1 && f.bytes[8] == 0x15) {
         response.bytes[response.size++] = project;
       } else if (f.bytes[8] == 0x16) {
-        response.bytes[response.size++] = 0;
-        response.bytes[response.size++] = 16;
+        response.bytes[response.size++] = static_cast<uint8_t>(steps >> 8);
+        response.bytes[response.size++] = static_cast<uint8_t>(steps & 0xff);
       } else {
         response.bytes[response.size++] = 0;
       }
@@ -1318,7 +1327,7 @@ int main() {
     for (int i = 0; i < 4 && !ExS::melodyOpen(); ++i) (void)ExS::cycleView(-1, engine, guard, 0);
     assert(ExS::melodyOpen());
   }
-  // Whole melody on SEQTRAK: Ctrl+Fn+C copies S2, Ctrl+V on S1 previews a replace-all,
+  // Whole melody on SEQTRAK: Ctrl+Fn+C copies S2, Ctrl+V on S1 previews a replace of the covered bars (here the whole 1-bar melody),
   // Enter deletes the old notes one at a time and writes the new ones verified.
   // The footer names the melody replace and the counts; summaries carry S and D.
   {
@@ -1357,6 +1366,23 @@ int main() {
         char left[32]{};
         seqtrak::formatMelodyPasteFooter(left, sizeof left, c.writing, c.base, c.news, c.done,
                                          c.s, c.d);
+        assert(std::strcmp(left, c.want) == 0);
+        for (const char* r : {"ENTER WRITE", "ESC STOP"}) {
+          assert(4 + gfx.textWidth(left) + 4 <= 236 - gfx.textWidth(r));
+        }
+      }
+    }
+    // CUT stage: the writes run DEL, then CUT (one Gate edit per cut), then ADD.
+    {
+      struct { unsigned base, news, done, cuts; const char* want; } cutCases[] = {
+          {10, 5, 12, 4, "CUT 3/4 S100 D10"},     // third of four cut edits, after 10 deletes
+          {0, 0, 126, 127, "CUT 127/127 S100 D10"},  // longest CUT text: 127 cuts
+          {50, 27, 99, 27, "ADD 23/27 S100 D10"},  // into the adds after 50 deletes, 27 cuts
+      };
+      for (const auto& c : cutCases) {
+        char left[32]{};
+        seqtrak::formatMelodyPasteFooter(left, sizeof left, true, c.base, c.news, c.done, 100, 10,
+                                         c.cuts);
         assert(std::strcmp(left, c.want) == 0);
         for (const char* r : {"ENTER WRITE", "ESC STOP"}) {
           assert(4 + gfx.textWidth(left) + 4 <= 236 - gfx.textWidth(r));
@@ -1428,6 +1454,7 @@ int main() {
     // Esc before the first write is issued: nothing sent, the summary says so.
     const unsigned adds1 = s2dev.addWrites, dels1 = s2dev.deleteWrites;
     reread();
+    nav(GROOVEPUTER_RIGHT);                   // one step on: the paste is not the melody already there
     ctrlKey('v');
     press('\n');
     press(27);
@@ -1443,6 +1470,7 @@ int main() {
       const unsigned before = s2dev.notesByPart[0].size();
       const unsigned delsBefore = s2dev.deleteWrites;
       reread();
+      nav(GROOVEPUTER_RIGHT);
       ctrlKey('v');
       press('\n');
       editor.tick(false);                                   // issues the delete
@@ -1566,6 +1594,209 @@ int main() {
 
     std::puts("whole melody paste (preview, verified writes, Esc, cut, counts) PASS");
   }
+
+  // Partial-span whole-melody paste on SEQTRAK (the mock reports a 64-step pattern here).
+  // Cursor at step 32 (bar 3) with a 1-bar clip covers bar 3 only. Rows A and B (bars 1-2)
+  // and E (bar 4) stay; C (gate 1900, off the 120 grid) starts in bar 2 and runs into bar 3,
+  // so its gate is cut in place to 960 with one 1-tick Gate edit (delta 940); D starts in
+  // bar 3 and is deleted at index 3 (a delete above index 0); the pasted note is added at
+  // step 33. Order: delete, cut, add.
+  auto ctrlVKey = [&]() {
+    UIEvent e{}; e.event_type = GROOVEPUTER_KEY_DOWN; e.key = 'v'; e.ctrl = true;
+    editor.handle(e);
+  };
+  auto drawNow = [&]() { gfx.text.clear(); page.draw(gfx); };
+  auto reread = [&]() {
+    press('r');
+    for (unsigned i = 0; i < 500 && (!reader.view() || reader.editUnknown()); ++i) step2();
+    for (unsigned i = 0; i < 100; ++i) step2();
+    editor.tick(false);
+  };
+  // Cursor to a step of the pattern. In the List view plain Left/Right are ignored by design
+  // (the bounded loops below do nothing there); Ctrl+Left/Right jump by bar.
+  auto ctrlNav = [&](KeyScanCode code) {
+    UIEvent e{}; e.event_type = GROOVEPUTER_KEY_DOWN; e.scancode = code; e.ctrl = true;
+    editor.handle(e);
+  };
+  auto moveCursorTo = [&](int target) {
+    for (int i = 0; i < 4 && editor.focusStep() >= 16; ++i) ctrlNav(GROOVEPUTER_LEFT);
+    for (int i = 0; i < target / 16; ++i) ctrlNav(GROOVEPUTER_RIGHT);
+    for (int i = 0; i < 64 && editor.focusStep() < target; ++i) nav(GROOVEPUTER_RIGHT);
+    for (int i = 0; i < 64 && editor.focusStep() > target; ++i) nav(GROOVEPUTER_LEFT);
+    assert(editor.focusStep() == target);
+  };
+  auto hasNow = [&](const std::string& t) { return gfx.text.find(t) != std::string::npos; };
+  auto countRow = [&](const std::array<uint8_t, 8>& want) {
+    unsigned n = 0;
+    for (const auto& r : s2dev.notesByPart[1]) if (r == want) ++n;
+    return n;
+  };
+  const std::array<uint8_t, 8> rowA{0, 0, 0, 50, 100, 64, 0, 48};
+  const std::array<uint8_t, 8> rowB{15, 0, 0, 51, 100, 64, 0, 48};
+  const std::array<uint8_t, 8> rowC{22, 64, 0, 52, 100, 64, 14, 108};     // gate 1900 (off the 120 grid)
+  const std::array<uint8_t, 8> rowCcut{22, 64, 0, 52, 100, 64, 7, 64};    // gate 960
+  const std::array<uint8_t, 8> rowD{30, 0, 0, 53, 100, 64, 0, 48};
+  const std::array<uint8_t, 8> rowE{45, 0, 0, 54, 100, 64, 0, 48};   // bar 4: kept
+  const std::array<uint8_t, 8> rowP{30, 0, 0, 60, 100, 64, 0, 48};     // pasted at 3840
+  const auto savedNotes = s2dev.notesByPart[1];
+  {
+    s2dev.steps = 64;
+    s2dev.notesByPart[1] = {rowA, rowB, rowC, rowD, rowE};
+    press('2');
+    for (unsigned i = 0; i < 500 && (!reader.view() || reader.view()->localPart != 1 ||
+                                     reader.editUnknown()); ++i) step2();
+    press('r');
+    for (unsigned i = 0; i < 500 && (!reader.view() || reader.editUnknown()); ++i) step2();
+    for (unsigned i = 0; i < 100; ++i) step2();
+    editor.tick(false);
+    assert(reader.view() && reader.view()->localPart == 1 && reader.view()->steps == 64);
+    assert(reader.view()->count == 5);
+    // Calibrate the grid origin on this part first (K ALIGN GRID FIRST otherwise).
+    press('k');
+    press('\n');
+    editor.tick(false);
+    for (unsigned i = 0; i < 200; ++i) step2();
+    assert(reader.view()->count == 5);
+    assert(s2dev.notesByPart[1].size() == 5 && s2dev.notesByPart[1][0] == rowA &&
+           s2dev.notesByPart[1][1] == rowB && s2dev.notesByPart[1][2] == rowC &&
+           s2dev.notesByPart[1][3] == rowD && s2dev.notesByPart[1][4] == rowE);
+    seqtrak::Snapshot clipSrc{};
+    clipSrc.globalPart = 7; clipSrc.localPart = 0; clipSrc.slot = 0; clipSrc.mode = 1;
+    clipSrc.steps = 16; clipSrc.count = 1; clipSrc.usbGeneration = 1;
+    clipSrc.raw[0] = {0, 0, 0, 60, 100, 64, 0, 48};
+    assert(SharedMelodyBarClipboard::storeMelodyFromSeqtrak(clipSrc, 0, true) ==
+           seqtrak::BarClipboardError::Ok);
+    moveCursorTo(32);
+
+    const unsigned adds0 = s2dev.addWrites, edits0 = s2dev.editWrites, dels0 = s2dev.deleteWrites;
+    ctrlVKey();
+    drawNow();
+    assert(editor.barPreview() && editor.barPreview()->count == 5);
+    assert(hasNow("OLD 1 NEW 1 S1 D0") && hasNow("ENTER WRITE"));
+    assert(s2dev.addWrites == adds0 && s2dev.editWrites == edits0 && s2dev.deleteWrites == dels0);
+    press('\n');
+    editor.tick(false);
+    for (unsigned i = 0; i < 4000; ++i) {
+      step2();
+      drawNow();
+      if (hasNow("PASTE OK") || hasNow("CHECK DEVICE") || hasNow("PASTE STALE")) break;
+    }
+    assert(hasNow("PASTE OK 3/3 S1 D0"));
+    assert(s2dev.editWrites - edits0 == 1);
+    assert(s2dev.deleteWrites - dels0 == 1);
+    assert(s2dev.addWrites - adds0 == 1);
+    assert(s2dev.maxDeleteIndex == 3);
+    // The final rows: kept rows untouched (E too), C at its cut gate, D gone, P added.
+    assert(s2dev.notesByPart[1].size() == 5);
+    assert(countRow(rowA) == 1 && countRow(rowB) == 1 && countRow(rowCcut) == 1);
+    assert(countRow(rowE) == 1 && countRow(rowP) == 1);
+    assert(countRow(rowC) == 0 && countRow(rowD) == 0);
+  }
+  // Esc keeps every kept note in each phase. Phase 1: Esc after the first delete (before the
+  // cut): the cut note is still at its original gate 1900. Phase 2: Esc once the cut's Gate
+  // edit is sent: the note is at 960 and the paste stops after it.
+  {
+    s2dev.notesByPart[1] = {rowA, rowB, rowC, rowD, rowE};
+    reread();
+    moveCursorTo(32);
+    const unsigned dels0 = s2dev.deleteWrites;
+    ctrlVKey();
+    press('\n');
+    editor.tick(false);
+    for (unsigned i = 0; i < 4000 && s2dev.deleteWrites == dels0; ++i) step2();
+    assert(s2dev.deleteWrites == dels0 + 1);
+    press(27);
+    for (unsigned i = 0; i < 4000 && editor.barPreview() != nullptr; ++i) step2();
+    drawNow();
+    assert(editor.barPreview() == nullptr);
+    assert(countRow(rowA) == 1 && countRow(rowB) == 1 && countRow(rowC) == 1);
+    assert(countRow(rowCcut) == 0 && countRow(rowE) == 1);
+    assert(countRow(rowD) == 0 && countRow(rowP) == 0);
+    assert(s2dev.notesByPart[1].size() == 4);
+    assert(hasNow("MELODY PARTIAL 1/3 S1 D0"));
+  }
+  {
+    s2dev.notesByPart[1] = {rowA, rowB, rowC, rowD, rowE};
+    reread();
+    moveCursorTo(32);
+    const unsigned edits0 = s2dev.editWrites;
+    ctrlVKey();
+    press('\n');
+    editor.tick(false);
+    for (unsigned i = 0; i < 4000 && s2dev.editWrites == edits0; ++i) step2();
+    assert(s2dev.editWrites == edits0 + 1);
+    press(27);
+    for (unsigned i = 0; i < 4000 && editor.barPreview() != nullptr; ++i) step2();
+    drawNow();
+    assert(editor.barPreview() == nullptr);
+    assert(countRow(rowA) == 1 && countRow(rowB) == 1 && countRow(rowCcut) == 1);
+    assert(countRow(rowE) == 1 && countRow(rowC) == 0 && countRow(rowD) == 0);
+    assert(countRow(rowP) == 0 && s2dev.notesByPart[1].size() == 4);
+    assert(hasNow("MELODY PARTIAL 2/3 S1 D0"));
+  }
+  // NO CHANGE: the melody already reads as the clip, so Enter sends nothing.
+  {
+    s2dev.steps = 16;
+    s2dev.notesByPart[1] = {{0, 0, 0, 60, 100, 64, 0, 48}};  // the clip itself: pitch 60, step 1
+    reread();
+    moveCursorTo(0);
+    const unsigned adds0 = s2dev.addWrites, edits0 = s2dev.editWrites, dels0 = s2dev.deleteWrites;
+    ctrlVKey();
+    drawNow();
+    assert(editor.barPreview() != nullptr);
+    press('\n');
+    editor.tick(false);
+    drawNow();
+    assert(editor.barPreview() == nullptr);
+    assert(hasNow("NO CHANGE"));
+    assert(s2dev.addWrites == adds0 && s2dev.editWrites == edits0 && s2dev.deleteWrites == dels0);
+  }
+  // A delete shifts the cut row. The 2-bar span (bar 4 and bar 1, cursor step 48) holds D at
+  // list index 0, so D's delete moves C from index 1 to 0 before C's Gate edit. The edit must
+  // find C by its content: sent at index 0, not at its base index 1.
+  {
+    const std::array<uint8_t, 8> rowDs{0, 0, 0, 53, 100, 64, 0, 48};        // bar 1, in span
+    const std::array<uint8_t, 8> rowCs{22, 64, 0, 52, 100, 64, 23, 56};     // 2880, gate 3000
+    const std::array<uint8_t, 8> rowCsCut{22, 64, 0, 52, 100, 64, 22, 64};  // cut to 2880
+    const std::array<uint8_t, 8> rowEs{37, 64, 0, 54, 100, 64, 0, 48};      // bar 3, kept
+    const std::array<uint8_t, 8> rowFs{46, 112, 0, 55, 100, 64, 0, 48};     // bar 4, in span
+    const std::array<uint8_t, 8> rowPs{45, 0, 0, 60, 100, 64, 0, 48};       // pasted at 5760
+    s2dev.steps = 64;
+    s2dev.notesByPart[1] = {rowDs, rowCs, rowEs, rowFs};
+    reread();
+    seqtrak::Snapshot clipSrc{};
+    clipSrc.globalPart = 7; clipSrc.localPart = 0; clipSrc.slot = 0; clipSrc.mode = 1;
+    clipSrc.steps = 32; clipSrc.count = 1; clipSrc.usbGeneration = 1;
+    clipSrc.raw[0] = {0, 0, 0, 60, 100, 64, 0, 48};
+    assert(SharedMelodyBarClipboard::storeMelodyFromSeqtrak(clipSrc, 0, true) ==
+           seqtrak::BarClipboardError::Ok);
+    moveCursorTo(48);
+    const unsigned adds0 = s2dev.addWrites, edits0 = s2dev.editWrites, dels0 = s2dev.deleteWrites;
+    ctrlVKey();
+    drawNow();
+    assert(hasNow("OLD 2 NEW 1 S1 D0"));
+    press('\n');
+    editor.tick(false);
+    for (unsigned i = 0; i < 4000; ++i) {
+      step2();
+      drawNow();
+      if (hasNow("PASTE OK") || hasNow("CHECK DEVICE") || hasNow("PASTE STALE") ||
+          hasNow("PASTE INVALID")) break;
+    }
+    assert(hasNow("PASTE OK 4/4 S1 D0"));
+    assert(s2dev.deleteWrites - dels0 == 2);
+    assert(s2dev.editWrites - edits0 == 1);
+    assert(s2dev.addWrites - adds0 == 1);
+    assert(s2dev.lastEditIndex == 0);  // C, after D's delete, is at index 0
+    assert(s2dev.notesByPart[1].size() == 3);
+    assert(countRow(rowCsCut) == 1 && countRow(rowEs) == 1 && countRow(rowPs) == 1);
+    assert(countRow(rowCs) == 0 && countRow(rowDs) == 0 && countRow(rowFs) == 0);
+  }
+  // Put the device back as the earlier checks left it.
+  s2dev.steps = 16;
+  s2dev.notesByPart[1] = savedNotes;
+  reread();
+  std::puts("partial-span whole-melody paste (gate cut, deletes, Esc keeps kept rows, NO CHANGE) PASS");
 
   // SEQTRAK playing: the melody screen says STOP SEQTRAK instead of STALE, the
   // status is polled about once a second while it shows, and the read resumes

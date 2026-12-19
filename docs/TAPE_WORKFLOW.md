@@ -1,6 +1,6 @@
 # Tape Workflow (Release-Oriented)
 
-This page documents current Tape behavior in `src/ui/pages/tape_page.cpp` and DSP in `src/dsp/tape_looper.cpp` / `src/dsp/tape_fx.cpp`.
+The TAPE UI page was removed (it was never instantiated); this page describes the Tape DSP in `src/dsp/tape_looper.cpp` / `src/dsp/tape_fx.cpp`, which is kept pending a separate decision.
 
 ## Goals
 - Fast performance actions on a small screen.

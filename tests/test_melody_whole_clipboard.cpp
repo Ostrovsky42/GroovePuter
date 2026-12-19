@@ -1,5 +1,6 @@
 // Whole-melody copy (Ctrl+Fn+C) and paste (Ctrl+V) on the clipboard helpers.
-// Local rules: the paste replaces every note, keeps the destination length,
+// Local rules: the paste replaces the bars it covers (bar-aligned span from the cursor,
+// wrapping), cuts a kept note that runs into the span, keeps the destination length,
 // wraps each note modulo that length and cuts a note at the loop end.
 // SEQTRAK rules: the same wrap in 120-per-cell Yamaha ticks, refused above 127
 // notes before anything is written, and 1 local tick = 5 Yamaha ticks.
@@ -292,6 +293,276 @@ int main() {
     assert(SharedMelodyBarClipboard::previewMelodyPasteToSeqtrak(pattern(48), 0, 0, true, *scratch,
                                                                  preview, stats) ==
            seqtrak::BarClipboardError::MelodyLength);
+  }
+
+  // M. Region paste, local. A 4-bar destination with one note per bar.
+  auto fourBars = [] {
+    Buffer p{};
+    p.lengthTicks = 4 * kLocalBar;
+    p.count = 4;
+    p.events[0] = ev(0, 16, 50);
+    p.events[1] = ev(384, 16, 51);
+    p.events[2] = ev(768, 16, 52);
+    p.events[3] = ev(1152, 16, 53);
+    return p;
+  };
+  // M1. A 2-bar clip at bar 3 replaces bars 3-4; bars 1-2 stay as they were.
+  {
+    Buffer clip{};
+    clip.lengthTicks = 2 * kLocalBar;
+    clip.count = 2;
+    clip.events[0] = ev(0, 16, 60);
+    clip.events[1] = ev(384, 16, 62);
+    Buffer after{};
+    MelodyBarClipboard::PasteStats stats{};
+    assert(MelodyBarClipboard::preparePasteWhole(fourBars(), 768, clip, after, stats) ==
+           MelodyBarClipboard::Result::Ready);
+    assert(after.count == 4);
+    assert(after.events[0].note == 50 && after.events[0].startTick == 0);
+    assert(after.events[1].note == 51 && after.events[1].startTick == 384);
+    assert(after.events[2].note == 60 && after.events[2].startTick == 768);
+    assert(after.events[3].note == 62 && after.events[3].startTick == 1152);
+    assert(stats.wrapped == 0 && stats.shortened == 0);
+  }
+  // M2. Mid-bar cursor (tick 400, inside bar 2): the span starts at bar 2 and runs 2 bars.
+  {
+    Buffer clip{};
+    clip.lengthTicks = kLocalBar;
+    clip.count = 1;
+    clip.events[0] = ev(0, 16, 60);
+    Buffer after{};
+    MelodyBarClipboard::PasteStats stats{};
+    assert(MelodyBarClipboard::preparePasteWhole(fourBars(), 400, clip, after, stats) ==
+           MelodyBarClipboard::Result::Ready);
+    assert(after.count == 3);
+    assert(after.events[0].note == 50 && after.events[0].startTick == 0);
+    assert(after.events[1].note == 60 && after.events[1].startTick == 400);
+    assert(after.events[2].note == 53 && after.events[2].startTick == 1152);
+    assert(stats.shortened == 0);
+  }
+  // M3. Wrap: a 2-bar clip at bar 4 covers bars 4 and 1, so bars 2-3 stay.
+  {
+    Buffer clip{};
+    clip.lengthTicks = 2 * kLocalBar;
+    clip.count = 2;
+    clip.events[0] = ev(0, 16, 60);
+    clip.events[1] = ev(384, 16, 62);
+    Buffer after{};
+    MelodyBarClipboard::PasteStats stats{};
+    assert(MelodyBarClipboard::preparePasteWhole(fourBars(), 1152, clip, after, stats) ==
+           MelodyBarClipboard::Result::Ready);
+    assert(after.count == 4);
+    assert(after.events[0].note == 62 && after.events[0].startTick == 0);
+    assert(after.events[1].note == 51 && after.events[1].startTick == 384);
+    assert(after.events[2].note == 52 && after.events[2].startTick == 768);
+    assert(after.events[3].note == 60 && after.events[3].startTick == 1152);
+    assert(stats.wrapped == 1);
+  }
+  // M4. A kept note from bar 2 that runs into the span (bar 3) is cut at the span start.
+  {
+    Buffer dest = fourBars();
+    dest.events[1].durationSubticks = 2 * kLocalBar * 16;  // bar 2 into bar 3 and bar 4
+    Buffer clip{};
+    clip.lengthTicks = 2 * kLocalBar;
+    clip.count = 1;
+    clip.events[0] = ev(0, 16, 60);
+    Buffer after{};
+    MelodyBarClipboard::PasteStats stats{};
+    assert(MelodyBarClipboard::preparePasteWhole(dest, 768, clip, after, stats) ==
+           MelodyBarClipboard::Result::Ready);
+    assert(after.count == 3);
+    assert(after.events[0].note == 50 && after.events[0].startTick == 0);
+    assert(after.events[1].note == 51 && after.events[1].startTick == 384);
+    assert(after.events[1].durationSubticks == kLocalBar * 16);  // cut to bar 2's length
+    assert(after.events[2].note == 60 && after.events[2].startTick == 768);
+    assert(stats.shortened == 1);
+  }
+  // M5. A clip as long as the destination replaces every note.
+  {
+    Buffer clip{};
+    clip.lengthTicks = 4 * kLocalBar;
+    clip.count = 1;
+    clip.events[0] = ev(0, 16, 70);
+    Buffer after{};
+    MelodyBarClipboard::PasteStats stats{};
+    assert(MelodyBarClipboard::preparePasteWhole(fourBars(), 0, clip, after, stats) ==
+           MelodyBarClipboard::Result::Ready);
+    assert(after.count == 1 && after.events[0].note == 70);
+  }
+  // M6. Over the 128-note cap is refused and `after` is not touched.
+  {
+    Buffer dest{};
+    dest.lengthTicks = 4 * kLocalBar;
+    dest.count = 100;
+    for (unsigned i = 0; i < 100; ++i) dest.events[i] = ev(uint16_t(i), 16, 40);
+    Buffer clip{};
+    clip.lengthTicks = 2 * kLocalBar;
+    clip.count = 30;
+    for (unsigned i = 0; i < 30; ++i) clip.events[i] = ev(uint16_t(i), 16, 60);
+    Buffer after{};
+    after.count = 7;
+    MelodyBarClipboard::PasteStats stats{};
+    assert(MelodyBarClipboard::preparePasteWhole(dest, 768, clip, after, stats) ==
+           MelodyBarClipboard::Result::Full);
+    assert(after.count == 7);
+  }
+
+  // N. Region paste on SEQTRAK (bases from fourBarRows: steps 1, 17, 33, 49).
+  auto fourBarRows = [] {
+    seqtrak::Snapshot b = pattern(64);
+    b.count = 4;
+    b.raw[0] = {0, 0, 0, 50, 100, 64, 0, 48};
+    b.raw[1] = {15, 0, 0, 51, 100, 64, 0, 48};
+    b.raw[2] = {30, 0, 0, 52, 100, 64, 0, 48};
+    b.raw[3] = {45, 0, 0, 53, 100, 64, 0, 48};
+    return b;
+  };
+  auto storeClip = [](uint16_t steps, seqtrak::Snapshot src) {
+    (void)steps;
+    return SharedMelodyBarClipboard::storeMelodyFromSeqtrak(src, 0, true);
+  };
+  // N1. A 1-bar clip at step 32 (bar 3): only bar 3's row is deleted (bar 4 stays), the
+  // pasted note is added, and nothing needs a gate edit.
+  {
+    seqtrak::Snapshot clipSrc = pattern(16);
+    clipSrc.count = 1;
+    clipSrc.raw[0] = {0, 0, 0, 60, 100, 64, 0, 48};
+    assert(storeClip(16, clipSrc) == seqtrak::BarClipboardError::Ok);
+    seqtrak::Snapshot preview{};
+    auto scratch = std::unique_ptr<Buffer>(new Buffer{});
+    MelodyBarClipboard::PasteStats stats{};
+    assert(SharedMelodyBarClipboard::previewMelodyPasteToSeqtrak(fourBarRows(), 32, 0, true,
+                                                                 *scratch, preview, stats) ==
+           seqtrak::BarClipboardError::Ok);
+    assert(preview.count == 4 && preview.raw[3][3] == 60);
+    auto plan = std::unique_ptr<SharedMelodyBarClipboard::WholePlan>(new SharedMelodyBarClipboard::WholePlan);
+    assert(SharedMelodyBarClipboard::planWholeWrite(fourBarRows(), preview, *plan));
+    assert(plan->gateCount == 0);
+    assert(plan->delCount == 1 && plan->del[0] == 2);
+    assert(plan->addCount == 1 && plan->add[0] == 3);
+    assert(stats.shortened == 0);
+  }
+  // N2. The kept row from bar 2 (step 17, gate 2 bars) runs into bar 3: its gate is cut
+  // at the span start in place (one coarse gate op: 1920 = 16 x 120), not deleted.
+  {
+    seqtrak::Snapshot base = fourBarRows();
+    base.raw[1][6] = 30;  // gate 3840 Yamaha ticks: 2 bars
+    base.raw[1][7] = 0;
+    seqtrak::Snapshot clipSrc = pattern(16);
+    clipSrc.count = 1;
+    clipSrc.raw[0] = {0, 0, 0, 60, 100, 64, 0, 48};
+    assert(storeClip(16, clipSrc) == seqtrak::BarClipboardError::Ok);
+    seqtrak::Snapshot preview{};
+    auto scratch = std::unique_ptr<Buffer>(new Buffer{});
+    MelodyBarClipboard::PasteStats stats{};
+    assert(SharedMelodyBarClipboard::previewMelodyPasteToSeqtrak(base, 32, 0, true, *scratch,
+                                                                 preview, stats) ==
+           seqtrak::BarClipboardError::Ok);
+    auto plan = std::unique_ptr<SharedMelodyBarClipboard::WholePlan>(new SharedMelodyBarClipboard::WholePlan);
+    assert(SharedMelodyBarClipboard::planWholeWrite(base, preview, *plan));
+    assert(plan->gateCount == 1);
+    assert(plan->gates[0].row == 1 && plan->gates[0].delta == 1920);  // 3840 -> 1920
+    assert(plan->delCount == 1 && plan->del[0] == 2 && plan->addCount == 1);
+    assert(stats.shortened == 1);
+    // The base row itself is never deleted or re-added.
+    for (unsigned i = 0; i < plan->delCount; ++i) assert(plan->del[i] != 1);
+  }
+  // N3. Span-end clamp on SEQTRAK, called directly: a note two bars long, pasted into a
+  // one-bar span at bar 3, must end at the span end (gate 1920 Yamaha ticks, not 3840).
+  // A validated clipboard never holds such a note (validate rejects it), so the clamp is
+  // only reachable this way; the test pins it.
+  {
+    Buffer clip{};
+    clip.lengthTicks = kLocalBar;
+    clip.count = 1;
+    clip.events[0] = ev(2 * kLocalBar, 2 * kLocalBar * 16, 60);  // already placed in the span
+    seqtrak::Snapshot candidate = fourBarRows();
+    candidate.count = 0;
+    MelodyBarClipboard::Region span{2 * kLocalBar, kLocalBar, false};
+    MelodyBarClipboard::PasteStats stats{};
+    assert(SharedMelodyBarClipboard::appendLocalEventsToSeqtrak(
+               candidate, clip, 0, 4 * kLocalBar, 0, span, stats) ==
+           seqtrak::BarClipboardError::Ok);
+    assert(candidate.count == 1 && candidate.raw[0][3] == 60);
+    assert(candidate.raw[0][6] * 128 + candidate.raw[0][7] == 1920);
+    assert(stats.shortened == 1);
+  }
+  // N4. A kept row whose gate runs past the loop end (starts 7200, gate 1000, loop 7680).
+  // Span at bar 2: the note does not reach it, so it would be kept, but a kept note across
+  // the loop end is refused with its own error (GateCrossesLoop), nothing written.
+  // Span at bar 1: the note sounds into the span round the loop end, so its gate is cut to
+  // the span start (480 Yamaha ticks).
+  {
+    seqtrak::Snapshot base = pattern(64);
+    base.count = 1;
+    base.raw[0] = {56, 32, 0, 70, 100, 64, 7, 104};
+    seqtrak::Snapshot clipSrc = pattern(16);
+    clipSrc.count = 1;
+    clipSrc.raw[0] = {0, 0, 0, 60, 100, 64, 0, 48};
+    assert(storeClip(16, clipSrc) == seqtrak::BarClipboardError::Ok);
+    seqtrak::Snapshot preview{};
+    auto scratch = std::unique_ptr<Buffer>(new Buffer{});
+    MelodyBarClipboard::PasteStats stats{};
+    assert(SharedMelodyBarClipboard::previewMelodyPasteToSeqtrak(base, 16, 0, true, *scratch,
+                                                                 preview, stats) ==
+           seqtrak::BarClipboardError::GateCrossesLoop);
+    assert(SharedMelodyBarClipboard::previewMelodyPasteToSeqtrak(base, 0, 0, true, *scratch,
+                                                                 preview, stats) ==
+           seqtrak::BarClipboardError::Ok);
+    assert(preview.count == 2 && preview.raw[0][3] == 70);
+    assert(preview.raw[0][6] * 128 + preview.raw[0][7] == 480);
+  }
+  // N6. A kept note at 6000 (bar 4) with gate 4000 runs round the loop end into a span
+  // starting at bar 2 (1920). Cut at the span start it would still cross the loop end (3600
+  // ends at 9600), so it is cut at the loop end instead: gate 1680. Accepted, not refused.
+  {
+    seqtrak::Snapshot base = pattern(64);
+    base.count = 1;
+    base.raw[0] = {46, 112, 0, 52, 100, 64, 31, 32};  // start 6000, gate 4000
+    seqtrak::Snapshot clipSrc = pattern(16);
+    clipSrc.count = 1;
+    clipSrc.raw[0] = {0, 0, 0, 60, 100, 64, 0, 48};
+    assert(storeClip(16, clipSrc) == seqtrak::BarClipboardError::Ok);
+    seqtrak::Snapshot preview{};
+    auto scratch = std::unique_ptr<Buffer>(new Buffer{});
+    MelodyBarClipboard::PasteStats stats{};
+    assert(SharedMelodyBarClipboard::previewMelodyPasteToSeqtrak(base, 16, 0, true, *scratch,
+                                                                 preview, stats) ==
+           seqtrak::BarClipboardError::Ok);
+    assert(preview.count == 2 && preview.raw[0][3] == 52);
+    assert(preview.raw[0][6] * 128 + preview.raw[0][7] == 1680);
+    assert(preview.raw[1][3] == 60);
+    assert(stats.shortened == 1);
+  }
+  // N5. A row before the grid origin: refused by a partial paste (OutOfRange), but a
+  // whole-melody paste replaces it without complaint.
+  {
+    seqtrak::Snapshot base = fourBarRows();
+    base.raw[0] = {0, 2, 0, 50, 100, 64, 0, 48};  // absolute 2, origin 5
+    seqtrak::Snapshot clipSrc = pattern(16);
+    clipSrc.count = 1;
+    clipSrc.raw[0] = {0, 0, 0, 60, 100, 64, 0, 48};
+    assert(storeClip(16, clipSrc) == seqtrak::BarClipboardError::Ok);
+    seqtrak::Snapshot preview{};
+    auto scratch = std::unique_ptr<Buffer>(new Buffer{});
+    MelodyBarClipboard::PasteStats stats{};
+    assert(SharedMelodyBarClipboard::previewMelodyPasteToSeqtrak(base, 32, 5, true, *scratch,
+                                                                 preview, stats) ==
+           seqtrak::BarClipboardError::OutOfRange);
+    seqtrak::Snapshot whole = pattern(16);
+    whole.count = 1;
+    whole.raw[0] = {0, 2, 0, 50, 100, 64, 0, 48};
+    seqtrak::Snapshot wholeClip = pattern(64);
+    wholeClip.count = 1;
+    wholeClip.raw[0] = {0, 0, 0, 60, 100, 64, 0, 48};
+    assert(storeClip(64, wholeClip) == seqtrak::BarClipboardError::Ok);
+    seqtrak::Snapshot wholeBase = pattern(64);
+    wholeBase.count = 1;
+    wholeBase.raw[0] = {0, 2, 0, 50, 100, 64, 0, 48};
+    assert(SharedMelodyBarClipboard::previewMelodyPasteToSeqtrak(wholeBase, 0, 5, true, *scratch,
+                                                                 preview, stats) ==
+           seqtrak::BarClipboardError::Ok);
+    assert(preview.count == 1 && preview.raw[0][3] == 60);
   }
 
   std::puts("melody whole clipboard PASS");

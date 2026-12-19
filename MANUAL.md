@@ -27,6 +27,7 @@ The main navigation model is:
 - `Alt+V`: GENRE;
 - `Alt+P`: MIDI Player;
 - `Alt+X`: LiveMix;
+- `Alt/Fn+1..0`: `1` SYNTH A, `2` SYNTH B, `3` DRUMS, `4` HUB OVERVIEW, `5` SONG, `6` PERFORM, `7` TEMPO (opens the MIDI sync overlay, as `Alt+Y`), `8` MIDI PLAYER, `9` GENRE, `0` PROJECT; MATERIAL has no digit (`]` from SONG). On MIDI PLAYER, Fn+digits mute tracks, so use Alt+digit to jump;
 - `Alt+M`: Song mode;
 - `Alt+\`: switch between the `CLEAN` and `CYBER` themes.
 
@@ -299,7 +300,7 @@ Important controls:
 - `P`: `P1 / P2 / P3` for the next selected-Synth `G`;
 - `Alt+G`: legacy selected-Synth generation without the shared STYLE request;
 - `Ctrl+C/V`: Copy / Paste (a bar, or the whole melody when Ctrl+Fn+C copied one).
-- `Ctrl+Fn+C`: copy the whole melody (1, 2, 4 or 8 bars; other lengths are refused). `Ctrl+V` then pastes it from the cursor step and replaces every note; the destination length does not change. Notes past the loop end wrap to the start. `S` counts notes cut at the loop end or trimmed to a later note of the same pitch (SHORTENED); `D` counts a repeated onset of the same pitch after the wrap (DROPPED, SEQTRAK only). A note is counted SHORTENED once even when it is both cut and trimmed. Locally the paste is one Undo step (Ctrl+Z; Ctrl+Z again redoes) and its toast shows only what happened locally: `S` = notes cut at the loop end, `D0` (the local side keeps same-pitch repeats). On SEQTRAK the paste is previewed first: the footer shows `OLD n NEW m` with the S and D counts on the left and `ENTER WRITE` on the right; `Enter` writes, `Esc` cancels before the first write, `Ctrl+Z` cancels the preview. The write deletes the old notes one at a time, then adds the new ones, each verified; the footer shows `DEL i/n` and `ADD j/m`. The summary reads `PASTE OK 12/12 S1 D0`. `Esc` stops after the current write and the summary reads `MELODY PARTIAL` with the counts, so the melody may be partly replaced. A cable cut reports `CHECK DEVICE` with the counts. More than 127 notes are refused before anything is written.
+- `Ctrl+Fn+C`: copy the whole melody (1, 2, 4 or 8 bars; other lengths are refused). `Ctrl+V` pastes it from the cursor step and replaces only the bars it covers: the cursor's bar onward, as many whole bars as the copy needs, wrapping at the loop end. Other bars stay, and the destination length does not change. Notes that start in the covered bars are removed. A kept note from before the span that runs into it, including one that runs round the loop end into the span, is cut at the span start. If the span covers the whole melody, every note is replaced. Locally the paste is one Undo step (Ctrl+Z). `S` counts notes shortened: cut at the loop end or the span edges, or trimmed to a later note of the same pitch (each note once). `D` counts a repeated onset after the wrap (SEQTRAK only; the local toast shows `D0`). A kept note past the loop end that the span does not reach refuses the paste (`NOTE PAST LOOP END`), and an over-long local result shows `MELODY FULL`; nothing is written in either case. On SEQTRAK the paste is previewed: the footer shows `OLD n NEW m` (n rows the write removes, m rows it adds) and `S`/`D`, with `ENTER WRITE` on the right. A cut is one Gate edit (in neither count, but in `S`). `Enter` writes in the order deletes (footer `DEL i/n`), then cut edits (`CUT i/g`), then adds (`ADD j/m`), each verified before it is sent. The summary is `PASTE OK i/t Sx Dy`, where t counts the cut edits too. `Esc` stops after the current write: every kept note stays, cut ones included, and the summary reads `MELODY PARTIAL` (so the melody may be partly replaced). A cable cut reports `CHECK DEVICE`. More than 127 notes are refused before anything is written.
 
 Inside NOTE ENTRY, pitch keys retain their note-input meaning. A repeated/held pitch may continue into the next step as a `TI` continuation rather than a new attack.
 
@@ -595,6 +596,8 @@ Target, zero and TILT on/off are per session. `SENS` and the axis choices are ke
 
 Open MIDI Player with `Alt+P`.
 
+On MIDI Player, `Fn+1..9` mute tracks and `Fn+0` does nothing, so use `Alt+digit` to jump away: `Alt+0` opens PROJECT, `Alt+7` opens the TEMPO overlay over the player, and `Alt+8` stays on the player.
+
 Core controls include:
 
 - `Space`: MIDI transport;
@@ -669,6 +672,8 @@ What does **not** carry over from SEQTRAK to other devices:
 ## 11. Save and Undo
 
 Project Save/Load lives on PROJECT. It is distinct from Synth `Alt+Enter`, which ACCEPTs working material.
+
+PROJECT > New opens the NEW PROJECT dialog with a random name. Type a name and press `Enter` to create the blank project; `Esc` creates nothing. A name that already exists is refused (the dialog stays open), so New never overwrites a saved project.
 
 `Ctrl+Z` is the public global Undo chord for the current bounded retained edit. GroovePuter intentionally does not pretend to provide an unlimited DAW-style history. Undo is single-level: it takes back only the last press (for example one STEP SETTINGS change), not the whole series of presses.
 

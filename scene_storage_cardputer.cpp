@@ -374,6 +374,24 @@ bool SceneStorageCardputer::clearSceneAuto() {
   return !SD.exists(path.c_str()) && !SD.exists(backup.c_str());
 }
 
+// FAT compares names case-insensitively, so SD.exists() of the same name in another
+// letter case finds the same files. Checks the project, its backup, the auto file and
+// its backup, in the data root and in the legacy card-root folder. Fails closed.
+bool SceneStorageCardputer::sceneNameTaken(const std::string& name) const {
+  if (!isInitialized_) return true;
+  const std::string base = normalizeSceneName(name);
+  const char* directories[] = {kScenesDirectory, kLegacyScenesDirectory};
+  const char* suffixes[] = {kSceneExtension, ".json.bak", kAutoSceneExtension,
+                            ".auto.json.bak"};
+  for (const char* directory : directories) {
+    for (const char* suffix : suffixes) {
+      const std::string path = std::string(directory) + "/" + base + suffix;
+      if (SD.exists(path.c_str())) return true;
+    }
+  }
+  return false;
+}
+
 std::vector<std::string> SceneStorageCardputer::getAvailableSceneNames() const {
   std::vector<std::string> names;
   if (!isInitialized_) return names;

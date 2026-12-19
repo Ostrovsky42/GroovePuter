@@ -26,6 +26,11 @@ class ProjectPage : public IPage, public IMultiHelpFramesProvider {
   void onEnter(int context = 0) override;
   bool handleEvent(UIEvent& ui_event) override;
   const std::string & getTitle() const override;
+  // Save As, Rename and NEW PROJECT name dialogs own the digits while open.
+  bool capturesTextEntry() const override {
+    return dialog_type_ == DialogType::SaveAs || dialog_type_ == DialogType::Rename ||
+           dialog_type_ == DialogType::NewProject;
+  }
 
   std::unique_ptr<MultiPageHelpDialog> getHelpDialog() override;
   int getHelpFrameCount() const override;
@@ -40,7 +45,7 @@ class ProjectPage : public IPage, public IMultiHelpFramesProvider {
   };
 
  private:
-  enum class DialogType { None = 0, Load, SaveAs, ImportMidi, MidiImportTracks, MidiAdvance, ConfirmClear, Rename };
+  enum class DialogType { None = 0, Load, SaveAs, ImportMidi, MidiImportTracks, MidiAdvance, ConfirmClear, Rename, NewProject };
   enum class DialogFocus { List = 0, Cancel };
   enum class SaveDialogFocus { Input = 0, Randomize, Save, Cancel };
   enum class MidiImportProfile { Clean = 0, Loud };
@@ -67,7 +72,9 @@ class ProjectPage : public IPage, public IMultiHelpFramesProvider {
   void ensureSelectionVisible(int visibleRows);
   void randomizeSaveName();
   bool saveCurrentScene();
-  bool createNewScene();
+  bool createNewScene();          // Enter on New: opens the NEW PROJECT name dialog
+  void openNewDialog();
+  bool createNewSceneNamed();     // Enter in the NEW PROJECT dialog: creates with save_name_
   void openImportMidiDialog();
   void openMidiAdvanceDialog();
   void returnToMidiBrowser();

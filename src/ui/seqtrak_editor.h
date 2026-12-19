@@ -51,14 +51,19 @@ inline bool visibleSustainAtStep(const Snapshot& snapshot, unsigned index,
 // Shared by both synth pages; the underlying page remains unchanged.
 // Footer text for a whole-melody replace: OLD/NEW or DEL/ADD progress with the S/D counts
 // on the left. The caller prints the key hint on the right.
+// Writes run DEL (base rows), then CUT (Gate edits, `cuts`), then ADD (`news` rows); `done`
+// counts every write so far.
 inline void formatMelodyPasteFooter(char* left, size_t leftSize, bool writing, unsigned base,
-                                    unsigned news, unsigned done, unsigned s, unsigned d) {
+                                    unsigned news, unsigned done, unsigned s, unsigned d,
+                                    unsigned cuts = 0) {
   if (!writing) {
     std::snprintf(left, leftSize, "OLD %u NEW %u S%u D%u", base, news, s, d);
   } else if (done < base) {
     std::snprintf(left, leftSize, "DEL %u/%u S%u D%u", done + 1, base, s, d);
+  } else if (done < base + cuts) {
+    std::snprintf(left, leftSize, "CUT %u/%u S%u D%u", done - base + 1, cuts, s, d);
   } else {
-    std::snprintf(left, leftSize, "ADD %u/%u S%u D%u", done - base + 1, news, s, d);
+    std::snprintf(left, leftSize, "ADD %u/%u S%u D%u", done - base - cuts + 1, news, s, d);
   }
 }
 
@@ -464,10 +469,21 @@ class Editor {
           notice_ = "R READ FIRST"; return true;
         }
         if (state_->pasteReplace_) {
-          state_->pasteBase_.reset(new (std::nothrow) Snapshot(*s));
-          if (!state_->pasteBase_) { notice_ = "NO MEMORY"; return true; }
+          // The base copy and the plan were made at preview; the revision check above
+          // holds, and the write verifies every row again before each edit.
+          if (!state_->pasteBase_ || !state_->pasteWhole_ || !state_->barPaste_ ||
+              state_->pasteBase_->count != s->count) {
+            notice_ = "PASTE STALE"; return true;
+          }
+          if (state_->pasteTotal_ == 0) {
+            // The melody already reads this way: nothing to write, nothing sent.
+            resetPaste();
+            notice_ = "NO CHANGE";
+            return true;
+          }
+        } else {
+          state_->pasteBaseCount_ = s->count;
         }
-        state_->pasteBaseCount_ = s->count;
         state_->pasteIndex_ = 0;
         state_->pasteWriting_ = true;
         state_->pasteWaiting_ = false;
@@ -1121,6 +1137,7 @@ class Editor {
       case BarClipboardError::InvalidPattern: return "INVALID PATTERN";
       case BarClipboardError::MelodyLength: return "MELODY: 1/2/4/8 BARS ONLY";
       case BarClipboardError::NoMemory: return "NO MEMORY";
+      case BarClipboardError::GateCrossesLoop: return "NOTE PAST LOOP END";
       case BarClipboardError::Ok: return "";
     }
     return "BAR ERROR";
@@ -1758,8 +1775,11 @@ class Editor {
     std::unique_ptr<Snapshot> displayed_;
     std::unique_ptr<BarClipboard> barClipboard_;
     std::unique_ptr<BarPastePreview> barPaste_;
-    // Whole-melody replace: the base rows (deleted first, one at a time) and counts.
+    // Whole-melody replace: the base rows (copied at preview) and the write plan made
+    // from them and the candidate. The plan holds indices, not row copies.
     std::unique_ptr<Snapshot> pasteBase_;
+    std::unique_ptr<SharedMelodyBarClipboard::WholePlan> pasteWhole_;
+    uint16_t pasteGates_{};  // Gate edits (one per cut note), written after the deletes
     uint32_t nativeClipSeq_{};
     int32_t pasteOrigin_{};
     uint16_t pasteBaseCount_{}, pasteIndex_{}, pasteTotal_{};
@@ -1775,23 +1795,28 @@ class Editor {
     auto& st = *state_;
     st.barPaste_.reset();
     st.pasteBase_.reset();
+    st.pasteWhole_.reset();
+    st.pasteGates_ = 0;
     st.pasteWriting_ = st.pasteWaiting_ = st.pasteStop_ = false;
     st.pasteReplace_ = false;
     st.pasteShortened_ = st.pasteDropped_ = 0;
     st.pasteIndex_ = st.pasteBaseCount_ = st.pasteTotal_ = 0;
   }
   // Left and right footer strings for a melody replace preview or write (both fit the
-  // 240 px footer: the left text is at most 22 characters, the right at most 9).
+  // 240 px footer: the left text is at most 24 characters, the right at most 9).
   void melodyPasteFooter(char* left, size_t leftSize, char* right, size_t rightSize) const {
     const auto& st = *state_;
     const unsigned base = st.pasteBaseCount_, total = st.pasteTotal_;
-    const unsigned news = total > base ? total - base : 0u;
+    const unsigned cuts = st.pasteGates_;
+    const unsigned news = total > base + cuts ? total - base - cuts : 0u;
     // Left: progress and the S/D counts. Right: the key hint, always.
-    formatMelodyPasteFooter(left, leftSize, st.pasteWriting_, base, news, st.pasteIndex_,
-                            st.pasteShortened_, st.pasteDropped_);
+    formatMelodyPasteFooter(left, leftSize, st.pasteWriting_, base, news, pasteDone(),
+                            st.pasteShortened_, st.pasteDropped_, cuts);
     std::snprintf(right, rightSize, "%s", st.pasteWriting_ ? "ESC STOP" : "ENTER WRITE");
   }
-  // Whole-melody preview: every destination note is replaced on write.
+  // Writes done so far: deletes, Gate edits and adds, in that order.
+  unsigned pasteDone() const { return state_->pasteIndex_; }
+  // Whole-melody preview: the covered bars are replaced on write; other notes are kept.
   void previewWholeMelody(const Snapshot& base, int32_t origin, bool originKnown) {
     using namespace seqtrak;
     resetPaste();
@@ -1808,17 +1833,28 @@ class Editor {
       notice_ = result == BarClipboardError::TooManyNotes ? "MAX 127 NOTES" : barErrorText(result);
       return;
     }
+    auto plan = std::unique_ptr<SharedMelodyBarClipboard::WholePlan>(
+        new (std::nothrow) SharedMelodyBarClipboard::WholePlan);
+    auto baseCopy = std::unique_ptr<Snapshot>(new (std::nothrow) Snapshot(base));
+    if (!plan || !baseCopy) { notice_ = "NO MEMORY"; return; }
+    if (!SharedMelodyBarClipboard::planWholeWrite(base, *candidate, *plan)) {
+      notice_ = "PASTE INVALID"; return;
+    }
+    const unsigned gates = plan->gateCount, dels = plan->delCount, adds = plan->addCount;
     preview->adopt(*candidate);
     state_->pasteOrigin_ = origin;
     state_->pasteReplace_ = true;
-    state_->pasteBaseCount_ = base.count;
+    state_->pasteBase_ = std::move(baseCopy);
+    state_->pasteWhole_ = std::move(plan);
+    state_->pasteGates_ = static_cast<uint16_t>(gates);
+    state_->pasteBaseCount_ = static_cast<uint16_t>(dels);
     state_->pasteShortened_ = stats.shortened;
     state_->pasteDropped_ = stats.dropped;
-    state_->pasteTotal_ = static_cast<uint16_t>(base.count + candidate->count);
+    state_->pasteTotal_ = static_cast<uint16_t>(dels + gates + adds);
     state_->barPaste_ = std::move(preview);
     list_ = false;
     notice_ = "ENTER WRITE  ESC CANCEL";
-    UI::showToast("PASTE MELODY: REPLACE ALL  ENTER WRITE", 2000);
+    UI::showToast("PASTE MELODY: REPLACE BARS  ENTER", 2000);
   }
   // Every melody summary carries the counts: "PASTE OK 12/12 S1 D0", a stopped
   // partial "MELODY PARTIAL 3/12 S1 D0". Bar summaries keep their old text.
@@ -1835,18 +1871,25 @@ class Editor {
       const char* label = (partial && stopped) ? "MELODY PARTIAL" : reason;
       const char* suffix = (partial && !stopped) ? " PARTIAL" : "";
       std::snprintf(st.problem_, sizeof(st.problem_), "%s %u/%u S%u D%u%s", label,
-                    unsigned(st.pasteIndex_), total, unsigned(st.pasteShortened_),
+                    pasteDone(), total, unsigned(st.pasteShortened_),
                     unsigned(st.pasteDropped_), suffix);
     }
     notice_ = st.problem_;
     st.pasteWriting_ = st.pasteWaiting_ = st.pasteStop_ = false;
     st.pasteReplace_ = false;
     st.pasteBase_.reset();
+    st.pasteWhole_.reset();
+    st.pasteGates_ = 0;
     st.pasteShortened_ = st.pasteDropped_ = 0;
     st.barPaste_.reset();
     st.barClipboard_.reset();
     revision_ = 0;
   }
+  // Gate edits are one-tick steps: a cut is one edit whose delta is the gate difference.
+  static constexpr uint16_t kGateStepTicks = 1;
+  // Writes in order: the deletes (span rows only), then the Gate edits that shorten the kept
+  // notes running into the span, then the adds. Each op is verified before it is sent,
+  // so Esc or a cable cut leaves every kept note in place, shortened ones included.
   void serviceBarPaste(bool playing) {
     auto& st = *state_;
     auto& reader = deviceReader();
@@ -1865,41 +1908,106 @@ class Editor {
     if (st.pasteStop_) { finishBarPaste("PASTE STOPPED"); return; }
     const auto* target = st.barPaste_ ? st.barPaste_->get() : nullptr;
     const auto* currentSnapshot = reader.view();
-    const unsigned total = st.pasteTotal_;
     if (!target || !currentSnapshot || reader.editUnknown() || refreshPending_) {
       finishBarPaste("PASTE STALE"); return;
     }
-    // Operations done so far: replace-all deletes the base rows first (always the
-    // first row), then adds the new rows in order. A plain bar paste only adds.
     const unsigned done = st.pasteIndex_;
-    const unsigned base = st.pasteBaseCount_;
-    const bool deleting = st.pasteReplace_ && done < base;
-    const unsigned addsDone = st.pasteReplace_ ? (done > base ? done - base : 0u) : done;
-    const unsigned expectCount = st.pasteReplace_
-        ? (deleting ? base - done : addsDone)
-        : base + done;
-    if (deleting && !st.pasteBase_) { finishBarPaste("PASTE STALE"); return; }
+    InsertDefaults none{};
+    std::array<uint8_t, 8> out{};
+    const int32_t origin = st.pasteOrigin_;
+    auto findRow = [&](const std::array<uint8_t, 8>& want) -> int {
+      for (unsigned j = 0; j < currentSnapshot->count; ++j) {
+        if (currentSnapshot->raw[j] == want) return int(j);
+      }
+      return -1;
+    };
+    if (!st.pasteReplace_) {
+      // A plain bar paste: rows are only added, in target order.
+      const unsigned base = st.pasteBaseCount_;
+      if (currentSnapshot->usbGeneration != target->usbGeneration ||
+          currentSnapshot->project != target->project || currentSnapshot->slot != target->slot ||
+          currentSnapshot->mode != target->mode || currentSnapshot->localPart != target->localPart ||
+          currentSnapshot->steps != target->steps || currentSnapshot->count != base + done) {
+        finishBarPaste("PASTE STALE"); return;
+      }
+      bool matched[128]{};
+      for (unsigned i = 0; i < base + done; ++i) {
+        bool found = false;
+        for (unsigned j = 0; j < currentSnapshot->count; ++j) {
+          if (!matched[j] && target->raw[i] == currentSnapshot->raw[j]) {
+            matched[j] = found = true; break;
+          }
+        }
+        if (!found) { finishBarPaste("PASTE STALE"); return; }
+      }
+      if (done >= st.pasteTotal_) { finishBarPaste("PASTE OK"); return; }
+      const auto& row = target->raw[base + done];
+      const int position = int(row[0]) * 128 + row[1] - origin;
+      if (position < 0) { finishBarPaste("PASTE RANGE"); return; }
+      InsertDefaults insert{};
+      insert.pitch = row[3]; insert.velocity = row[4]; insert.releaseVelocity = row[5];
+      insert.gate = uint16_t(row[6] * 128u + row[7]);
+      insert.timeOffset = uint8_t(position % 120);
+      const int step = position / 120 + 1;
+      if (DeviceEdit::previewDetailed(*currentSnapshot, currentSnapshot->count, DeviceField::Add,
+                                      step, out, origin, insert) != PreviewError::Ok ||
+          out != row) { finishBarPaste("PASTE INVALID"); return; }
+      if (!reader.applyEdit(currentSnapshot->revision, currentSnapshot->count, DeviceField::Add,
+                            step, origin, insert)) { finishBarPaste("PASTE BUSY"); return; }
+      st.pasteWaiting_ = true;
+      return;
+    }
+    const auto* base = st.pasteBase_.get();
+    const auto* plan = st.pasteWhole_.get();
+    if (!base || !plan) { finishBarPaste("PASTE STALE"); return; }
+    const unsigned dels = plan->delCount, cuts = plan->gateCount, adds = plan->addCount;
+    const unsigned total = dels + cuts + adds;
+    const unsigned dDone = done < dels ? done : dels;
+    const unsigned gDone = done > dels ? (done - dels < cuts ? done - dels : cuts) : 0u;
+    const unsigned aDone = done > dels + cuts ? (done - dels - cuts < adds ? done - dels - cuts : adds) : 0u;
+    const unsigned expectCount = (base->count - dels) + (dels - dDone) + aDone;
     if (currentSnapshot->usbGeneration != target->usbGeneration ||
         currentSnapshot->project != target->project || currentSnapshot->slot != target->slot ||
         currentSnapshot->mode != target->mode || currentSnapshot->localPart != target->localPart ||
-        currentSnapshot->steps != target->steps ||
-        currentSnapshot->count != expectCount) {
+        currentSnapshot->steps != target->steps || currentSnapshot->count != expectCount) {
       finishBarPaste("PASTE STALE"); return;
     }
+    // Every row the device must hold now is on it, each once: kept rows (cut ones at the
+    // gate they have reached), deletes not yet sent, and adds already written.
     bool matched[128]{};
-    for (unsigned i = 0; i < expectCount; ++i) {
-      const auto& want = deleting ? st.pasteBase_->raw[done + i] : target->raw[i];
-      bool found = false;
+    auto holds = [&](const std::array<uint8_t, 8>& want) {
       for (unsigned j = 0; j < currentSnapshot->count; ++j) {
-        if (!matched[j] && want == currentSnapshot->raw[j]) {
-          matched[j] = true; found = true; break;
-        }
+        if (!matched[j] && want == currentSnapshot->raw[j]) { matched[j] = true; return true; }
       }
-      if (!found) { finishBarPaste("PASTE STALE"); return; }
+      return false;
+    };
+    for (unsigned b = 0; b < base->count; ++b) {
+      unsigned delPos = dels;
+      for (unsigned p = 0; p < dels; ++p) {
+        if (plan->del[p] == b) { delPos = p; break; }
+      }
+      if (delPos < dels && delPos < dDone) continue;  // deleted already
+      const auto want = delPos < dels ? base->raw[b]
+                                      : SharedMelodyBarClipboard::rowAfterGates(*base, uint8_t(b), *plan, gDone);
+      if (!holds(want)) { finishBarPaste("PASTE STALE"); return; }
+    }
+    for (unsigned j = 0; j < aDone; ++j) {
+      if (!holds(target->raw[plan->add[j]])) { finishBarPaste("PASTE STALE"); return; }
     }
     if (done >= total) {
+      // Whole result: the device holds exactly the preview rows, each once.
+      bool finalMatched[128]{};
+      for (unsigned t = 0; t < target->count; ++t) {
+        bool found = false;
+        for (unsigned j = 0; j < currentSnapshot->count; ++j) {
+          if (!finalMatched[j] && target->raw[t] == currentSnapshot->raw[j]) {
+            finalMatched[j] = found = true; break;
+          }
+        }
+        if (!found) { finishBarPaste("PASTE STALE"); return; }
+      }
       if (!originKnown_ && done > 0) {
-        origin_ = st.pasteOrigin_;
+        origin_ = origin;
         originKnown_ = true;
         calibrationProject_ = currentSnapshot->project;
         calibrationPart_ = currentSnapshot->localPart;
@@ -1907,32 +2015,49 @@ class Editor {
       finishBarPaste("PASTE OK");
       return;
     }
-    if (deleting) {
-      InsertDefaults none{};
+    if (done < dels) {
+      // The row's index in the current view is the index the device deletes.
+      const int index = findRow(base->raw[plan->del[dDone]]);
+      if (index < 0) { finishBarPaste("PASTE STALE"); return; }
       std::array<uint8_t, 8> removed{};
-      if (DeviceEdit::previewDetailed(*currentSnapshot, 0, DeviceField::Delete, 1, removed,
-                                      st.pasteOrigin_, none) != PreviewError::Ok) {
+      if (DeviceEdit::previewDetailed(*currentSnapshot, uint8_t(index), DeviceField::Delete, 1,
+                                      removed, origin, none) != PreviewError::Ok) {
         finishBarPaste("PASTE INVALID"); return;
       }
-      if (!reader.applyEdit(currentSnapshot->revision, 0, DeviceField::Delete, 1,
-                            st.pasteOrigin_, none)) { finishBarPaste("PASTE BUSY"); return; }
+      if (!reader.applyEdit(currentSnapshot->revision, uint8_t(index), DeviceField::Delete, 1,
+                            origin, none)) { finishBarPaste("PASTE BUSY"); return; }
       st.pasteWaiting_ = true;
       return;
     }
-    const auto& row = target->raw[st.pasteReplace_ ? addsDone : base + done];
-    const int position = int(row[0]) * 128 + row[1] - st.pasteOrigin_;
+    if (done < dels + cuts) {
+      // One Gate edit per cut note: the gate falls by the difference, in 1-tick steps.
+      const auto& op = plan->gates[gDone];
+      const auto before = SharedMelodyBarClipboard::rowAfterGates(*base, op.row, *plan, gDone);
+      const auto after = SharedMelodyBarClipboard::rowAfterGates(*base, op.row, *plan, gDone + 1);
+      const int index = findRow(before);
+      if (index < 0) { finishBarPaste("PASTE STALE"); return; }
+      const int delta = -int(op.delta);
+      if (DeviceEdit::previewDetailed(*currentSnapshot, uint8_t(index), DeviceField::Gate, delta,
+                                      out, origin, none, kGateStepTicks) != PreviewError::Ok ||
+          out != after) { finishBarPaste("PASTE INVALID"); return; }
+      if (!reader.applyEdit(currentSnapshot->revision, uint8_t(index), DeviceField::Gate, delta,
+                            origin, none, kGateStepTicks)) { finishBarPaste("PASTE BUSY"); return; }
+      st.pasteWaiting_ = true;
+      return;
+    }
+    const auto& row = target->raw[plan->add[aDone]];
+    const int position = int(row[0]) * 128 + row[1] - origin;
     if (position < 0) { finishBarPaste("PASTE RANGE"); return; }
     InsertDefaults insert{};
     insert.pitch = row[3]; insert.velocity = row[4]; insert.releaseVelocity = row[5];
     insert.gate = uint16_t(row[6] * 128u + row[7]);
     insert.timeOffset = uint8_t(position % 120);
-    std::array<uint8_t, 8> candidate{};
     const int step = position / 120 + 1;
     if (DeviceEdit::previewDetailed(*currentSnapshot, currentSnapshot->count, DeviceField::Add,
-                                    step, candidate, st.pasteOrigin_, insert) != PreviewError::Ok ||
-        candidate != row) { finishBarPaste("PASTE INVALID"); return; }
+                                    step, out, origin, insert) != PreviewError::Ok ||
+        out != row) { finishBarPaste("PASTE INVALID"); return; }
     if (!reader.applyEdit(currentSnapshot->revision, currentSnapshot->count, DeviceField::Add,
-                          step, st.pasteOrigin_, insert)) { finishBarPaste("PASTE BUSY"); return; }
+                          step, origin, insert)) { finishBarPaste("PASTE BUSY"); return; }
     st.pasteWaiting_ = true;
   }
 #endif

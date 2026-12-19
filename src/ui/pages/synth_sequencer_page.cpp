@@ -948,7 +948,8 @@ bool SynthSequencerPage::handleMelodyBarKey(UIEvent& ui_event) {
     const uint32_t cursorTick = PhraseNotesCursor::tick(phrase_cursor_);
     const auto pasted = MelodyBarClipboard::preparePasteWhole(phrase, cursorTick, *clip, *after, stats);
     if (pasted != MelodyBarClipboard::Result::Ready) {
-      UI::showToast("PASTE MELODY: NOT POSSIBLE", 1000);
+      UI::showToast(pasted == MelodyBarClipboard::Result::Full ? "MELODY FULL"
+                                                               : "PASTE MELODY: NOT POSSIBLE", 1000);
       return true;
     }
     if (RuntimePhraseEdit::same(phrase, *after)) {
@@ -959,7 +960,8 @@ bool SynthSequencerPage::handleMelodyBarKey(UIEvent& ui_event) {
       UI::showToast("CHANGED MEANWHILE, TRY AGAIN", 1000);
       return true;
     }
-    // Local counts only: S = notes cut at the loop end, D = 0 (repeats are kept).
+    // Local counts only: S = notes shortened (cut at the loop end, the span end or the span
+    // start, or trimmed to a later same-pitch note), D = 0 (repeats are kept).
     char melodyMsg[64];
     MelodyBarClipboard::formatWholePasteToast(melodyMsg, sizeof(melodyMsg), stats);
     UI::showToast(melodyMsg, 1200);

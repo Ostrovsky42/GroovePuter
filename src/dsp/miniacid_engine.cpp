@@ -3819,6 +3819,11 @@ std::string MiniAcid::currentSceneName() const {
   return sceneStorage_->getCurrentSceneName();
 }
 
+bool MiniAcid::sceneNameTaken(const std::string& name) const {
+  if (!sceneStorage_) return true;  // fail closed: no storage, no New
+  return sceneStorage_->sceneNameTaken(name);
+}
+
 std::vector<std::string> MiniAcid::availableSceneNames() const {
   if (!sceneStorage_) return {};
   std::vector<std::string> names = sceneStorage_->getAvailableSceneNames();

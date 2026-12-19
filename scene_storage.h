@@ -6,6 +6,7 @@
 #include <functional>
 #include <cstdint>
 #include <vector>
+#include <cctype>
 
 class SceneManager;
 struct Scene;
@@ -36,6 +37,23 @@ public:
 
   // return the scenes currently found on the storage
   virtual std::vector<std::string> getAvailableSceneNames() const = 0;
+  // True when a NEW project under `name` would reuse an existing project's files:
+  // the name in any letter case, or only as a backup or auto file. New must refuse
+  // it, because creating a project clears and rewrites that namespace. The default
+  // compares case-insensitively against the listing; storages override it to look
+  // at the files themselves (FAT names are case-insensitive, the listing is capped).
+  virtual bool sceneNameTaken(const std::string& name) const {
+    for (const std::string& existing : getAvailableSceneNames()) {
+      if (existing.size() != name.size()) continue;
+      bool same = true;
+      for (std::size_t i = 0; i < name.size() && same; ++i) {
+        same = std::tolower(static_cast<unsigned char>(existing[i])) ==
+               std::tolower(static_cast<unsigned char>(name[i]));
+      }
+      if (same) return true;
+    }
+    return false;
+  }
   // return the name of the current scene
   virtual std::string getCurrentSceneName() const = 0;
   // set the name of the current scene.

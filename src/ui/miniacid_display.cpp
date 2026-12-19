@@ -20,7 +20,6 @@
 #include "pages/genre_page.h"
 #include "pages/drum_sequencer_page.h"
 #include "pages/synth_sequencer_page.h"
-#include "pages/tape_page.h"
 #include "pages/feel_texture_page.h"
 #include "pages/settings_page.h"
 #include "pages/project_page.h"
@@ -955,11 +954,27 @@ bool MiniAcidDisplay::handleEvent(UIEvent event) {
             return true;
         }
 
+        // A name being typed owns the digits: no jump, no TEMPO, and the digit is
+        // not typed either (the name stays as it is).
+        if ((event.alt || event.meta) && !event.ctrl &&
+            event.key >= '0' && event.key <= '9') {
+            IPage* typing = getPage_(page_index_);
+            if (typing && typing->capturesTextEntry()) return true;
+        }
+
+        // On MIDI PLAYER Fn+1..9 mute tracks, and Fn+0 is swallowed there so it
+        // cannot jump either; Alt+digit always jumps (Alt+7 still opens TEMPO).
         const bool smfPlayerFnNumber =
             page_index_ == kSmfPlayerPage && event.meta && !event.alt &&
-            !event.ctrl && event.key >= '1' && event.key <= '9';
+            !event.ctrl && event.key >= '0' && event.key <= '9';
         if ((event.alt || event.meta) && !event.ctrl && !smfPlayerFnNumber) {
             const int targetPage = WorkflowPages::directJumpPage(event.key);
+            if (targetPage == WorkflowPages::kTempoOverlayJump) {
+                // Same as Alt+Y (see the MIDI sync handler above).
+                workspace_launcher_.close();
+                global_midi_sync_overlay_.open();
+                return true;
+            }
             if (targetPage >= 0) {
                 Serial.printf("[UI] Shortcut Alt+%c -> Page %d\n", event.key, targetPage);
                 goToPage(targetPage);

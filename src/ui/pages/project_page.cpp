@@ -1016,8 +1016,34 @@ bool ProjectPage::saveCurrentScene() {
   return true;
 }
 
+// Enter on New: nothing is created yet. The NEW PROJECT dialog asks for the
+// name first (prefilled with a random memorable name, caret at the end).
 bool ProjectPage::createNewScene() {
-  randomizeSaveName();
+  openNewDialog();
+  return true;
+}
+
+void ProjectPage::openNewDialog() {
+  dialog_type_ = DialogType::NewProject;
+  save_dialog_focus_ = SaveDialogFocus::Input;
+  save_name_ = generateMemorableName();
+  name_caret_ = static_cast<uint8_t>(save_name_.size());
+}
+
+// Enter in the NEW PROJECT dialog. Same guard, toasts and refresh as before.
+// An empty name gets a random one (as Save As does). A name that already
+// exists is refused and the dialog stays open: creating over it would clear
+// that project's pages and write a blank scene in its place.
+bool ProjectPage::createNewSceneNamed() {
+  if (save_name_.empty()) randomizeSaveName();
+  save_name_ = ProjectUx::canonicalSceneName(save_name_);
+  // Storage decides (any letter case, backups included): FAT would overwrite "Zed-Lab"
+  // with "zed-lab". The current project is refused in any case too.
+  if (ProjectUx::sameNameIgnoringCase(save_name_, mini_acid_.currentSceneName()) ||
+      mini_acid_.sceneNameTaken(save_name_)) {
+    UI::showToast("NAME EXISTS: PICK ANOTHER", 1400);
+    return true;
+  }
   bool created = false;
   const bool hadUserNext =
       mini_acid_.hasPendingMaterial(0) || mini_acid_.hasPendingMaterial(1) ||
@@ -1028,6 +1054,7 @@ bool ProjectPage::createNewScene() {
   });
   if (created) {
     GroovePuterState::markSceneSaveSucceeded();
+    closeDialog();
     refreshScenes();
     UI::showToast(hadUserNext ? "BLANK PROJECT; NEXT CLEARED"
                               : "Blank project created");
@@ -1602,7 +1629,8 @@ bool ProjectPage::handleEvent(UIEvent& ui_event) {
         return true;
     }
 
-    if (dialog_type_ == DialogType::SaveAs || dialog_type_ == DialogType::Rename) {
+    if (dialog_type_ == DialogType::SaveAs || dialog_type_ == DialogType::Rename ||
+        dialog_type_ == DialogType::NewProject) {
         const bool renaming = dialog_type_ == DialogType::Rename;
         const auto leaveDialog = [&]() {
             if (renaming) { dialog_type_ = DialogType::Load; save_dialog_focus_ = SaveDialogFocus::Input; }
@@ -1651,6 +1679,7 @@ bool ProjectPage::handleEvent(UIEvent& ui_event) {
         if (key == '\n' || key == '\r') {
             if (save_dialog_focus_ == SaveDialogFocus::Randomize) { randomizeSaveName(); name_caret_ = static_cast<uint8_t>(save_name_.size()); return true; }
             if (save_dialog_focus_ == SaveDialogFocus::Save || save_dialog_focus_ == SaveDialogFocus::Input) {
+                if (dialog_type_ == DialogType::NewProject) return createNewSceneNamed();
                 return renaming ? renameSelectedScene() : saveCurrentScene();
             }
             if (save_dialog_focus_ == SaveDialogFocus::Cancel) { leaveDialog(); return true; }
@@ -2020,7 +2049,7 @@ void ProjectPage::draw(IGfx& gfx) {
   }
 
   if (dialog_type_ == DialogType::Load || dialog_type_ == DialogType::SaveAs ||
-      dialog_type_ == DialogType::Rename) {
+      dialog_type_ == DialogType::Rename || dialog_type_ == DialogType::NewProject) {
     const int w = Layout::CONTENT.w - 2 * Layout::CONTENT_PAD_X;
     const int h = Layout::CONTENT.h - 2 * Layout::CONTENT_PAD_Y;
     const int yStart = Layout::CONTENT.y + Layout::CONTENT_PAD_Y;
@@ -2099,7 +2128,9 @@ void ProjectPage::draw(IGfx& gfx) {
     UI::publishShellInfo("L/R CARET  ENT OK  ESC CANCEL");
     gfx.setTextColor(COLOR_WHITE);
     gfx.drawText(dialogX + 4, dialogY + 2,
-                 dialog_type_ == DialogType::Rename ? "Rename Project" : "Save Scene");
+                 dialog_type_ == DialogType::Rename     ? "Rename Project"
+                 : dialog_type_ == DialogType::NewProject ? "NEW PROJECT"
+                                                           : "Save Scene");
     const int inputH = line_h + 8;
     const int inputY = dialogY + line_h + 6;
     gfx.fillRect(dialogX + 4, inputY, dialogW - 8, inputH, COLOR_PANEL);
@@ -2121,7 +2152,7 @@ void ProjectPage::draw(IGfx& gfx) {
       gfx.fillRect(caretX, baseY, cellW, 2, COLOR_ACCENT);
     }
 
-    const char* buttons[] = {"RND", "SAVE", "ESC"};
+    const char* buttons[] = {"RND", dialog_type_ == DialogType::NewProject ? "NEW" : "SAVE", "ESC"};
     const SaveDialogFocus focuses[] = {
         SaveDialogFocus::Randomize,
         SaveDialogFocus::Save,

@@ -869,7 +869,7 @@ void GenrePage::draw(IGfx& gfx) {
         : focus_ == FocusRow::Apply
             ? GenreUi::applyEnterHint(GroovePuterMidi::midiDeviceCapabilitiesForProfile(
                   GroovePuterMidi::midiDeviceProfileRuntime().profile()).supportsStandardSoundPresets)
-            : "G 1 BAR  ALT+8 MATERIAL 4 BARS",
+            : "G 1 BAR  FN+M MATERIAL 4 BARS",
         statusIsNews ? UI::genreProfile(selectedGenre).tag : nullptr);
     char keyHint[40];
     std::snprintf(keyHint, sizeof(keyHint), "ENT:SCALE H:HARM L/R:ROOT");

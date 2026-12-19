@@ -718,6 +718,8 @@ public:
   std::string currentDrumEngineName() const;
   std::string currentSceneName() const;
   std::vector<std::string> availableSceneNames() const;
+  // True when a new project under this name would reuse existing files (any case, or a backup).
+  bool sceneNameTaken(const std::string& name) const;
   bool autoSaveSceneRecovery();
   bool lastSceneLoadRecoveredAutosave() const {
     return lastSceneLoadRecoveredAutosave_;

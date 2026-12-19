@@ -272,7 +272,7 @@ inline seqtrak::BarClipboardError storeMelodyFromSeqtrak(const seqtrak::Snapshot
 // whole-melody paste, so the timing and gate rules stay identical.
 inline seqtrak::BarClipboardError appendLocalEventsToSeqtrak(
     seqtrak::Snapshot& candidate, const Buffer& clip, int32_t begin, uint16_t loopTicks,
-    int32_t originTicks, PasteStats& stats) {
+    int32_t originTicks, const MelodyBarClipboard::Region& region, PasteStats& stats) {
   using namespace seqtrak;
   for (unsigned i = 0; i < clip.count; ++i) {
     const Event& ev = clip.events[i];
@@ -308,6 +308,12 @@ inline seqtrak::BarClipboardError appendLocalEventsToSeqtrak(
         if (nextRel - relStart < maxYamahaGate) maxYamahaGate = nextRel - relStart;
       }
     }
+    // A note pasted into the replaced span ends at the span's end, as at the loop end.
+    if (!region.whole) {
+      const int32_t regionLimit = int32_t(region.length -
+          MelodyBarClipboard::regionOffset(ev.startTick, region, loopTicks)) * 5;
+      if (regionLimit < maxYamahaGate) maxYamahaGate = regionLimit;
+    }
     if (maxYamahaGate < 1) return BarClipboardError::InvalidPattern;
     const int32_t wantedGate = subticksToYamahaGate(durSub);
     const int32_t gate = std::clamp<int32_t>(wantedGate, 1, maxYamahaGate);
@@ -339,9 +345,89 @@ inline seqtrak::BarClipboardError appendLocalEventsToSeqtrak(
   return BarClipboardError::Ok;
 }
 
-// Whole-melody preview on SEQTRAK: every existing note is replaced. The result
-// holds only the new notes; the write sequence deletes the old ones first.
-// `wrapped` is caller-owned scratch (heap) for the wrapped local copy.
+// Write plan for a whole-melody replace on SEQTRAK, as indices. Order of the writes:
+// the deletes (base order; they touch only span rows), then the Gate edits (one per kept
+// note that sounds into the span: its gate is lowered in place, so it is never lost),
+// then the adds (target order). Rows are found by content on the device before each edit.
+struct WholePlan {
+  static constexpr unsigned kMaxRows = 127;
+  // One Gate edit per cut kept row: the gate falls by `delta` Yamaha ticks (1-tick steps).
+  struct GateOp {
+    uint8_t row;   // base index of the kept row
+    uint16_t delta;
+  };
+  GateOp gates[kMaxRows];
+  uint8_t gateCount{};
+  uint8_t del[kMaxRows];  // base indices
+  uint8_t delCount{};
+  uint8_t add[kMaxRows];  // target indices
+  uint8_t addCount{};
+};
+
+inline uint32_t gateOf(const std::array<uint8_t, 8>& row) {
+  return uint32_t(row[6]) * 128u + row[7];
+}
+
+// The base row `b` as it reads after the first `opsDone` gate ops of `plan`.
+inline std::array<uint8_t, 8> rowAfterGates(const seqtrak::Snapshot& base, uint8_t b,
+                                            const WholePlan& plan, unsigned opsDone) {
+  std::array<uint8_t, 8> row = base.raw[b];
+  uint32_t gate = gateOf(row);
+  for (unsigned j = 0; j < opsDone && j < plan.gateCount; ++j) {
+    if (plan.gates[j].row == b) {
+      gate -= plan.gates[j].delta;
+    }
+  }
+  row[6] = static_cast<uint8_t>(gate / 128);
+  row[7] = static_cast<uint8_t>(gate % 128);
+  return row;
+}
+
+// Diffs base against target. A target row equal to a base row in everything but a
+// shorter gate is a cut: one Gate edit on that base row, lowering it by the difference in
+// 1-tick steps. Other base rows are deleted, other target rows
+// added. Returns false only if the plan would overflow its arrays.
+inline bool planWholeWrite(const seqtrak::Snapshot& base, const seqtrak::Snapshot& target,
+                           WholePlan& plan) {
+  if (base.count > WholePlan::kMaxRows || target.count > WholePlan::kMaxRows) return false;
+  plan.gateCount = plan.delCount = plan.addCount = 0;
+  bool baseUsed[WholePlan::kMaxRows]{};
+  bool targetUsed[WholePlan::kMaxRows]{};
+  for (unsigned b = 0; b < base.count; ++b) {
+    for (unsigned t = 0; t < target.count; ++t) {
+      if (!targetUsed[t] && target.raw[t] == base.raw[b]) {
+        targetUsed[t] = baseUsed[b] = true;
+        break;
+      }
+    }
+  }
+  for (unsigned t = 0; t < target.count; ++t) {
+    if (targetUsed[t]) continue;
+    const auto& tr = target.raw[t];
+    for (unsigned b = 0; b < base.count; ++b) {
+      const auto& br = base.raw[b];
+      if (baseUsed[b] || br[0] != tr[0] || br[1] != tr[1] || br[3] != tr[3] ||
+          br[4] != tr[4] || br[5] != tr[5] || gateOf(br) <= gateOf(tr)) continue;
+      if (plan.gateCount >= WholePlan::kMaxRows) return false;
+      const uint32_t diff = gateOf(br) - gateOf(tr);  // Yamaha ticks, 1 <= diff <= 16383
+      plan.gates[plan.gateCount++] = {uint8_t(b), uint16_t(diff)};
+      baseUsed[b] = targetUsed[t] = true;
+      break;
+    }
+  }
+  for (unsigned b = 0; b < base.count; ++b) {
+    if (!baseUsed[b]) plan.del[plan.delCount++] = uint8_t(b);
+  }
+  for (unsigned t = 0; t < target.count; ++t) {
+    if (!targetUsed[t]) plan.add[plan.addCount++] = uint8_t(t);
+  }
+  return true;
+}
+
+// Whole-melody preview on SEQTRAK. The candidate holds the rows that stay: base rows
+// outside the replaced span, a kept note that runs into the span with its gate cut at
+// the span start, and the pasted notes (cut at the span end). The write plan is the
+// diff against the base (planWholeWrite). `wrapped` is caller-owned scratch.
 inline seqtrak::BarClipboardError previewMelodyPasteToSeqtrak(
     const seqtrak::Snapshot& base, uint16_t cursorStep, int32_t originTicks,
     bool originKnown, Buffer& wrapped, seqtrak::Snapshot& outPreview, PasteStats& stats) {
@@ -359,14 +445,48 @@ inline seqtrak::BarClipboardError previewMelodyPasteToSeqtrak(
   if (!isMelodyBarCount(base.steps)) return BarClipboardError::MelodyLength;
   if (clip->count > 127) return BarClipboardError::TooManyNotes;
   const uint16_t loopTicks = static_cast<uint16_t>(base.steps * 24);
-  if (MelodyBarClipboard::wrapInto(*clip, uint32_t(cursorStep) * 24u, loopTicks, wrapped,
-                                   stats, /*cutAtEnd=*/false) != MelodyBarClipboard::Result::Ready) {
+  const uint32_t cursorTick = (uint32_t(cursorStep) * 24u) % loopTicks;
+  const auto region = MelodyBarClipboard::pasteRegion(cursorTick, clip->lengthTicks, loopTicks);
+  if (MelodyBarClipboard::wrapInto(*clip, cursorTick, loopTicks, wrapped, stats,
+                                   /*cutAtEnd=*/false) != MelodyBarClipboard::Result::Ready) {
     return BarClipboardError::InvalidPattern;
   }
+  const int32_t loopY = int32_t(loopTicks) * 5;
+  const int32_t regionStartY = int32_t(region.start) * 5;
+  const int32_t regionLenY = int32_t(region.length) * 5;
   Snapshot& candidate = outPreview;
   candidate = base;
   candidate.count = 0;
-  return appendLocalEventsToSeqtrak(candidate, wrapped, 0, loopTicks, originTicks, stats);
+  for (unsigned i = 0; i < base.count; ++i) {
+    if (region.whole) break;  // the whole melody is replaced: no base row stays
+    const auto row = base.raw[i];
+    const int32_t pos = int32_t(row[0]) * 128 + row[1] - originTicks;
+    if (pos < 0 || pos >= loopY) return BarClipboardError::OutOfRange;
+    if (((pos - regionStartY + loopY) % loopY) < regionLenY) {
+      continue;  // replaced by the paste
+
+    }
+    if (candidate.count >= 127) return BarClipboardError::TooManyNotes;
+    // Yamaha ticks from this note to the span start, going forward round the loop.
+    const int32_t toSpan = (regionStartY - pos + loopY) % loopY;
+    if (toSpan > 0 && toSpan < int32_t(gateOf(row))) {
+      // Cut at the span start, unless that still runs past the loop end (the device does not
+      // hold a note across its loop end): then cut at the loop end, which is clear of the span.
+      const int32_t toLoop = loopY - pos;
+      const int32_t cutAt = pos + toSpan > loopY ? toLoop : toSpan;
+      auto cut = row;
+      cut[6] = static_cast<uint8_t>(cutAt / 128);
+      cut[7] = static_cast<uint8_t>(cutAt % 128);
+      candidate.raw[candidate.count++] = cut;
+      ++stats.shortened;
+      continue;
+    }
+    // A kept note past the loop end that the span does not touch: the device model does
+    // not take a note across its own loop end next to new notes, so the paste is refused.
+    if (pos + int32_t(gateOf(row)) > loopY) return BarClipboardError::GateCrossesLoop;
+    candidate.raw[candidate.count++] = row;
+  }
+  return appendLocalEventsToSeqtrak(candidate, wrapped, 0, loopTicks, originTicks, region, stats);
 }
 #endif
 
@@ -415,7 +535,8 @@ inline seqtrak::BarClipboardError previewPasteToSeqtrak(
   candidate = base;
   PasteStats stats{};
   const BarClipboardError appended = appendLocalEventsToSeqtrak(
-      candidate, *clip, begin, PhraseRuntime::kTicksPerBar, originTicks, stats);
+      candidate, *clip, begin, PhraseRuntime::kTicksPerBar, originTicks,
+      MelodyBarClipboard::Region{0u, PhraseRuntime::kTicksPerBar, true}, stats);
   if (appended != BarClipboardError::Ok) return appended;
   return BarClipboardError::Ok;
 }

@@ -318,6 +318,38 @@ std::vector<std::string> SceneStorageSdl::findSceneNamesLocalStorage() const {
 #endif
 }
 
+// The host file system may be case-sensitive; the device's FAT is not. Compare the
+// file names of the working directory case-insensitively, uncapped, and include the
+// backup and auto files so a name that exists only as a .bak is still taken.
+bool SceneStorageSdl::sceneNameTaken(const std::string& name) const {
+#ifdef __EMSCRIPTEN__
+  return SceneStorage::sceneNameTaken(name);
+#else
+  const auto lower = [](std::string s) {
+    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+  };
+  const std::string base = normalizeSceneName(name);
+  const std::string taken[] = {
+      lower(base + kSceneExtension),
+      lower(base + kSceneExtension + ".bak"),
+      lower(base + kAutoSceneExtension),
+      lower(base + kAutoSceneExtension + ".bak"),
+  };
+  namespace fs = std::filesystem;
+  std::error_code ec;
+  for (const auto& entry : fs::directory_iterator(fs::current_path(), ec)) {
+    if (ec) break;
+    if (!entry.is_regular_file()) continue;
+    const std::string filename = lower(entry.path().filename().string());
+    for (const std::string& candidate : taken) {
+      if (filename == candidate) return true;
+    }
+  }
+  return false;
+#endif
+}
+
 std::vector<std::string> SceneStorageSdl::getAvailableSceneNames() const {
 #ifdef __EMSCRIPTEN__
   std::vector<std::string> names = findSceneNamesLocalStorage();

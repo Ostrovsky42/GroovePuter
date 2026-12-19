@@ -132,19 +132,102 @@ inline Result wrapInto(const Buffer& clip, uint32_t cursorTick, uint16_t destLen
   return Result::Ready;
 }
 
-// Whole melody paste: every destination note is replaced. The destination
-// length never changes; a shorter or longer source wraps into it.
+// The bars a whole-melody paste replaces: the bar-aligned span from the start of the
+// cursor's bar, long enough to hold the clipboard from the cursor on. The span wraps
+// modulo the destination length. `whole` means the span covers the destination.
+struct Region {
+  uint32_t start{};   // local tick where the span starts
+  uint32_t length{};  // ticks, bar aligned (destLength when whole)
+  bool whole{};
+};
+inline Region pasteRegion(uint32_t cursorTick, uint32_t clipLength, uint32_t destLength) {
+  Region r{};
+  const uint32_t cursor = cursorTick % destLength;
+  const uint64_t need = uint64_t(cursor % kBar) + clipLength;
+  const uint64_t len = (need + kBar - 1) / kBar * kBar;
+  r.whole = len >= destLength;
+  r.start = r.whole ? 0u : (cursor / kBar) * kBar;
+  r.length = r.whole ? destLength : uint32_t(len);
+  return r;
+}
+// Ticks from the region start to `tick`, modulo the destination length.
+inline uint32_t regionOffset(uint32_t tick, const Region& r, uint32_t destLength) {
+  return (tick % destLength + destLength - r.start) % destLength;
+}
+
+// Whole melody paste. Destination notes whose start lies in the region are removed;
+// a kept note that starts before the region and sounds into it is cut at the region
+// start; a pasted note is cut at the region end and at the loop end. Notes outside
+// the region are kept. A region that covers the destination replaces every note.
+// Each note counts once in `shortened`, however many of those cuts apply to it.
 inline Result preparePasteWhole(const Buffer& phrase, uint32_t cursorTick,
                                 const Buffer& clipboard, Buffer& after, PasteStats& stats) {
   if (&after == &phrase || &after == &clipboard ||
       !RuntimePhraseEdit::validate(phrase) || !RuntimePhraseEdit::validate(clipboard)) {
     return Result::Invalid;
   }
-  const Result wrapped = wrapInto(clipboard, cursorTick, phrase.lengthTicks, after, stats);
-  if (wrapped != Result::Ready) return wrapped;
+  const uint32_t destLength = phrase.lengthTicks;
+  if (destLength == 0 || clipboard.count > PhraseRuntime::kMaxSynthEvents) return Result::Invalid;
+  const Region region = pasteRegion(cursorTick, clipboard.lengthTicks, destLength);
+  const uint32_t loopSub = destLength * kSub;
+  stats = PasteStats{};
+
+  unsigned kept = 0;
+  for (unsigned i = 0; i < phrase.count; ++i) {
+    if (!region.whole && regionOffset(phrase.events[i].startTick, region, destLength) >= region.length) ++kept;
+  }
+  if (kept + clipboard.count > PhraseRuntime::kMaxSynthEvents) return Result::Full;
+
+  after.count = 0;
+  after.lengthTicks = uint16_t(destLength);
+  for (unsigned i = 0; i < phrase.count; ++i) {
+    Event e = phrase.events[i];
+    if (region.whole || regionOffset(e.startTick, region, destLength) < region.length) continue;
+    if (!region.whole) {
+      // Outside the region: distance from this start to the region start, in subticks.
+      const uint32_t distance = (destLength - regionOffset(e.startTick, region, destLength)) * kSub;
+      if (e.durationSubticks > distance) {
+        e.durationSubticks = static_cast<uint16_t>(distance);
+        ++stats.shortened;
+      }
+    }
+    after.events[after.count++] = e;
+  }
+  const uint32_t cursor = cursorTick % destLength;
+  for (unsigned i = 0; i < clipboard.count; ++i) {
+    Event e = clipboard.events[i];
+    const uint32_t raw = uint32_t(e.startTick) + cursor;
+    if (raw >= destLength) ++stats.wrapped;
+    const uint32_t pos = raw % destLength;
+    const uint32_t startSub = pos * kSub;
+    uint32_t limit = loopSub - startSub;
+    if (!region.whole) {
+      // Guard only: a validated clipboard never holds a note past its own end, so a pasted
+      // note cannot reach past the span end. Kept so a broken clipboard cannot overwrite bars.
+      const uint32_t regionLimit = (region.length - regionOffset(pos, region, destLength)) * kSub;
+      if (regionLimit < limit) limit = regionLimit;
+    }
+    if (e.durationSubticks > limit) {
+      e.durationSubticks = static_cast<uint16_t>(limit);
+      ++stats.shortened;
+    }
+    e.startTick = static_cast<uint16_t>(pos);
+    after.events[after.count++] = e;
+  }
+  // Stable insertion sort: kept notes stay ahead of pasted notes with the same onset.
+  for (unsigned i = 1; i < after.count; ++i) {
+    Event e = after.events[i];
+    unsigned j = i;
+    while (j && after.events[j - 1].startTick > e.startTick) {
+      after.events[j] = after.events[j - 1];
+      --j;
+    }
+    after.events[j] = e;
+  }
   return RuntimePhraseEdit::validate(after) ? Result::Ready : Result::Invalid;
 }
-// The local toast: S = notes cut at the loop end, D = 0 (local keeps same-pitch repeats).
+// The local toast: S = notes shortened (cut at the loop end, span end or span start),
+// D = 0 (local keeps same-pitch repeats).
 inline void formatWholePasteToast(char* out, size_t size, const PasteStats& stats) {
   std::snprintf(out, size, "PASTED MELODY S%u D%u  CTRL+Z",
                 unsigned(stats.shortened), unsigned(stats.dropped));

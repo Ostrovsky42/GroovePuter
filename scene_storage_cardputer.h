@@ -18,6 +18,7 @@ public:
   bool clearSceneAuto() override;
   void initializeStorage() override;
   std::vector<std::string> getAvailableSceneNames() const override;
+  bool sceneNameTaken(const std::string& name) const override;
   std::string getCurrentSceneName() const override;
   bool setCurrentSceneName(const std::string& name) override;
   bool beginSceneLoad(const std::string& name) override;

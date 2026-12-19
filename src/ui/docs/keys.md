@@ -62,20 +62,19 @@ sound editing lives in local `NOTES -> KNOBS -> MORE` tabs.
 
 Hard-global Alt shortcuts are handled before page-local input. Outside those reserved chords, the active page gets first refusal before late global fallbacks.
 
-`Alt/Fn+digit` jumps to one page per digit; `2` is PROJECT, the rest follow the
-workflows left to right:
+`Alt/Fn+digit` jumps to one page per digit:
 
 | Digit | Page | Digit | Page |
 |---|---|---|---|
-| `1` | GENRE | `6` | DRUMS |
-| `2` | PROJECT | `7` | SONG |
-| `3` | OVERVIEW | `8` | MATERIAL |
-| `4` | SYNTH A | `9` | MIDI KEYBOARD |
-| `5` | SYNTH B | `0` | MIDI PLAYER |
+| `1` | SYNTH A | `6` | PERFORM (MIDI KEYBOARD) |
+| `2` | SYNTH B | `7` | TEMPO: opens the MIDI sync overlay, the same as `Alt+Y` (not a page) |
+| `3` | DRUMS | `8` | MIDI PLAYER |
+| `4` | HUB OVERVIEW | `9` | GENRE |
+| `5` | SONG | `0` | PROJECT |
 
-PROJECT also opens from `Fn+M`. FEEL has no digit: `]` from GENRE. MATERIAL BANK has no digit: `]` from
-MATERIAL (SONG -> MATERIAL -> MATERIAL BANK). On MIDI
-PLAYER, `Fn+1..9` mute tracks, so use `Alt+digit` to leave it.
+PROJECT also opens from `Fn+M`. MATERIAL has no digit: `]` from SONG. FEEL has no digit: `]` from GENRE. MATERIAL BANK has no digit: `]` from MATERIAL (SONG -> MATERIAL -> MATERIAL BANK).
+
+On MIDI PLAYER, `Fn+digits` mute tracks (`Fn+1..9`; `Fn+0` does nothing there). Use `Alt+digit` to jump: `Alt+0` opens PROJECT, `Alt+7` opens the TEMPO overlay over the player, and `Alt+8` stays on the player.
 
 ## MIDI KEYBOARD / PERFORM
 
@@ -340,7 +339,7 @@ With the SEQTRAK profile and USB OUT enabled, stop both devices. Press `Alt+T` t
 | `Alt+E` on an empty step (MELODY) | `NEW NOTE` window for the next note: `PITCH`, `GATE`, `VEL`; `Up/Down` picks, `Left/Right` changes (`Ctrl` for VEL by 1). `Enter` inserts it on that step, `Esc` or `Alt+E` closes without a write |
 | `Alt+E` on MELODY | `NOTE SETTINGS` window for the focused note (or all notes in the selected bar when `Ctrl+A` is active, showing `MIXED` when values differ): `VEL` (1..127, step 5), `PROB` (0..100%, step 5), `SLIDE` (`OFF`/`ON`), `CHANCE` (`100%`/`80%`), `TIME` and `LENGTH`. `TIME` shows the 1-based step and the signed offset from that step (e.g. `5 +3`); `Left/Right` moves the note 2 ticks, `Ctrl+Left/Right` 1 tick, `Alt+Left/Right` one 1/16 cell (24 ticks); the note keeps the same focus after it moves or crosses a cell or bar, and a note of another pitch may share its tick (a chord). `LENGTH` changes the duration by the same steps (2, 1 or 24 ticks). A move that would pass tick 0, the melody end, or overlap a note of the same pitch is refused with a toast and no change; with a chord, the toast says `CHORD NOTE ONLY`. `Ctrl+A` (bar selected) refuses `TIME` and `LENGTH` with `SELECT ONE NOTE`. `Backspace` on `TIME` snaps the note to the nearest 1/16 line; on `LENGTH` it sets one cell. `Ctrl+Backspace` resets only VEL, PROB, SLIDE and CHANCE, never TIME or LENGTH. `[` and `]` do nothing while the window is open. On the SEQTRAK melody the window is see-through and sits clear of the focused note where the space allows (in the List it is opaque, clear of the focused row); its keys are on the status line. On the local melody the settings are a strip under the note plane (VEL PROB SLIDE / CHANCE TIME LENGTH, title `B1 C#4` or `BAR 1 xN`): it does not follow the note, and its keys (`UP/DN` field, `L/R` value, `ENT`/`ESC` close) are on the shell info line. `Backspace` resets the field, `Ctrl+Backspace` resets all fields; each key press is one edit, and `Ctrl+Z` takes back the last press only (a second `Ctrl+Z` redoes it). |
 | `Ctrl+C` / `Ctrl+V` / `Ctrl+D` on MELODY | Copy the current bar / replace the target bar with it / duplicate into the next empty bar; one Undo. A note or chord crossing the bar edge is refused. The copied bar also crosses to and from the SEQTRAK melody screen; there `Ctrl+V` needs an empty target bar, shows a preview, and `Enter` writes it. On SEQTRAK DRUMS, `Ctrl+C` / `Ctrl+V` copies one bar of all 7 lanes (hit, note, velocity, gate, timing) and opens a preview before writing: `T` toggles TIMING (starts ON), `Enter` writes one verified step at a time, `Esc` stops after the current step. Locked target steps are skipped and locks are not copied |
-| `Ctrl+Fn+C` on MELODY | Copy the whole melody (1, 2, 4 or 8 bars). The clipboard then holds a MELODY. `Ctrl+V` pastes it from the cursor step and replaces every note; the destination length does not change. Notes past the loop end wrap; `S` counts notes shortened (cut at the loop end or to a later same-pitch note, once per note). `D` counts repeated onsets dropped after the wrap: SEQTRAK only, the local toast always shows `D0`. Locally: one Undo step (`Ctrl+Z`; again redoes), toast `S` = cut at the loop end. On SEQTRAK: the footer shows `OLD n NEW m` with `S`/`D` on the left and `ENTER WRITE` on the right; `Enter` deletes the old notes and writes the new ones one at a time, each verified (footer `DEL i/n`, `ADD j/m`); `Esc` stops after the current write (summary `MELODY PARTIAL`); `Ctrl+Z` cancels the preview. Summary `PASTE OK n/t Sx Dy`, `CHECK DEVICE` after a cable cut. More than 127 notes are refused. |
+| `Ctrl+Fn+C` on MELODY | Copy the whole melody (1, 2, 4 or 8 bars). `Ctrl+V` pastes it from the cursor step and replaces only the bars it covers (the cursor's bar onward, as many whole bars as the copy needs, wrapping at the loop end); other bars stay. A kept note running into the span, including round the loop end, is cut at the span start. `S` counts notes shortened (cut at the loop end or the span edges, or to a later same-pitch note, once per note); `D` counts repeated onsets dropped after the wrap (SEQTRAK only; local toast `D0`). A kept note past the loop end that the span does not reach refuses with `NOTE PAST LOOP END`; over-long local results show `MELODY FULL`. Locally: one Undo step. On SEQTRAK: the footer shows `OLD n NEW m` (rows removed, rows added) and `S`/`D`; a cut is one Gate edit, in neither count. `Enter` writes deletes (`DEL i/n`), then cut edits (`CUT i/g`), then adds (`ADD j/m`), each verified; `Esc` stops after the current write (summary `MELODY PARTIAL`, kept notes stay); `Ctrl+Z` cancels the preview. Summary `PASTE OK i/t Sx Dy`, `CHECK DEVICE` after a cable cut. More than 127 notes are refused. |
 | `C` in NOTE ENTRY | Repeat the last entered pitch on the current step |
 | `F` | Toggle audible step Retrig (starts at R2) |
 | `Alt+Up/Down` | Retrig count 1..8 when Retrig is active |
@@ -695,6 +694,7 @@ channels and therefore does not accept explicit SEQTRAK destination overrides.
 | `Esc` / `Backspace` | Close dialog/go up directory |
 | `Enter` on Save | Save under the current name (unnamed project: asks for a name) |
 | `A` on Save | Save As: type a new name |
+| `Enter` on New | NEW PROJECT: type the name (prefilled, random), `Enter` creates a blank project, `Esc` cancels and creates nothing; an existing name is refused and the dialog stays open |
 | `Enter` on Export MIDI | Export the selected committed Song to the SD card; playback must be stopped |
 
 In PROJECT > MIDI, `Device Profile` selects the external target (SEQTRAK, GM

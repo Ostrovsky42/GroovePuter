@@ -1,3 +1,4 @@
+#include <cstring>
 #define main melody_existing_bar_settings_main
 #include "test_melody_bar_selection_and_note_settings.cpp"
 #undef main
@@ -42,7 +43,7 @@ int main() {
   auto undo = undoEvent();
   assert(display.handleEvent(undo));
   assert(RuntimePhraseEdit::same(engine.currentPhraseBuffer(0), phrase));
-  // Whole melody (Ctrl+Fn+C): replaces every note, wraps modulo the 2-bar length from
+  // Whole melody (Ctrl+Fn+C): replaces the covered bars only, wraps modulo the 2-bar length from
   // the cursor, keeps the length, and is one undo step that redo restores exactly.
   {
     Buffer whole{};
@@ -120,8 +121,8 @@ int main() {
   }
 
   // SEQTRAK Ctrl+Fn+C (a one-note 1-bar melody, as the device shows it) then local Ctrl+V
-  // from bar 1: the melody replaces every note from the cursor step; the clipboard kind
-  // is Melody and the phrase ends with exactly that note.
+  // from bar 1: the melody replaces the covered bar (bar 1) only; notes that start in bar 2
+  // stay as they were. The clipboard kind is Melody.
   {
     seqtrak::Snapshot seq{};
     seq.globalPart = 7;
@@ -134,10 +135,24 @@ int main() {
     seq.raw[0] = {0, 0, 0, 67, 100, 64, 0, 48};
     assert(SharedMelodyBarClipboard::storeMelodyFromSeqtrak(seq, 0, true) == seqtrak::BarClipboardError::Ok);
     assert(SharedMelodyBarClipboard::holdsMelody());
+    const Buffer before = engine.currentPhraseBuffer(0);
+    unsigned keptBar2 = 0;
+    for (unsigned i = 0; i < before.count; ++i) {
+      if (before.events[i].startTick >= PhraseRuntime::kTicksPerBar) ++keptBar2;
+    }
     assert(display.handleEvent(scanEvent(GROOVEPUTER_LEFT, true)));
     assert(display.handleEvent(keyEvent('v', true)));
     const Buffer& after = engine.currentPhraseBuffer(0);
-    assert(after.count == 1 && after.events[0].note == 67 && after.events[0].startTick == 0);
+    assert(after.count == keptBar2 + 1);
+    assert(after.events[0].note == 67 && after.events[0].startTick == 0);
+    // The kept bar-2 events are byte-identical to the ones before the paste, in order.
+    unsigned k = 1;
+    for (unsigned j = 0; j < before.count; ++j) {
+      if (before.events[j].startTick < PhraseRuntime::kTicksPerBar) continue;
+      assert(std::memcmp(&after.events[k], &before.events[j], sizeof(before.events[j])) == 0);
+      ++k;
+    }
+    assert(k == after.count);
     assert(after.lengthTicks == 2 * PhraseRuntime::kTicksPerBar);  // destination length kept
   }
 

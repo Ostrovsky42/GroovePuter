@@ -98,7 +98,7 @@ The default MATERIAL settings (`LENGTH 4B`, `STYLE REWORK`) make a TAKE that `D`
 5. `G` — create a fresh TAKE.
 6. `D` — develop it into related DEVELOPMENT / BREAK material.
 7. `Ctrl+Z` — undo the retained cycle if you do not want it.
-8. `Alt+2` — PROJECT; use the on-screen Save action.
+8. `Alt+0` — PROJECT; use the on-screen Save action.
 9. Stop playback, open PROJECT → SCENES, and choose **Export MIDI** to create an interchange copy of the committed Song.
 
 Acid and House do not grow: pick another genre on GENRE first.

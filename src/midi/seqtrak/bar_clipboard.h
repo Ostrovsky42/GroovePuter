@@ -8,7 +8,7 @@ namespace seqtrak {
 enum class BarClipboardError : uint8_t {
   Ok, InvalidPattern, InvalidOrigin, IncompleteBar, CrossingBoundary,
   DifferentContext, StaleRevision, DestinationOccupied, TooManyNotes,
-  OutOfRange, EmptyClipboard, MelodyLength, NoMemory
+  OutOfRange, EmptyClipboard, MelodyLength, NoMemory, GateCrossesLoop
 };
 
 // Own one instance on demand. Rows retain their complete Yamaha event bytes.

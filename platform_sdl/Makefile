@@ -136,7 +136,6 @@ SOURCES := \
 	../src/ui/pages/sequencer_hub_page_midi.cpp \
 	../src/ui/pages/feel_page.cpp \
 	../src/ui/pages/sampler_page.cpp \
-	../src/ui/pages/tape_page.cpp \
 	../src/ui/components/pattern_selection_bar.cpp \
 	../src/ui/components/bank_selection_bar.cpp \
 	../src/ui/components/label_option.cpp \
