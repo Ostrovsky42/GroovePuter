@@ -804,6 +804,41 @@ class Editor {
       const bool remove = erase;
       auto& focus = state_->focus_;
       int pos=0;
+      if (fresh && e.alt && !e.ctrl && !e.meta && focus.chord(*s,pos)>0) {
+        // An occupied step: Alt+Enter opens NEW NOTE (same window as Alt+E on an
+        // empty step), prefilled from the focused note or the cell's first note.
+        // Nothing is sent until Enter in the window.
+        if (e.repeat) return true;
+        if (!list_ && focus.index >= 0 &&
+            PhraseNotesView::event(*s, focus.index, origin_).start >=
+                int32_t(s->steps) * PhraseNotesView::cell) {
+          notice_ = "SELECT IN LIST"; return true;
+        }
+        if (!list_ && focus.index < 0 && sustainedNotes(*s, false) > 1) {
+          notice_ = "C SELECT NOTE"; return true;
+        }
+        int source = focus.index;
+        for (int r = 0; source < 0 && r < int(s->count); ++r) {
+          const int i = focus.rows[r];
+          if (PhraseNotesView::event(*s, i, origin_).start >=
+              int32_t(s->steps) * PhraseNotesView::cell) continue;
+          if (focus.stepFor(*s, i) == focus.step) source = i;
+        }
+        if (source < 0) { notice_ = "NO NOTE AT CURSOR"; return true; }
+        const auto& raw = s->raw[source];
+        auto& draftData = state_->insertDraftData_;
+        draftData = part_ < 4 ? state_->insertDefaults_[part_] : InsertDefaults{};
+        draftData.pitch = std::min<uint8_t>(raw[3], 127);
+        draftData.velocity = std::clamp<uint8_t>(raw[4], 1, 127);
+        draftData.gate = static_cast<uint16_t>(
+            std::clamp(int(raw[6]) * 128 + int(raw[7]), 1, 16383));
+        insertDraft_ = true;
+        newNoteWindow_ = true;
+        insertDraftStep_ = focus.step;
+        noteSettingsField_ = 0;
+        notice_ = nullptr;
+        return true;
+      }
       if (fresh && !e.alt && focus.chord(*s,pos)>0) {
         notice_="ALT+ENTER ADD CHORD"; return true;
       }

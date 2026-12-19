@@ -593,6 +593,40 @@ int main() {
   gfx.text.clear(); page.draw(gfx);
   assert(gfx.text.find("ALT+ENTER ADD CHORD")!=std::string::npos);
   assert(device.packets==0 && reader.view());
+  // Alt+Enter on the occupied step opens NEW NOTE prefilled from the note under the cursor.
+  // Nothing is sent until Enter; a same pitch is refused in the window; Esc and key repeat
+  // do nothing; a changed pitch sends exactly one insert.
+  {
+    UIEvent altEnter{}; altEnter.event_type=GROOVEPUTER_KEY_DOWN; altEnter.alt=true; altEnter.key='\n';
+    editor.handle(altEnter);
+    gfx.text.clear(); page.draw(gfx);
+    assert(gfx.text.find("NEW NOTE")!=std::string::npos);
+    assert(device.packets==0 && reader.view());
+    const int prefilled = editor.insertDraftPitch();
+    press('\n');
+    gfx.text.clear(); page.draw(gfx);
+    assert(gfx.text.find("SAME NOTE OVERLAP")!=std::string::npos);
+    assert(gfx.text.find("NEW NOTE")!=std::string::npos && device.packets==0);
+    press(27);
+    gfx.text.clear(); page.draw(gfx);
+    assert(gfx.text.find("NEW NOTE")==std::string::npos && device.packets==0);
+    altEnter.repeat=true; editor.handle(altEnter);
+    gfx.text.clear(); page.draw(gfx);
+    assert(gfx.text.find("NEW NOTE")==std::string::npos && device.packets==0);
+    altEnter.repeat=false; editor.handle(altEnter);
+    nav(GROOVEPUTER_RIGHT);
+    const int changed = editor.insertDraftPitch();
+    assert(changed!=prefilled);
+    device.insertionTest=true; device.inserted=false;
+    press('\n');
+    for (unsigned i=0;i<500 && !reader.editFinished();++i) step();
+    assert(reader.editSucceeded() && device.inserted && device.insertedNote[3]==changed);
+    device.insertionTest=false; device.inserted=false;
+    press('r');
+    for (unsigned i=0;i<500 && !reader.view();++i) step();
+    assert(reader.view());
+    device.packets=0;
+  }
   // One Enter on an empty step starts a single checked, verified insertion.
   nav(GROOVEPUTER_RIGHT); nav(GROOVEPUTER_RIGHT);
   device.insertionTest=true;
@@ -611,6 +645,21 @@ int main() {
   nav(GROOVEPUTER_LEFT);
   gfx.text.clear(); page.draw(gfx);
   assert(gfx.text.find("B1.02  ENTER ADD")!=std::string::npos);
+  // Alt+Enter on this empty step still adds immediately, with no NEW NOTE window.
+  {
+    UIEvent altEnter{}; altEnter.event_type=GROOVEPUTER_KEY_DOWN; altEnter.alt=true; altEnter.key='\n';
+    device.insertionTest=true; device.inserted=false;
+    editor.handle(altEnter);
+    gfx.text.clear(); page.draw(gfx);
+    assert(gfx.text.find("NEW NOTE")==std::string::npos);
+    for (unsigned i=0;i<500 && !reader.editFinished();++i) step();
+    assert(reader.editSucceeded() && device.inserted);
+    device.insertionTest=false; device.inserted=false;
+    press('r');
+    for (unsigned i=0;i<500 && !reader.view();++i) step();
+    assert(reader.view());
+    device.packets=0;
+  }
   UIEvent back{}; back.event_type=GROOVEPUTER_KEY_DOWN; back.scancode=GROOVEPUTER_LEFT;
   editor.handle(back);
   {
