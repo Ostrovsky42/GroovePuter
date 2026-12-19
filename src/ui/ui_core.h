@@ -29,6 +29,7 @@ enum EventType {
   GROOVEPUTER_MOUSE_DRAG,
   GROOVEPUTER_MOUSE_SCROLL,
   GROOVEPUTER_APPLICATION_EVENT,
+  GROOVEPUTER_KEY_UP,
 };
 
 enum ApplicationEventType {
@@ -87,6 +88,7 @@ struct UIEvent {
   bool ctrl = false;
   bool shift = false;
   bool meta = false;
+  bool repeat = false;
   int x = 0;
   int y = 0;
   int dx = 0;
@@ -353,9 +355,14 @@ class IPage : public Container {
   virtual void onEnter(int context) { (void)context; }
   virtual void onExit() {}
   virtual void tick() {}
+  // A page with a live edit can include a global mute in its Undo receipt.
+  virtual bool recordTrackMute() { return false; }
   // Modified keys never auto-repeat (a held Alt+Enter or Ctrl+Z must not fire
   // twice). A page whose Alt+Up/Down only scrolls its view opts in here.
   virtual bool repeatsAltVertical() const { return false; }
+  // A modal page (NOTE SETTINGS) owns [ and ]: the display must not switch
+  // pages or views for them while it is open.
+  virtual bool ownsBracketKeys() const { return false; }
   // Prefix of the help line to open Alt+H at; nullptr opens at the top.
   virtual const char* helpAnchor() const { return nullptr; }
   virtual void setContext(int context) { onEnter(context); }

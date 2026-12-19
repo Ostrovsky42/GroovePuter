@@ -334,6 +334,9 @@ namespace UI {
         gShellFrameModel->setFooter(left, right);
     }
 
+    const char* publishedShellInfoLeft() { return gInfoLeft; }
+    const char* publishedShellInfoRight() { return gInfoRight; }
+
     void publishShellInfo(const char* left, const char* right) {
         if (left) {
             std::strncpy(gInfoLeft, left, sizeof(gInfoLeft) - 1);

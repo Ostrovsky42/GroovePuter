@@ -26,9 +26,12 @@
 #include "../midi_device_profile_ui.h"
 #include "../midi_output_mode_ui.h"
 #include "../midi_input_ui.h"
+#include "src/midi/midi_device_capabilities.h"
+#include "src/midi/midi_device_profile_descriptor.h"
 #include "src/midi/midi_out_destination.h"
 #include "src/platform/cardputer_midi_settings_session.h"
 #include "src/platform/cardputer_midi_song_export.h"
+#include "src/platform/cardputer_ui_session.h"
 #include "src/platform/cardputer_usb_host_midi.h"
 #include "src/platform/battery_status.h"
 #include "src/platform/cardputer_usb_role_runtime.h"
@@ -122,7 +125,7 @@ void sectionRange(int section, int& first, int& last) {
       return;
     case 3: // midi
       first = (int)ProjectPage::MainFocus::UsbRole;
-      last = (int)ProjectPage::MainFocus::MidiOutDest;
+      last = (int)ProjectPage::MainFocus::SeqtrakBoot;
       return;
     default:
       first = 0;
@@ -925,7 +928,7 @@ void ProjectPage::ensureSelectionVisible(int visibleRows) {
 void ProjectPage::ensureMainFocusVisible(int visibleRows) {
   if (visibleRows < 1) visibleRows = 1;
   const int focus = static_cast<int>(main_focus_);
-  const int maxFocus = static_cast<int>(MainFocus::MidiOutDest);
+  const int maxFocus = static_cast<int>(MainFocus::SeqtrakBoot);
   if (main_scroll_ < 0) main_scroll_ = 0;
   if (main_scroll_ > maxFocus) main_scroll_ = maxFocus;
   if (focus < main_scroll_) {
@@ -1302,6 +1305,45 @@ bool ProjectPage::stepMidiOutDestination(int delta) {
     return true;
 }
 
+namespace {
+bool seqtrakProfileAvailable() {
+    return GroovePuterMidi::midiDeviceCapabilitiesForProfile(
+               GroovePuterPlatform::pendingCardputerMidiDeviceProfile())
+               .hasDeepStudio ||
+           GroovePuterMidi::midiDeviceCapabilitiesForProfile(
+               GroovePuterMidi::midiDeviceProfileRuntime().profile())
+               .hasDeepStudio;
+}
+
+const char* seqtrakBootViewLabel(GroovePuterPlatform::SeqtrakBootView view) {
+    switch (view) {
+        case GroovePuterPlatform::SeqtrakBootView::Off: return "OFF";
+        case GroovePuterPlatform::SeqtrakBootView::Hub: return "HUB";
+        case GroovePuterPlatform::SeqtrakBootView::Melody: return "MELODY";
+        case GroovePuterPlatform::SeqtrakBootView::Drums: return "DRUMS";
+    }
+    return "OFF";
+}
+}  // namespace
+
+bool ProjectPage::stepSeqtrakBootView(int delta) {
+    if (!seqtrakProfileAvailable()) {
+        UI::showToast("SELECT SEQTRAK PROFILE", 1300);
+        return true;
+    }
+    const int cur = static_cast<int>(GroovePuterPlatform::loadCardputerSeqtrakBootView());
+    const int step = (delta < 0) ? -1 : 1;
+    const auto next = static_cast<GroovePuterPlatform::SeqtrakBootView>((cur + step + 4) % 4);
+    if (!GroovePuterPlatform::saveCardputerSeqtrakBootView(next)) {
+        UI::showToast("SEQTRAK BOOT SAVE FAILED", 1200);
+        return true;
+    }
+    char toast[32];
+    std::snprintf(toast, sizeof(toast), "BOOT: %s", seqtrakBootViewLabel(next));
+    UI::showToast(toast, 1000);
+    return true;
+}
+
 bool ProjectPage::handleEvent(UIEvent& ui_event) {
     if (ui_event.event_type != GROOVEPUTER_KEY_DOWN) return false;
 
@@ -1670,6 +1712,9 @@ bool ProjectPage::handleEvent(UIEvent& ui_event) {
             if (main_focus_ == MainFocus::MidiOutDest) {
                 return stepMidiOutDestination(right ? 1 : -1);
             }
+            if (main_focus_ == MainFocus::SeqtrakBoot) {
+                return stepSeqtrakBootView(right ? 1 : -1);
+            }
             if (main_focus_ == MainFocus::MidiInputEnabled ||
                 main_focus_ == MainFocus::MidiInputChannel ||
                 main_focus_ == MainFocus::MidiInputTarget) {
@@ -1798,6 +1843,7 @@ bool ProjectPage::handleEvent(UIEvent& ui_event) {
 
     if (key == '\n' || key == '\r') {
         if (main_focus_ == MainFocus::MidiOutDest) return stepMidiOutDestination(1);
+        if (main_focus_ == MainFocus::SeqtrakBoot) return stepSeqtrakBootView(1);
         if (main_focus_ == MainFocus::MidiInputEnabled ||
             main_focus_ == MainFocus::MidiInputChannel ||
             main_focus_ == MainFocus::MidiInputTarget) return adjustMidiInput(1);
@@ -2141,6 +2187,7 @@ void ProjectPage::draw(IGfx& gfx) {
       case MainFocus::MidiInputChannel: label = "Input Channel"; break;
       case MainFocus::MidiInputTarget: label = "Input Route"; break;
       case MainFocus::MidiOutDest: label = "MIDI OUT:"; break;
+      case MainFocus::SeqtrakBoot: label = "SEQTRAK Boot"; break;
     }
     char line[48];
     switch (focus) {
@@ -2234,6 +2281,14 @@ void ProjectPage::draw(IGfx& gfx) {
                           GroovePuterMidi::midiOutDestinationFromStored(
                               mini_acid_.sceneManager().midiOutDestination())));
         break;
+      case MainFocus::SeqtrakBoot:
+        if (seqtrakProfileAvailable()) {
+          std::snprintf(line, sizeof(line), "%s",
+                        seqtrakBootViewLabel(GroovePuterPlatform::loadCardputerSeqtrakBootView()));
+        } else {
+          std::snprintf(line, sizeof(line), "SEQTRAK ONLY");
+        }
+        break;
     }
     const int rowY = LayoutManager::lineY(rowBase + row);
     const bool available = !((focus == MainFocus::LedSource || focus == MainFocus::LedFlash)
@@ -2314,6 +2369,8 @@ void ProjectPage::draw(IGfx& gfx) {
       std::snprintf(hint, sizeof(hint), "INPUT FILTER: OMNI OR CH1..16");
     } else if (main_focus_ == MainFocus::MidiOutDest) {
       std::snprintf(hint, sizeof(hint), "NOTES+CLOCK OUT; SAVE KEEPS IT");
+    } else if (main_focus_ == MainFocus::SeqtrakBoot) {
+      std::snprintf(hint, sizeof(hint), "OPEN SEQTRAK STUDIO AFTER BOOT");
     } else {
       std::snprintf(hint, sizeof(hint), "PERFORM ROUTE FOLLOWS PERFORM TARGET");
     }
@@ -2349,7 +2406,7 @@ int ProjectPage::lastFocusInSection(int sectionIdx) {
   if (sectionIdx == 0) return (int)ProjectPage::MainFocus::ClearProject;
   if (sectionIdx == 1) return (int)ProjectPage::MainFocus::Volume;
   if (sectionIdx == 2) return (int)ProjectPage::MainFocus::LedTest;
-  if (sectionIdx == 3) return (int)ProjectPage::MainFocus::MidiOutDest;
+  if (sectionIdx == 3) return (int)ProjectPage::MainFocus::SeqtrakBoot;
   return 0;
 }
 
@@ -2358,7 +2415,7 @@ bool ProjectPage::focusInSection(int sectionIdx, int focusIdx) {
   if (sectionIdx == 0) return f >= ProjectPage::MainFocus::Load && f <= ProjectPage::MainFocus::ClearProject;
   if (sectionIdx == 1) return f >= ProjectPage::MainFocus::VisualStyle && f <= ProjectPage::MainFocus::Volume;
   if (sectionIdx == 2) return f >= ProjectPage::MainFocus::LedMode && f <= ProjectPage::MainFocus::LedTest;
-  if (sectionIdx == 3) return f >= ProjectPage::MainFocus::UsbRole && f <= ProjectPage::MainFocus::MidiOutDest;
+  if (sectionIdx == 3) return f >= ProjectPage::MainFocus::UsbRole && f <= ProjectPage::MainFocus::SeqtrakBoot;
   return false;
 }
 

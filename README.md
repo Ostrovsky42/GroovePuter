@@ -4,6 +4,8 @@
 [![Platform](https://img.shields.io/badge/platform-M5Stack%20Cardputer%20ADV-blue)](#hardware)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
+[Experimental SEQTRAK MELODY builds and tests](docs/research/seqtrak/IMPLEMENTATION.md)
+
 ## Generate a groove. Keep what works. Develop it into a song.
 
 **GroovePuter is a pocket composition groovebox for M5Stack Cardputer ADV.**
@@ -72,6 +74,8 @@ Inside GENRE, `Tab` opens the `GEN 2/3` local panel; another `Tab` continues to 
 
 Latest packaged GitHub Release: [`v0.9.38`](https://github.com/Ostrovsky42/GroovePuter/releases/tag/v0.9.38).
 Earlier hardware-accepted foundation: [`v0.9.16`](https://github.com/Ostrovsky42/GroovePuter/releases/tag/v0.9.16).
+
+Unpublished integration candidate: **v0.9.58-dev** (SEQTRAK Studio, fine note timing, SEQTRAK drum bar copy with micro timing, SONG TAKE). It is not released, and its SEQTRAK and SONG TAKE features still need hardware acceptance. See [MANUAL.md](MANUAL.md).
 
 ## First musical win
 

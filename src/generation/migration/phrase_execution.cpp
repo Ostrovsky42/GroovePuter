@@ -18,12 +18,14 @@ bool usableProgressionSourceStatus(ChordProgressionStatus status) {
 StrongRhythmMigrationContext makeExecutionContext(
     const PreparedPhraseExecution& prepared,
     uint8_t phraseBarOrdinal,
-    int16_t physicalPatternAddress) {
+    int16_t physicalPatternAddress,
+    uint32_t rerollOrdinal = 0) {
   StrongRhythmMigrationContext context{};
   context.patternAddress = physicalPatternAddress;
   context.level = prepared.materialization.level;
   context.generationAttemptOrdinal =
       prepared.materialization.generationAttemptOrdinal;
+  context.rerollOrdinal = rerollOrdinal;
   context.phraseBarOrdinal = phraseBarOrdinal;
   context.evolutionOrdinal =
       phraseTemporalCoordinatesForBar(phraseBarOrdinal).evolutionOrdinal;
@@ -333,7 +335,11 @@ StrongRhythmMigrationResult materializePreparedPhraseBar(
     DrumPatternSet& drums,
     SynthPattern& synthA,
     SynthPattern& synthB,
-    const GroovePuterHarmony::PreparedGraphHarmony* graphSource) {
+    const GroovePuterHarmony::PreparedGraphHarmony* graphSource,
+    uint32_t rerollOrdinal,
+    const DrumPatternSet* idiomKickSource,
+    const uint16_t* idiomBassMask, uint8_t livelyOverride,
+    DraftVariation draftVariation) {
   if (prepared.status != PhraseExecutionStatus::Ready ||
       prepared.semantic.status != PhraseSemanticContractStatus::Ready ||
       !prepared.selection.resolved ||
@@ -347,7 +353,54 @@ StrongRhythmMigrationResult materializePreparedPhraseBar(
   }
 
   StrongRhythmMigrationContext context =
-      makeExecutionContext(prepared, phraseBarOrdinal, physicalPatternAddress);
+      makeExecutionContext(prepared, phraseBarOrdinal, physicalPatternAddress,
+                           rerollOrdinal);
+  // Drum realization consumes the frozen selection directly. Give rerolls a
+  // separate realization seed there as well; ordinal zero remains byte-for-byte
+  // the original frozen selection.
+  StrongRhythmFrozenSelection rerolledSelection{};
+  if (rerollOrdinal != 0) {
+    rerolledSelection = prepared.selection;
+    rerolledSelection.realizationGeneration.projectSeed = GenreIdiom::mix(
+        rerolledSelection.realizationGeneration.projectSeed ^
+        (rerollOrdinal * 0x9E3779B9u));
+    if (draftVariation != DraftVariation::None) {
+      context.draftVariation = draftVariation;
+      context.livelyOverride = livelyOverride;
+      auto generation = prepared.selection.selectionGeneration;
+      generation.projectSeed ^= GenreIdiom::mix(rerollOrdinal + 131u * phraseBarOrdinal);
+      auto settings = prepared.settings;
+      auto& composition = rerolledSelection.composition;
+      // Walk the compatible archetypes in stable ID order. A manual rhythm
+      // stays pinned, with only its own realizations available.
+      if (composition.rhythmSelectionMode == RhythmSelectionMode::Auto) {
+        const int count = compatibleRhythmCount(settings);
+        if (!count) return invalidMaterializationResult();
+        settings.rhythmArchetypeId = compatibleRhythmId(settings,
+            (rerollOrdinal + phraseBarOrdinal) % count);
+        settings.rhythmSelectionMode = static_cast<uint8_t>(RhythmSelectionMode::Manual);
+      }
+      const auto draw = resolveGenerationComposition(settings, generation, livelyOverride);
+      if (draw.status != GenerationCompositionStatus::Ok) return invalidMaterializationResult();
+      composition.rhythmArchetypeId = draw.rhythmArchetypeId;
+      composition.bassRhythm = draw.bassRhythm;
+      composition.chordRhythm = draw.chordRhythm;
+      composition.melodicRhythm = draw.melodicRhythm;
+      composition.motifShape = draw.motifShape;
+    } else if (livelyOverride) {
+      const auto shaped = resolveGenerationComposition(
+          prepared.settings, prepared.selection.selectionGeneration, livelyOverride);
+      if (shaped.status != GenerationCompositionStatus::Ok) return invalidMaterializationResult();
+      auto& composition = rerolledSelection.composition;
+      composition.chordRhythm = shaped.chordRhythm;
+      composition.melodicRhythm = shaped.melodicRhythm;
+      composition.motifShape = shaped.motifShape;
+      context.livelyOverride = livelyOverride;
+    }
+    context.frozenSelection = &rerolledSelection;
+  }
+  context.idiomKickSource = idiomKickSource;
+  context.idiomBassMask = idiomBassMask;
   StrongRhythmPhraseExecutionOverride execution{};
   execution.harmonicRhythm =
       &prepared.harmonicClock.bars[phraseBarOrdinal].harmonicRhythm;
@@ -369,7 +422,7 @@ StrongRhythmMigrationResult materializePreparedPhraseBar(
   context.phraseExecutionOverride = &execution;
 
   return migrateStrongRhythmFrozenMaterial(
-      prepared.settings, prepared.selection, context, drums, synthA, synthB);
+      prepared.settings, *context.frozenSelection, context, drums, synthA, synthB);
 }
 
 }  // namespace GroovePuterRhythm

@@ -66,13 +66,13 @@ void CardputerDisplay::begin() {
 
 void CardputerDisplay::clear(IGfxColor color) {
   uint16_t c = color.toCardputerColor();
-  std::fill(frame_.begin(), frame_.end(), c);
+  frame_.fill(c);
 }
 
 void CardputerDisplay::drawPixel(int x, int y, IGfxColor color) {
   if (x < 0 || x >= w_ || y < 0 || y >= h_) return;
   if (frame_.empty()) return;
-  frame_[y * w_ + x] = color.toCardputerColor();
+  frame_.set(y * w_ + x, color.toCardputerColor());
 }
 
 void CardputerDisplay::drawGlyph5x7(int x, int y, unsigned char glyph_idx) {
@@ -84,7 +84,7 @@ void CardputerDisplay::drawGlyph5x7(int x, int y, unsigned char glyph_idx) {
         int px = x + col;
         int py = y + row;
         if (px >= 0 && px < w_ && py >= 0 && py < h_ && !frame_.empty()) {
-          frame_[py * w_ + px] = text_color565_;
+          frame_.set(py * w_ + px, text_color565_);
         }
       }
     }
@@ -154,7 +154,7 @@ void CardputerDisplay::drawGfxGlyph(int x, int y, unsigned char glyph_idx) {
         int px = x + xo + xx;
         int py = y + yo + yy;
         if (px >= 0 && px < w_ && py >= 0 && py < h_) {
-          frame_[py * w_ + px] = text_color565_;
+          frame_.set(py * w_ + px, text_color565_);
         }
       }
       bits <<= 1;
@@ -171,7 +171,7 @@ void CardputerDisplay::drawImage(int x, int y, const uint16_t* pixels, int w, in
     for (int col = 0; col < w; ++col) {
       int dst_x = x + col;
       if (dst_x < 0 || dst_x >= w_) continue;
-      frame_[dst_y * w_ + dst_x] = pixels[row * w + col];
+      frame_.set(dst_y * w_ + dst_x, pixels[row * w + col]);
     }
   }
 }
@@ -184,12 +184,12 @@ void CardputerDisplay::drawRect(int x, int y, int w, int h, IGfxColor color) {
   int x1 = std::min(w_ - 1, x + w - 1);
   int y1 = std::min(h_ - 1, y + h - 1);
   for (int xx = x0; xx <= x1; ++xx) {
-    frame_[y0 * w_ + xx] = c;
-    frame_[y1 * w_ + xx] = c;
+    frame_.set(y0 * w_ + xx, c);
+    frame_.set(y1 * w_ + xx, c);
   }
   for (int yy = y0; yy <= y1; ++yy) {
-    frame_[yy * w_ + x0] = c;
-    frame_[yy * w_ + x1] = c;
+    frame_.set(yy * w_ + x0, c);
+    frame_.set(yy * w_ + x1, c);
   }
 }
 
@@ -199,7 +199,7 @@ void CardputerDisplay::drawCircle(int x, int y, int r, IGfxColor color) {
   if (frame_.empty()) return;
 
   auto plot = [&](int px, int py) {
-    if (px >= 0 && px < w_ && py >= 0 && py < h_) frame_[py * w_ + px] = c;
+    if (px >= 0 && px < w_ && py >= 0 && py < h_) frame_.set(py * w_ + px, c);
   };
 
   int f = 1 - r;
@@ -252,7 +252,7 @@ void CardputerDisplay::fillRect(int x, int y, int w, int h, IGfxColor color) {
   int y1 = std::min(h_ - 1, y + h - 1);
   for (int yy = y0; yy <= y1; ++yy) {
     for (int xx = x0; xx <= x1; ++xx) {
-      frame_[yy * w_ + xx] = c;
+      frame_.set(yy * w_ + xx, c);
     }
   }
 }
@@ -267,7 +267,7 @@ void CardputerDisplay::fillCircle(int x, int y, int r, IGfxColor color) {
     int startX = std::max(0, x0);
     int endX = std::min(w_ - 1, x1);
     for (int px = startX; px <= endX; ++px) {
-      frame_[py * w_ + px] = c;
+      frame_.set(py * w_ + px, c);
     }
   };
 
@@ -399,6 +399,21 @@ void CardputerDisplay::endWrite() {
 
 void CardputerDisplay::pushRegion_(const DirtyTileRun& region) {
   if (frame_.empty() || region.w <= 0 || region.h <= 0) return;
+  if (frame_.compact()) {
+    uint16_t line[240];
+    for (int y=region.y; y<region.y+region.h; ++y) {
+      for (int x=region.x; x<region.x+region.w; x+=240) {
+        const int n = std::min(240, region.x+region.w-x);
+        frame_.expand(y*w_+x,line,n);
+#if defined(ARDUINO) && __has_include(<M5Cardputer.h>)
+        M5Cardputer.Display.pushImage(x,y,n,1,static_cast<const uint16_t*>(line));
+#elif defined(ARDUINO) && __has_include(<M5Stack.h>) && defined(M5_LCD_AVAILABLE)
+        M5.Lcd.pushImage(x,y,n,1,static_cast<const uint16_t*>(line));
+#endif
+      }
+    }
+    return;
+  }
   const uint16_t* first = frame_.data() + region.y * w_ + region.x;
 #if defined(ARDUINO) && __has_include(<M5Cardputer.h>)
   if (region.x == 0 && region.w == w_) {
@@ -431,9 +446,9 @@ void CardputerDisplay::flush() {
     pushRegion_(DirtyTileRun{0, 0, w_, h_});
     return;
   }
-  dirty_tiles_.scan(frame_.data(), w_, [this](const DirtyTileRun& region) {
-    pushRegion_(region);
-  });
+  auto push = [this](const DirtyTileRun& region) { pushRegion_(region); };
+  if (frame_.compact()) dirty_tiles_.scan(frame_.compact(), w_, push);
+  else dirty_tiles_.scan(frame_.data(), w_, push);
 }
 
 void CardputerDisplay::forceFullRefresh() {
@@ -450,7 +465,7 @@ void CardputerDisplay::drawLine(int32_t x0, int32_t y0, int32_t x1, int32_t y1, 
   int err = dx + dy;
   while (true) {
     if (x0 >= 0 && x0 < w_ && y0 >= 0 && y0 < h_) {
-      frame_[y0 * w_ + x0] = c;
+      frame_.set(y0 * w_ + x0, c);
     }
     if (x0 == x1 && y0 == y1) break;
     int e2 = 2 * err;

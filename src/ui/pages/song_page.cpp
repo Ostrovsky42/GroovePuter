@@ -26,6 +26,7 @@ using UI::showToast;
 #include "../components/mode_button.h"
 #include "../phrase_source_toggle.h"
 #include "material_take.h"
+#include "take_grid.h"
 #include "src/state/phrase_generation_request_state.h"
 
 namespace {
@@ -395,6 +396,8 @@ void SongPage::tick() {
 void SongPage::onExit() {
   // Leaving SONG ends a waiting open: it must not fire later against another cell.
   pending_open_.active = false;
+  if (TakeUi::grid.placing)
+    TakeUi::discard(mini_acid_, [&](auto&& fn) { withAudioGuard(std::forward<decltype(fn)>(fn)); });
 }
 
 void SongPage::applyPendingOpen() {
@@ -1695,20 +1698,18 @@ bool SongPage::handleEventLegacyUnowned(UIEvent& ui_event) {
     return true;
   }
 
-  // Alt+J ("jump"): deliberate SONG -> PHRASE handoff. G is already SongPage's
-  // own generate/batch-generate key (plain/Ctrl/Alt+selection all reserved
-  // below) and P is the global MIDI Player shortcut in
-  // MiniAcidDisplay::handleEvent, so neither is available here. The one-shot
-  // cursor row is carried through the existing IPage transition context
-  // (row+1, so 0 stays "no explicit row" / normal APPEND entry) and consumed
-  // exactly once by PhrasePage::onEnter().
+  // One-based context keeps zero available for normal GENRE entry.
   if (ui_event.alt && !ui_event.ctrl && !ui_event.meta &&
       (lowerKey == 'j' || ui_event.scancode == GROOVEPUTER_J)) {
+    if (mini_acid_.isPlaying()) {
+      showToast("STOP FIRST", 1000);
+      return true;
+    }
     const int row = cursorRow();
-    requestPageTransition(WorkflowPages::kPhrase, row + 1);
-    char buf[24];
-    std::snprintf(buf, sizeof(buf), "PHRASE <- ROW %d", row + 1);
-    showToast(buf, 900);
+    requestPageTransition(WorkflowPages::kGenre, row + 1);
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), "TAKE AT ROW %d  G DRAFT", row + 1);
+    showToast(buf, 1000);
     return true;
   }
 
@@ -1821,6 +1822,10 @@ const std::string & SongPage::getTitle() const {
 }
 
 void SongPage::draw(IGfx& gfx) {
+  if (TakeUi::grid.placing) {
+    drawPlacement(gfx);
+    return;
+  }
   if (form_view_) {
     drawForm(gfx);
     return;

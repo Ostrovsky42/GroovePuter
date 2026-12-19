@@ -84,7 +84,7 @@ def main() -> None:
     require("autoSaveSceneRecovery" in engine_h and
             "writeSceneAuto(sceneManager_)" in engine,
             "dirty project recovery autosave is not wired")
-    require("if (!sceneStorage_ || playing) return false" in engine,
+    require("if (draftMask_ || !sceneStorage_ || playing) return false" in engine,
             "recovery autosave must reject playback-time writes")
     require("hasSceneAuto" in storage and "clearSceneAuto" in storage,
             "storage recovery lifecycle contract is incomplete")

@@ -363,6 +363,36 @@ int main() {
   assert(engine.currentSequencedSource(0) == MiniAcid::SequencedSource::Phrase);
   assert(display.repeatsAltVertical());  // back on the NOTES tab, Melody shown
 
+  // Aa (CYCLE_GRID): the Melody grid step on the NOTES tab, nothing on KNOBS,
+  // and on the DRUMS grid it opens and closes the rhythm browser like Opt.
+  {
+    UIEvent aa{};
+    aa.event_type = GROOVEPUTER_APPLICATION_EVENT;
+    aa.app_event_type = GROOVEPUTER_APP_EVENT_CYCLE_GRID;
+    assert(display.handleEvent(aa));  // NOTES tab, Melody shown: grid step
+    delay(300);
+    auto tabAway = key('\t');  // NOTES -> KNOBS
+    display.handleEvent(tabAway);
+    assert(!display.handleEvent(aa));  // unhandled there, as before
+    display.handleEvent(tabAway);
+    display.goToPage(WorkflowPages::kSynthB);
+    assert(engine.currentSequencedSource(1) == MiniAcid::SequencedSource::Pattern);
+    assert(!display.handleEvent(aa));  // SYNTH B shows steps: no Melody grid to step
+    display.goToPage(WorkflowPages::kDrums);
+    gfx.texts.clear();
+    display.update();
+    assert(!gfx.has("RHYTHMS ["));
+    assert(display.handleEvent(aa));  // Aa opens the browser on the DRUMS grid
+    gfx.texts.clear();
+    display.update();
+    assert(gfx.has("RHYTHMS ["));
+    assert(display.handleEvent(aa));  // and closes it again
+    gfx.texts.clear();
+    display.update();
+    assert(!gfx.has("RHYTHMS ["));
+    display.goToPage(WorkflowPages::kSynthA);
+  }
+
   // ] walks SONG -> MATERIAL -> MATERIAL BANK (MATERIAL used to swallow it,
   // leaving the bank without a key).
   display.goToPage(WorkflowPages::kPhrase);

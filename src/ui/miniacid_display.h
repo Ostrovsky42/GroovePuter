@@ -56,6 +56,8 @@ public:
   void syncProjectKey_();
 
 private:
+  // 1..0 / Fn+1..0 track mute (key map, SP12 swap, guard, undo or dirty mark).
+  void toggleGlobalMute_(char key, bool showToast);
   void initMuteButtons(int x, int y, int w, int h);
   void initPageHint(int x, int y, int w);
   void drawMutesSection(int x, int y, int w, int h);
@@ -133,4 +135,5 @@ private:
   uint32_t observed_scene_revision_ = 0;
   bool recovery_save_pending_ = false;
   unsigned long recovery_save_due_ms_ = 0;
+  bool boot_seqtrak_checked_ = false;
 };

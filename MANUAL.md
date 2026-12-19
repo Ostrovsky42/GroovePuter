@@ -1,6 +1,6 @@
-# GroovePuter Manual — v0.9.38
+# GroovePuter Manual — v0.9.58-dev integration candidate
 
-This manual describes **v0.9.38**. Read the [release notes](docs/releases/0_9_38_RELEASE.md) before you update from v0.9.24 or earlier: the data folders on the SD card have moved to `/grooveputer`. **v0.9.16 — Foundation Freeze** is the earlier hardware-accepted foundation.
+This manual describes the unpublished **v0.9.58-dev integration candidate**; its SEQTRAK and SONG TAKE features still require hardware acceptance. Read the [v0.9.38 release notes](docs/releases/0_9_38_RELEASE.md) before you update from v0.9.24 or earlier: the data folders on the SD card have moved to `/grooveputer`. **v0.9.16 — Foundation Freeze** is the earlier hardware-accepted foundation.
 
 If this is your first session, do **not** start by reading the whole manual. Use [`docs/user/QUICKSTART.md`](docs/user/QUICKSTART.md) first. Its first-session vocabulary is deliberately small: `Space`, `Fn+M`, `G`, `D`, `Ctrl+Z` and `Alt+H`.
 
@@ -111,7 +111,7 @@ Main controls:
 - `G`: full Stage 15 generation;
 - `P`: `P1 -> P2 -> P3` (see "P1 / P2 / P3" below);
 - `M`: cycle the apply mode: `STYLE ONLY`, `NEW TAKE`, `NEW TAKE + TEMPO`;
-- `Enter`: apply the selected policy. On `APPLY` with the SEQTRAK profile it also sends the genre's sound (see "Sound presets" below).
+- `Enter`: apply the selected policy. On `APPLY` with a profile that supports standard sound presets (`SEQTRAK`, `GM`, `REAPER`, `FM-1`, `S-1`) it also sends the genre's sound (see "Sound presets" below).
 
 While stopped, accepted generation commits immediately. During PLAY the full Synth A + Synth B + Drums result publishes at the next real `BAR_START` instead of replacing the sounding bar mid-cycle.
 
@@ -156,21 +156,21 @@ Up to 0.9.38 every drum recipe was called `Corpus` and every melody recipe `Corp
 
 ### House: `Club Groove`
 
-With `G` on MATERIAL, `G` on GENRE and Song `TAKE`, its bass and Synth B are the same as `Original` and only the drums differ:
+With `G` on MATERIAL, `G` on GENRE and the TAKE grid, its bass and Synth B are the same as `Original` and only the drums differ:
 
 - the kick plays four on the floor in every bar; a take may add a few extra kicks taken from a corpus of real House tracks;
 - the clap (sometimes clap with snare, rarely snare alone) sits on beats 2 and 4, sometimes with a pickup; some phrase ideas end a 4-bar phrase with a short snare roll (never in `CALM`);
-- on MATERIAL and GENRE each `G` picks one of six hi-hat patterns (open off-beat, eighths, sixteenths) and the next `G` picks a different one; Song `TAKE` uses three of them. Exception: P1 at NORMAL liveliness plays the plain pattern (four kicks, open hat on the off-beats, no extra kicks or pickups); CALM never adds kicks.
+- on MATERIAL and GENRE each `G` picks one of six hi-hat patterns (open off-beat, eighths, sixteenths) and the next `G` picks a different one; the TAKE grid uses three of them. Exception: P1 at NORMAL liveliness plays the plain pattern (four kicks, open hat on the off-beats, no extra kicks or pickups); CALM never adds kicks.
 
 The kick comes from measurements of real tracks; the clap and hi-hat patterns are written from genre knowledge. On those three paths the Rhythm row does not change these drums. `G` on the DRUMS page still builds the usual House drums for any Variant. Keys are the same as for every Variant.
 
 ### Techno: `Warehouse`
 
-With `G` on MATERIAL, `G` on GENRE and Song `TAKE`, its bass and Synth B are the same as `Original` and only the drums differ:
+With `G` on MATERIAL, `G` on GENRE and the TAKE grid, its bass and Synth B are the same as `Original` and only the drums differ:
 
 - the kick plays four on the floor in every bar; a take sometimes adds a pickup on one of the last two sixteenths (steps 15 or 16) or a double kick on the third beat;
 - the clap is not always there: a take plays it on 2 and 4, on 4 only, on 2 and 4 with a pickup, or leaves it out; mostly clap, sometimes clap with snare or snare alone; no fills;
-- five hi-hat patterns (sixteenths around an open off-beat, straight sixteenths, open off-beat only, eighths, dense sixteenths); on MATERIAL and GENRE the next `G` picks a different one; Song `TAKE` uses all five, picked at random;
+- five hi-hat patterns (sixteenths around an open off-beat, straight sixteenths, open off-beat only, eighths, dense sixteenths); on MATERIAL and GENRE the next `G` picks a different one; the TAKE grid uses all five, picked at random;
 - percussion on the rim track in most takes (three patterns, or none); LIVELY always plays it.
 
 Exception: P1 at NORMAL liveliness plays the plain pattern (four kicks, clap on 2 and 4, open hat on the off-beats, no percussion); CALM plays four kicks and the backbeat on 2 and 4, without percussion.
@@ -179,7 +179,7 @@ All `Warehouse` drums are written from genre knowledge: the kick of real Techno 
 
 ### Drum recipes of the other genres
 
-The drum recipes of the other genres work like `Warehouse`: with `G` on MATERIAL, `G` on GENRE and Song `TAKE`, bass and Synth B are the same as `Original`, only the drums change, and they are written from genre knowledge. Five hi-hat patterns per genre: on MATERIAL and GENRE the next `G` picks a different one; Song `TAKE` uses all five. Percussion goes on the rim track (or is left out); LIVELY always plays it. P1 at NORMAL liveliness plays the plain pattern of the genre; the end-of-phrase roll, fill or pickup still plays there, except in Electro, Breaks and Trip-Hop (Acid has none). CALM plays the plain kick and backbeat without percussion and without fills. LAID BACK and PUSH/PULL do not move these drums.
+The drum recipes of the other genres work like `Warehouse`: with `G` on MATERIAL, `G` on GENRE and the TAKE grid, bass and Synth B are the same as `Original`, only the drums change, and they are written from genre knowledge. Five hi-hat patterns per genre: on MATERIAL and GENRE the next `G` picks a different one; the TAKE grid uses all five. Percussion goes on the rim track (or is left out); LIVELY always plays it. P1 at NORMAL liveliness plays the plain pattern of the genre; the end-of-phrase roll, fill or pickup still plays there, except in Electro, Breaks and Trip-Hop (Acid has none). CALM plays the plain kick and backbeat without percussion and without fills. LAID BACK and PUSH/PULL do not move these drums.
 
 - **Rave, `Break Rave`**: four on the floor, sometimes with a breakbeat kick; snare on 2 and 4, sometimes with a ghost note or a break figure; snare, snare with clap, or clap; a snare roll on the last three sixteenths of a four-bar phrase. Plain pattern: four kicks, snare on 2 and 4, open hat on the off-beats.
 - **Acid, `Acid Club`**: four on the floor, sometimes with a pickup on step 15, a double kick on step 6 or a syncopation on step 12; clap on 2 and 4, sometimes with a ghost note or a pickup; percussion can play a cowbell figure. Plain pattern: four kicks, clap on 2 and 4, open hat on the off-beats.
@@ -198,7 +198,7 @@ The drum recipes of the other genres work like `Warehouse`: with `G` on MATERIAL
 
 ### Melody recipes: `Skippy Stabs` (UK Garage) and `Game Theme` (Chip)
 
-With `G` on MATERIAL, `G` on GENRE and Song `TAKE` a melody recipe plays the drums of the drum recipe, the same take, and writes its own bass and Synth B from short genre figures. Every note is a function of the chord of its step (root, third, fifth, seventh, or the ninth and fourth of the scale): with a harmony graph active the chords come from the graph, otherwise from the genre's progression, with the chord quality it declares. The kick shapes the bass, in each genre in its own way (below); with `DRUMS: KEEP`, and in a Melody (`DRUMS: KEEP (MELODY)`), that is the kick of the drums you keep. P1 at NORMAL liveliness always plays the plain figures of the genre and CALM always the simplest ones, so there another `G` changes only what the harmony and the kick change. At P2 and P3 with NORMAL, and at every level with LIVELY (the busiest figures), each `G` takes the next pair of figures, a bass and a Synth B: one of the two may stay, but not both, and any eight presses in a row give at least seven different pairs (so `G` on one synth alone can play the same figure again). LIVELY has few figures and goes round again after eight (Chip) or nine (UK Garage) presses. Song `TAKE` takes the next pair in the same way. Keys are the same as for every Variant.
+With `G` on MATERIAL, `G` on GENRE and the TAKE grid a melody recipe plays the drums of the drum recipe, the same take, and writes its own bass and Synth B from short genre figures. Every note is a function of the chord of its step (root, third, fifth, seventh, or the ninth and fourth of the scale): with a harmony graph active the chords come from the graph, otherwise from the genre's progression, with the chord quality it declares. The kick shapes the bass, in each genre in its own way (below); with `DRUMS: KEEP`, and in a Melody (`DRUMS: KEEP (MELODY)`), that is the kick of the drums you keep. P1 at NORMAL liveliness always plays the plain figures of the genre and CALM always the simplest ones, so there another `G` changes only what the harmony and the kick change. At P2 and P3 with NORMAL, and at every level with LIVELY (the busiest figures), each `G` takes the next pair of figures, a bass and a Synth B: one of the two may stay, but not both, and any eight presses in a row give at least seven different pairs (so `G` on one synth alone can play the same figure again). LIVELY has few figures and goes round again after eight (Chip) or nine (UK Garage) presses. The TAKE grid takes the next pair in the same way. Keys are the same as for every Variant.
 
 - **UK Garage**: a 2-step bass with a note on every kick, except on the backbeat (5 and 13), where it never plays: long roots, octave jumps, a pickup note at the end of the bar. Synth B plays short chord stabs (third, seventh, ninth) between the bass notes. A stab that would land on a bass step moves one step or is left out; only when no stab of the figure finds a free step is the figure played as written, and then it can land on the bass (possible with a kept kick or bass on unusual steps). The bass it goes around is the one written by the same `G`, or, when `G` on Synth B or Melody B writes Synth B alone, the one that keeps playing, Pattern or Melody. `G` on the bass alone keeps Synth B as it is, so the two can then meet. Plain figures: bass on 1, 8, 11 and 15, stabs on 3, 6, 10 and 14. CALM: two long bass roots and a quiet pad on 2 and 9.
 - **Chip**: the bass starts every bar on the chord root and plays the root again under every new chord: octave eighths, a gallop, a walking bass, sixteenth drive or a half-time figure. The kick only decides which of these figures are used (rock beat, four on the floor or half-time); the bass notes are not tied to the kick steps. Synth B plays chip arpeggios (sixteenth runs up or up-down), a four-bar hook that answers itself in bar 4, or an octave ping. Plain figures: octave eighths and a sixteenth arpeggio. CALM: walking quarters and an octave ping.
@@ -222,12 +222,9 @@ There is no extra setting. `LIVELY` decides what Synth B plays:
 
 The Rhythm row does not change these drums, and keys are the same as for every Variant.
 
-### Sound presets (SEQTRAK)
+### Sound presets (`SEQTRAK`, `GM`, `REAPER`, `FM-1`, `S-1`)
 
-On the SEQTRAK profile, `Enter` on `APPLY` also sends the genre's sound to both synths: a
-few filter, attack, release, reverb and delay values per synth. The steps go out one at a
-time, and the synth page keeps the controller it had before. On other profiles you only get
-a hint. The keys and the values are listed in `keys.md`.
+On profiles whose `supportsStandardSoundPresets` capability is enabled (`SEQTRAK`, `GM`, `REAPER`, `FM-1`, and `S-1`), `Enter` on `APPLY` also sends the genre's sound to both synths: a few filter, attack, release, reverb and delay values per synth (`CC 74/73/75/91/94`). The steps go out one at a time, and the synth page keeps the controller it had before. On `GENERIC`, `P-6`, `CIRCUIT`, and `CUSTOM` sound presets stay off conservatively (showing only a hint) because their CC layouts differ or percussion/sampler targets are assumed absent. The keys and the values are listed in `keys.md`.
 
 ### GEN 2/3
 
@@ -235,7 +232,7 @@ GEN is the optional local generation-target panel inside GENRE. `Tab` from GENRE
 
 Its musician-facing choices are:
 
-- `TARGET`: `STEPS`, `MELODY A` or `MELODY B`;
+- `TARGET`: `STEPS`, `MELODY A`, `MELODY B` or `TAKE`;
 - `DRUMS`: `NEW` or `KEEP`;
 - `LENGTH`: `1/2/4/8` bars for generated Melody/TAKE material;
 - `LIVELY`: `CALM` reads the sparse template level, `LIVELY` the variation level, `NORMAL` follows the style `P`; in the melody recipes of Lo-Fi, Trip-Hop, Hip-Hop and Synthwave it also decides what Synth B plays (see above);
@@ -301,7 +298,8 @@ Important controls:
 - `G`: selected-Synth Genre/recipe/STYLE/harmony generation when NOTE ENTRY is off;
 - `P`: `P1 / P2 / P3` for the next selected-Synth `G`;
 - `Alt+G`: legacy selected-Synth generation without the shared STYLE request;
-- `Ctrl+C/V`: Copy / Paste.
+- `Ctrl+C/V`: Copy / Paste (a bar, or the whole melody when Ctrl+Fn+C copied one).
+- `Ctrl+Fn+C`: copy the whole melody (1, 2, 4 or 8 bars; other lengths are refused). `Ctrl+V` then pastes it from the cursor step and replaces every note; the destination length does not change. Notes past the loop end wrap to the start. `S` counts notes cut at the loop end or trimmed to a later note of the same pitch (SHORTENED); `D` counts a repeated onset of the same pitch after the wrap (DROPPED, SEQTRAK only). A note is counted SHORTENED once even when it is both cut and trimmed. Locally the paste is one Undo step (Ctrl+Z; Ctrl+Z again redoes) and its toast shows only what happened locally: `S` = notes cut at the loop end, `D0` (the local side keeps same-pitch repeats). On SEQTRAK the paste is previewed first: the footer shows `OLD n NEW m` with the S and D counts on the left and `ENTER WRITE` on the right; `Enter` writes, `Esc` cancels before the first write, `Ctrl+Z` cancels the preview. The write deletes the old notes one at a time, then adds the new ones, each verified; the footer shows `DEL i/n` and `ADD j/m`. The summary reads `PASTE OK 12/12 S1 D0`. `Esc` stops after the current write and the summary reads `MELODY PARTIAL` with the counts, so the melody may be partly replaced. A cable cut reports `CHECK DEVICE` with the counts. More than 127 notes are refused before anything is written.
 
 Inside NOTE ENTRY, pitch keys retain their note-input meaning. A repeated/held pitch may continue into the next step as a `TI` continuation rather than a new attack.
 
@@ -318,6 +316,19 @@ PAGE x BANK x SLOT
 for example `2B7`.
 
 `Alt+R` switches a Synth slot between STEPS and MELODY source. If no accepted Melody exists yet, the conversion path creates one from the Pattern steps first. A Song row later resolves the slot's saved material descriptor; it does not need a second Pattern/Melody type flag in the row itself.
+
+### Melody note TIME and LENGTH (Alt+E)
+
+`Alt+E` on a focused Melody note opens `NOTE SETTINGS`. Two rows move the note in time:
+
+- `TIME` shows the 1-based step and the signed offset from it, for example `5 +3`. `Left/Right` moves the note 2 ticks, `Ctrl+Left/Right` 1 tick, `Alt+Left/Right` one 1/16 cell (24 ticks). The offset is in ticks (a 1/16 step is 24 ticks).
+- `LENGTH` changes the duration by the same steps (2, 1 or 24 ticks); the value shows whole cells and the rest in ticks.
+
+The window is see-through (a frame with its text on small black labels, so the grid shows through) and sits clear of the focused note where the space allows. On the SEQTRAK melody the note is drawn at its draft place while the window is open, with its original place as a dim outline; the keys (`ENT WRITE  ESC CANCEL`) are on the status line at the bottom of the roll. In the SEQTRAK List the window is opaque. The local melody (Alt+E) does not use a floating window: its settings are a strip under the note plane, in the place of the two info lines. The strip has a title (`B1 C#4`, or `BAR 1 x12` for a bar) and six fields in two rows (`VEL PROB SLIDE` / `CHANCE TIME LENGTH`); the selected field is filled. It does not follow the note, so the plane is never covered. Its keys (`UP/DN` field, `L/R` value, `ENT`/`ESC` close) are on the shell info line, and the local List view shows the strip on an opaque panel.
+
+The note stays the target after it moves, passes another note or crosses a cell or bar line. A note of another pitch may share its tick (a chord); a note of the same pitch may not overlap. A move that would pass tick 0, the melody end or an overlap is refused with a toast and nothing changes; on a chord the toast says `CHORD NOTE ONLY`. With a bar selected (`Ctrl+A`) TIME and LENGTH are refused (`SELECT ONE NOTE`). `Backspace` on `TIME` snaps the note to the nearest 1/16 line; on `LENGTH` it sets one cell. `Ctrl+Backspace` resets only VEL, PROB, SLIDE and CHANCE. While the window is open `[` and `]` do nothing.
+
+Each key press is one edit. `Ctrl+Z` takes back the last press only; a second `Ctrl+Z` redoes it. The off-grid start is saved and loaded exactly.
 
 ### Working material: ACCEPT / DISCARD / NEXT
 
@@ -352,9 +363,15 @@ These tabs own Synth TYPE, engine parameters and supported FX/sound editing. The
 
 ### Controllers on SYNTH A / SYNTH B
 
+Select the SEQTRAK profile, enable USB OUT and stop both transports. On Cardputer, press **Alt+T** from SYNTH A or B to open [SEQTRAK MELODY](keys_sheet.md). The MIDI controller list also has this entry at the bottom. A starts on S1 and B on S2. Use 1/2/3 for S1/S2/DX. Each synth remembers its last part and each part’s cursor during the session. Esc returns to the previous tab.
+
+V switches views. Use F and Alt+Left/Right to edit gate, pitch, velocity or onset. Enter adds a note on an empty step. `Aa` sets the length of the next new note (1/32 to 1 BAR; the Roll shows it on an empty step). `Alt+E` on an empty step opens `NEW NOTE` with `PITCH`, `GATE` and `VEL`: `Enter` inserts it, `Esc` cancels. In that window GATE steps 10 (Left/Right), 1 (Ctrl) or 120 (Alt). Left/Right wrap at the ends of the loop. In `NOTE SETTINGS` (`Alt+E` on a note) `GATE` and `TIME` move in ticks: Left/Right 10, Ctrl+Left/Right 1, Alt+Left/Right 120 (one 1/16 cell); `TIME` keeps the length and shows the cell and offset, e.g. `5 +3`. Outside that window `G` cycles the Alt+Left/Right gate step 120, 10, 1. On an occupied step `Alt+Enter` opens `NEW NOTE` prefilled from the note under the cursor (the same window as `Alt+E` on an empty step): `Enter` inserts the changed note, `Esc` cancels, and a same pitch is refused with `SAME NOTE OVERLAP` while the window stays open. Nothing is sent until `Enter`. Plain `Enter` on an occupied step only shows `ALT+ENTER ADD CHORD`. D duplicates and Backspace deletes. Use Up/Down in Roll or Left/Right in List for pitch. R reads the pattern again. Notifications show CHANGED and leave the cursor in place. After STALE or TIMEOUT the last available pattern stays visible for reference. If the SEQTRAK transport is playing, the screen says `STOP SEQTRAK` instead of `STALE` (the Roll and List header tag reads `STOP SEQ`, the status line in full): stop the SEQTRAK. While that notice shows, GroovePuter asks the SEQTRAK for its transport status about once a second and reads the pattern again by itself when it has stopped; `R` reads at once. The status is only polled on this screen, never while a write, paste or window is open. If the SEQTRAK does not answer, the screen falls back to `STALE` and the polling slows down. Enter applies the displayed edit. Duplicate and delete show the target inline first. Keep the project and pattern unchanged until VERIFIED. I previews a local copy. The standalone SDL simulator uses synthetic data.
+
 The MIDI page of each synth edits one controller at a time, chosen from a list: `CUTOFF`, `REVERB`, `DELAY`, `RESO`, `VOLUME`, `ATTACK`, `RELEASE`, `PAN` and `EXPR` (EXPRESSION, CC11). `EQ HI` and `EQ LO` (CC20 and CC21) appear and are sent only with the SEQTRAK device profile. `Ctrl+A` on the controller row sets the selected controller to its own neutral: 64 for the offset controls, 0 for the sends, 127 for EXPRESSION. A controller is sent only after you set it, except for the layers from TILT and CC LINK, which start from the neutral when nothing was set.
 
 ## 5. DRUMS
+
+On Cardputer with the SEQTRAK profile, USB OUT enabled and both transports stopped, press **Alt+T** on any DRUMS tab to open a SEQTRAK drum pattern. From SEQTRAK MELODY press **4** or **Alt+T**. Choose a track with 1–7 or Up/Down. Move with Left/Right or jump 16 steps with Ctrl+Left/Right. The orange bars show velocity. R refreshes the track and Esc returns to the previous editor. If the SEQTRAK is playing, the lane line says `KICK STOP SEQTRAK` (with the lane name, and `CACHE` when it shows the cached copy); stop the SEQTRAK and the selected lane is read again by itself, as R would read it. On Cardputer, Enter adds or deletes a hit when both transports are stopped, and each change is read back from the instrument. A track converted to SYNTH cannot be read as drums.
 
 `Tab` cycles the DRUMS sub-pages: GRID / SOUND / AUTO. SOUND (formerly "GLOBAL SETTINGS", now titled "DRUM SOUND"; SOUND means the timbre) is where the drum engine and drum effects are changed. (A SAMPLES sub-page exists only in the SDL emulator, not on the Cardputer.)
 
@@ -376,11 +393,35 @@ A note cell with a 2x2 dot is a step whose `PROB`, `VEL` or `FLAM/ROLL` differs 
 
 ### RHYTHM BROWSER
 
-`Alt+R` or `Opt` on the grid opens the browser; `Opt` or `Esc` closes it. The position (rhythm, group, variant) is remembered between openings. `Up/Down` picks the rhythm, `Left/Right` the variant, `G` the next group and `Alt+G` the previous group (both wrap around; the current rhythm is kept if it is in the group; an empty group shows `EMPTY`). The bottom hint reads `UP/DN RHYTHM L/R VAR G/Alt+G GRP`. The info line shows `VAR n/m  N BPM`; before the audition it adds `TAB HEAR  G GROUP`, during it `1-0 MUTE  M SOLO`. There is no ATLAS/PRESET/VOCAB label in the browser. `Tab` or `Space` starts and stops the audition, which plays exactly the rhythm that APPLY would write. `1..0` mutes a voice and `M` solos one, both only while auditioning. The footer shows `ENTER APPLY` and `ESC CLOSE`. `Enter` is APPLY: it replaces all 8 voices of the pattern in the current slot (toast `ALL 8 VOICES -> A1 CTRL+Z`); `Ctrl+Z` takes it back.
+`Alt+R`, `Opt` or `Aa` on the grid opens the browser; `Opt`, `Aa` or `Esc` closes it. `Aa` opens it only where `Opt` does (the DRUMS grid tab); on the synth pages `Aa` still steps the Melody grid. The position (rhythm, group, variant) is remembered between openings. `Up/Down` picks the rhythm, `Left/Right` the variant, `G` the next group and `Alt+G` the previous group (both wrap around; the current rhythm is kept if it is in the group; an empty group shows `EMPTY`). The bottom hint reads `UP/DN RHYTHM L/R VAR G/Alt+G GRP`. The info line shows `VAR n/m  N BPM`; before the audition it adds `TAB HEAR  G GROUP`, during it `1-0 MUTE  M SOLO`. There is no ATLAS/PRESET/VOCAB label in the browser. `Tab` or `Space` starts and stops the audition, which plays exactly the rhythm that APPLY would write. `1..0` mutes a voice and `M` solos one, both only while auditioning. The footer shows `ENTER APPLY` and `ESC CLOSE`. `Enter` is APPLY: it replaces all 8 voices of the pattern in the current slot (toast `ALL 8 VOICES -> A1 CTRL+Z`); `Ctrl+Z` takes it back.
+
+On the SEQTRAK drum grid, `Alt+E` on a hit opens `HIT TIMING` for that hit. It shows the lane, the step and the micro timing in ticks from the centre: 120 ticks per 1/16, minus is earlier, range -60 to +59. `Left/Right` change it by 10 ticks (`Ctrl+Left/Right` by 1; key repeat works) and `Backspace` sets the centre. Nothing is sent while you adjust. `Enter` writes once if the value changed; with no change it only closes. `Esc` closes without writing. The write sends the micro timing of that one hit, then the device is read back: the grid shows what the device reports, not what was asked. The toast says `TIMING +n WRITTEN`, `TIMING NOT ACCEPTED` (the hit is there but the timing did not change) or `CHECK DEVICE / R` (the state is unknown, and the lane is read again). `NO HIT` is shown on an empty step, `STOP FIRST` during PLAY, `WAIT FOR SYNC` during a write or scan, and `STEP LOCKED` on a locked step. A hit with a timing other than the centre shows a small mark in its cell: left corner early, right corner late. While the window is open the hit shows its draft timing: an orange outline on the cell, with the draft as an orange tick inside it (the original is a dim tick), so `Left/Right` moves the tick. The window is a see-through frame placed clear of that hit, and its title is `HIT TIMING  <LANE> S<step>`; the `120 TICKS PER 1/16` reminder is on the shell info line. A timing write is not an Undo step. The micro timing write is not yet confirmed on real SEQTRAK hardware: try it first on a copy of the project.
+
+In the SEQTRAK drum view, `Ctrl+C` copies the cursor's bar of all 7 lanes: for each step its hit, note, velocity, gate and micro timing. `Ctrl+V` opens the preview `PASTE BAR X -> BAR Y` on the bar under the cursor. The preview counts ADD, REPLACE (the old hit is removed, then the copied one is added), DELETE, KNOWN LOCKED (a target step that is locked is left alone) and SKIPPED LANES (a lane that is not ready, is dirty or has no step in that bar), and says `LOCKS ARE NOT COPIED`: a parameter or condition lock on a copied hit is not copied, the hit is. A lane not in the copy is never touched, and a shorter copy leaves the steps after it as they are. `T` toggles TIMING (micro timing of the copied hits). It starts ON; `T` turns it OFF for the next paste, and the choice is kept. The timing write is not yet confirmed on hardware, so the first use should be a small copy. With T ON and an off-centre hit in the copy, the first line says `TIMING: FIRST USE, TRY A COPY`. `Enter` writes (the transport must be stopped), one verified step at a time. `Esc` stops after the current verified step, and never leaves a REPLACE half done. While writing, the screen shows `OP n/m` and the counts `WRITTEN` and `LOCKED`. `Enter` rebuilds the plan from the current cells first: if a planned step changed since the preview was drawn, the preview stays open with the new counts and says `PLAN UPDATED`. While a rescan runs, `Enter` says `WAIT FOR SYNC`. The summary ends `PASTE COMPLETE` or `PASTE STOPPED`; a USB loss before a write gives `USB LOST: REPLUG`. The writes change the SEQTRAK itself: a paste is not an Undo step, and `Ctrl+Z` does not take it back. To reverse a paste, edit the steps again. The summary gives the counts and one reason: `TIMING NOT ACCEPTED` (the device refused the timing write; the paste stops at its first hit, so set T OFF and paste again), `CHECK DEVICE`, `LANE CHANGED` or `LOCK READ FAILED`. `OLD HIT REMOVED, LANE, STEP` means a removed hit was not put back. The lanes involved are read again after the stop. The copy stays after the paste closes; a project or USB change refuses the paste. A copied melody bar can be pasted between the local Melody screen and the SEQTRAK melody screen in both directions; on SEQTRAK the target bar must be empty.
+
+`Fn+1..0` mutes the internal tracks on every SEQTRAK screen (HUB, MELODY, DRUMS and this browser): `1`/`2` SYN-A/SYN-B, `3..0` the drum voices (SP12 swaps 9 and 0). Outside a hearing it is the normal global mute; the toast reads e.g. `KICK MUTED` / `KICK ON`. Key repeat is ignored; a draft, a modal or a running device write is not touched and nothing is sent to the SEQTRAK. Plain digits keep their meaning (part, lane, sampler pad).
+
+The SEQTRAK drum view (`Alt+T`, DRUMS) has the same browser: `Alt+R`, `Opt` or `Aa` opens and closes it, with the same refusals (`STOP FIRST`, `WAIT FOR SYNC`, `CHECK DEVICE`); in the preview, writing and summary screens `Aa` and `Opt` do nothing. It follows the same rules for entering a group, resetting the variant and remembering the position. `Space` or `Tab` hears the selected rhythm on the SEQTRAK drum tracks, solo; the pattern stored in the SEQTRAK does not start and nothing is written to it (GroovePuter sends no MIDI Start, Stop or Clock for it, and the local drum sound is silent). `Up/Down`, `Left/Right` and `G` restage the heard rhythm at the next bar, `M` switches SOLO / WITH SONG, the state line shows `PENDING NEXT BAR`, `SOLO` or `WITH SONG`. While hearing in this browser, `1..0` (or `Fn+1..0`) mutes SYN-A/SYN-B and the drum voices for listening only: a muted voice sends no drum note to the SEQTRAK, the mute survives a change of rhythm, variant or group, and everything returns as it was when the hearing ends (the scene is not marked changed). Without hearing the toast says `SPACE HEAR, THEN 1-0 MUTE`; the footer shows `1-0 MUTE  M SOLO` while hearing. `Enter` stops the hearing first and shows the preview; writes start only when the transport has stopped. `Esc`, `Aa`, `Opt`, `Alt+T`, `[`/`]`, a lost USB link, a stop elsewhere and an external clock end the hearing.
 
 ### STEP SETTINGS (DRUMS)
 
 `Alt+E` on the grid opens the window for the cursor cell (all selected cells with an area; the first cell of the area gives the value, and `MIXED` shows when the values in the area differ). Fields: `PROB` 0..100 in steps of 5; `TIMING` -23..23 ticks (minus earlier, plus later); `VEL` 1..127 in steps of 5; `FLAM/ROLL` OFF -> FLAM (a second hit 2 ticks later) -> ROLL (4 hits inside the step). A RETRIG, REVERSE or PITCH step effect is shown by name and is replaced by FLAM or ROLL. `Backspace` resets the selected field; `Ctrl+Backspace` resets all fields of the step (or of the selection). The window hint `L/R:SET  ENT/ESC:CLOSE` is unchanged. `Enter` or `Esc` closes; `Opt` is ignored while it is open. Each key press is one Undo step; `Ctrl+Z` takes back only the last press. A cell with TIMING other than 0 shows a small square in its top corner (left = earlier, right = later), visible only on a step that sounds.
+
+### GENRE TAKE grid
+
+Stop playback. On GENRE press `Tab` for GEN, set TARGET to TAKE and press `G`. The four-bar draft uses four consecutive free slots on the current page. SONG stays untouched. `Space` starts or stops the draft loop. The playing column is inverted and underlined. Digits mute tracks.
+
+Move with the arrows. `Enter` toggles KEEP (`#`) and OPEN (`.`). ALL selects a lane, a bar or the whole grid. `O` switches a bar OFF (`-`) or back on. Leave at least one bar on. `G` rerolls OPEN cells in ON bars. It draws new rhythms and melodic shapes from the recipe while preserving the harmony. A manual rhythm stays pinned. `DRUMS FIXED BY RECIPE` means the kit stayed the same. OPEN bass and lead still reroll. During playback `G` stops and restarts at the first ON bar.
+
+`Ctrl+C` copies a cell or a BAR header. Move horizontally along the marked row. `Ctrl+V` copies the notes exactly and marks the destination KEEP, even across different chords. `Esc` cancels the copy.
+
+`Tab` on a bar header or cell opens GENRE for that bar. Check the `TAKE BAR n` heading. Use Up/Down to choose RECIPE, RHYTHM, STYLE (P1/P2/P3) or LIVELY and Left/Right to change it. Enter on RECIPE opens the list. `=` follows the common setting. A recipe must belong to the same genre and preserve the TAKE harmony. An incompatible choice shows a warning and resets RECIPE to `=`. Press `G` to reroll only this bar's OPEN cells. The overrides last for this draft only.
+
+`Tab` on the ALL column opens `TAKE ALL`. Edit GENRE, KEY, MODE and HARMONY here. On KEY use Left/Right for root, Enter to pick a scale, `M` for the next scale and `H` for harmony. Root and scale changes immediately transpose KEEP and OPEN bass and lead in every ON bar by scale degree. Drums stay unchanged. OFF bars catch up when switched on. Chromatic notes keep their offset from the nearest scale degree. Ties use the lower degree. A shorter scale uses its last degree for higher degrees. `CANNOT TRANSPOSE` leaves the previous key and notes intact if a root shift goes outside MIDI range. Use `G` only to reroll OPEN cells. While a TAKE draft is open, a key change keeps PLAY running: it does not stop playback or send MIDI Start or Stop.
+
+In either scope, `Tab` or `Esc` returns to the same grid cell. The new key stays in effect for the next roll. Discard restores the key from before the draft.
+
+`Esc` in the grid or keeping the last cell opens the summary. OPEN cells become rests and OFF bars are omitted. `X` discards, `Esc` goes back and `Enter` opens SONG placement. Choose a row with Up/Down or jump eight with Left/Right. `Enter` places the draft. If any row is occupied, `OVERWRITE ROWS n-m?` asks for confirmation. `Enter` replaces the row references, including Voice and STEPS overrides. The old patterns remain in their slots. `Esc` cancels and returns to the row cursor. Later rows stay put. The song extends as needed up to row 128. `Esc` at the cursor returns to the draft. Leaving the workflow discards the draft. `Ctrl+Z` in SONG undoes placement in one step.
 
 ## 6. SONG
 
@@ -396,7 +437,7 @@ Important controls include:
 - `Opt` on a Synth A/B cell: toggle that voice's source STEPS <-> MELODY;
 - `Backspace`: clear the current/selected Song cell;
 - `Ctrl+N` / `Ctrl+M`: insert / remove row;
-- `Alt+J`: open MATERIAL with the row as an explicit destination;
+- `Alt+J` while stopped opens GENRE with TARGET set to TAKE. Press `G` to draft. `Enter` in the summary goes straight to the original SONG row and asks `OVERWRITE ROWS n-m? ENT YES  ESC NO` before overwriting occupied rows. During playback the shortcut shows `STOP FIRST`.
 - `F`: open FORM;
 - `Alt+X`: global LiveMix, not a Song-local discard command.
 
@@ -596,9 +637,34 @@ Route changes invalidate stale queued events from the previous destination and p
 
 PROJECT > MIDI > `MIDI OUT` chooses which wires carry GroovePuter's outgoing MIDI: `USB`, `DIN` or `USB+DIN`. `Right` and `Enter` step forward USB -> DIN -> USB+DIN -> USB; `Left` steps back. The default is `USB+DIN`, for a new project, after Clear Project and for older project files that do not have the setting. The choice is part of the project: Save or Save As keeps it, and loading a project applies it.
 
-The Grove port (DIN) carries the same stream as USB: the same notes on the same channels (Synth A on channel 8, Synth B on channel 9), plus clock and Start/Stop/Continue. The choice affects only outgoing MIDI; MIDI input and clock follow over USB or DIN work in every mode. When a wire is switched off, it receives Stop and then All Notes Off (CC123) on all 16 channels, so a synced device stops and no note is left sounding. A wire switched on during playback gets notes at once, but no clock or Continue until GroovePuter's next Start: a synced device on it starts in time with the next Start instead of running from an unknown position. In `DIN` mode a missing USB host is not a wait state: the MIDI Player keeps playing to DIN.
+The Grove port (DIN) carries the same stream as USB: notes on the active Device Profile's channels (for example CH8/CH9 on `SEQTRAK`, CH1/CH2 on `GM`/`FM-1`/`CIRCUIT`, CH3 on `S-1`, CH4 on `P-6`), plus clock and Start/Stop (and Continue/SPP where the active profile allows them). The choice affects only outgoing MIDI; MIDI input and clock follow over USB or DIN work in every mode. When a wire is switched off, it receives Stop and then All Notes Off (CC123) on all 16 channels, so a synced device stops and no note is left sounding. A wire switched on during playback gets notes at once, but no clock or Continue until GroovePuter's next Start: a synced device on it starts in time with the next Start instead of running from an unknown position. In `DIN` mode a missing USB host is not a wait state: the MIDI Player keeps playing to DIN.
 
-To play an FM-1 or another synth with a DIN or TRS MIDI input, plug an M5Stack Unit MIDI (or a similar Grove UART-to-MIDI adapter) into the Grove port and connect its MIDI OUT to the synth with a DIN cable or the TRS adapter that the synth expects.
+To play an FM-1, Roland S-1, Roland P-6, Circuit Tracks, or another synth with a DIN or TRS MIDI input, plug an M5Stack Unit MIDI (or a similar Grove UART-to-MIDI adapter) into the Grove port and connect its MIDI OUT to the synth with a DIN cable or the TRS adapter that the synth expects.
+
+### Device Profiles: what they cover (and what is SEQTRAK-only)
+
+| Profile (`PROJECT → MIDI`) | Preferred Wire | Synth A / B / DX | Drums | Transport TX | GENRE Sound Presets | Hardware Status |
+| --- | --- | --- | --- | --- | --- | --- |
+| `SEQTRAK` | USB | CH8 / CH9 / CH10 | CH1–CH7 (note 60) | Clock, Start, Stop (+ RX follow) | Yes | `TESTED` (baseline MIDI) |
+| `GM` | USB / DIN | CH1 / CH2 / CH3 | CH10 GM notes | Clock, Start, Stop, Continue, SPP | Yes | Unverified |
+| `GENERIC` | USB / DIN | CH1 / CH2 / CH3 | Off | Clock, Start, Stop | No | Unverified |
+| `REAPER` | USB | CH2 / CH4 / CH3 | CH1 GM notes | Clock, Start, Stop, Continue, SPP | Yes | `LIKELY` (not tested) |
+| `FM-1` | DIN | CH1 / CH2 / CH3 | Off | Clock, Start, Stop | Yes | `BRIDGE REQUIRED` (not tested) |
+| `S-1` | DIN | CH3 / CH4 / CH3 | Off | Clock, Start, Stop | Yes | `BRIDGE REQUIRED` (not tested) |
+| `P-6` | DIN | CH4 / CH3 / CH4 | CH11 (notes 48–55) | Clock, Start, Stop | No | `BRIDGE REQUIRED` (not tested) |
+| `CIRCUIT` | DIN | CH1 / CH2 / CH3 | CH10 (notes 60/62/64/65) | Clock, Start, Stop | No | `BRIDGE REQUIRED` (not tested) |
+
+What a non-SEQTRAK profile **does** today:
+
+- Routes GroovePuter's own patterns (`SYNTH A`, `SYNTH B`, `DRUMS`, `PERFORM`) to the target's default MIDI channels and drum notes without requiring manual per-voice channel setup.
+- Suppresses Yamaha-specific SysEx, Yamaha receiver-mode `CC26`, and `EQ HI/LO` (`CC20/21`), and gates `Continue`/`SPP`/`GENRE` presets safely to match the device's transport/CC profile.
+
+What does **not** carry over from SEQTRAK to other devices:
+
+- **SEQTRAK Studio screens (`HUB`, `MELODY` Roll/List, `DRUMS` 7-lane hardware pattern editor on `Alt+T`) work ONLY with `SEQTRAK`.** They depend on Yamaha SEQTRAK SysEx and are hidden on all other profiles. For `FM-1`, `S-1`, `P-6`, `CIRCUIT`, `REAPER`, `GM`, and `GENERIC`, GroovePuter acts as the sequencer/controller using its standard `SYNTH A/B`, `DRUMS`, `PERFORM`, `SYNTH A/B MIDI`, `GENRE`, and `MIDI PLAYER` pages.
+- **`SYNTH A/B MIDI` uses the shared 9 standard CCs** (`CUTOFF`, `REVERB`, `DELAY`, `RESO`, `VOLUME`, `ATTACK`, `RELEASE`, `PAN`, `EXPR`) on every profile; per-synth custom CC tables (for example Roland P-6 granular CCs or Circuit Tracks macro/filter CCs) are not wired into that page yet.
+- **`MIDI PLAYER` UI still offers only `SEQTRAK` / `RAW` routing modes** in `H` / `M`; per-profile SMF routing maps exist in the routing layer (`src/midi/smf_routing.h`) for future Player integration.
+- **Physical verification:** non-SEQTRAK profiles (`REAPER`, `FM-1`, `S-1`, `P-6`, `CIRCUIT`) were built from vendor manuals and community references and have not yet been accepted on Cardputer hardware.
 
 ## 11. Save and Undo
 
@@ -638,6 +704,21 @@ Use documentation in this order:
 8. research/architecture documents only when investigating implementation or design history.
 
 The goal is that a musician reaches a first useful result before needing levels 4-6. The GEN, FORM and GRAB controls stay optional until the musician asks for more control over target, form or captured MIDI material.
+
+### Recovery screen after a freeze
+
+The device resets by itself only when the UI loop is blocked or starved for about 12 seconds. After such a reset, the next start shows a recovery screen before the normal one. Its headline is `RECOVERED FROM A FREEZE` (`A CRASH` after a firmware panic, `BROWNOUT` after a power dip). The screen also lists the last stage the program reached (for example `Stage: scene load: apply`), its sub-step, the time since boot at that stage, the free and largest heap blocks, and, during an audio wait, one `AUDIO` line: how many audio blocks ran during the wait, and whether a pause was requested (P) and taken (A).
+
+Press any key to continue. Without a key press the screen continues by itself after 60 seconds.
+
+Boot-loop guard: after two failed starts in a row, the next start does not restart itself if it stops before the recovery screen can appear. If the device then stays blank or frozen, switch it off and on.
+
+Two cases do not show this screen:
+
+- A full power loss (battery removed, power cut with no reset in between) shows no report.
+- Keys that stop responding while the screen keeps changing is a different problem: the UI loop is running, so the watchdog does not reset. Report it with what you were doing.
+
+If the screen shows `COREDUMP SAVED: <task> PC 0x...`, a crash dump of this firmware is kept on the device for the developer, with the task and address where it faulted. You do not need to do anything with it. Send a photo of the screen with what you were doing and the firmware version. Release builds have no serial log, so the photo is the only record of where it stopped.
 
 ## 14. Build / install boundary
 

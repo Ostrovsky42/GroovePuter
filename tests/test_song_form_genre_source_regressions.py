@@ -23,6 +23,6 @@ assert "key >= '1' && key <= '8'" in form, "keys 4-8 expose the named role curve
 assert "EnergyCurve::presetName(preset)" in form
 assert 'form_is_custom_ ? "CUSTOM"' in form
 assert '"%s  SRC %d-%d >%d  %uB"' in form, "the selected role remains visible after its toast"
-assert '"%s  SRC --  T:TAKE %uB HERE"' in form
-assert '"T:TAKE P:STYLE 1-8 N BS F:GRID"' in form
+assert '"%s  SRC --  GENRE > TAKE"' in form
+assert '"P:STYLE 1-8 N BS F:GRID"' in form
 print("song form genre source regressions: OK")

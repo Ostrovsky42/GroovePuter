@@ -53,6 +53,13 @@ inline MidiRealtimeWord& midiDisableEpochWord() {
     return word;
 }
 
+inline MidiRealtimeWord& auditionExternalOnlyWord() {
+    // Runtime only. While set, Pattern drum hits are not sounded locally; the
+    // MIDI half of the same hit is untouched. Owned by a SEQTRAK rhythm audition.
+    static MidiRealtimeWord word;
+    return word;
+}
+
 inline uint32_t trackShift(Track track) {
     return static_cast<uint32_t>(track) * kBitsPerTrack;
 }
@@ -149,7 +156,21 @@ inline Mode mode(Track track) {
 }
 
 inline bool allowsInternal(Track track, SourceClass source) {
+    if (track == Track::Drums && source == SourceClass::Pattern &&
+        detail::auditionExternalOnlyWord().loadAcquire() != 0u) {
+        return false;
+    }
     return detail::rawAllowsInternal(detail::rawMode(track), source);
+}
+
+// A SEQTRAK rhythm audition hears the rhythm from the device only. Not a
+// Mode: nothing is persisted and the Scene is not touched.
+inline void setAuditionExternalOnly(bool on) {
+    detail::auditionExternalOnlyWord().storeRelease(on ? 1u : 0u);
+}
+
+inline bool auditionExternalOnly() {
+    return detail::auditionExternalOnlyWord().loadAcquire() != 0u;
 }
 
 inline bool allowsMidi(Track track, SourceClass source) {

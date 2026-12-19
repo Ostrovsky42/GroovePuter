@@ -5,6 +5,8 @@
 #include "../ui_colors.h"
 #include "../ui_utils.h"
 #include "src/generation/rhythm_browser/rhythm_browser_catalog.h"
+#include "src/generation/rhythm_browser/rhythm_browser_selection.h"
+#include "../rhythm_audition_session.h"
 
 class BankSelectionBarComponent;
 class PatternSelectionBarComponent;
@@ -50,20 +52,8 @@ class DrumSequencerPage : public DrumSequencerLegacyMultiPage,
   };
   std::unique_ptr<BrowserBuffers> browserBuffers_;
   bool browserOpen_ = false;
-  bool browserStartedTransport_ = false;
-  bool browserPending_ = false;
-  bool browserSolo_ = false;
-  uint8_t browserIndex_ = 0;
-  uint8_t browserVariant_ = 0;
-  uint8_t browserGroup_ = 0;
-  uint32_t browserSession_ = 0;
-  // Audition-only mutes reuse the engine track mutes (1..0, isTrackActive
-  // index). The state before HEAR is kept here and restored when the audition
-  // ends (Tab, Enter, Esc, leaving DRUMS, transport stop).
-  bool browserMuteSnapshotValid_ = false;
-  bool browserMuteSnapshot_[10] = {};
-  void snapshotBrowserMutes_();
-  void restoreBrowserMutes_();
+  RhythmBrowser::Selection browser_;
+  RhythmAuditionSession audition_;
   bool toggleBrowserMute_(char key);
   void stopBrowserPreview_();
   void closeBrowser_();
@@ -74,7 +64,6 @@ class DrumSequencerPage : public DrumSequencerLegacyMultiPage,
   void refreshBrowserMiniature_();
   bool stageBrowserCandidate_();
   bool applyBrowserCandidate_();
-  void selectBrowserStep_(int direction, bool keepCurrent = false);
-  bool browserSelectionInGroup_() const;
+  void followBrowserMove_(RhythmBrowser::Selection::Move move);
   bool handleEventLegacy(UIEvent& ui_event);
 };

@@ -8,6 +8,8 @@ PREPARE = (ROOT / "src/state/synth_pattern_edit.h").read_text(encoding="utf-8")
 ENGINE = (ROOT / "src/dsp/miniacid_engine.cpp").read_text(encoding="utf-8")
 GRID_H = (ROOT / "src/ui/components/drum_sequencer_grid.h").read_text(encoding="utf-8")
 GRID = (ROOT / "src/ui/components/drum_sequencer_grid.cpp").read_text(encoding="utf-8")
+# Cell drawing moved to drum_grid_view.h (e5a1e416); accent is read per hit cell there.
+GRID_VIEW = (ROOT / "src/ui/components/drum_grid_view.h").read_text(encoding="utf-8")
 DRUM = (ROOT / "src/ui/pages/drum_sequencer_page_legacy.h").read_text(encoding="utf-8")
 HELP = (ROOT / "src/ui/global_help_content.h").read_text(encoding="utf-8")
 PATTERN_PAGE = (ROOT / "src/ui/pages/pattern_edit_page.cpp").read_text(encoding="utf-8")
@@ -149,7 +151,8 @@ def main() -> None:
     )
     require("drawAccentLabel" not in GRID and "onToggleAccent" not in GRID_H,
             "obsolete aggregate ACC-row UI must stay removed")
-    require("hit && stepData.accent" in GRID,
+    require("c.accent = stepData.accent;" in GRID
+            and "c.hit && c.accent" in GRID_VIEW,
             "accent state must be visible on the actual hit cell")
     require("layout.grid_y = bounds.y + kStepHeaderHeight;" in GRID,
             "all height below the step header must belong to the eight drum lanes")

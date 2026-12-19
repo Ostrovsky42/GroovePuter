@@ -100,7 +100,8 @@ public:
     // by song placement plus the first Synth A material id/version, so edits
     // and Undo retain the prior exact record instead of overwriting it.
     static SongHarmonicStorageStatus saveSongHarmonicState(
-        const GroovePuterHarmony::SongHarmonicState& state);
+        const GroovePuterHarmony::SongHarmonicState& state,
+        bool replaceExisting = false);
     static SongHarmonicStorageStatus loadSongHarmonicState(
         uint8_t songSlot, uint8_t startPosition,
         const GroovePuterHarmony::SongHarmonicParticipant* currentParticipants,

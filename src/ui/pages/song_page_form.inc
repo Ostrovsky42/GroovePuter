@@ -86,29 +86,6 @@ bool SongPage::applyForm() {
   return true;
 }
 
-// T: write one MATERIAL take into the empty row under the cursor (same as MATERIAL G).
-bool SongPage::takeMaterialAtCursor() {
-  const int row = cursorRow();
-  const Song& song = mini_acid_.sceneManager().currentScene().songs[
-      mini_acid_.activeSongSlot()];
-  if (formRowHasMaterial(song, row)) {
-    char msg[32];
-    std::snprintf(msg, sizeof(msg), "ROW %d HAS MATERIAL", row + 1);
-    showToast(msg, 1000);
-    return true;
-  }
-  const MaterialTakeOutcome out = generateMaterialTakeAtRow(
-      mini_acid_, audio_guard_, row, GroovePuterState::requestedPhraseBars());
-  if (!out.ok) {
-    showToast(out.message, out.toastMs);
-    return true;
-  }
-  char msg[40];
-  std::snprintf(msg, sizeof(msg), "TAKE %dB AT ROW %d  CTRL+Z", out.bars, row + 1);
-  showToast(msg, 1400);
-  return true;
-}
-
 bool SongPage::handleFormEvent(UIEvent& ui_event) {
   EnergyCurve::Curve& curve = form_curve_;
   if (curve.count == 0) curve = EnergyCurve::presetCurve(EnergyCurve::Preset::Wave);
@@ -188,7 +165,6 @@ bool SongPage::handleFormEvent(UIEvent& ui_event) {
   }
   if (key == 'g') return applyForm();
   if (ui_event.ctrl || ui_event.alt || ui_event.meta) return false;
-  if (key == 't') return takeMaterialAtCursor();
   if (key == 'p') {
     const auto level = GroovePuterState::cycleGenerationLevel();
     showToast(GroovePuterState::generationStyleName(level), 700);
@@ -228,9 +204,7 @@ void SongPage::drawForm(IGfx& gfx) {
                   formLabel, first + 1, first + count, first + count + 1,
                   static_cast<unsigned>(EnergyCurve::totalBars(curve)));
   } else {
-    std::snprintf(line, sizeof(line), "%s  SRC --  T:TAKE %uB HERE",
-                  formLabel,
-                  static_cast<unsigned>(GroovePuterState::requestedPhraseBars()));
+    std::snprintf(line, sizeof(line), "%s  SRC --  GENRE > TAKE", formLabel);
   }
   gfx.setTextColor(anySource ? palette.secondary : palette.warning);
   gfx.drawText(Layout::COL_1, LayoutManager::lineY(0), line);
@@ -285,5 +259,75 @@ void SongPage::drawForm(IGfx& gfx) {
   gfx.drawText(Layout::COL_1, LayoutManager::lineY(7), line);
 
   UI::drawStandardFooter(gfx, "[UD]ENERGY [LR]SECT G:INSERT",
-                         "T:TAKE P:STYLE 1-8 N BS F:GRID");
+                         "P:STYLE 1-8 N BS F:GRID");
+}
+
+bool SongPage::recordTrackMute() { return TakeUi::grid.placing; }
+
+bool SongPage::handlePlacement(UIEvent& event) {
+  auto& ui = TakeUi::grid;
+  if (event.event_type != GROOVEPUTER_KEY_DOWN) return true;
+  if (event.key == 27 || event.key == '`' || event.scancode == GROOVEPUTER_ESCAPE) {
+    if (ui.confirmOverwrite) {
+      ui.confirmOverwrite = false;
+      return true;
+    }
+    ui.placing = false;
+    requestPageTransition(WorkflowPages::kGenre);
+  } else if (UIInput::isConfirm(event)) {
+    const auto result = TakeUi::prepareTakeEdit(mini_acid_, [&] {
+      return GeneratedPhraseSong::placeTakeDraft(mini_acid_, ui.take_session_,
+          ui.take_kept_mask_, ui.row, [&](auto&& fn) { withAudioGuard(std::forward<decltype(fn)>(fn)); },
+          ui.confirmOverwrite);
+    });
+    ui.confirmOverwrite = result == GeneratedPhraseSong::TakeRerollStatus::RowOccupied;
+    if (ui.confirmOverwrite) return true;
+    if (result != GeneratedPhraseSong::TakeRerollStatus::Applied) {
+      showToast(TakeUi::message(result), 1200);
+      return true;
+    }
+    mini_acid_.setSongMode(ui.savedSongMode);
+    form_view_ = false;
+    clearSelection();
+    moveCursorToRow(ui.row);
+    ui = {};
+    showToast("TAKE SAVED  CTRL+Z", 1200);
+  } else if (!ui.confirmOverwrite) {
+    const int step = UIInput::isUp(event) ? -1 : UIInput::isDown(event) ? 1 :
+                     UIInput::isLeft(event) ? -8 : UIInput::isRight(event) ? 8 : 0;
+    ui.row = std::clamp(ui.row + step, 0, Song::kMaxPositions - 1);
+  }
+  return true;
+}
+
+void SongPage::drawPlacement(IGfx& gfx) {
+  const auto& ui = TakeUi::grid;
+  const auto& song = mini_acid_.sceneManager().currentScene().songs[ui.take_session_.recipe.songSlot];
+  const int count = __builtin_popcount(ui.take_session_.onBars);
+  const auto p = UI::themePalette();
+  UI::drawStandardHeader(gfx, mini_acid_, "SONG");
+  gfx.setFont(GfxFont::kFont5x7);
+  gfx.fillRect(0, 16, 240, 103, p.background);
+  gfx.setTextColor(p.text);
+  char line[44];
+  if (ui.confirmOverwrite)
+    std::snprintf(line, sizeof line, "OVERWRITE ROWS %d-%d? ENT YES  ESC NO", ui.row + 1, ui.row + count);
+  else
+    std::snprintf(line, sizeof line, "PLACE TAKE  %d BARS  %03d-%03d", count, ui.row + 1, ui.row + count);
+  gfx.drawText(5, 18, line);
+  const int first = std::clamp(ui.row - 1, 0, Song::kMaxPositions - 6);
+  for (int n = 0; n < 6; ++n) {
+    const int row = first + n;
+    const int y = 33 + n * 14;
+    const bool target = row >= ui.row && row < ui.row + count;
+    const bool occupied = GeneratedPhraseSong::takeRowOccupied(song, row);
+    if (row == ui.row) gfx.drawRect(2, y - 3, 233, 13, p.text);
+    std::snprintf(line, sizeof line, "%c %03d   %-9s   %s", row == ui.row ? '>' : ' ',
+        row + 1, occupied ? "IN USE" : "EMPTY", target ? "<<< TAKE" : "");
+    gfx.drawText(6, y, line);
+  }
+  const char* hint = ui.confirmOverwrite ? "OLD PATTERNS STAY IN THEIR SLOTS" :
+                                           "UP/DN ROW  ENT PLACE  ESC DRAFT";
+  UI::publishShellFooter(hint);
+  UI::publishShellInfo(hint);
 }

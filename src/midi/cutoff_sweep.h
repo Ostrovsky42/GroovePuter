@@ -6,6 +6,7 @@
 #include <cstdint>
 
 #include "midi_realtime_word.h"
+#include "midi_device_capabilities.h"
 
 namespace GroovePuterMidi {
 
@@ -96,6 +97,15 @@ inline int controllerIndex(uint8_t number) {
         if (kControllers[i].number == number) return i;
     }
     return -1;
+}
+
+// Whether controller `index` is offered for `profile`. Vendor-only controls
+// (EQ HI/LO) are gated by the profile's vendorSpecificControls capability.
+inline constexpr bool controllerOfferedForProfile(int index,
+                                                  MidiDeviceProfile profile) {
+    return index >= 0 && index < kControllerCount &&
+           (!kControllers[index].vendor ||
+            midiDeviceCapabilitiesForProfile(profile).vendorSpecificControls);
 }
 
 // Single-controller sweep over a fixed musical span. Pure state machine: it takes

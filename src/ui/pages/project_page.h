@@ -36,7 +36,7 @@ class ProjectPage : public IPage, public IMultiHelpFramesProvider {
     VisualStyle, Volume,
     LedMode, LedSource, LedColor, LedBri, LedFlash, LedTest,
     UsbRole, MidiDevice, MidiOutput, MidiInputEnabled, MidiInputChannel,
-    MidiInputTarget, MidiOutDest
+    MidiInputTarget, MidiOutDest, SeqtrakBoot
   };
 
  private:
@@ -126,6 +126,7 @@ class ProjectPage : public IPage, public IMultiHelpFramesProvider {
   void autoRouteMidi();
   bool adjustMidiInput(int delta);
   bool stepMidiOutDestination(int delta);
+  bool stepSeqtrakBootView(int delta);
 
   IGfx& gfx_;
   MiniAcid& mini_acid_;

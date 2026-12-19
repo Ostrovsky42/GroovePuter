@@ -52,8 +52,8 @@ public:
 
   bool valid() const { return valid_; }
 
-  template <typename EmitRun>
-  DirtyTileScanResult scan(const uint16_t* pixels, int stride, EmitRun emit_run) {
+  template <typename EmitRun, typename Pixel = uint16_t>
+  DirtyTileScanResult scan(const Pixel* pixels, int stride, EmitRun emit_run) {
     DirtyTileScanResult result{};
     if (!valid_ || pixels == nullptr || stride < width_) return result;
 
@@ -103,7 +103,8 @@ private:
     return hash;
   }
 
-  uint32_t hashTile_(const uint16_t* pixels,
+  template <typename Pixel>
+  uint32_t hashTile_(const Pixel* pixels,
                      int stride,
                      int column,
                      int row) const {
@@ -113,7 +114,7 @@ private:
     const int y1 = y0 + kTileHeight < height_ ? y0 + kTileHeight : height_;
     uint32_t hash = 2166136261u;
     for (int y = y0; y < y1; ++y) {
-      const uint16_t* line = pixels + y * stride + x0;
+      const Pixel* line = pixels + y * stride + x0;
       for (int x = x0; x < x1; ++x) {
         hash = fnvMix_(hash, *line++);
       }

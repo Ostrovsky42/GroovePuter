@@ -446,7 +446,8 @@ def test_enter_applies_selected_recipe() -> None:
     require("cycleApplyMode" not in command_block,
             "Enter/G generation commands must not cycle the apply mode")
 
-    footer_start = page.index("UI::drawStandardFooter(gfx",
+    # Anchor on the normal GENRE footer ("[TAB]GEN ..."); draw() also has the TAKE grid footer first.
+    footer_start = page.index('UI::drawStandardFooter(gfx, "[TAB]GEN U/D:FIELD L/R:CHANGE"',
                               page.index("void GenrePage::draw(IGfx& gfx)"))
     footer_end = page.index(");", footer_start)
     footer_block = page[footer_start:footer_end]
