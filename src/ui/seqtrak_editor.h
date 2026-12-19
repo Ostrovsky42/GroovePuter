@@ -508,8 +508,9 @@ class Editor {
         (e.key == 'c' || e.key == 'C' || e.key == 0x03 || e.scancode == GROOVEPUTER_C);
     const bool pasteBar = e.ctrl && !e.alt && !e.meta &&
         (e.key == 'v' || e.key == 'V' || e.key == 0x16 || e.scancode == GROOVEPUTER_V);
-    const bool copyMelody = e.ctrl && !e.alt && !e.meta &&
-        (e.key == 'e' || e.key == 'E' || e.key == 0x05 || e.scancode == GROOVEPUTER_E);
+    // Ctrl+Fn+C copies the whole melody; plain Ctrl+C (no Fn) stays the bar copy.
+    const bool copyMelody = e.ctrl && !e.alt && e.meta &&
+        (e.key == 'c' || e.key == 'C' || e.key == 0x03 || e.scancode == GROOVEPUTER_C);
     if (copyBar || pasteBar || copyMelody) {
       if (e.repeat) return true;
       if (!s || revision_ != s->revision || refreshPending_ || deviceReader().editUnknown()) {

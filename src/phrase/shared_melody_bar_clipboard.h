@@ -22,7 +22,7 @@ using Event = PhraseRuntime::RuntimeSynthEvent;
 using MelodyBarClipboard::PasteStats;
 
 enum class Origin : uint8_t { None = 0, LocalMelody = 1, SeqtrakMelody = 2 };
-// What the single slot holds: one bar (Ctrl+C) or the whole melody (Ctrl+E).
+// What the single slot holds: one bar (Ctrl+C) or the whole melody (Ctrl+Fn+C).
 enum class Kind : uint8_t { Bar = 0, Melody = 1 };
 
 struct Storage {
@@ -76,7 +76,7 @@ inline bool storeFromLocal(const Buffer& oneBarSlice) {
   return true;
 }
 
-// Whole melody from the local page (Ctrl+E). Keeps the source length.
+// Whole melody from the local page (Ctrl+Fn+C). Keeps the source length.
 inline bool storeMelodyFromLocal(const Buffer& phrase) {
   auto stored = std::unique_ptr<Buffer>(new (std::nothrow) Buffer{});
   if (!stored) {
@@ -205,7 +205,7 @@ inline seqtrak::BarClipboardError storeFromSeqtrak(const seqtrak::Snapshot& sour
   return BarClipboardError::Ok;
 }
 
-// Whole pattern from SEQTRAK (Ctrl+E). The local length is steps * 24 ticks; only
+// Whole pattern from SEQTRAK (Ctrl+Fn+C). The local length is steps * 24 ticks; only
 // the four lengths the local phrase accepts (1, 2, 4, 8 bars) can be copied.
 // A whole melody is 1, 2, 4 or 8 bars (the four lengths the local phrase accepts).
 inline bool isMelodyBarCount(unsigned steps) {

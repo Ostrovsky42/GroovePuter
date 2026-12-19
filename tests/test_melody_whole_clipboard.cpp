@@ -1,4 +1,4 @@
-// Whole-melody copy (Ctrl+E) and paste (Ctrl+V) on the clipboard helpers.
+// Whole-melody copy (Ctrl+Fn+C) and paste (Ctrl+V) on the clipboard helpers.
 // Local rules: the paste replaces every note, keeps the destination length,
 // wraps each note modulo that length and cuts a note at the loop end.
 // SEQTRAK rules: the same wrap in 120-per-cell Yamaha ticks, refused above 127

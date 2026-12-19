@@ -874,21 +874,25 @@ std::unique_ptr<PhraseRuntime::RuntimeSynthEventBuffer> g_melody_bar_clipboard;
 // the next bar when that bar is empty.
 // Every write goes through the undoable runtime phrase commit.
 bool SynthSequencerPage::handleMelodyBarKey(UIEvent& ui_event) {
-  if (ui_event.event_type != GROOVEPUTER_KEY_DOWN || !ui_event.ctrl ||
-      ui_event.alt || ui_event.meta) {
+  if (ui_event.event_type != GROOVEPUTER_KEY_DOWN || !ui_event.ctrl || ui_event.alt) {
     return false;
   }
   const char lower = ui_event.key
       ? static_cast<char>(std::tolower(static_cast<unsigned char>(ui_event.key)))
       : 0;
   const bool isSelectAll = lower == 'a' || lower == 0x01 || ui_event.scancode == GROOVEPUTER_A;
-  const bool isCopy = lower == 'c' || lower == 0x03 || ui_event.scancode == GROOVEPUTER_C;
+  // Plain Ctrl+C copies the focused bar; Ctrl+Fn+C copies the whole melody. Fn with any
+  // other key is not a melody-bar key.
+  const bool isCopy = !ui_event.meta &&
+      (lower == 'c' || lower == 0x03 || ui_event.scancode == GROOVEPUTER_C);
   const bool isPaste = lower == 'v' || lower == 0x16 || ui_event.scancode == GROOVEPUTER_V;
   const bool isDup = lower == 'd' || lower == 0x04 || ui_event.scancode == GROOVEPUTER_D;
-  // Ctrl+E copies the whole melody (the clipboard then says MELODY). Ctrl+V pastes
+  // Ctrl+Fn+C copies the whole melody (the clipboard then says MELODY). Ctrl+V pastes
   // whatever the clipboard holds: one bar at the focused bar, or the whole melody
   // from the cursor step.
-  const bool isWholeCopy = lower == 'e' || lower == 0x05 || ui_event.scancode == GROOVEPUTER_E;
+  const bool isWholeCopy = ui_event.meta &&
+      (lower == 'c' || lower == 0x03 || ui_event.scancode == GROOVEPUTER_C);
+  if (ui_event.meta && !isWholeCopy) return false;
   if (!isSelectAll && !isCopy && !isPaste && !isDup && !isWholeCopy) return false;
 
   const auto& phrase = mini_acid_.currentPhraseBuffer(voice_index_);

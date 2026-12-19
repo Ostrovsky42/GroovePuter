@@ -142,7 +142,7 @@ constexpr const char* kSynthALines[] = {
     "J           Join with next note",
     "V           Roll / List view",
     "Ctrl+C/V/D  Copy/paste/dup bar",
-    "Ctrl+E      Copy whole melody",
+    "Ctrl+Fn+C   Copy whole melody",
 };
 
 constexpr const char* kSynthBLines[] = {
@@ -207,7 +207,7 @@ constexpr const char* kSynthBLines[] = {
     "J           Join with next note",
     "V           Roll / List view",
     "Ctrl+C/V/D  Copy/paste/dup bar",
-    "Ctrl+E      Copy whole melody",
+    "Ctrl+Fn+C   Copy whole melody",
 };
 
 constexpr const char* kSynthASoundLines[] = {
@@ -477,7 +477,7 @@ constexpr const char* kSeqtrakLines[] = {
     "1..3        Switch S1 / S2 / DX part",
     "4           Switch to SEQTRAK DRUMS",
     "Ctrl+C/V    Copy/paste bar (Loc/SEQ)",
-    "Ctrl+E      Copy whole melody",
+    "Ctrl+Fn+C   Copy whole melody",
     "Ctrl+Z/Esc  Cancel local bar preview",
     "G           Gate step 120/10/1",
     "L / Alt+L   Preview bar length preset",

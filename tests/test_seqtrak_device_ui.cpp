@@ -1318,12 +1318,16 @@ int main() {
     for (int i = 0; i < 4 && !ExS::melodyOpen(); ++i) (void)ExS::cycleView(-1, engine, guard, 0);
     assert(ExS::melodyOpen());
   }
-  // Whole melody on SEQTRAK: Ctrl+E copies S2, Ctrl+V on S1 previews a replace-all,
+  // Whole melody on SEQTRAK: Ctrl+Fn+C copies S2, Ctrl+V on S1 previews a replace-all,
   // Enter deletes the old notes one at a time and writes the new ones verified.
   // The footer names the melody replace and the counts; summaries carry S and D.
   {
     auto ctrlKey = [&](char k) {
       UIEvent e{}; e.event_type = GROOVEPUTER_KEY_DOWN; e.key = k; e.ctrl = true;
+      editor.handle(e);
+    };
+    auto ctrlFnKey = [&](char k) {
+      UIEvent e{}; e.event_type = GROOVEPUTER_KEY_DOWN; e.key = k; e.ctrl = true; e.meta = true;
       editor.handle(e);
     };
     auto drawText = [&]() { gfx.text.clear(); page.draw(gfx); };
@@ -1370,7 +1374,14 @@ int main() {
     press('\n');
     editor.tick(false);
     const unsigned clipCount = reader.view()->count;
+    // Ctrl+E is not a copy key any more; plain Ctrl+C copies one bar, not the melody.
     ctrlKey('e');
+    drawText();
+    assert(!hasText("COPIED MELODY"));
+    ctrlKey('c');
+    drawText();
+    assert(hasText("BAR COPIED") && !SharedMelodyBarClipboard::holdsMelody());
+    ctrlFnKey('c');
     drawText();
     assert(hasText("COPIED MELODY 1 BARS"));
     toPart('1', 0);

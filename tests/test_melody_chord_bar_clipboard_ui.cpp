@@ -42,7 +42,7 @@ int main() {
   auto undo = undoEvent();
   assert(display.handleEvent(undo));
   assert(RuntimePhraseEdit::same(engine.currentPhraseBuffer(0), phrase));
-  // Whole melody (Ctrl+E): replaces every note, wraps modulo the 2-bar length from
+  // Whole melody (Ctrl+Fn+C): replaces every note, wraps modulo the 2-bar length from
   // the cursor, keeps the length, and is one undo step that redo restores exactly.
   {
     Buffer whole{};
@@ -52,7 +52,8 @@ int main() {
     addNote(whole, 0, 67, 73, 69, 0);
     addNote(whole, 700, 70, 90, 100, 0);
     assert(SynthSequencerPage::replaceMelodyFor(engine, AudioGuard{}, 0, whole));
-    auto copyWhole = keyEvent('e', true);
+    auto copyWhole = keyEvent('c', true);
+    copyWhole.meta = true;  // Ctrl+Fn+C
     assert(display.handleEvent(copyWhole));
     auto toBarOne = scanEvent(GROOVEPUTER_LEFT, true);
     assert(display.handleEvent(toBarOne));
@@ -75,10 +76,16 @@ int main() {
     assert(display.handleEvent(redoWhole));
     assert(RuntimePhraseEdit::same(engine.currentPhraseBuffer(0), pasted));
   }
-  // Ctrl+E then Ctrl+C: the bar copy takes the clipboard back, so Ctrl+V pastes the BAR
-  // into bar 2 and leaves bar 1 alone (a melody paste would rewrite bar 1 too).
+  // Ctrl+E no longer copies a melody. Ctrl+Fn+C does, then plain Ctrl+C takes the
+  // clipboard back as a BAR, so Ctrl+V pastes the BAR into bar 2 and leaves bar 1 alone
+  // (a melody paste would rewrite bar 1 too).
   {
-    assert(display.handleEvent(keyEvent('e', true)));
+    SharedMelodyBarClipboard::clear();
+    (void)display.handleEvent(keyEvent('e', true));
+    assert(!SharedMelodyBarClipboard::holdsMelody());
+    auto fnCopy = keyEvent('c', true);
+    fnCopy.meta = true;
+    assert(display.handleEvent(fnCopy));
     assert(SharedMelodyBarClipboard::holdsMelody());
     assert(display.handleEvent(scanEvent(GROOVEPUTER_LEFT, true)));
     assert(display.handleEvent(keyEvent('c', true)));
@@ -96,7 +103,23 @@ int main() {
     }
   }
 
-  // SEQTRAK Ctrl+E (a one-note 1-bar melody, as the device shows it) then local Ctrl+V
+  // Fn with Ctrl only copies on Ctrl+Fn+C: Ctrl+Fn+V, Ctrl+Fn+A and Ctrl+Fn+D must not act
+  // as Ctrl+V, Ctrl+A or Ctrl+D, even with a melody on the clipboard.
+  {
+    auto fnCopy = keyEvent('c', true);
+    fnCopy.meta = true;
+    assert(display.handleEvent(fnCopy));
+    assert(SharedMelodyBarClipboard::holdsMelody());
+    const Buffer before = engine.currentPhraseBuffer(0);
+    for (char k : {'v', 'a', 'd'}) {
+      auto fnKey = keyEvent(k, true);
+      fnKey.meta = true;
+      (void)display.handleEvent(fnKey);
+      assert(RuntimePhraseEdit::same(engine.currentPhraseBuffer(0), before));
+    }
+  }
+
+  // SEQTRAK Ctrl+Fn+C (a one-note 1-bar melody, as the device shows it) then local Ctrl+V
   // from bar 1: the melody replaces every note from the cursor step; the clipboard kind
   // is Melody and the phrase ends with exactly that note.
   {
