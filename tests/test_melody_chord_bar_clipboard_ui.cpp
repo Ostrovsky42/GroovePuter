@@ -42,5 +42,81 @@ int main() {
   auto undo = undoEvent();
   assert(display.handleEvent(undo));
   assert(RuntimePhraseEdit::same(engine.currentPhraseBuffer(0), phrase));
+  // Whole melody (Ctrl+E): replaces every note, wraps modulo the 2-bar length from
+  // the cursor, keeps the length, and is one undo step that redo restores exactly.
+  {
+    Buffer whole{};
+    whole.lengthTicks = 2 * PhraseRuntime::kTicksPerBar;
+    addNote(whole, 0, 60, 91, 85, 0);
+    addNote(whole, 0, 64, 82, 72, 0);
+    addNote(whole, 0, 67, 73, 69, 0);
+    addNote(whole, 700, 70, 90, 100, 0);
+    assert(SynthSequencerPage::replaceMelodyFor(engine, AudioGuard{}, 0, whole));
+    auto copyWhole = keyEvent('e', true);
+    assert(display.handleEvent(copyWhole));
+    auto toBarOne = scanEvent(GROOVEPUTER_LEFT, true);
+    assert(display.handleEvent(toBarOne));
+    auto toBarTwo = scanEvent(GROOVEPUTER_RIGHT, true);
+    assert(display.handleEvent(toBarTwo));  // cursor at tick 384
+    auto pasteWhole = keyEvent('v', true);
+    assert(display.handleEvent(pasteWhole));
+    const Buffer pasted = engine.currentPhraseBuffer(0);
+    assert(pasted.lengthTicks == whole.lengthTicks && pasted.count == 4);
+    assert(pasted.events[0].startTick == 316 && pasted.events[0].note == 70);
+    for (int i = 1; i < 4; ++i) {
+      assert(pasted.events[i].startTick == PhraseRuntime::kTicksPerBar);
+      assert(pasted.events[i].note == whole.events[i - 1].note);
+    }
+    assert(!RuntimePhraseEdit::same(pasted, whole));
+    auto undoWhole = undoEvent();
+    assert(display.handleEvent(undoWhole));
+    assert(RuntimePhraseEdit::same(engine.currentPhraseBuffer(0), whole));
+    auto redoWhole = undoEvent();  // Ctrl+Z toggles: the second press is the redo
+    assert(display.handleEvent(redoWhole));
+    assert(RuntimePhraseEdit::same(engine.currentPhraseBuffer(0), pasted));
+  }
+  // Ctrl+E then Ctrl+C: the bar copy takes the clipboard back, so Ctrl+V pastes the BAR
+  // into bar 2 and leaves bar 1 alone (a melody paste would rewrite bar 1 too).
+  {
+    assert(display.handleEvent(keyEvent('e', true)));
+    assert(SharedMelodyBarClipboard::holdsMelody());
+    assert(display.handleEvent(scanEvent(GROOVEPUTER_LEFT, true)));
+    assert(display.handleEvent(keyEvent('c', true)));
+    assert(!SharedMelodyBarClipboard::holdsMelody());
+    assert(SharedMelodyBarClipboard::kind() == SharedMelodyBarClipboard::Kind::Bar);
+    assert(display.handleEvent(scanEvent(GROOVEPUTER_RIGHT, true)));
+    const Buffer before = engine.currentPhraseBuffer(0);
+    assert(display.handleEvent(keyEvent('v', true)));
+    const Buffer& after = engine.currentPhraseBuffer(0);
+    for (unsigned i = 0; i < before.count; ++i) {
+      if (before.events[i].startTick < PhraseRuntime::kTicksPerBar) {
+        assert(after.events[i].startTick == before.events[i].startTick &&
+               after.events[i].note == before.events[i].note);  // bar 1 untouched
+      }
+    }
+  }
+
+  // SEQTRAK Ctrl+E (a one-note 1-bar melody, as the device shows it) then local Ctrl+V
+  // from bar 1: the melody replaces every note from the cursor step; the clipboard kind
+  // is Melody and the phrase ends with exactly that note.
+  {
+    seqtrak::Snapshot seq{};
+    seq.globalPart = 7;
+    seq.localPart = 0;
+    seq.slot = 0;
+    seq.mode = 1;
+    seq.steps = 16;
+    seq.count = 1;
+    seq.usbGeneration = 1;
+    seq.raw[0] = {0, 0, 0, 67, 100, 64, 0, 48};
+    assert(SharedMelodyBarClipboard::storeMelodyFromSeqtrak(seq, 0, true) == seqtrak::BarClipboardError::Ok);
+    assert(SharedMelodyBarClipboard::holdsMelody());
+    assert(display.handleEvent(scanEvent(GROOVEPUTER_LEFT, true)));
+    assert(display.handleEvent(keyEvent('v', true)));
+    const Buffer& after = engine.currentPhraseBuffer(0);
+    assert(after.count == 1 && after.events[0].note == 67 && after.events[0].startTick == 0);
+    assert(after.lengthTicks == 2 * PhraseRuntime::kTicksPerBar);  // destination length kept
+  }
+
   std::puts("local Melody chord bar clipboard and Undo PASS");
 }

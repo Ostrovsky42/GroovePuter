@@ -6,14 +6,24 @@ struct Fake {
   Assembler rx{0};
   Frame response{};
   std::array<uint8_t,8> note{{0,60,0,60,100,64,0,120}};
-  unsigned changes{}, writePackets{};
-  uint8_t project{}, slot{}, steps{16};
-  bool writing{}, corruptVerify{};
+  unsigned changes{}, writePackets{}, statusReads{};
+  uint8_t project{}, slot{}, steps{16}, playing{};
+  bool writing{}, corruptVerify{}, silent{}, foreignFirst{};
+  Frame foreign{};  // delivered as its own SysEx before the answer
+  // Frame bookkeeping on the wire: every started frame must close, and none may
+  // start while another is still open (that is a cut frame left without its EOX).
+  unsigned starts{}, completes{}, orphans{};
   bool send(Packet p) {
+    if (p.bytes[0] == 4 && p.bytes[1] == 0xf0) {
+      ++starts;
+      if (rx.inProgress()) ++orphans;
+    }
     if (p.bytes[0] == 4 && p.bytes[1] == 0xf0 && p.bytes[3] == 0x10) writing = true;
     if (writing) ++writePackets;
     if (rx.consume(p) != AssembleResult::Complete) return true;
+    ++completes;
     const Frame f = rx.frame();
+    if (f.bytes[2] == 0x30 && f.bytes[6] == 1 && f.bytes[7] == 0x10 && f.bytes[8] == 0x20) ++statusReads;
     if (f.bytes[2] == 0x10) {
       if (f.bytes[6] == 0x30) {
         assert(f.size == 12 && f.bytes[7] == 0x5a && f.bytes[8] == 0x16);
@@ -40,18 +50,31 @@ struct Fake {
       response.bytes[response.size++]=slot;
     else if (f.bytes[6] == 1 && f.bytes[8] == 0x15)
       response.bytes[response.size++]=project;
+    else if (f.bytes[6] == 1 && f.bytes[7] == 0x10 && f.bytes[8] == 0x20)
+      response.bytes[response.size++]=playing;
     else response.bytes[response.size++]=0;
     response.bytes[response.size++]=0xf7;
+    if (foreignFirst && f.bytes[6] == 1 && f.bytes[7] == 0x10 && f.bytes[8] == 0x20) {
+      // A parameter notification for another address arrives before the answer.
+      foreign = Frame{};
+      const uint8_t notice[] = {0xf0,0x43,0x10,0x7f,0x1c,0x0c,0x01,0x10,0x21,0x01,0xf7};
+      for (uint8_t b : notice) foreign.bytes[foreign.size++] = b;
+    }
+    if (silent) response={};
     return true;
   }
-  void deliver(Reader& r, unsigned t) {
-    if (!response.size) return;
-    for (unsigned i=0;i<response.size;i+=3) {
-      const unsigned n=response.size-i;
+  static void sendFrame(Reader& r, const Frame& f, unsigned t) {
+    for (unsigned i=0;i<f.size;i+=3) {
+      const unsigned n=f.size-i;
       Packet p{}; p.bytes[0]=n>3 ? 4 : 4+n;
-      for (unsigned j=0;j<3 && j<n;++j) p.bytes[j+1]=response.bytes[i+j];
-      r.receive(p,t,1);
+      for (unsigned j=0;j<3 && j<n;++j) p.bytes[j+1]=f.bytes[i+j];
+      if (r.engaged()) r.receive(p,t,1);  // the USB dispatcher drops SysEx when not engaged
     }
+  }
+  void deliver(Reader& r, unsigned t) {
+    if (foreign.size) { sendFrame(r, foreign, t); foreign = Frame{}; }
+    if (!response.size) return;
+    sendFrame(r, response, t);
     response={};
   }
 };
@@ -120,24 +143,24 @@ int main() {
     for (;now<500 && !r.view();++now) {
       const auto before=sent;
       const bool missed=now%3==0;
-      r.serviceStopped(now,1,true,true,true,missed,!missed,send);
+      r.serviceStopped(now,1,true,true,true,missed,!missed,false,send);
       if (missed) assert(sent==before);
       d.deliver(r,now);
     }
     assert(r.view() && !d.changes);
     const auto revision = r.view()->revision;
     const auto before=sent;
-    r.serviceStopped(now++,1,true,true,true,true,false,send);
+    r.serviceStopped(now++,1,true,true,true,true,false,false,send);
     assert(r.view() && r.view()->revision==revision && sent==before);
-    r.serviceStopped(now++,1,true,true,true,false,true,send);
+    r.serviceStopped(now++,1,true,true,true,false,true,false,send);
     assert(r.applyEdit(revision,0,DeviceField::Gate,1));
-    r.serviceStopped(now++,1,true,true,true,true,false,send);
+    r.serviceStopped(now++,1,true,true,true,true,false,false,send);
     assert(sent==before);
-    r.serviceStopped(now++,1,true,true,true,false,false,send);
+    r.serviceStopped(now++,1,true,true,true,false,false,false,send);
     assert(!r.view() && !d.changes && r.editFinished() && !r.editSucceeded());
     assert(r.request(0));
-    r.serviceStopped(now,1,true,true,true,true,false,send);
-    r.serviceStopped(now+100,1,true,true,true,true,false,send);
+    r.serviceStopped(now,1,true,true,true,true,false,false,send);
+    r.serviceStopped(now+100,1,true,true,true,true,false,false,send);
     assert(!r.view() && r.status()!=SessionState::Reading && sent==before);
   }
   // A noisy endpoint must not hold a manual retry in the quiet period forever.
@@ -412,6 +435,235 @@ int main() {
     assert(r.request(0));
     for (unsigned end = now + 2500; now < end && r.editUnknown(); ) step();
     assert(!r.editUnknown() && r.view() && r.view()->project == 0 && r.view()->slot == 0);
+  }
+  // SEQTRAK playing: the read stops Stale with the reason, nothing is polled
+  // until the screen watches, then one status read about every second.
+  {
+    Reader r({true,true,true,true,0,false,true}, 0);
+    Fake d; unsigned now=0;
+    auto step=[&](){r.service(now,1,true,true,true,[&](Packet p){return d.send(p);}); d.deliver(r,now++);};
+    d.playing = 1;
+    assert(r.request(0));
+    for (; now<1500 && r.status()==SessionState::Reading;) step();
+    assert(r.status()==SessionState::Stale && r.devicePlaying() && !r.probeLost());
+    unsigned quiet = d.statusReads;
+    for (unsigned end=now+3000; now<end;) step();
+    assert(d.statusReads==quiet);
+    r.setStatusWatch(true);
+    unsigned base = d.statusReads;
+    for (unsigned end=now+10000; now<end;) step();
+    const unsigned polls = d.statusReads - base;
+    assert(polls >= 8 && polls <= 11); // about once a second, never a storm
+    assert(r.devicePlaying() && r.status()==SessionState::Stale && !r.takeDeviceStopped());
+    // The device stops: the next poll reports it once, and a normal read follows.
+    d.playing = 0;
+    bool stopped = false;
+    for (unsigned end=now+2500; now<end && !stopped;) { step(); stopped = r.takeDeviceStopped(); }
+    assert(stopped && !r.devicePlaying() && !r.takeDeviceStopped());
+    r.setStatusWatch(false);
+    assert(r.request(0));
+    for (unsigned end=now+5000; now<end && !r.view();) step();
+    assert(r.view() && r.status()==SessionState::Ready);
+    // A read in progress or a clean Ready state is never polled.
+    r.setStatusWatch(true);
+    quiet = d.statusReads;
+    for (unsigned end=now+3000; now<end;) step();
+    assert(d.statusReads==quiet);
+    r.setStatusWatch(false);
+  }
+  // No answer: the poll backs off (about 0.75 s, 3.5 s, 8.25 s), shows the fallback,
+  // and recovers once the device answers again.
+  {
+    Reader r({true,true,true,true,0,false,true}, 0);
+    Fake d; unsigned now=0;
+    auto step=[&](){r.service(now,1,true,true,true,[&](Packet p){return d.send(p);}); d.deliver(r,now++);};
+    d.playing = 1;
+    assert(r.request(0));
+    for (; now<1500 && r.status()==SessionState::Reading;) step();
+    d.silent = true;
+    r.setStatusWatch(true);
+    const unsigned base = d.statusReads;
+    for (unsigned end=now+10000; now<end;) step();
+    const unsigned tries = d.statusReads - base;
+    assert(tries >= 2 && tries <= 4);
+    assert(r.probeLost() && r.devicePlaying());
+    d.silent = false;
+    for (unsigned end=now+12000; now<end && r.probeLost();) step();
+    assert(!r.probeLost() && r.devicePlaying());
+    r.setStatusWatch(false);
+  }
+  // A foreign SysEx before the status answer is not a failure.
+  {
+    Reader r({true,true,true,true,0,false,true}, 0);
+    Fake d; unsigned now=0;
+    auto step=[&](){r.service(now,1,true,true,true,[&](Packet p){return d.send(p);}); d.deliver(r,now++);};
+    d.playing = 1;
+    assert(r.request(0));
+    for (; now<1500 && r.status()==SessionState::Reading;) step();
+    d.foreignFirst = true;
+    r.setStatusWatch(true);
+    const unsigned base = d.statusReads;
+    for (unsigned end=now+4000; now<end;) step();
+    assert(d.statusReads - base >= 3);
+    assert(!r.probeLost() && r.devicePlaying());
+    d.foreignFirst = false;
+    r.setStatusWatch(false);
+  }
+  // R pressed while the probe frame is only partly sent: the frame is closed
+  // with its EOX, the read runs, and the probe is not counted as a failure.
+  {
+    Reader r({true,true,true,true,0,false,true}, 0);
+    Fake d; unsigned now=0;
+    auto step=[&](){r.service(now,1,true,true,true,[&](Packet p){return d.send(p);}); d.deliver(r,now++);};
+    d.playing = 1;
+    assert(r.request(0));
+    for (; now<1500 && r.status()==SessionState::Reading;) step();
+    r.setStatusWatch(true);
+    for (unsigned end=now+3000; now<end && !r.partial();) step();
+    assert(r.partial() && !r.probeLost());
+    r.setStatusWatch(false);  // no new probe; the cut one is still in flight
+    assert(r.request(0));
+    for (unsigned end=now+4000; now<end && r.status()==SessionState::Reading;) step();
+    assert(r.status()==SessionState::Stale && !r.probeLost());
+    // The cut probe frame closed with its EOX (cancel, not reset): the read's first
+    // frame never started while it was open, and every started frame completed.
+    assert(d.orphans == 0 && d.starts == d.completes);
+    assert(!d.rx.inProgress());
+  }
+  // The status value is checked for any non-zero reply, not only 1.
+  {
+    Reader r({true,true,true,true,0,false,true}, 0);
+    Fake d; unsigned now=0;
+    auto step=[&](){r.service(now,1,true,true,true,[&](Packet p){return d.send(p);}); d.deliver(r,now++);};
+    d.playing = 2;
+    assert(r.request(0));
+    for (; now<1500 && r.status()==SessionState::Reading;) step();
+    assert(r.status()==SessionState::Stale && r.devicePlaying());
+  }
+  // A stop seen but not yet taken is dropped by a read command, so it cannot
+  // start a late re-read.
+  {
+    Reader r({true,true,true,true,0,false,true}, 0);
+    Fake d; unsigned now=0;
+    auto step=[&](){r.service(now,1,true,true,true,[&](Packet p){return d.send(p);}); d.deliver(r,now++);};
+    d.playing = 1;
+    assert(r.request(0));
+    for (; now<1500 && r.status()==SessionState::Reading;) step();
+    r.setStatusWatch(true);
+    d.playing = 0;
+    for (unsigned end=now+5000; now<end && r.devicePlaying();) step();
+    assert(!r.devicePlaying());
+    assert(r.request(0));
+    step();
+    assert(!r.takeDeviceStopped());
+    r.setStatusWatch(false);
+  }
+  // While a probe waits, a write is refused (it needs a Ready view) and the
+  // probe keeps running without damage.
+  {
+    Reader r({true,true,true,true,0,false,true}, 0);
+    Fake d; unsigned now=0;
+    auto step=[&](){r.service(now,1,true,true,true,[&](Packet p){return d.send(p);}); d.deliver(r,now++);};
+    d.playing = 1;
+    assert(r.request(0));
+    for (; now<1500 && r.status()==SessionState::Reading;) step();
+    r.setStatusWatch(true);
+    for (unsigned end=now+3000; now<end && !r.partial();) step();
+    assert(!r.applyEdit(0, 0, DeviceField::Gate, 1));
+    const unsigned base = d.statusReads;
+    for (unsigned end=now+3000; now<end;) step();
+    assert(d.statusReads - base >= 2 && !r.probeLost());
+    r.setStatusWatch(false);
+  }
+  // A drum edit is refused while a status probe waits for its answer.
+  {
+    Reader r({true,true,true,true,0,false,true}, 0);
+    Fake d; unsigned now=0;
+    auto step=[&](){r.service(now,1,true,true,true,[&](Packet p){return d.send(p);}); d.deliver(r,now++);};
+    d.playing = 1;
+    assert(r.request(0));
+    for (; now<1500 && r.status()==SessionState::Reading;) step();
+    r.setStatusWatch(true);
+    // Run until the probe is sent and waits, holding its answer back.
+    for (unsigned end=now+3000; now<end && !(r.engaged() && !r.partial() && !r.sysexTransferActive());) {
+      r.service(now,1,true,true,true,[&](Packet p){return d.send(p);}); ++now;
+    }
+    assert(r.engaged() && !r.partial());
+    DrumEditRequest req{};
+    req.usbGeneration=1; req.lane=0; req.slot=0; req.steps=16; req.step=0;
+    req.op=DrumEditOp::Add; req.note=60; req.velocity=100;
+    assert(!r.applyDrumEdit(req));  // refused: the probe owns the answer
+    step();  // the held answer arrives
+    for (unsigned end=now+2000; now<end && r.engaged();) step();
+    assert(!r.probeLost() && r.devicePlaying());
+    r.setStatusWatch(false);
+  }
+  // A stop that is seen survives a transient "not permitted" tick (the timeline
+  // seqlock can miss for a few milliseconds); the UI still gets it.
+  {
+    Reader r({true,true,true,true,0,false,true}, 0);
+    Fake d; unsigned now=0;
+    auto step=[&](){r.service(now,1,true,true,true,[&](Packet p){return d.send(p);}); d.deliver(r,now++);};
+    d.playing = 1;
+    assert(r.request(0));
+    for (; now<1500 && r.status()==SessionState::Reading;) step();
+    r.setStatusWatch(true);
+    d.playing = 0;
+    for (unsigned end=now+5000; now<end && r.devicePlaying();) step();
+    assert(!r.devicePlaying());
+    r.service(now++,1,true,false,true,[&](Packet p){return d.send(p);});  // not permitted, once
+    assert(r.takeDeviceStopped());
+    assert(!r.takeDeviceStopped());
+    r.setStatusWatch(false);
+  }
+  // A one-tick timeline miss (not permitted once) keeps STOP SEQTRAK and the stop
+  // watch; polling goes on, and the stop still reaches the UI for the re-read.
+  {
+    Reader r({true,true,true,true,0,false,true}, 0);
+    Fake d; unsigned now=0;
+    auto step=[&](){r.service(now,1,true,true,true,[&](Packet p){return d.send(p);}); d.deliver(r,now++);};
+    d.playing = 1;
+    assert(r.request(0));
+    for (; now<1500 && r.status()==SessionState::Reading;) step();
+    r.setStatusWatch(true);
+    assert(r.devicePlaying());
+    r.service(now++,1,true,false,true,[&](Packet p){return d.send(p);});  // the one miss
+    assert(r.devicePlaying() && r.status()==SessionState::Stale);
+    const unsigned base = d.statusReads;
+    for (unsigned end=now+3000; now<end;) step();
+    assert(d.statusReads - base >= 2 && r.devicePlaying());
+    d.playing = 0;
+    for (unsigned end=now+5000; now<end && r.devicePlaying();) step();
+    assert(!r.devicePlaying() && r.takeDeviceStopped());
+    r.setStatusWatch(false);
+    assert(r.request(0));
+    for (unsigned end=now+5000; now<end && !r.view();) step();
+    assert(r.view() && r.status()==SessionState::Ready);
+  }
+  // The Cardputer's own transport plays: its notice wins at once.
+  {
+    Reader r({true,true,true,true,0,false,true}, 0);
+    Fake d; unsigned now=0;
+    auto step=[&](){r.service(now,1,true,true,true,[&](Packet p){return d.send(p);}); d.deliver(r,now++);};
+    d.playing = 1;
+    assert(r.request(0));
+    for (; now<1500 && r.status()==SessionState::Reading;) step();
+    assert(r.devicePlaying());
+    r.service(now++,1,true,false,true,[&](Packet p){return d.send(p);},true);
+    assert(!r.devicePlaying() && r.status()==SessionState::Stale);
+  }
+  // Not permitted for longer than the debounce (250 ms) is a real loss.
+  {
+    Reader r({true,true,true,true,0,false,true}, 0);
+    Fake d; unsigned now=0;
+    auto step=[&](){r.service(now,1,true,true,true,[&](Packet p){return d.send(p);}); d.deliver(r,now++);};
+    d.playing = 1;
+    assert(r.request(0));
+    for (; now<1500 && r.status()==SessionState::Reading;) step();
+    for (unsigned end=now+200; now<end;) { r.service(now,1,true,false,true,[&](Packet p){return d.send(p);}); ++now; }
+    assert(r.devicePlaying());
+    for (unsigned end=now+100; now<end;) { r.service(now,1,true,false,true,[&](Packet p){return d.send(p);}); ++now; }
+    assert(!r.devicePlaying());
   }
   std::puts("hardware reader simulation PASS");
 }

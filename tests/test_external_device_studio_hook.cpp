@@ -37,7 +37,7 @@ void testSysExHook() {
 
     std::vector<std::array<uint8_t, 4>> sentSysex;
     ExternalDeviceSysEx::serviceStopped(
-        100, 2, true, true, true, false, true,
+        100, 2, true, true, true, false, true, false,
         [&](const uint8_t* bytes) {
           sentSysex.push_back({bytes[0], bytes[1], bytes[2], bytes[3]});
           return true;
@@ -80,7 +80,7 @@ void testSysExHook() {
 
   std::vector<std::array<uint8_t, 4>> sentSysex;
   ExternalDeviceSysEx::serviceStopped(
-      200, 3, true, true, true, false, true,
+      200, 3, true, true, true, false, true, false,
       [&](const uint8_t* bytes) {
         sentSysex.push_back({bytes[0], bytes[1], bytes[2], bytes[3]});
         return true;
@@ -103,7 +103,7 @@ void testSysExHook() {
   seqtrak::deviceReader().close();
   for (uint32_t t = 210; t <= 210 + seqtrak::Session::kTimeoutMs && ExternalDeviceSysEx::sysexTransferActive(); t += 50) {
     ExternalDeviceSysEx::serviceStopped(
-        t, 3, true, true, true, false, true,
+        t, 3, true, true, true, false, true, false,
         [](const uint8_t*) { return true; });
   }
   assert(!ExternalDeviceSysEx::sysexTransferActive());

@@ -110,6 +110,7 @@ SOURCES := \
 	../src/ui/midi_file_manager.cpp \
 	../src/platform/cardputer_ui_session.cpp \
 	../src/platform/cardputer_material_publication_session.cpp \
+	../src/platform/gp_breadcrumb.cpp \
 	../src/platform/cardputer_usb_role_runtime.cpp \
 	../src/platform/cardputer_usb_host_midi.cpp \
 	../src/platform/cardputer_midi_song_export.cpp \

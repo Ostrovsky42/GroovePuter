@@ -31,6 +31,8 @@ struct DrumGridRow {
   bool dirty{false};
   bool hasValid{false};
   SessionState lastError{SessionState::Idle};
+  // The stale read happened while the SEQTRAK was playing (STOP SEQTRAK, not STALE).
+  bool stalePlaying{false};
   Address lastErrorAddr{};
 
   bool hit(int step) const {

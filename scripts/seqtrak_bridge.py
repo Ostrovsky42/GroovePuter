@@ -1,22 +1,21 @@
 #!/usr/bin/env python3
-"""Find the connected Cardputer and SEQTRAK and start their MIDI bridge."""
+"""Find the connected Cardputer and SEQTRAK and start their MIDI bridge.
+
+The bridge itself survives unplug, replug and Cardputer power cycles: it waits
+for the devices and reopens them by the same card names used here.
+"""
 
 import os
 from pathlib import Path
 import sys
 import time
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from seqtrak_midi_bridge import card_midi_nodes  # noqa: E402
+
 
 def midi_device(card_name):
-    matches = []
-    for card in sorted(Path('/proc/asound').glob('card[0-9]*')):
-        try:
-            if (card / 'id').read_text().strip().casefold() != card_name.casefold():
-                continue
-        except OSError:
-            continue
-        number = card.name.removeprefix('card')
-        matches.append(Path(f'/dev/snd/midiC{number}D0'))
+    matches = card_midi_nodes(card_name)
     if len(matches) != 1:
         raise RuntimeError(f'{card_name}: найдено устройств {len(matches)}, требуется одно. '
                            'Проверьте USB-подключение и cat /proc/asound/cards.')
@@ -41,7 +40,8 @@ def main():
         raise RuntimeError('Найдено несколько serial-портов Cardputer; выберите порт вручную.')
     trace = Path('/tmp') / f'seqtrak-bridge-{time.strftime("%Y%m%d-%H%M%S")}-{time.time_ns() % 1000000000:09d}.jsonl'
     args = [sys.executable, '-u', str(bridge), '--cardputer', str(cardputer),
-            '--seqtrak', str(seqtrak), '--log', str(trace)]
+            '--cardputer-card', 'Cardputer', '--seqtrak', str(seqtrak),
+            '--seqtrak-card', 'SEQTRAK', '--log', str(trace)]
     if serials:
         args += ['--serial', str(serials[0])]
     else:

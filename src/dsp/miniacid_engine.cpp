@@ -1,4 +1,5 @@
 #include "src/debug_log.h"
+#include "src/platform/gp_breadcrumb.h"
 #include "miniacid_engine.h"
 #include "sound_quality_presets.h"
 #include "src/performance/performance_macro_cc.h"
@@ -3847,11 +3848,13 @@ bool MiniAcid::loadSceneByName(const std::string& name) {
     return false;
   }
   
+  GP_MARK(SceneLoad, 1);
   Serial.printf("[LoadScene] Starting load for: %s\n", name.c_str());
   // Do not auto-save here: filesystem writes can stall UX/audio path on constrained devices.
   // Scene persistence is explicit via Save/Save As.
   std::string previousName = sceneStorage_->getCurrentSceneName();
   
+  GP_MARK(SceneLoad, 2);
   if (!sceneStorage_->beginSceneLoad(name)) {
     Serial.printf("[LoadScene] Failed to select scene: %s\n", name.c_str());
     return false;
@@ -3864,10 +3867,14 @@ bool MiniAcid::loadSceneByName(const std::string& name) {
   bool recoveredAuto = false;
   bool loaded = false;
   if (sceneStorage_->hasSceneAuto()) {
+    GP_MARK(SceneLoad, 3);
     recoveredAuto = sceneStorage_->readSceneAuto(sceneManager_, prepare, true);
     loaded = recoveredAuto;
   }
-  if (!loaded) loaded = sceneStorage_->readScene(sceneManager_, prepare, true);
+  if (!loaded) {
+    GP_MARK(SceneLoad, 4);
+    loaded = sceneStorage_->readScene(sceneManager_, prepare, true);
+  }
   Serial.printf("[LoadScene] loaded=%d recovery=%d\n",
                 loaded ? 1 : 0, recoveredAuto ? 1 : 0);
   // String-based fallback REMOVED - causes OOM on DRAM-only devices
@@ -3894,9 +3901,11 @@ bool MiniAcid::loadSceneByName(const std::string& name) {
   songMode_ = false;
   setCurrentPage(0);
   hydrateAcceptedMaterialAtBoot_(prepared);
+  GP_MARK(SceneLoad, 5);
   Serial.println("[LoadScene] Applying scene state...");
   applySceneStateFromManager();
   const int residentPage = PatternPagingService::activePageIndex();
+  GP_MARK(SceneLoad, 6);
   if (!rebuildPatternRuntimeEventBank() ||
       patternRuntimeBank_.pageIdentity() != residentPage) {
     patternRuntimeBank_.invalidatePageIdentity();
@@ -3904,15 +3913,18 @@ bool MiniAcid::loadSceneByName(const std::string& name) {
     return false;
   }
   setCurrentPage(static_cast<int8_t>(residentPage));
+  GP_MARK(SceneLoad, 7);
   Serial.println("[LoadScene] SUCCESS");
   return true;
 }
 
 bool MiniAcid::saveSceneAs(const std::string& name) {
   if (!sceneStorage_) return false;
+  GP_MARK(SceneSave, 1);
   const std::string previousName = sceneStorage_->getCurrentSceneName();
   if (!sceneStorage_->setCurrentSceneName(name)) return false;
   const std::string targetName = sceneStorage_->getCurrentSceneName();
+  GP_MARK(SceneSave, 2);
   if (targetName != previousName &&
       !PatternPagingService::copyProjectPages(previousName, targetName)) {
     if (!sceneStorage_->setCurrentSceneName(previousName)) {
@@ -3920,7 +3932,10 @@ bool MiniAcid::saveSceneAs(const std::string& name) {
     }
     return false;
   }
-  if (saveSceneToStorage()) return true;
+  if (saveSceneToStorage()) {
+    GP_MARK(SceneSave, 4);
+    return true;
+  }
   if (!sceneStorage_->setCurrentSceneName(previousName)) {
     sceneStorage_->restoreSceneSelection(previousName);
   }
@@ -4072,6 +4087,7 @@ bool MiniAcid::saveSceneToStorage() {
 #endif
   // An older page file wins over JSON on restart. Persist its canonical banks
   // and material descriptors in the same explicit Save operation.
+  GP_MARK(SceneSave, 3);
   if (!PatternPagingService::savePage(currentPageIndex(),
                                       sceneManager_.currentScene())) return false;
   if (!sceneStorage_->writeScene(sceneManager_)) return false;

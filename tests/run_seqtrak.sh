@@ -6,7 +6,7 @@ mkdir -p build/seqtrak-sdl
 python3 docs/research/seqtrak/vectors.py
 bash tests/run_seqtrak_flags.sh
 for suite in codec session edit device_edit; do bash tests/run_seqtrak_${suite}.sh; done
-for suite in melody_roll_shared_geometry seqtrak_roll_pitch_map melody_h_gesture melody_bar_clipboard; do
+for suite in melody_roll_shared_geometry seqtrak_roll_pitch_map melody_h_gesture melody_bar_clipboard timing_window_geometry; do
     bin="build/seqtrak-sdl/test_$suite"
     "${CXX:-g++}" -I. -std=c++17 -Wall -Wextra -Werror -Wno-c++20-extensions \
         "tests/test_$suite.cpp" -o "$bin"
@@ -27,6 +27,7 @@ for suite in device_reader notifications partial_notifications nested_notificati
     ASAN_OPTIONS="${ASAN_OPTIONS:-detect_leaks=0}" "$bin"
 done
 PYTHONDONTWRITEBYTECODE=1 python3 tests/test_seqtrak_transport_recovery_bridge.py
+PYTHONDONTWRITEBYTECODE=1 python3 tests/test_seqtrak_bridge_reconnect.py
 make -C platform_sdl -f ../tests/seqtrak_sdl.mk -j"${JOBS:-3}" check simulator
 make -C platform_sdl -f ../tests/seqtrak_sdl.mk -j"${JOBS:-3}" \
     OUT=../build/seqtrak-device-ui \
@@ -84,6 +85,9 @@ build/seqtrak-device-ui/test_seqtrak_fine_timing
 "${CXX:-g++}" -std=c++17 -I. -DGROOVEPUTER_SEQTRAK_DEVICE_EDIT -DSEQTRAK_EDIT_SIMULATOR tests/test_melody_off_grid_copy.cpp \
     -o build/seqtrak-device-ui/test_melody_off_grid_copy
 build/seqtrak-device-ui/test_melody_off_grid_copy
+"${CXX:-g++}" -std=c++17 -I. -DGROOVEPUTER_SEQTRAK_DEVICE_EDIT -DSEQTRAK_EDIT_SIMULATOR tests/test_melody_whole_clipboard.cpp \
+    -o build/seqtrak-device-ui/test_melody_whole_clipboard
+build/seqtrak-device-ui/test_melody_whole_clipboard
 
 "${CXX:-g++}" -std=c++17 -Wall -Wextra -I. tests/test_melody_phrase_timing.cpp \
     -o build/seqtrak-device-ui/test_melody_phrase_timing

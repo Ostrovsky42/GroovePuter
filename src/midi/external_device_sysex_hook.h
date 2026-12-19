@@ -78,12 +78,12 @@ inline void invalidateSession() {
 template <class Sink>
 inline void serviceStopped(uint32_t nowMs, uint32_t generation, bool connected,
                            bool wireEnabled, bool idle, bool readMissed,
-                           bool stopped, Sink send) {
+                           bool stopped, bool cardputerPlaying, Sink send) {
 #ifdef GROOVEPUTER_SEQTRAK_DIAGNOSTIC
   const bool profileEnabled = activeProfileHasSysEx();
   seqtrak::deviceReader().serviceStopped(
       nowMs, generation, connected, wireEnabled && profileEnabled, idle,
-      readMissed, stopped,
+      readMissed, stopped, cardputerPlaying,
       [&](const seqtrak::Packet& packet) -> bool {
         if (!profileEnabled) return false;
         return send(packet.bytes.data());
@@ -96,6 +96,7 @@ inline void serviceStopped(uint32_t nowMs, uint32_t generation, bool connected,
   (void)idle;
   (void)readMissed;
   (void)stopped;
+  (void)cardputerPlaying;
   (void)send;
 #endif
 }

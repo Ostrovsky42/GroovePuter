@@ -26,6 +26,9 @@ struct Device {
   seqtrak::Frame response{};
   unsigned packets{};
   bool writing{}, copied{}, pickup{};
+  // Status 01 10 20: 1 while the SEQTRAK transport plays. statusReads counts the polls.
+  uint8_t playing{};
+  unsigned statusReads{};
   bool insertionTest{}, inserted{};
   // Byte 7 of a part's event frames is part<<4: 0x20 is part 2 (the default here), 0x00 part 1.
   uint8_t expectByte7{0x20};
@@ -121,6 +124,9 @@ struct Device {
       response.bytes[response.size++]=project;
     } else if (f.bytes[8]==0x16) {
       response.bytes[response.size++]=0; response.bytes[response.size++]=16;
+    } else if (f.bytes[6]==1 && f.bytes[7]==0x10 && f.bytes[8]==0x20) {
+      ++statusReads;
+      response.bytes[response.size++]=playing;
     } else response.bytes[response.size++]=0;
     response.bytes[response.size++]=0xf7;
     return true;
@@ -130,7 +136,7 @@ struct Device {
     for(unsigned i=0;i<response.size;i+=3) {
       unsigned n=response.size-i; Packet p{}; p.bytes[0]=n>3?4:4+n;
       for(unsigned j=0;j<3&&j<n;++j) p.bytes[j+1]=response.bytes[i+j];
-      reader.receive(p,now,generation);
+      if (reader.engaged()) reader.receive(p,now,generation);  // dispatcher gate
     }
     response={};
   }
@@ -738,6 +744,7 @@ int main() {
     uint8_t project{1};
     unsigned addWrites{};
     unsigned editWrites{};
+    unsigned deleteWrites{};
     // When set, Move/Gate writes are counted but not stored: the read-back shows
     // the old event, so the verify step fails.
     bool dropEditWrites{};
@@ -770,6 +777,7 @@ int main() {
         } else if (f.bytes[6] == 0x74) {
           const uint8_t idx = f.bytes[8];
           assert(idx < notesByPart[p].size());
+          ++deleteWrites;
           notesByPart[p].erase(notesByPart[p].begin() + idx);
         }
         return true;
@@ -801,7 +809,7 @@ int main() {
         Packet p{};
         p.bytes[0] = n > 3 ? 4 : 4 + n;
         for (unsigned j = 0; j < 3 && j < n; ++j) p.bytes[j + 1] = response.bytes[i + j];
-        r.receive(p, t, gen);
+        if (r.engaged()) r.receive(p, t, gen);  // dispatcher gate
       }
       response = {};
     }
@@ -942,11 +950,63 @@ int main() {
   nav(GROOVEPUTER_DOWN); // GATE
   nav(GROOVEPUTER_RIGHT); // GATE +120
   nav(GROOVEPUTER_UP); // blocked while dirty
-  gfx.text.clear(); page.draw(gfx);
+  gfx.text.clear(); gfx.outlines.clear(); page.draw(gfx);
   assert(gfx.text.find("ENT WRITE / ESC CANCEL") != std::string::npos);
+  {
+    // The window is a frame (144x60, no panel fill) and the draft is live on the roll with
+    // the original note as a dim outline underneath it.
+    bool frame = false, originalOutline = false;
+    for (const auto& o : gfx.outlines) {
+      if (o.rgb == 0xff8a3d && o.w == 144 && o.h == 51) frame = true;
+      if (o.rgb == 0x5a6470) originalOutline = true;
+    }
+    assert(frame && originalOutline);
+  }
   press(27); // Esc cancels draft and closes modal
   assert(editor.canSwitchToDrums());
   assert(s2dev.editWrites == 0);
+  gfx.outlines.clear(); page.draw(gfx);
+  for (const auto& o : gfx.outlines) assert(!(o.rgb == 0x5a6470 || (o.w == 144 && o.h == 51)));
+
+  // The frame never covers the ORIGINAL note's cell (its dim outline) while PITCH drafts
+  // move the note: the window is placed from the cell at open, not from the draft.
+  {
+    struct R { int x, y, w, h; };
+    const auto overlaps = [](const R& a, const R& o) {
+      return a.x < o.x + o.w && o.x < a.x + a.w && a.y < o.y + o.h && o.y < a.y + a.h;
+    };
+    UIEvent altE{};
+    altE.event_type = GROOVEPUTER_KEY_DOWN; altE.alt = true; altE.key = 'e';
+    editor.handle(altE);  // opens on PITCH
+    R firstFrame{0, 0, 0, 0};
+    for (int k = 0; k < 12; ++k) {
+      nav(GROOVEPUTER_RIGHT);  // PITCH draft, one semitone per step
+      gfx.text.clear(); gfx.outlines.clear(); page.draw(gfx);
+      bool frameSeen = false, ghostSeen = false;
+      R frame{0, 0, 0, 0}, ghost{0, 0, 0, 0};
+      for (const auto& o : gfx.outlines) {
+        if (o.rgb == 0xff8a3d && o.w == 144 && o.h == 51) { frameSeen = true; frame = {o.x, o.y, o.w, o.h}; }
+        if (o.rgb == 0x5a6470) { ghostSeen = true; ghost = {o.x, o.y, o.w, o.h}; }
+      }
+      assert(frameSeen && ghostSeen);
+      assert(!overlaps(frame, ghost));
+      // The window does not jump while the PITCH draft moves the note.
+      if (k == 0) firstFrame = frame;
+      assert(frame.x == firstFrame.x && frame.y == firstFrame.y);
+    }
+    // The same window in the List view is opaque on the panel colour.
+    press(27);
+    key('v');
+    editor.handle(altE);
+    gfx.outlines.clear(); gfx.fills.clear(); page.draw(gfx);
+    bool panel = false;
+    for (const auto& f : gfx.fills) {
+      if (f.rgb == 0x10141a && f.w == 144 && f.h == 51) panel = true;
+    }
+    assert(panel);
+    press(27);
+    key('v');
+  }
 
   {
     UIEvent altE{};
@@ -1251,6 +1311,304 @@ int main() {
     assert(ExS::cycleView(1, engine, guard, 0));
     assert(ExS::drumsOpen());
     std::puts("Alt+T with Alt+E window open, [ and ] switch views PASS");
+  }
+  {
+    // The studio ends on DRUMS; return to the melody view for the whole-melody checks.
+    namespace ExS = GroovePuterUi::ExternalDeviceStudio;
+    for (int i = 0; i < 4 && !ExS::melodyOpen(); ++i) (void)ExS::cycleView(-1, engine, guard, 0);
+    assert(ExS::melodyOpen());
+  }
+  // Whole melody on SEQTRAK: Ctrl+E copies S2, Ctrl+V on S1 previews a replace-all,
+  // Enter deletes the old notes one at a time and writes the new ones verified.
+  // The footer names the melody replace and the counts; summaries carry S and D.
+  {
+    auto ctrlKey = [&](char k) {
+      UIEvent e{}; e.event_type = GROOVEPUTER_KEY_DOWN; e.key = k; e.ctrl = true;
+      editor.handle(e);
+    };
+    auto drawText = [&]() { gfx.text.clear(); page.draw(gfx); };
+    auto hasText = [&](const std::string& t) { return gfx.text.find(t) != std::string::npos; };
+    auto reread = [&]() {
+      press('r');
+      for (unsigned i = 0; i < 500 && (!reader.view() || reader.editUnknown()); ++i) step2();
+      for (unsigned i = 0; i < 100; ++i) step2();
+      editor.tick(false);
+    };
+    auto toPart = [&](char key, unsigned part) {
+      press(key);
+      for (unsigned i = 0; i < 500 && (!reader.view() || reader.view()->localPart != part); ++i) step2();
+      assert(reader.view() && reader.view()->localPart == part);
+      editor.tick(false);
+    };
+    // Every text the footer can show must fit the 240 px line, longest case included.
+    // Footer = left (progress + S/D) and right (key hint, always). Both fit with a gap.
+    // The footer text is produced by the same formatter the page draws with; the max case
+    // here (100 cut, 10 dropped, 127 old, 117 new) must fit its buffer and the 236 px line.
+    {
+      const struct { bool writing; unsigned base, news, done, s, d; const char* want; } cases[] = {
+          {false, 127, 117, 0, 100, 10, "OLD 127 NEW 117 S100 D10"},
+          {true, 127, 117, 0, 100, 10, "DEL 1/127 S100 D10"},
+          {true, 127, 117, 127, 100, 10, "ADD 1/117 S100 D10"}};
+      for (const auto& c : cases) {
+        char left[32]{};
+        seqtrak::formatMelodyPasteFooter(left, sizeof left, c.writing, c.base, c.news, c.done,
+                                         c.s, c.d);
+        assert(std::strcmp(left, c.want) == 0);
+        for (const char* r : {"ENTER WRITE", "ESC STOP"}) {
+          assert(4 + gfx.textWidth(left) + 4 <= 236 - gfx.textWidth(r));
+        }
+      }
+    }
+    const char* longestSummary[] = {"CHECK DEVICE 127/127 S127 D127 PARTIAL",
+                                    "MELODY PARTIAL 127/127 S127 D127",
+                                    "PASTE OK 127/127 S127 D127", "PASTE STALE 127/127 S127 D127"};
+    for (const char* t : longestSummary) assert(gfx.textWidth(t) + 4 <= 236);
+
+    toPart('2', 1);
+    // S2 has its own grid origin: calibrate it on its note first (K ALIGN GRID FIRST otherwise).
+    press('k');
+    press('\n');
+    editor.tick(false);
+    const unsigned clipCount = reader.view()->count;
+    ctrlKey('e');
+    drawText();
+    assert(hasText("COPIED MELODY 1 BARS"));
+    toPart('1', 0);
+    const unsigned baseCount = reader.view()->count;
+    const unsigned adds0 = s2dev.addWrites, edits0 = s2dev.editWrites, dels0 = s2dev.deleteWrites;
+
+    // Preview: nothing written; the footer says OLD/NEW with S/D, the key hint on the right.
+    ctrlKey('v');
+    drawText();
+    assert(editor.barPreview() && editor.barPreview()->count == clipCount);
+    char oldNew[48];
+    std::snprintf(oldNew, sizeof oldNew, "OLD %u NEW %u S0 D0", baseCount, clipCount);
+    assert(hasText(oldNew) && hasText("ENTER WRITE"));
+    assert(hasText("MELODY PREV") && !hasText("LOCAL PREV"));
+    assert(s2dev.addWrites == adds0 && s2dev.notesByPart[0].size() == baseCount);
+    press(27);
+    assert(editor.barPreview() == nullptr);
+    assert(s2dev.addWrites == adds0 && s2dev.deleteWrites == dels0);
+
+    // Enter writes: one delete per old note, then one verified add per new note.
+    reread();
+    ctrlKey('v');
+    assert(editor.barPreview() != nullptr);
+    press('\n');
+    editor.tick(false);                       // issues the first delete
+    drawText();
+    assert(hasText("DEL 1/" + std::to_string(baseCount)));
+    for (unsigned i = 0; i < 4000; ++i) {
+      step2();
+      drawText();
+      if (hasText("PASTE OK") || hasText("CHECK DEVICE")) break;
+    }
+    char done[64];
+    std::snprintf(done, sizeof done, "PASTE OK %u/%u S0 D0", baseCount + clipCount, baseCount + clipCount);
+    assert(hasText(done));
+    assert(s2dev.notesByPart[0].size() == clipCount);
+    assert(s2dev.addWrites - adds0 == clipCount);
+    assert(s2dev.deleteWrites - dels0 == baseCount);
+    assert(s2dev.editWrites == edits0);
+    for (unsigned i = 0; i < clipCount; ++i) {
+      assert(s2dev.notesByPart[0][i][3] == s2dev.notesByPart[1][i][3]);
+    }
+
+    // Esc before the first write is issued: nothing sent, the summary says so.
+    const unsigned adds1 = s2dev.addWrites, dels1 = s2dev.deleteWrites;
+    reread();
+    ctrlKey('v');
+    press('\n');
+    press(27);
+    for (unsigned i = 0; i < 50; ++i) step2();
+    drawText();
+    assert(editor.barPreview() == nullptr);
+    assert(hasText("PASTE STOPPED 0/") && hasText(" S0 D0"));
+    assert(s2dev.addWrites == adds1 && s2dev.deleteWrites == dels1);
+
+    // Esc while the first (delete) write is in flight: that write runs to its verified
+    // end, then the paste stops after one operation and the summary says MELODY PARTIAL.
+    {
+      const unsigned before = s2dev.notesByPart[0].size();
+      const unsigned delsBefore = s2dev.deleteWrites;
+      reread();
+      ctrlKey('v');
+      press('\n');
+      editor.tick(false);                                   // issues the delete
+      reader.service(now++, 2, true, true, true, [&](Packet p) { return s2dev.send(p); });
+      press(27);
+      for (unsigned i = 0; i < 500 && editor.barPreview() != nullptr; ++i) step2();
+      drawText();
+      assert(editor.barPreview() == nullptr);
+      assert(s2dev.notesByPart[0].size() == before - 1);
+      assert(s2dev.deleteWrites - delsBefore == 1);
+      char partial[64];
+      std::snprintf(partial, sizeof partial, "MELODY PARTIAL 1/%u S0 D0", before + clipCount);
+      assert(hasText(partial));
+    }
+
+    // Cable cut with the first delete in flight: the summary names the unknown outcome
+    // with its counts, and no further write is sent afterwards.
+    {
+      const unsigned delsBefore = s2dev.deleteWrites, addsBefore = s2dev.addWrites;
+      reread();
+      ctrlKey('v');
+      press('\n');
+      editor.tick(false);                                   // delete in flight
+      reader.service(now++, 2, true, true, true, [&](Packet p) { return s2dev.send(p); });
+      reader.service(now++, 2, false, false, true, [&](Packet p) { return s2dev.send(p); });
+      for (unsigned i = 0; i < 50; ++i) editor.tick(false);
+      drawText();
+      assert(editor.barPreview() == nullptr);
+      // The write was cut: the summary is STOPPED or CHECK DEVICE, with counts, never OK.
+      assert((hasText("PASTE STOPPED 0/") || hasText("CHECK DEVICE")) && hasText(" S0 D0"));
+      assert(!hasText("PASTE OK"));
+      assert(s2dev.deleteWrites - delsBefore <= 1);
+      assert(s2dev.addWrites == addsBefore);
+      const unsigned delsAfter = s2dev.deleteWrites, addsAfter = s2dev.addWrites;
+      for (unsigned i = 0; i < 50; ++i) editor.tick(false);
+      assert(s2dev.deleteWrites == delsAfter && s2dev.addWrites == addsAfter);
+    }
+
+    // Recover the connection and re-read, as the unknown-outcome test does.
+    reader.service(now++, 2, false, false, true, [&](Packet p) { return s2dev.send(p); });
+    press('r');
+    for (unsigned i = 0; i < 500 && (!reader.view() || reader.editUnknown()); ++i) step2();
+    assert(reader.view() && !reader.editUnknown());
+    editor.tick(false);
+
+    // SHORTENED and DROPPED: a 2-bar local melody (C at 0 and 24, C again at bar 2) pasted
+    // into the 1-bar S1 loop. The bar-2 note wraps onto the onset at 0 (DROPPED), and the
+    // tail of the note at 0 is trimmed to the re-attack at 24 (SHORTENED).
+    {
+      PhraseRuntime::RuntimeSynthEventBuffer clip{};
+      clip.lengthTicks = 2 * PhraseRuntime::kTicksPerBar;
+      const auto add = [&](uint16_t start, uint8_t note) {
+        auto& e = clip.events[clip.count++];
+        e.startTick = start; e.durationSubticks = 48u * PhraseRuntime::kSubticksPerTick;
+        e.note = note; e.velocity = 100; e.probability = 100; e.flags = 0;
+      };
+      add(0, 60); add(24, 60); add(384, 60);
+      assert(SharedMelodyBarClipboard::storeMelodyFromLocal(clip));
+      reread();
+      ctrlKey('v');
+      drawText();
+      assert(editor.barPreview() && editor.barPreview()->count == 2);
+      assert(hasText("S1 D1") && hasText("OLD") && hasText("ENTER WRITE"));
+      const unsigned oldCount = reader.view()->count;
+      press('\n');
+      for (unsigned i = 0; i < 4000; ++i) {
+        step2();
+        drawText();
+        if (hasText("PASTE OK") || hasText("CHECK DEVICE")) break;
+      }
+      char summary[64];
+      std::snprintf(summary, sizeof summary, "PASTE OK %u/%u S1 D1", oldCount + 2, oldCount + 2);
+      assert(hasText(summary));
+      assert(s2dev.notesByPart[0].size() == 2);
+      // Local 24 ticks apart = 120 Yamaha ticks apart (the absolute start carries the origin).
+      const auto startOf = [](const std::array<uint8_t, 8>& n) { return n[0] * 128 + n[1]; };
+      assert(startOf(s2dev.notesByPart[0][1]) - startOf(s2dev.notesByPart[0][0]) == 120);
+      // The summary is the notice: a later notice replaces it on the footer.
+      char summaryText[64];
+      std::snprintf(summaryText, sizeof summaryText, "PASTE OK %u/%u S1 D1", oldCount + 2, oldCount + 2);
+      // A finished paste clears the clipboard: store the same melody again for a new preview.
+      assert(SharedMelodyBarClipboard::storeMelodyFromLocal(clip));
+      reread();
+      ctrlKey('v');
+      drawText();
+      assert(editor.barPreview() != nullptr && !hasText(summaryText));
+      press(27);
+      drawText();
+      assert(hasText("PREVIEW CANCELLED") && !hasText(summaryText));
+    }
+
+    // Summary is the notice: READ ONLY is hidden while it shows, and comes back once a
+    // different notice replaces it on a read-only (retained) view after the cable is cut.
+    {
+      PhraseRuntime::RuntimeSynthEventBuffer clip{};
+      clip.lengthTicks = 2 * PhraseRuntime::kTicksPerBar;
+      clip.count = 1;
+      auto& e = clip.events[0];
+      e.startTick = 0; e.durationSubticks = 48u * PhraseRuntime::kSubticksPerTick;
+      e.note = 60; e.velocity = 100; e.probability = 100; e.flags = 0;
+      assert(SharedMelodyBarClipboard::storeMelodyFromLocal(clip));
+      reread();
+      ctrlKey('v');
+      press('\n');
+      for (unsigned i = 0; i < 4000; ++i) {
+        step2();
+        drawText();
+        if (hasText("PASTE OK") || hasText("CHECK DEVICE")) break;
+      }
+      assert(hasText("PASTE OK") || hasText("CHECK DEVICE"));
+      assert(!hasText("READ ONLY"));
+      reader.service(now++, 2, false, false, true, [&](Packet p) { return s2dev.send(p); });
+      for (unsigned i = 0; i < 100; ++i) editor.tick(false);
+      drawText();
+      assert((hasText("PASTE OK") || hasText("CHECK DEVICE")) && !hasText("READ ONLY"));
+      ctrlKey('v');                       // a different notice replaces the summary
+      drawText();
+      assert(!hasText("PASTE OK") && !hasText("CHECK DEVICE"));
+      assert(hasText("READ ONLY  R READ"));
+    }
+
+    std::puts("whole melody paste (preview, verified writes, Esc, cut, counts) PASS");
+  }
+
+  // SEQTRAK playing: the melody screen says STOP SEQTRAK instead of STALE, the
+  // status is polled about once a second while it shows, and the read resumes
+  // by itself once the device reports stopped.
+  {
+    if (editor.open()) editor.close();
+    device.playing = 1;
+    editor.enter(engine,guard,0);
+    for (unsigned i=0; i<500 && reader.status()==SessionState::Reading; ++i) step();
+    assert(reader.status()==SessionState::Stale && reader.devicePlaying());
+    gfx.text.clear(); page.draw(gfx);
+    assert(gfx.text.find("STOP SEQTRAK")!=std::string::npos && gfx.text.find("STALE")==std::string::npos);
+    gfx.capture(out / "melody-stop-seqtrak.bmp");
+    const unsigned polls0 = device.statusReads;
+    for (unsigned i=0; i<2500; ++i) step();
+    const unsigned polls = device.statusReads - polls0;
+    assert(polls >= 1 && polls <= 3);  // one short status read about every second
+    device.playing = 0;
+    for (unsigned i=0; i<3000 && reader.status()!=SessionState::Reading && !reader.view(); ++i) step();
+    assert(reader.status()==SessionState::Reading || reader.view());
+    for (unsigned i=0; i<500 && !reader.view(); ++i) step();
+    assert(reader.view());
+    gfx.text.clear(); page.draw(gfx);
+    assert(gfx.text.find("STOP SEQTRAK")==std::string::npos);
+    editor.close();
+    std::puts("melody STOP SEQTRAK notice and automatic re-read PASS");
+  }
+  // Retained pattern: a pattern read earlier stays on screen while a new read
+  // hits PLAY. The Roll and List headers say STOP SEQ, not STALE (no close in between).
+  {
+    if (!editor.open()) {
+      device.playing = 0;
+      editor.enter(engine,guard,0);
+      for (unsigned i=0; i<500 && !reader.view(); ++i) step();
+    }
+    assert(reader.view());
+    device.playing = 1;
+    UIEvent refreshKey{}; refreshKey.event_type=GROOVEPUTER_KEY_DOWN; refreshKey.key='r';
+    editor.handle(refreshKey);
+    for (unsigned i=0; i<500 && reader.status()==SessionState::Reading; ++i) step();
+    assert(reader.status()==SessionState::Stale && reader.devicePlaying());
+    gfx.text.clear(); page.draw(gfx);
+    assert(gfx.text.find("STOP SEQ")!=std::string::npos && gfx.text.find("STALE")==std::string::npos);
+    UIEvent listKey{}; listKey.event_type=GROOVEPUTER_KEY_DOWN; listKey.key='v';
+    editor.handle(listKey);
+    gfx.text.clear(); page.draw(gfx);
+    assert(gfx.text.find("STOP SEQ")!=std::string::npos && gfx.text.find("STALE")==std::string::npos);
+    device.playing = 0;
+    for (unsigned i=0; i<3000 && !reader.view(); ++i) step();
+    assert(reader.view());
+    gfx.text.clear(); page.draw(gfx);
+    assert(gfx.text.find("STOP SEQ")==std::string::npos);
+    editor.close();
+    std::puts("retained pattern STOP SEQ header PASS");
   }
   std::puts("device UI stage 2 PASS");
 }

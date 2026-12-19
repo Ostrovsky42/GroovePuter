@@ -19,13 +19,17 @@ namespace SharedMelodyBarClipboard {
 
 using Buffer = PhraseRuntime::RuntimeSynthEventBuffer;
 using Event = PhraseRuntime::RuntimeSynthEvent;
+using MelodyBarClipboard::PasteStats;
 
 enum class Origin : uint8_t { None = 0, LocalMelody = 1, SeqtrakMelody = 2 };
+// What the single slot holds: one bar (Ctrl+C) or the whole melody (Ctrl+E).
+enum class Kind : uint8_t { Bar = 0, Melody = 1 };
 
 struct Storage {
   std::unique_ptr<Buffer> bar;
   uint32_t sequence{0};
   Origin origin{Origin::None};
+  Kind kind{Kind::Bar};
 };
 
 inline Storage& storage() {
@@ -44,6 +48,8 @@ inline const Buffer* buffer() {
 }
 
 inline Origin origin() { return storage().origin; }
+inline Kind kind() { return storage().kind; }
+inline bool holdsMelody() { return hasBar() && storage().kind == Kind::Melody; }
 inline uint32_t sequence() { return storage().sequence; }
 
 inline void clear() {
@@ -58,11 +64,66 @@ inline bool storeFromLocal(const Buffer& oneBarSlice) {
     return false;
   }
   auto copy = std::unique_ptr<Buffer>(new (std::nothrow) Buffer(oneBarSlice));
-  if (!copy) return false;
+  if (!copy) {
+    clear();
+    return false;
+  }
   auto& st = storage();
   st.bar = std::move(copy);
   st.origin = Origin::LocalMelody;
+  st.kind = Kind::Bar;
   ++st.sequence;
+  return true;
+}
+
+// Whole melody from the local page (Ctrl+E). Keeps the source length.
+inline bool storeMelodyFromLocal(const Buffer& phrase) {
+  auto stored = std::unique_ptr<Buffer>(new (std::nothrow) Buffer{});
+  if (!stored) {
+    clear();
+    return false;
+  }
+  if (MelodyBarClipboard::copyWhole(phrase, *stored) != MelodyBarClipboard::Result::Ready) {
+    return false;
+  }
+  auto& st = storage();
+  st.bar = std::move(stored);
+  st.origin = Origin::LocalMelody;
+  st.kind = Kind::Melody;
+  ++st.sequence;
+  return true;
+}
+
+// Local tick (24 per 1/16 cell) <-> Yamaha tick (120 per 1/16 cell): 1 local tick
+// is 5 Yamaha ticks. Shared by the bar and the melody conversions below.
+inline uint16_t yamahaToLocalTick(int32_t relative, uint16_t exclusiveEnd) {
+  return static_cast<uint16_t>(
+      std::min<int32_t>(int32_t(exclusiveEnd) - 1, (relative + 2) / 5));
+}
+inline int32_t localTickToYamaha(uint16_t localTick) { return int32_t(localTick) * 5; }
+// Gate ticks (Yamaha) -> sub-ticks (local), and back, as the bar paste always did.
+inline uint32_t yamahaGateToSubticks(int32_t gate) {
+  return static_cast<uint32_t>((gate * 16 + 2) / 5);
+}
+inline int32_t subticksToYamahaGate(uint32_t durationSubticks) {
+  return (int32_t(durationSubticks) * 5 + 8) / 16;
+}
+
+// One SEQTRAK note (relative start already origin-corrected) as a local event.
+// The duration is clamped to the loop end (loopTicks). Returns false for
+// a note the local grid cannot hold.
+inline bool localEventFromSeqtrak(const std::array<uint8_t, 8>& note, int32_t start,
+                                  int32_t gate, uint16_t loopTicks, Event& out) {
+  const uint16_t localStart = yamahaToLocalTick(start, loopTicks);
+  const uint32_t startSub = uint32_t(localStart) * PhraseRuntime::kSubticksPerTick;
+  const uint32_t maxDurSub = uint32_t(loopTicks) * PhraseRuntime::kSubticksPerTick - startSub;
+  const uint32_t scaled = yamahaGateToSubticks(gate);
+  out = Event{};
+  out.startTick = localStart;
+  out.durationSubticks = static_cast<uint16_t>(std::clamp<uint32_t>(scaled, 1u, maxDurSub));
+  out.note = note[3];
+  out.velocity = note[4];
+  out.probability = 100;
   return true;
 }
 
@@ -84,13 +145,14 @@ inline seqtrak::BarClipboardError storeFromSeqtrak(const seqtrak::Snapshot& sour
   }
 
   auto out = std::unique_ptr<Buffer>(new (std::nothrow) Buffer{});
-  if (!out) return BarClipboardError::InvalidPattern;
+  if (!out) {
+    clear();
+    return BarClipboardError::NoMemory;
+  }
   out->count = 0;
   out->lengthTicks = PhraseRuntime::kTicksPerBar;
 
   constexpr int32_t kYamahaBarTicks = 1920;
-  constexpr uint32_t kLocalBarSubticks =
-      uint32_t(PhraseRuntime::kTicksPerBar) * PhraseRuntime::kSubticksPerTick;
   const int32_t begin = int32_t(bar) * kYamahaBarTicks;
   const int32_t end = begin + kYamahaBarTicks;
 
@@ -114,22 +176,8 @@ inline seqtrak::BarClipboardError storeFromSeqtrak(const seqtrak::Snapshot& sour
         return BarClipboardError::TooManyNotes;
       }
       const int32_t rel = start - begin;  // 0..1919
-      // 1 local tick = 5 Yamaha ticks; 1 Yamaha tick = 16/5 local subticks.
-      const uint16_t localStart = static_cast<uint16_t>(
-          std::min<int32_t>(int32_t(PhraseRuntime::kTicksPerBar) - 1, (rel + 2) / 5));
-      const uint32_t startSub = uint32_t(localStart) * PhraseRuntime::kSubticksPerTick;
-      const uint32_t maxDurSub = kLocalBarSubticks - startSub;
-      const uint32_t scaledDur = static_cast<uint32_t>((gate * 16 + 2) / 5);
-      const uint16_t localDur = static_cast<uint16_t>(
-          std::clamp<uint32_t>(scaledDur, 1u, maxDurSub));
-
-      Event& ev = out->events[out->count++];
-      ev = Event{};
-      ev.startTick = localStart;
-      ev.durationSubticks = localDur;
-      ev.note = note[3];
-      ev.velocity = note[4];
-      ev.probability = 100;
+      localEventFromSeqtrak(note, rel, gate, PhraseRuntime::kTicksPerBar,
+                            out->events[out->count++]);
     }
   }
 
@@ -152,9 +200,175 @@ inline seqtrak::BarClipboardError storeFromSeqtrak(const seqtrak::Snapshot& sour
   auto& st = storage();
   st.bar = std::move(out);
   st.origin = Origin::SeqtrakMelody;
+  st.kind = Kind::Bar;
   ++st.sequence;
   return BarClipboardError::Ok;
 }
+
+// Whole pattern from SEQTRAK (Ctrl+E). The local length is steps * 24 ticks; only
+// the four lengths the local phrase accepts (1, 2, 4, 8 bars) can be copied.
+// A whole melody is 1, 2, 4 or 8 bars (the four lengths the local phrase accepts).
+inline bool isMelodyBarCount(unsigned steps) {
+  return steps == 16 || steps == 32 || steps == 64 || steps == 128;
+}
+
+inline seqtrak::BarClipboardError storeMelodyFromSeqtrak(const seqtrak::Snapshot& source,
+                                                         int32_t originTicks,
+                                                         bool originKnown) {
+  using seqtrak::BarClipboardError;
+  if (!originKnown || originTicks < 0 || originTicks >= 120) {
+    return BarClipboardError::InvalidOrigin;
+  }
+  if (source.isDrum() || source.localPart > 3 ||
+      source.globalPart != 7 + source.localPart || source.count > 127) {
+    return BarClipboardError::InvalidPattern;
+  }
+  if (!isMelodyBarCount(source.steps)) return BarClipboardError::MelodyLength;
+  if (source.count == 0) return BarClipboardError::EmptyClipboard;
+  const uint16_t loopTicks = static_cast<uint16_t>(source.steps * 24);
+
+  auto out = std::unique_ptr<Buffer>(new (std::nothrow) Buffer{});
+  if (!out) {
+    clear();
+    return BarClipboardError::NoMemory;
+  }
+  out->count = 0;
+  out->lengthTicks = loopTicks;
+  for (unsigned i = 0; i < source.count; ++i) {
+    const auto& note = source.raw[i];
+    for (uint8_t b : note) {
+      if (b > 127) return BarClipboardError::InvalidPattern;
+    }
+    const int32_t start = int32_t(note[0]) * 128 + note[1] - originTicks;
+    const int32_t gate = int32_t(note[6]) * 128 + note[7];
+    if (note[2] != 0 || note[4] == 0 || gate < 1 || start < 0 ||
+        start >= int32_t(source.steps) * 120 || start + gate > int32_t(source.steps) * 120) {
+      return BarClipboardError::InvalidPattern;
+    }
+    localEventFromSeqtrak(note, start, gate, loopTicks, out->events[out->count++]);
+  }
+  for (unsigned i = 1; i < out->count; ++i) {
+    Event cur = out->events[i];
+    unsigned j = i;
+    while (j > 0 && out->events[j - 1].startTick > cur.startTick) {
+      out->events[j] = out->events[j - 1];
+      --j;
+    }
+    out->events[j] = cur;
+  }
+  if (!RuntimePhraseEdit::validate(*out)) return BarClipboardError::InvalidPattern;
+
+  auto& st = storage();
+  st.bar = std::move(out);
+  st.origin = Origin::SeqtrakMelody;
+  st.kind = Kind::Melody;
+  ++st.sequence;
+  return BarClipboardError::Ok;
+}
+
+#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+// Appends local events to `candidate` as Yamaha rows. `begin` is the Yamaha tick of
+// the loop start and `loopTicks` its local length. Shared by the bar paste and the
+// whole-melody paste, so the timing and gate rules stay identical.
+inline seqtrak::BarClipboardError appendLocalEventsToSeqtrak(
+    seqtrak::Snapshot& candidate, const Buffer& clip, int32_t begin, uint16_t loopTicks,
+    int32_t originTicks, PasteStats& stats) {
+  using namespace seqtrak;
+  for (unsigned i = 0; i < clip.count; ++i) {
+    const Event& ev = clip.events[i];
+    if (ev.startTick >= loopTicks || ev.durationSubticks == 0 ||
+        ev.note > 127 || ev.velocity == 0 || ev.velocity > 127) {
+      return BarClipboardError::InvalidPattern;
+    }
+    // Deduplicate identical (startTick, note) unison duplicates, if any.
+    bool duplicateOnsetSamePitch = false;
+
+    // A re-attack of the same MIDI pitch at the same onset is a duplicate.
+    for (unsigned j = 0; j < i; ++j) {
+      if (clip.events[j].note == ev.note && clip.events[j].startTick == ev.startTick) {
+        duplicateOnsetSamePitch = true;
+        break;
+      }
+    }
+    if (duplicateOnsetSamePitch) {
+      ++stats.dropped;
+      continue;
+    }
+
+    // Wanted gate from the note's own length. The loop end and a later same-pitch
+    // re-attack only clamp it (maxYamahaGate): one comparison, so SHORTENED counts a
+    // note once even when it is both cut and trimmed.
+    const uint32_t durSub = ev.durationSubticks;
+    const int32_t relStart = localTickToYamaha(ev.startTick);
+    int32_t maxYamahaGate = int32_t(loopTicks) * 5 - relStart;
+    for (unsigned j = 0; j < clip.count; ++j) {
+      if (j != i && clip.events[j].note == ev.note &&
+          clip.events[j].startTick > ev.startTick) {
+        const int32_t nextRel = localTickToYamaha(clip.events[j].startTick);
+        if (nextRel - relStart < maxYamahaGate) maxYamahaGate = nextRel - relStart;
+      }
+    }
+    if (maxYamahaGate < 1) return BarClipboardError::InvalidPattern;
+    const int32_t wantedGate = subticksToYamahaGate(durSub);
+    const int32_t gate = std::clamp<int32_t>(wantedGate, 1, maxYamahaGate);
+    if (gate < wantedGate) ++stats.shortened;
+    const int32_t absPos = begin + relStart;
+    const int32_t rawStart = absPos + originTicks;
+    if (rawStart < 0 || rawStart > 16383) return BarClipboardError::OutOfRange;
+
+    InsertDefaults insert{};
+    insert.pitch = ev.note;
+    insert.velocity = ev.velocity;
+    insert.releaseVelocity = 64;
+    insert.gate = static_cast<uint16_t>(gate);
+    insert.timeOffset = static_cast<uint8_t>(absPos % 120);
+    const int step = absPos / 120 + 1;
+
+    std::array<uint8_t, 8> row{};
+    const PreviewError pe = DeviceEdit::previewDetailed(
+        candidate, candidate.count, DeviceField::Add, step, row, originTicks, insert);
+    if (pe != PreviewError::Ok) {
+      return pe == PreviewError::MaxNotes ? BarClipboardError::TooManyNotes
+          : (pe == PreviewError::OutOfBounds || pe == PreviewError::EndOfCycle ||
+             pe == PreviewError::ValueRange)
+              ? BarClipboardError::OutOfRange
+              : BarClipboardError::InvalidPattern;
+    }
+    candidate.raw[candidate.count++] = row;
+  }
+  return BarClipboardError::Ok;
+}
+
+// Whole-melody preview on SEQTRAK: every existing note is replaced. The result
+// holds only the new notes; the write sequence deletes the old ones first.
+// `wrapped` is caller-owned scratch (heap) for the wrapped local copy.
+inline seqtrak::BarClipboardError previewMelodyPasteToSeqtrak(
+    const seqtrak::Snapshot& base, uint16_t cursorStep, int32_t originTicks,
+    bool originKnown, Buffer& wrapped, seqtrak::Snapshot& outPreview, PasteStats& stats) {
+  using namespace seqtrak;
+  if (storage().kind != Kind::Melody) return BarClipboardError::EmptyClipboard;
+  const Buffer* clip = buffer();
+  if (!clip) return BarClipboardError::EmptyClipboard;
+  if (!originKnown || originTicks < 0 || originTicks >= 120) {
+    return BarClipboardError::InvalidOrigin;
+  }
+  if (base.isDrum() || base.localPart > 3 || base.globalPart != 7 + base.localPart ||
+      base.count > 127) {
+    return BarClipboardError::InvalidPattern;
+  }
+  if (!isMelodyBarCount(base.steps)) return BarClipboardError::MelodyLength;
+  if (clip->count > 127) return BarClipboardError::TooManyNotes;
+  const uint16_t loopTicks = static_cast<uint16_t>(base.steps * 24);
+  if (MelodyBarClipboard::wrapInto(*clip, uint32_t(cursorStep) * 24u, loopTicks, wrapped,
+                                   stats, /*cutAtEnd=*/false) != MelodyBarClipboard::Result::Ready) {
+    return BarClipboardError::InvalidPattern;
+  }
+  Snapshot& candidate = outPreview;
+  candidate = base;
+  candidate.count = 0;
+  return appendLocalEventsToSeqtrak(candidate, wrapped, 0, loopTicks, originTicks, stats);
+}
+#endif
 
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
 inline seqtrak::BarClipboardError previewPasteToSeqtrak(
@@ -164,6 +378,7 @@ inline seqtrak::BarClipboardError previewPasteToSeqtrak(
     bool originKnown,
     seqtrak::Snapshot& outPreview) {
   using namespace seqtrak;
+  if (storage().kind != Kind::Bar) return BarClipboardError::EmptyClipboard;
   const Buffer* clip = buffer();
   if (!clip) return BarClipboardError::EmptyClipboard;
   if (!originKnown || originTicks < 0 || originTicks >= 120) {
@@ -198,75 +413,10 @@ inline seqtrak::BarClipboardError previewPasteToSeqtrak(
   // Built in the caller's (heap) snapshot: the UI task stack is small.
   Snapshot& candidate = outPreview;
   candidate = base;
-  for (unsigned i = 0; i < clip->count; ++i) {
-    const Event& ev = clip->events[i];
-    if (ev.startTick >= PhraseRuntime::kTicksPerBar || ev.durationSubticks == 0 ||
-        ev.note > 127 || ev.velocity == 0 || ev.velocity > 127) {
-      return BarClipboardError::InvalidPattern;
-    }
-    // Deduplicate identical (startTick, note) unison duplicates, if any.
-    bool duplicateOnsetSamePitch = false;
-    uint32_t audibleEndSub =
-        uint32_t(ev.startTick) * PhraseRuntime::kSubticksPerTick + ev.durationSubticks;
-    const uint32_t maxBarSub =
-        uint32_t(PhraseRuntime::kTicksPerBar) * PhraseRuntime::kSubticksPerTick;
-    if (audibleEndSub > maxBarSub) audibleEndSub = maxBarSub;
-
-    // Trim overlapping tail against a later re-attack of the same MIDI pitch
-    // in this bar so Yamaha safeGeometryDetailed never rejects legato repeats.
-    for (unsigned j = 0; j < clip->count; ++j) {
-      if (j == i || clip->events[j].note != ev.note) continue;
-      if (clip->events[j].startTick == ev.startTick && j < i) {
-        duplicateOnsetSamePitch = true;
-        break;
-      }
-      if (clip->events[j].startTick > ev.startTick) {
-        const uint32_t nextSub =
-            uint32_t(clip->events[j].startTick) * PhraseRuntime::kSubticksPerTick;
-        if (nextSub < audibleEndSub) audibleEndSub = nextSub;
-      }
-    }
-    if (duplicateOnsetSamePitch) continue;
-
-    const uint32_t startSub = uint32_t(ev.startTick) * PhraseRuntime::kSubticksPerTick;
-    const uint32_t durSub = audibleEndSub > startSub ? (audibleEndSub - startSub) : 1u;
-    const int32_t relStart = int32_t(ev.startTick) * 5;  // 0..1915
-    int32_t maxYamahaGate = 1920 - relStart;
-    for (unsigned j = 0; j < clip->count; ++j) {
-      if (j != i && clip->events[j].note == ev.note &&
-          clip->events[j].startTick > ev.startTick) {
-        const int32_t nextRel = int32_t(clip->events[j].startTick) * 5;
-        if (nextRel - relStart < maxYamahaGate) maxYamahaGate = nextRel - relStart;
-      }
-    }
-    if (maxYamahaGate < 1) return BarClipboardError::InvalidPattern;
-    const int32_t gate = std::clamp<int32_t>(
-        (int32_t(durSub) * 5 + 8) / 16, 1, maxYamahaGate);
-    const int32_t absPos = begin + relStart;
-    const int32_t rawStart = absPos + originTicks;
-    if (rawStart < 0 || rawStart > 16383) return BarClipboardError::OutOfRange;
-
-    InsertDefaults insert{};
-    insert.pitch = ev.note;
-    insert.velocity = ev.velocity;
-    insert.releaseVelocity = 64;
-    insert.gate = static_cast<uint16_t>(gate);
-    insert.timeOffset = static_cast<uint8_t>(absPos % 120);
-    const int step = absPos / 120 + 1;
-
-    std::array<uint8_t, 8> row{};
-    const PreviewError pe = DeviceEdit::previewDetailed(
-        candidate, candidate.count, DeviceField::Add, step, row, originTicks, insert);
-    if (pe != PreviewError::Ok) {
-      return pe == PreviewError::MaxNotes ? BarClipboardError::TooManyNotes
-          : (pe == PreviewError::OutOfBounds || pe == PreviewError::EndOfCycle ||
-             pe == PreviewError::ValueRange)
-              ? BarClipboardError::OutOfRange
-              : BarClipboardError::InvalidPattern;
-    }
-    candidate.raw[candidate.count++] = row;
-  }
-
+  PasteStats stats{};
+  const BarClipboardError appended = appendLocalEventsToSeqtrak(
+      candidate, *clip, begin, PhraseRuntime::kTicksPerBar, originTicks, stats);
+  if (appended != BarClipboardError::Ok) return appended;
   return BarClipboardError::Ok;
 }
 #endif

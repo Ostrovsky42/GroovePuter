@@ -51,6 +51,8 @@ class Session {
   static constexpr uint32_t kPaceMs = 2;
   bool waiting() const { return waiting_; }
   SessionState state() const { return state_; }
+  // True when the last pull stopped because the device reported PLAY (status 1).
+  bool devicePlaying() const { return playing_; }
   uint16_t progress() const {
     return state_ == SessionState::Reading ? slots_[work_].data.count : 0;
   }
@@ -93,6 +95,7 @@ class Session {
     phase_ = Phase::Status;
     checking_ = false;
     waiting_ = false;
+    playing_ = false;
     generation_ = generation;
     lastSend_ = nowMs;
     firstSend_ = true;
@@ -173,7 +176,10 @@ class Session {
       const uint16_t value =
           r.size == 2 ? static_cast<uint16_t>(r.data[0] * 128U + r.data[1]) : r.data[0];
       if (phase_ == Phase::Status) {
+        // 00 is stopped. Any other value is the transport running (the device
+        // edit path treats every non-zero value as active too).
         if (value != 0) {
+          playing_ = true;
           fail(SessionState::Stale);
           return;
         }
@@ -280,6 +286,6 @@ class Session {
   uint8_t work_{0xff};
   Phase phase_{Phase::Status};
   SessionState state_{SessionState::Idle};
-  bool checking_{}, waiting_{}, firstSend_{};
+  bool checking_{}, waiting_{}, firstSend_{}, playing_{};
 };
 }  // namespace seqtrak

@@ -1,3 +1,4 @@
+#include "src/platform/gp_breadcrumb.h"
 #include "src/ui/save_probe.h"
 #include "miniacid_display.h"
 #include "external_device_studio.h"
@@ -563,6 +564,7 @@ void MiniAcidDisplay::transitionToPage_(int index, int context) {
     }
 
     if (page_index_ == index && context == 0) return;
+    GP_MARK(PageSwitch, index);
     reset_pending_until_ms_ = 0;
 
     Serial.printf("[UI] transitionToPage: %d -> %d (ctx=%d)\n", page_index_, index, context);

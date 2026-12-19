@@ -1,3 +1,4 @@
+#include "src/platform/gp_breadcrumb.h"
 #include "cardputer_midi_settings_session.h"
 
 #ifdef ARDUINO
@@ -287,6 +288,7 @@ CardputerMidiInputSettingsSession& inputSettingsSession() {
 void CardputerMidiSettingsSession::persistControlChange(
         GroovePuterMidi::TransportClockSource source,
         bool externalFollowEnabled) {
+    GP_MARK_LIGHT(MidiSettings, 1);
     settingsSession().persist(source, externalFollowEnabled);
 }
 

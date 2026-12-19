@@ -1,4 +1,5 @@
 #include "pattern_paging.h"
+#include "src/platform/gp_breadcrumb.h"
 
 #if defined(ARDUINO)
 #include <Arduino.h>
@@ -237,6 +238,7 @@ bool copySongHarmonicFiles(const std::string& sourceProject,
     bool ok = true;
     for (File entry = directory.openNextFile(); entry;
          entry = directory.openNextFile()) {
+        GP_PROGRESS(FileOp, GroovePuterCrash::FileOpSite::CopyHarmonic);
         const char* rawName = entry.name();
         const char* baseName = rawName;
         for (const char* p = rawName; *p; ++p) {
@@ -265,6 +267,7 @@ bool clearSongHarmonicFilesFor(const std::string& projectName) {
     bool ok = true;
     for (File entry = directory.openNextFile(); entry;
          entry = directory.openNextFile()) {
+        GP_PROGRESS(FileOp, GroovePuterCrash::FileOpSite::ClearHarmonic);
         const char* rawName = entry.name();
         const char* baseName = rawName;
         for (const char* p = rawName; *p; ++p) {
@@ -321,6 +324,7 @@ bool copyFile(const std::string& sourcePath, const std::string& targetPath) {
 
     uint8_t buffer[512];
     bool ok = true;
+    uint32_t bytesSinceProgress = 0;
     while (source.available()) {
         const size_t readCount = source.read(buffer, sizeof(buffer));
         if (readCount == 0) {
@@ -330,6 +334,12 @@ bool copyFile(const std::string& sourcePath, const std::string& targetPath) {
         if (target.write(buffer, readCount) != readCount) {
             ok = false;
             break;
+        }
+        // Bounded copy: a progress mark and watchdog feed every 8 KB.
+        bytesSinceProgress += static_cast<uint32_t>(readCount);
+        if (bytesSinceProgress >= 8192u) {
+            bytesSinceProgress = 0;
+            GP_PROGRESS(FileOp, GroovePuterCrash::FileOpSite::CopyBlock);
         }
     }
     target.flush();
@@ -353,6 +363,7 @@ bool clearProjectMelodiesFor(const std::string& projectName) {
     bool ok = true;
     for (File entry = directory.openNextFile(); entry;
          entry = directory.openNextFile()) {
+        GP_PROGRESS(FileOp, GroovePuterCrash::FileOpSite::ClearMelody);
         const bool nested = entry.isDirectory();
         std::string leaf = entry.name();
         leaf = leaf.substr(leaf.find_last_of('/') + 1);
@@ -377,6 +388,7 @@ bool copyProjectMelodies(const std::string& sourceProject,
     bool ok = true;
     for (File entry = directory.openNextFile(); entry;
          entry = directory.openNextFile()) {
+        GP_PROGRESS(FileOp, GroovePuterCrash::FileOpSite::CopyMelody);
         const bool nested = entry.isDirectory();
         std::string leaf = entry.name();
         leaf = leaf.substr(leaf.find_last_of('/') + 1);
@@ -396,6 +408,7 @@ bool copyProjectMelodies(const std::string& sourceProject,
 bool clearProjectPagesFor(const std::string& projectName) {
     bool ok = true;
     for (int page = 0; page < kMaxPages; ++page) {
+        GP_PROGRESS(FileOp, GroovePuterCrash::FileOpSite::ClearPages);
         const std::string mainPath = pagePathFor(projectName, page);
         ok = removeIfExists(mainPath) && ok;
         ok = removeIfExists(mainPath + ".tmp") && ok;
@@ -429,6 +442,7 @@ bool migrateLegacyPages(const std::string& targetProject) {
 
     bool hasLegacy = false;
     for (int page = 0; page < kMaxPages; ++page) {
+        GP_PROGRESS(FileOp, GroovePuterCrash::FileOpSite::MigrateLegacy);
         const std::string legacyMain = legacyPagePath(page);
         if (SD.exists(legacyMain.c_str()) ||
             SD.exists((legacyMain + ".bak").c_str()) ||
@@ -441,6 +455,7 @@ bool migrateLegacyPages(const std::string& targetProject) {
     if (!ensureProjectDirectory(targetProject)) return false;
 
     for (int page = 0; page < kMaxPages; ++page) {
+        GP_PROGRESS(FileOp, GroovePuterCrash::FileOpSite::MigrateLegacy);
         const std::string legacyMain = legacyPagePath(page);
         const std::string targetMain = pagePathFor(targetProject, page);
         if (SD.exists(legacyMain.c_str()) &&
@@ -457,6 +472,7 @@ bool migrateLegacyPages(const std::string& targetProject) {
 
     bool removed = true;
     for (int page = 0; page < kMaxPages; ++page) {
+        GP_PROGRESS(FileOp, GroovePuterCrash::FileOpSite::MigrateLegacy);
         const std::string legacyMain = legacyPagePath(page);
         removed = removeIfExists(legacyMain) && removed;
         removed = removeIfExists(legacyMain + ".tmp") && removed;
@@ -1627,6 +1643,7 @@ bool PatternPagingService::copyProjectPages(
     if (!clearProjectPagesFor(target)) return false;
 
     for (int page = 0; page < kMaxPages; ++page) {
+        GP_PROGRESS(FileOp, GroovePuterCrash::FileOpSite::CopyPages);
         const std::string sourceMain = pagePathFor(source, page);
         const std::string targetMain = pagePathFor(target, page);
         if (SD.exists(sourceMain.c_str()) &&

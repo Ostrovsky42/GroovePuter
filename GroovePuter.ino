@@ -49,6 +49,7 @@ static GroovePuterMidi::NudgeRepeater g_nudgeRepeat;
 #include "src/platform/cardputer_performance_config_store.h"
 #include "src/platform/cardputer_usb_midi_service.h"
 #include "src/platform/cardputer_wdt_diagnostics.h"
+#include "src/platform/gp_breadcrumb.h"
 #include "src/ui/key_normalize.h"
 #include "src/ui/ui_common.h"
 #include "src/input/performance_keyboard.h"
@@ -118,8 +119,20 @@ RTC_DATA_ATTR static uint32_t g_bootStage = 0;
 static uint32_t g_bootStage = 0;
 #endif
 
+// Identity of this firmware: a breadcrumb written by another build is not
+// reported, because its stage numbers would map to the wrong text.
+static uint32_t firmwareBuildHash() {
+  return GroovePuterCrash::buildHashOf(GroovePuterBuild::kVersion) ^
+         (GroovePuterCrash::buildHashOf(GroovePuterBuild::kSourceCommit) * 0x9E3779B1u);
+}
+
 static void markBootStage(uint32_t stage, const char* msg = nullptr) {
   g_bootStage = stage;
+  // Setup runs inside the watchdog-subscribed loop task, so every boot stage
+  // both records the breadcrumb and feeds the watchdog.
+  GP_MARK(Boot, stage);
+  if (stage == GroovePuterCrash::kDisplayStage) GroovePuterCrash::bootDisplayReached();
+  GP_WDT_FEED();
   if (msg) {
     Serial.printf("[BOOT-STAGE] %u %s\n", (unsigned)stage, msg);
   } else {
@@ -159,6 +172,7 @@ void audioTask(void *param) {
 
   if (!g_audioOutputReady) {
     Serial.println("[FATAL] I2S audio init failed");
+    // The audio task is not watchdogged: this halt keeps the serial message only.
     while (true) { delay(1000); }
   }
   Serial.println("AudioTask: Loop start");
@@ -471,6 +485,36 @@ static void drawAcceptanceOverlay() {
 }
 #endif
 
+// After a watchdog, panic or brownout reset, shows where the last run stopped
+// and waits for a key. Runs right after M5Cardputer.begin(), before the sketch's
+// own display setup, so it also appears when that setup is what failed.
+static void showPendingBootReportAndWait() {
+  GroovePuterCrash::BootReport report{};
+  char lines[GroovePuterCrash::kReportLines][GroovePuterCrash::kReportLineChars];
+  if (!GroovePuterCrash::pendingBootReport(report, lines)) return;
+  for (int i = 0; i < GroovePuterCrash::kReportLines; ++i) Serial.println(lines[i]);
+  M5Cardputer.Display.fillScreen(0);
+  M5Cardputer.Display.setTextColor(0xffff);
+  M5Cardputer.Display.setTextSize(1);
+  for (int i = 0; i < GroovePuterCrash::kReportLines; ++i) {
+    M5Cardputer.Display.drawString(lines[i], 0, 6 + i * 14);
+  }
+  // Reads complete key snapshots, like the rest of the sketch's input path.
+  const auto anyKeyDown = []() {
+    const auto& ks = M5Cardputer.Keyboard.keysState();
+    return !ks.word.empty() || !ks.hid_keys.empty() || ks.shift || ks.ctrl ||
+           ks.alt || ks.fn || ks.opt || ks.tab || ks.del || ks.enter || ks.space;
+  };
+  GroovePuterCrash::RecoveryScreen screen{GroovePuterCrash::RecoveryPhase::HoldKeys, millis()};
+  for (;;) {
+    GP_WDT_FEED();
+    M5Cardputer.update();
+    if (GroovePuterCrash::recoveryStep(screen, millis(), anyKeyDown())) break;
+    delay(20);
+  }
+  M5Cardputer.Display.fillScreen(0);
+}
+
 static void startAudioTask() {
   // Reserve the realtime stack before allocating lazy UI pages. Reducing this
   // stack masks the allocation failure but risks an audio-task overflow.
@@ -482,7 +526,7 @@ static void startAudioTask() {
   if (taskOk != pdPASS) {
     Serial.printf("[FATAL] AudioTask create failed: %d\n", (int)taskOk);
     markBootStage(902, "fatal-audio-task");
-    while (true) { delay(1000); }
+    while (true) { GP_WDT_FEED(); delay(1000); }
   }
 
   Serial.printf("[DEBUG] AudioTask created successful, handle: %p\n",
@@ -492,6 +536,11 @@ static void startAudioTask() {
 }
 
 void setup() {
+  // The breadcrumb of the previous run is read before the first mark of this
+  // boot overwrites it. The watchdog is armed after that, so a hang in any later
+  // setup stage resets the device.
+  GroovePuterCrash::captureBootFromHardware(firmwareBuildHash());
+  GroovePuterCrash::watchdogStart();
   // Enable the Cardputer ADV power amplifier. This pin is not RGB data.
   pinMode(GroovePuterHardware::kPowerAmplifierEnablePin, OUTPUT);
   digitalWrite(GroovePuterHardware::kPowerAmplifierEnablePin, HIGH);
@@ -520,6 +569,7 @@ void setup() {
   markBootStage(10, "before M5Cardputer.begin");
   M5Cardputer.begin(cfg);
   markBootStage(11, "after M5Cardputer.begin");
+  showPendingBootReportAndWait();
 
   // Configure ES8311 without creating a temporary M5Unified I2S channel.
   // These values match M5Unified's Cardputer ADV speaker callback.
@@ -558,7 +608,9 @@ void setup() {
     M5Cardputer.Display.printf("Free %u  Max %u",
         (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
         (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
-    while (true) delay(1000);
+    // Deliberate halt that keeps this message on the panel. It feeds the
+    // watchdog so a reset does not replace it with a boot loop.
+    while (true) { GP_WDT_FEED(); delay(1000); }
   }
   markBootStage(31, "after display.begin");
   
@@ -680,7 +732,7 @@ void setup() {
   if (!g_encoder8) {
     Serial.println("[FATAL] Encoder8 allocation failed");
     markBootStage(900, "fatal-encoder8-alloc");
-    while (true) { delay(1000); }
+    while (true) { GP_WDT_FEED(); delay(1000); }
   }
   markBootStage(41, "after Encoder8 alloc");
 
@@ -726,7 +778,7 @@ void setup() {
   if (!g_miniDisplay) {
     Serial.println("[FATAL] MiniAcidDisplay allocation failed");
     markBootStage(901, "fatal-display-alloc");
-    while (true) { delay(1000); }
+    while (true) { GP_WDT_FEED(); delay(1000); }
   }
   markBootStage(71, "after MiniAcidDisplay alloc");
   Serial.println("7b. UI setAudioGuard");
@@ -1167,7 +1219,10 @@ static void serviceLooper() {
                     GroovePuterCallResponse::callResponseListener().responder().staleDrops()));
 }
 
+// The core feeds the watchdog before each call of loop(); a single pass longer
+// than the timeout resets the device. The breadcrumb names the loop phase reached.
 void loop() {
+  GP_PROGRESS(LoopTop, 1);  // phase 1: input, before the codec update
   // Diagnostic only; compiles to (void)0 unless GROOVEPUTER_MELODY_CENSUS is set.
   MELODY_CENSUS_TICK(g_miniAcid && g_miniAcid->isPlaying());
   M5Cardputer.update();
@@ -1385,6 +1440,7 @@ void loop() {
       GroovePuterCallResponse::callResponseListener().cancelAnswer();
       g_lastLiveInputEpoch = epoch;
     }
+    GP_MARK_LIGHT(LoopTop, 2);  // phase 2: services
     serviceCallResponseLog();
     serviceLooper();
   }
@@ -1408,6 +1464,7 @@ void loop() {
       }
     }
     g_performanceKeyboard.setTransportPlaying(g_miniAcid->isPlaying());
+    GP_MARK_LIGHT(LoopTop, 3);  // phase 3: draw
     drawUI();
   }
 
@@ -1461,6 +1518,7 @@ void loop() {
       return;
     }
 
+    GP_MARK_LIGHT(LoopTop, 4);  // phase 4: events
     bool needsDraw = false;
     {
       // Guard only control-plane mutations. Releasing the gate before drawUI()

@@ -169,7 +169,7 @@ inline Reply decodeReply(const Frame& frame, Address expected) {
     const unsigned value =
         steps ? (static_cast<unsigned>(frame.bytes[9]) * 128U + frame.bytes[10]) : frame.bytes[9];
     if ((steps && (value < 1 || value > 128)) || (expected == modeAddress() && value > 1) ||
-        (expected.low == 0x0f && value > 5) || (expected == statusAddress() && value > 1) || (expected == projectAddress() && value > 7)) {
+        (expected.low == 0x0f && value > 5) || (expected == projectAddress() && value > 7)) {
       result.kind = ReplyKind::Unsupported;
       return result;
     }

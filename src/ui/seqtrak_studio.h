@@ -1,4 +1,5 @@
 #pragma once
+#include "src/platform/gp_breadcrumb.h"
 #include "src/midi/seqtrak/config.h"
 
 #if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC)
@@ -33,6 +34,7 @@ class Studio {
   StudioView lastView() const { return lastView_; }
 
   void openView(StudioView view, MiniAcid& engine, AudioGuard guard, int voice) {
+    GP_MARK_LIGHT(SeqtrakOpen, static_cast<int>(view));
     if (samplerHeldKey_) {
       quickMidi().releaseAudition();
       samplerHeldKey_ = 0;
@@ -107,6 +109,7 @@ class Studio {
   }
 
   void closeAll() {
+    GP_MARK_LIGHT(SeqtrakClose, 0);
     samplerHeldKey_ = 0;
     hubOpen_ = false;
     returnToMelodyOnDrumsClose_ = false;

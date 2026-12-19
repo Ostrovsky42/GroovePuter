@@ -9,7 +9,7 @@ Select the SEQTRAK profile, enable USB OUT and stop playback on both devices. Pr
 | ↑ / ↓ | Select an event in List |
 | C | Cycle through chord notes from low to high (or sustained notes on an empty cell in Roll) |
 | 1 / 2 / 3 | Read SYNTH 1, SYNTH 2 or DX on the connected SEQTRAK |
-| R | Read the pattern again. CHANGED, STALE and TIMEOUT never trigger a page reload by themselves. |
+| R | Read the pattern again. CHANGED, STALE and TIMEOUT never trigger a page reload by themselves; after STOP SEQTRAK the pattern is read again once the SEQTRAK has stopped. |
 | 4 or Alt+T on Cardputer | From the orange editor on `SYNTH A/B`, inspect SEQTRAK drums (`Esc` returns to the same melody). From other pages, `Alt+T` toggles SEQTRAK Studio. Finish or cancel any draft first. |
 | [ / ] | Cycle `HUB ↔ MELODY ↔ DRUMS` inside SEQTRAK Studio (when no draft/modal is open) |
 | Fn+1..0 | Internal mutes on HUB, MELODY, DRUMS and the rhythm browser (1/2 SYN-A/SYN-B, 3..0 drum voices, SP12 swaps 9/0): the normal global mute, with a toast such as `KICK MUTED` / `KICK ON`. While a rhythm is heard it is the audition mute (restored when hearing ends, scene not marked). Key repeat is ignored; no drafts, modals or SysEx are touched. Plain digits keep their meaning |
@@ -58,6 +58,7 @@ AUTO? estimates grid phase when two or more distinct onsets agree modulo 120 tic
 | Alt+Enter | On an empty step: adds a note at once. On an occupied step: opens `NEW NOTE` prefilled from the note under the cursor; `Enter` inserts the changed note, `Esc` cancels, a same pitch shows `SAME NOTE OVERLAP`. |
 | N | Stage a local pre-insert draft (`NEW`): adjust pitch (`↑/↓`/`A/Z`/`S/X`), gate (`Alt+←/→`), audition (`Q`), then press `Enter` to send one `0x72` insert or `Esc` to cancel. |
 | M | Toggle key-lock & Scale-Fold (`KEY` vs `CHROMATIC`): when `KEY` is active on a non-chromatic project scale, pitch edits follow `ProjectKey::step` and Roll folds unused empty pitches. |
+| Ctrl+E | Copy the whole melody (1/2/4/8 bars). `Ctrl+V` pastes it from the cursor step, replacing every note. SEQTRAK: preview, `Enter` writes, `Esc` stops after the current write. Summary `PASTE OK n/t Sx Dy` (S shortened, D dropped; the local toast is `S` only, `D0`). Details in the MANUAL. |
 | Ctrl+C / Ctrl+V | Copy the current bar (also bridges Local SYNTH MELODY ↔ SEQTRAK MELODY and across S1/S2/DX/SAMPLER parts) and preview it in an empty destination bar. `Ctrl+Z`/`Ctrl+Y` undo/redo the preview; `Enter` writes notes one at a time with verification. `Esc` cancels the preview or stops a running paste. A stopped paste may have written some notes; inspect the reported count and refresh. |
 | G | Toggle Gate fine/coarse step size between `120` ticks (1/16) and `1` tick. |
 | L / Alt+L | Open a length proposal (`1/2/4/8` bars); the screen shows current and target lengths. After checking the proposal, `Enter` writes once with verification, and `Esc` cancels. Notes must fit; for a non-empty pattern align the grid with `K` first. Hardware acceptance remains separate. |
@@ -77,7 +78,7 @@ AUTO? estimates grid phase when two or more distinct onsets agree modulo 120 tic
 
 Enter on a draft applies it once. D and Backspace show the target inline, then Enter applies or Esc cancels. Invalid previews report exact reasons (`END OF LOOP`, `SAME NOTE OVERLAP`, `MAX 127 NOTES`, `VALUE LIMIT`, `OUT OF RANGE`). New events must fit within the cycle, avoid same-pitch overlaps and keep the total at or below 127. CHECK DEVICE requires manual inspection before another edit.
 
-SYNC and VERIFY keep the last view visible while reading. STALE or TIMEOUT retains the last available view, marked read-only. R requests a fresh copy. CHANGED indicates a notification from the instrument. No timer reopens the pattern. On refresh, the cursor follows the same event or stays on its step in Roll. In List, deletion selects the nearest remaining row.
+SYNC and VERIFY keep the last view visible while reading. STALE or TIMEOUT retains the last available view, marked read-only. R requests a fresh copy. CHANGED indicates a notification from the instrument. When the SEQTRAK reports PLAY the screen shows STOP SEQTRAK; then, and only then, the transport status is polled about once a second (never during a write, paste or window; Esc or leaving the screen stops it) and the pattern is read again when the SEQTRAK has stopped. If the SEQTRAK does not answer the poll, the screen shows STALE again and the polling backs off. Otherwise no timer reopens the pattern. On refresh, the cursor follows the same event or stays on its step in Roll. In List, deletion selects the nearest remaining row.
 
 ## SEQTRAK HUB (Channels 1–11)
 

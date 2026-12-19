@@ -18,6 +18,8 @@
 #include "src/platform/cardputer_material_publication_session.h"
 #include "src/phrase/runtime_phrase_edit.h"
 #include "src/ui/miniacid_display.h"
+#include "src/ui/phrase_notes_view.h"
+#include "src/ui/components/timing_window.h"
 #include "src/ui/pages/synth_sequencer_page.h"
 #include "src/ui/workflow_mode.h"
 #include "src/ui/external_device_studio.h"
@@ -33,6 +35,10 @@ namespace {
 class CaptureGfx : public IGfx {
  public:
   std::vector<std::string> texts;
+  struct Rect { int x, y, w, h; };
+  std::vector<Rect> frames;  // every drawRect: the Alt+E window frame
+  struct Box { std::string text; int x, y, w; };
+  std::vector<Box> boxes;  // every drawText with its place (window text inside the frame)
   bool has(const char* v) const {
     for (const auto& t : texts) {
       if (t.find(v) != std::string::npos) return true;
@@ -43,14 +49,23 @@ class CaptureGfx : public IGfx {
   void begin() override {}
   void clear(IGfxColor) override {}
   void drawPixel(int, int, IGfxColor) override {}
-  void drawText(int, int, const char* s) override {
-    if (s && *s) texts.push_back(s);
+  void drawText(int x, int y, const char* s) override {
+    // Every line must sit on the 240x135 screen (an overflowing title is clipped).
+    assert(x >= 0 && y >= 0 && x + textWidth(s) <= 240 && y + fontHeight() <= 135);
+    if (s && *s) {
+      texts.push_back(s);
+      boxes.push_back({s, x, y, textWidth(s)});
+    }
   }
   void drawImage(int, int, const uint16_t*, int, int) override {}
-  void drawRect(int, int, int, int, IGfxColor) override {}
+  void drawRect(int x, int y, int w, int h, IGfxColor) override { frames.push_back({x, y, w, h}); }
   void drawCircle(int, int, int, IGfxColor) override {}
   void drawKnobFace(int, int, int, IGfxColor, IGfxColor) override {}
-  void fillRect(int, int, int, int, IGfxColor) override {}
+  struct Fill { int x, y, w, h; uint32_t rgb; };
+  std::vector<Fill> fills;  // every fillRect: the List view's opaque panel
+  void fillRect(int x, int y, int w, int h, IGfxColor c) override {
+    fills.push_back({x, y, w, h, c.color24()});
+  }
   void fillCircle(int, int, int, IGfxColor) override {}
   void drawLine(int32_t, int32_t, int32_t, int32_t, IGfxColor) override {}
   void setRotation(int) override {}
@@ -252,6 +267,21 @@ int main() {
     CHECK(sawText(r, "TIME"));
     CHECK(sawText(r, "5 +0"));
     CHECK(sawText(r, "LENGTH"));
+    {
+      // The local window is a strip under the plane (the place of the two hidden info lines):
+      // its text sits at y >= the strip top (the plane ends at y 83), inside the screen.
+      for (const auto& bx : r.gfx->boxes) {
+        const bool window = bx.text == "B1 G4" || bx.text == "TIME" || bx.text == "5 +0" ||
+                            bx.text == "LENGTH";
+        if (!window) continue;
+        CHECK(bx.y >= TimingWindow::kLocalTitleY && bx.x >= 0 && bx.x + bx.w <= 240);
+      }
+      // While the window is open the roll's info lines are hidden (its keys are in the shell
+      // info line, which is not drawn text).
+      CHECK(!r.gfx->has("D VARY"));
+      CHECK(!r.gfx->has("ENTER ADD"));
+      CHECK(!r.gfx->has("SELECTED"));
+    }
     for (int i = 0; i < 4; ++i) CHECK(r.display->handleEvent(down));
     CHECK(r.display->handleEvent(right));  // +2
     CHECK(startOf(r, 67) == 98);
@@ -304,13 +334,13 @@ int main() {
     for (auto e : meta) {
       CHECK(r.display->handleEvent(e));
       CHECK(r.display->currentPageIndex() == page);
-      CHECK(sawText(r, "NOTE SETTINGS"));  // the modal swallows them and stays open
+      CHECK(sawText(r, "B1 G4"));  // the modal swallows them and stays open
     }
     UIEvent fnBracket = keyEvent('[', false, false);
     fnBracket.meta = true;
     CHECK(r.display->handleEvent(fnBracket));
     CHECK(r.display->currentPageIndex() == page);
-    CHECK(sawText(r, "NOTE SETTINGS"));
+    CHECK(sawText(r, "B1 G4"));
     CHECK(r.display->handleEvent(esc));
   }
 
@@ -497,6 +527,62 @@ int main() {
     for (int i = 0; i < 4; ++i) CHECK(r.display->handleEvent(down));
     CHECK(r.display->handleEvent(left));
     CHECK(sawText(r, "CHORD NOTE ONLY: TICK 0"));
+    CHECK(r.display->handleEvent(esc));
+  }
+
+  // ---- K. The List view shows the local window on an opaque panel (no see-through).
+  {
+    Buffer base{};
+    base.lengthTicks = PhraseRuntime::kTicksPerBar;
+    addNote(base, 96, 12, 67);
+    fixtureMelody(r, base);
+    // Cursor onto the note (cell 6, as in section A), then open, Esc, List, open again.
+    for (int i = 0; i < 4; ++i) CHECK(r.display->handleEvent(right));
+    CHECK(r.display->handleEvent(altE));
+    CHECK(r.display->handleEvent(esc));
+    CHECK(r.display->handleEvent(keyEvent('v')));
+    CHECK(r.display->handleEvent(altE));
+    r.gfx->fills.clear();
+    r.display->update();
+    const uint32_t panel = UI::themePalette().panel.color24();
+    bool opaque = false;
+    for (const auto& f : r.gfx->fills) {
+      if (f.rgb == panel && f.y == TimingWindow::kLocalTitleY && f.w == TimingWindow::kLocalW) {
+        opaque = true;
+      }
+    }
+    CHECK(opaque);
+    CHECK(r.display->handleEvent(esc));
+    CHECK(r.display->handleEvent(keyEvent('v')));
+  }
+
+  // ---- L. The strip with LENGTH past the next note: "STOPPED BY NEXT" must not be drawn over
+  // the strip rows, and the window's keys are on the shell info line.
+  {
+    Buffer base{};
+    base.lengthTicks = PhraseRuntime::kTicksPerBar;
+    addNote(base, 96, 12, 67);
+    addNote(base, 120, 12, 60);
+    fixtureMelody(r, base);
+    for (int i = 0; i < 4; ++i) CHECK(r.display->handleEvent(right));
+    CHECK(r.display->handleEvent(altE));
+    for (int i = 0; i < 5; ++i) CHECK(r.display->handleEvent(down));  // LENGTH
+    CHECK(r.display->handleEvent(altRight));                          // +24 ticks: past note 60
+    r.gfx->clearTexts();
+    r.gfx->boxes.clear();
+    r.display->update();
+    CHECK(r.gfx->has("STOPPED BY NEXT"));
+    // Strip rectangle: x 2..238, y 86..109. Any text that touches it must sit on one of the
+    // strip's own rows (title, first field row, second field row).
+    for (const auto& bx : r.gfx->boxes) {
+      const bool touches = bx.x < 238 && bx.x + bx.w > 2 && bx.y < 109 && bx.y + 8 > 86;
+      if (!touches) continue;
+      CHECK(bx.y == TimingWindow::kLocalTitleY || bx.y == TimingWindow::kLocalRowY0 ||
+            bx.y == TimingWindow::kLocalRowY0 + TimingWindow::kLocalRowH);
+    }
+    // The window's keys are on the shell info line (the roll publishes its own, then the strip).
+    CHECK(std::strcmp(UI::publishedShellInfoLeft(), "UP/DN FIELD L/R VALUE") == 0);
+    CHECK(std::strcmp(UI::publishedShellInfoRight(), "ENT/ESC CLOSE") == 0);
     CHECK(r.display->handleEvent(esc));
   }
 

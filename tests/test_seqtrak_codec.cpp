@@ -87,6 +87,9 @@ int main() {
   assert(decodeReply(bad, a).kind == ReplyKind::Error);
   Frame status = frame({0xf0, 0x43, 0x10, 0x7f, 0x1c, 0x0c, 1, 0x10, 0x20, 0, 0xf7});
   assert(decodeReply(status, statusAddress()).kind == ReplyKind::Value);
+  // Any 7-bit status value is a reply; non-zero means the transport runs.
+  Frame status2 = frame({0xf0, 0x43, 0x10, 0x7f, 0x1c, 0x0c, 1, 0x10, 0x20, 2, 0xf7});
+  assert(decodeReply(status2, statusAddress()).kind == ReplyKind::Value);
   Frame steps = frame({0xf0, 0x43, 0x10, 0x7f, 0x1c, 0x0c, 0x30, 0x57, 0x16, 1, 0, 0xf7});
   assert(stepsAddress(7, 0, a));
   assert(decodeReply(steps, a).kind == ReplyKind::Value);

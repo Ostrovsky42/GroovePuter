@@ -52,10 +52,11 @@ void seqtrak::Editor::draw(IGfx& gfx) {
         reason = "UNSUPPORTED";
         break;
       case SessionState::Stale:
+        // The device reported PLAY: say what to do, not just that the read is stale.
+        if (reader.devicePlaying() && !reader.probeLost()) reason = "STOP SEQTRAK";
+        else reason = "STALE";
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
-        reason = reader.editUnknown() ? "CHECK DEVICE" : "STALE";
-#else
-        reason = "STALE";
+        if (reader.editUnknown()) reason = "CHECK DEVICE";
 #endif
         break;
       default:
@@ -152,7 +153,9 @@ void seqtrak::Editor::draw(IGfx& gfx) {
   if (retained) {
     if (syncing) tag = hardwareApplying_ ? "VERIFY" : "SYNC";
     else if (readState==SessionState::Timeout) tag = "TIMEOUT";
-    else if (readState==SessionState::Stale) tag = "STALE";
+    else if (readState==SessionState::Stale)
+      // 60 px from x=180: the full STOP SEQTRAK text is shown on the status line.
+      tag = deviceReader().devicePlaying() && !deviceReader().probeLost() ? "STOP SEQ" : "STALE";
     else if (readState==SessionState::Unsupported) tag = "BAD DATA";
     else if (readState==SessionState::TooLarge) tag = "TOO LARGE";
     else tag = "OFFLINE";
@@ -206,20 +209,45 @@ void seqtrak::Editor::draw(IGfx& gfx) {
 #endif
     return n;
   };
+  // The cell the Alt+E windows keep clear of: the focused note as it was when the window
+  // opened (so a PITCH or TIME draft does not move the window), or the insert column.
+#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+  TimingWindow::Rect noteCell{0, 13, 1, 1};
+  // Where an Alt+E window may go: the roll's area (below the header) and the focused note's
+  // cell. In the List the area starts right of the row markers and the cell is the focused
+  // row, so the row markers stay visible. Tradeoff: the window is placed on the far vertical
+  // edge of that area, so with focus on the lowest visible row (the 5th) the far edge is the
+  // top, which covers the RAW/DRAFT/VERIFY tag in the header. Keeping the tag visible there
+  // would need the window to cover the focused row instead; the row stays clear.
+  auto windowPlace = [&](int w, int h) {
+    TimingWindow::Rect area{2, 13, 236, 108};
+    TimingWindow::Rect cellRect = noteCell;
+    if (list_ && s) {
+      area = TimingWindow::Rect{64, 13, 172, 108};
+      const int visibleRow = std::clamp(focus.row(*s) - int(focus.top), 0, 4);
+      cellRect = TimingWindow::Rect{62, y + 12 + visibleRow * 11, 174, 11};
+    }
+    return TimingWindow::place(area, w, h, cellRect);
+  };
+#endif
   auto drawNoteSettingsModal = [&]() {
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
     if (!noteSettingsOpen_ || !s || focus.index < 0 || focus.index >= s->count) return;
     const auto& raw = (hardwareDelta_ && hardwareField_ < DeviceField::Add)
         ? state_->hardwareAfter_ : s->raw[focus.index];
-    constexpr int mx = 26, my = 26, mw = 188, mh = 82;
-    const IGfxColor modalPanel(0x10141a);
-    gfx.fillRect(mx, my, mw, mh, modalPanel);
-    gfx.drawRect(mx, my, mw, mh, orange);
+    // See-through: frame only, text on black chips, so the roll behind stays visible.
+    // In the SEQTRAK List the window is opaque (the list text is not for seeing through).
+    constexpr int mw = TimingWindow::kDeviceW, mh = TimingWindow::kDeviceH;
+    const IGfxColor panelColor(0x10141a);
+    const IGfxColor chipBg = list_ ? panelColor : IGfxColor::Black();
+    const auto win = windowPlace(mw, mh);
+    const int mx = win.x, my = win.y;
+    if (list_) gfx.fillRect(mx, my, mw, mh, panelColor);
+    TimingWindow::frame(gfx, mx, my, mw, mh, orange);
     char name[8];
     formatNoteName(raw[3], name, sizeof(name));
     std::snprintf(text, sizeof(text), "NOTE SETTINGS  %s", name);
-    gfx.setTextColor(orange);
-    gfx.drawText(mx + 6, my + 4, text);
+    TimingWindow::chipText(gfx, mx + 6, my + 3, text, orange, chipBg);
     static const char* const kLabels[4] = {"PITCH", "GATE", "VEL", "TIME"};
     char vals[4][16]{};
     std::snprintf(vals[0], sizeof(vals[0]), "%s (%u)", name, unsigned(raw[3]));
@@ -227,15 +255,19 @@ void seqtrak::Editor::draw(IGfx& gfx) {
     std::snprintf(vals[2], sizeof(vals[2]), "%u", unsigned(raw[4]));
     formatTimeTicks(int(raw[0]) * 128 + int(raw[1]) - origin_, vals[3], sizeof(vals[3]));
     for (int i = 0; i < 4; ++i) {
-      const int ry = my + 18 + i * 12;
+      const int ry = my + 13 + i * 9;
       const bool sel = i == noteSettingsField_;
-      if (sel) gfx.fillRect(mx + 3, ry - 1, mw - 6, 10, orange);
-      gfx.setTextColor(sel ? IGfxColor::Black() : COLOR_WHITE);
-      gfx.drawText(mx + 6, ry, kLabels[i]);
-      gfx.drawText(mx + mw - 6 - gfx.textWidth(vals[i]), ry, vals[i]);
+      if (sel) {
+        gfx.fillRect(mx + 3, ry - 1, mw - 6, 10, orange);
+        gfx.setTextColor(IGfxColor::Black());
+        gfx.drawText(mx + 6, ry, kLabels[i]);
+        gfx.drawText(mx + mw - 6 - gfx.textWidth(vals[i]), ry, vals[i]);
+      } else {
+        TimingWindow::chipText(gfx, mx + 6, ry, kLabels[i], COLOR_WHITE, chipBg);
+        TimingWindow::chipText(gfx, mx + mw - 6 - gfx.textWidth(vals[i]), ry, vals[i],
+                               COLOR_WHITE, chipBg);
+      }
     }
-    gfx.setTextColor(notice_ ? orange : COLOR_LABEL);
-    gfx.drawText(mx + 6, my + 69, notice_ ? notice_ : "ENT WRITE  ESC CANCEL");
 #endif
   };
   // Alt+E on an empty step: same panel as NOTE SETTINGS, for the note to insert.
@@ -243,30 +275,36 @@ void seqtrak::Editor::draw(IGfx& gfx) {
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
     if (!newNoteWindowOpen()) return;
     const auto& d = state_->insertDraftData_;
-    constexpr int mx = 26, my = 26, mw = 188, mh = 82;
-    const IGfxColor modalPanel(0x10141a);
-    gfx.fillRect(mx, my, mw, mh, modalPanel);
-    gfx.drawRect(mx, my, mw, mh, orange);
+    constexpr int mw = TimingWindow::kDeviceW, mh = TimingWindow::kDeviceH;
+    const IGfxColor panelColor(0x10141a);
+    const IGfxColor chipBg = list_ ? panelColor : IGfxColor::Black();
+    const auto win = windowPlace(mw, mh);
+    const int mx = win.x, my = win.y;
+    if (list_) gfx.fillRect(mx, my, mw, mh, panelColor);
+    TimingWindow::frame(gfx, mx, my, mw, mh, orange);
     char name[8];
     formatNoteName(d.pitch, name, sizeof(name));
     std::snprintf(text, sizeof(text), "NEW NOTE  %s", name);
-    gfx.setTextColor(orange);
-    gfx.drawText(mx + 6, my + 4, text);
+    TimingWindow::chipText(gfx, mx + 6, my + 3, text, orange, chipBg);
     const char* const kLabels[3] = {"PITCH", "GATE", "VEL"};
     char vals[3][16]{};
     std::snprintf(vals[0], sizeof(vals[0]), "%s (%u)", name, unsigned(d.pitch));
     std::snprintf(vals[1], sizeof(vals[1]), "%u", unsigned(d.gate));
     std::snprintf(vals[2], sizeof(vals[2]), "%u", unsigned(d.velocity));
     for (int i = 0; i < 3; ++i) {
-      const int ry = my + 18 + i * 12;
+      const int ry = my + 13 + i * 9;
       const bool sel = i == noteSettingsField_;
-      if (sel) gfx.fillRect(mx + 3, ry - 1, mw - 6, 10, orange);
-      gfx.setTextColor(sel ? IGfxColor::Black() : COLOR_WHITE);
-      gfx.drawText(mx + 6, ry, kLabels[i]);
-      gfx.drawText(mx + mw - 6 - gfx.textWidth(vals[i]), ry, vals[i]);
+      if (sel) {
+        gfx.fillRect(mx + 3, ry - 1, mw - 6, 10, orange);
+        gfx.setTextColor(IGfxColor::Black());
+        gfx.drawText(mx + 6, ry, kLabels[i]);
+        gfx.drawText(mx + mw - 6 - gfx.textWidth(vals[i]), ry, vals[i]);
+      } else {
+        TimingWindow::chipText(gfx, mx + 6, ry, kLabels[i], COLOR_WHITE, chipBg);
+        TimingWindow::chipText(gfx, mx + mw - 6 - gfx.textWidth(vals[i]), ry, vals[i],
+                               COLOR_WHITE, chipBg);
+      }
     }
-    gfx.setTextColor(notice_ ? orange : COLOR_LABEL);
-    gfx.drawText(mx + 6, my + 69, notice_ ? notice_ : "ENT INSERT  ESC CANCEL");
 #endif
   };
   const bool playing = engine_ && engine_->isPlaying() && s->steps > 0;
@@ -389,17 +427,20 @@ void seqtrak::Editor::draw(IGfx& gfx) {
       gfx.drawText(154, 2, "KEY");
       gfx.setTextColor(white);
     }
-    const char* rollStatus = localBarPreview ? "LOCAL PREV" : insertDraft_ ? "NEW" : hardwareDelta_ ? "DRAFT" : refreshPending_ ? "CHANGED" :
+    const char* rollStatus = localBarPreview ? (state_ && state_->pasteReplace_ ? "MELODY PREV" : "LOCAL PREV") : insertDraft_ ? "NEW" : hardwareDelta_ ? "DRAFT" : refreshPending_ ? "CHANGED" :
         originKnown_ ? "GRID" : estimated_ ? "AUTO?" : "RAW";
     if (retained) {
       if (syncing) rollStatus = hardwareApplying_ ? "VERIFY" : "SYNC";
       else if (readState == SessionState::Timeout) rollStatus = "TIMEOUT";
       else if (readState == SessionState::Unsupported) rollStatus = "BAD DATA";
       else if (readState == SessionState::TooLarge) rollStatus = "TOO LARGE";
-      else if (readState == SessionState::Stale) rollStatus = "STALE";
+      else if (readState == SessionState::Stale)
+        rollStatus = deviceReader().devicePlaying() && !deviceReader().probeLost() ? "STOP SEQ" : "STALE";
       else rollStatus = "OFFLINE";
     }
-    gfx.drawText(180, 2, rollStatus);
+    // "MELODY PREV" is wider than the 60 px slot: it ends at the right edge instead.
+    const int statusW = gfx.textWidth(rollStatus);
+    gfx.drawText(statusW > 60 ? 240 - statusW : 180, 2, rollStatus);
 #elif defined(SEQTRAK_EDIT_SIMULATOR)
     gfx.drawText(180, 2, state);
 #else
@@ -423,6 +464,41 @@ void seqtrak::Editor::draw(IGfx& gfx) {
     };
     const int cursorX = SeqtrakRollLayout::stepX(focus.step, firstStep, zoomBars);
     gfx.drawLine(cursorX, gridY, cursorX, 121, IGfxColor(0x78602a));
+#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+    // The Alt+E windows keep clear of this cell (see noteCell): the focused note as it was
+    // when the window opened, or the insert column while a NEW NOTE draft is open.
+    if (insertDraft_) {
+      noteCell = {cursorX, gridY, 1, 121 - gridY};
+    } else if (focus.index >= 0 && focus.index < int(s->count)) {
+      const auto original = event(*s, focus.index, origin_);
+      const int originalRow = rowForPitch(original.pitch);
+      const int begin = int(original.start);
+      const int barEnd = start + bar * zoomBars;
+      if (originalRow >= 0 && begin >= start && begin < barEnd) {
+        const int gx0 = std::clamp(screenX(begin), gridX, 239);
+        const int gx1 = std::clamp(screenX(std::min(begin + int(original.length), barEnd)),
+                                   gx0 + 1, 240);
+        noteCell = {gx0, gridY + originalRow * rowH, gx1 - gx0, rowH};
+      } else {
+        noteCell = {cursorX, gridY, 1, 1};
+      }
+    }
+    // While a draft is open (TIME, LENGTH, PITCH) the original stays as a dim outline
+    // under the draft note, which is drawn live at its draft place below.
+    if (noteSettingsOpen_ && hardwareDelta_ && hardwareField_ < DeviceField::Add &&
+        focus.index >= 0 && focus.index < int(s->count)) {
+      const auto original = event(*s, focus.index, origin_);
+      const int originalRow = rowForPitch(original.pitch);
+      const int begin = int(original.start);
+      const int barEnd = start + bar * zoomBars;
+      if (originalRow >= 0 && begin >= start && begin < barEnd) {
+        const int gx0 = std::clamp(screenX(begin), gridX, 239);
+        const int gx1 = std::clamp(screenX(std::min(begin + int(original.length), barEnd)),
+                                   gx0 + 1, 240);
+        gfx.drawRect(gx0, gridY + originalRow * rowH, gx1 - gx0, 5, IGfxColor(0x5a6470));
+      }
+    }
+#endif
     int aboveWindow = 0;
     int belowWindow = 0;
     for (int pass = 0; pass < 2; ++pass) {
@@ -647,7 +723,15 @@ void seqtrak::Editor::draw(IGfx& gfx) {
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
     if (localBarPreview) {
       gfx.fillRect(0, 123, 240, 12, panel);
-      gfx.drawText(4, 125, state_->pasteWriting_ ? "WRITING... ESC STOP" : "ENTER WRITE  ESC CANCEL");
+      if (state_->pasteReplace_) {
+        // Melody replace: OLD/NEW (or DEL/ADD progress) with S/D on the left, the key on the right.
+        char left[32]{}, right[16]{};
+        melodyPasteFooter(left, sizeof(left), right, sizeof(right));
+        gfx.drawText(4, 125, left);
+        gfx.drawText(236 - gfx.textWidth(right), 125, right);
+      } else {
+        gfx.drawText(4, 125, state_->pasteWriting_ ? "WRITING... ESC STOP" : "ENTER WRITE  ESC CANCEL");
+      }
     } else if (hardwareConfirm_) {
       gfx.fillRect(0, 123, 240, 12, panel);
       char target[8];
@@ -658,9 +742,16 @@ void seqtrak::Editor::draw(IGfx& gfx) {
                     hardwareField_ == DeviceField::Delete ? "DELETE" : "DUPLICATE",
                     target, targetStep + 1, state_->hardwareAfter_[0] * 128 + state_->hardwareAfter_[1]);
       gfx.drawText(4, 125, text);
-    } else if (retained) {
+    } else if (retained && !(state_ && notice_ && notice_ == state_->problem_)) {
+      // The melody summary stays on this line only while it is the notice; any later
+      // notice replaces it and the read-only hint returns.
       gfx.fillRect(0, 123, 240, 12, panel);
       gfx.drawText(4, 125, "READ ONLY  R READ");
+    } else if (noteSettingsOpen_ || newNoteWindowOpen()) {
+      // The Alt+E window's keys: the window is only a frame, so they go on this line.
+      gfx.fillRect(0, 123, 240, 12, panel);
+      gfx.drawText(4, 125, notice_ ? notice_
+          : newNoteWindowOpen() ? "ENT INSERT  ESC CANCEL" : "ENT WRITE  ESC CANCEL");
     } else if (notice_) {
       gfx.fillRect(0, 123, 240, 12, panel);
       gfx.drawText(4, 125, notice_);
@@ -792,6 +883,12 @@ void seqtrak::Editor::draw(IGfx& gfx) {
   if (!hardwareDelta_ && !noteSettingsOpen_ && !retained && !refreshPending_) {
     UI::publishShellInfo(left, right);
     UI::drawStandardFooter(gfx, "ALT L/R LEN  C NOTE", "V VIEW  I IMPORT");
+    return;
+  }
+  // The window's keys go to the footer, so the window itself is only a frame and labels.
+  if (noteSettingsOpen_ || newNoteWindowOpen()) {
+    const char* keys = newNoteWindowOpen() ? "ENT INSERT  ESC CANCEL" : "ENT WRITE  ESC CANCEL";
+    showKeys(notice_ ? notice_ : keys, "");
     return;
   }
 #endif

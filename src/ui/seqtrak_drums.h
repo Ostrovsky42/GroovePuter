@@ -1,8 +1,10 @@
 #pragma once
+#include "src/platform/gp_breadcrumb.h"
 #include "src/midi/seqtrak/config.h"
 
 #ifdef GROOVEPUTER_SEQTRAK_DIAGNOSTIC
 #include "components/drum_grid_view.h"
+#include "components/timing_window.h"
 #include "screen_geometry.h"
 #include "seqtrak_drum_import.h"
 #include "src/ui/seqtrak_drum_paste.h"
@@ -108,6 +110,7 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
     }
 #endif
     if (!grid_) {
+      GP_MARK(SeqtrakAlloc, 7);
       grid_.reset(new (std::nothrow) GridState{});
       if (!grid_) {
         UI::showToast("DRUMS: NO MEMORY", 1200);
@@ -187,7 +190,22 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
     closeImport();
     grid_.reset();
     quickMidi().cancelPending();
+    deviceReader().setStatusWatch(false);
+    (void)deviceReader().takeDeviceStopped();
     deviceReader().close();
+  }
+
+  // STOP SEQTRAK: poll the status only while that notice shows, and read the
+  // selected lane again once the device reports stopped (as R does). Writes,
+  // pastes, windows and the Cardputer's own transport never poll.
+  void serviceDeviceStop(bool playing) {
+    auto& reader = deviceReader();
+    const bool busy = playing || editing_ || scanning_ || paste_ != nullptr || timingOpen_ ||
+                      import_ != nullptr || confirmLocked_;
+    reader.setStatusWatch(!busy && reader.status() == SessionState::Stale && reader.devicePlaying());
+    if (!busy && !reader.editUnknown() && !reader.wireLocked() && reader.takeDeviceStopped()) {
+      beginSingleLaneScan(lane_);
+    }
   }
 
   void tick(bool playing, uint32_t now, uint32_t playElapsedTicks = 0) {
@@ -196,6 +214,7 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
       close();
       return;
     }
+    serviceDeviceStop(playing);
     grid_->playElapsedTicks = playing ? playElapsedTicks : 0u;
     auto& reader = deviceReader();
     const bool usbUp = reader.usbConnected();
@@ -366,6 +385,7 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
         row.dirty = false;
         row.lastErrorAddr = {};
         row.lastError = SessionState::Idle;
+        row.stalePlaying = false;
         row.state = DrumRowState::Ready;
         row.hasValid = true;
         if (scanLane == lane_ && row.steps) {
@@ -402,6 +422,7 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
           const SessionState err = (state == SessionState::Idle)
               ? SessionState::Stale : state;
           row.lastError = err;
+          row.stalePlaying = err == SessionState::Stale && reader.devicePlaying();
           row.lastErrorAddr = reader.lastRequest();
           const bool transient = err == SessionState::Timeout ||
               err == SessionState::Stale || err == SessionState::TransportError;
@@ -456,6 +477,7 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
       DrumGridRow& row = grid_->rows[nextLane];
       row.state = DrumRowState::Failed;
       row.lastError = reader.wireLocked() ? SessionState::TransportError : SessionState::Stale;
+      row.stalePlaying = row.lastError == SessionState::Stale && reader.devicePlaying();
       row.dirty = true;
       grid_->scanMask &= static_cast<uint8_t>(~(1u << nextLane));
       grid_->changed = true;
@@ -753,12 +775,14 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
       drawPaste(gfx);
       return;
     }
+    // HIT TIMING is a window over the grid: the page is drawn first (the edited hit
+    // already at its draft value), then the window on top.
+    drawPage(gfx);
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
-    if (timingOpen_) {
-      drawTiming(gfx);
-      return;
-    }
+    if (timingOpen_) drawTiming(gfx);
 #endif
+  }
+  void drawPage(IGfx& gfx) const {
     if (import_) {
       import_->draw(gfx);
       return;
@@ -774,9 +798,7 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
     const int totalPlaySteps = playing_ ? int(grid_->playElapsedTicks / 24u) : 0;
     const int selSteps = (sel.hasValid && sel.steps > 0) ? int(sel.steps) : 16;
     const int playStep = playing_ ? (totalPlaySteps % selSteps) : 0;
-    const int first = (playing_ && !editing_ && !confirmLocked_)
-        ? (playStep / 16) * 16
-        : (step_ / 16) * 16;
+    const int first = pageFirstStep();
 
     gfx.setTextColor(IGfxColor(0xff8a3d));
     if (sel.hasValid && sel.steps) {
@@ -850,6 +872,10 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
             c.timing = static_cast<int8_t>(int(cells[absStep].micro) -
                                            int(SeqtrakDrumPaste::kNeutral));
           }
+          // The hit under HIT TIMING is drawn as a proportional tick by drawTiming.
+          if (timingOpen_ && rowIdx == int(timingLane_) && absStep == int(timingStep_)) {
+            c.timing = 0;
+          }
         }
         const bool activeHit = playing_ && c.hit && r.steps > 0 &&
             (totalPlaySteps % int(r.steps)) == absStep;
@@ -874,6 +900,7 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
     }
 
     gfx.setTextColor(COLOR_WHITE);
+    const bool stopNotice = deviceReader().devicePlaying() && !deviceReader().probeLost();
     const auto errTag = [&](SessionState s) -> const char* {
       if (deviceReader().wireLocked()) return "USB LOCK";
       switch (s) {
@@ -898,7 +925,12 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
     } else
 #endif
     if (sel.state == DrumRowState::Failed || sel.state == DrumRowState::Unsupported) {
-      if (sel.lastErrorAddr.high || sel.lastErrorAddr.middle || sel.lastErrorAddr.low) {
+      if (stopNotice && sel.stalePlaying && sel.lastError == SessionState::Stale) {
+        // The lane is read again by itself when the SEQTRAK stops; CACHE still says
+        // what is shown.
+        std::snprintf(line, sizeof(line), "%s STOP SEQTRAK%s", kNames[lane_],
+                      sel.hasValid ? " CACHE" : "");
+      } else if (sel.lastErrorAddr.high || sel.lastErrorAddr.middle || sel.lastErrorAddr.low) {
         std::snprintf(line, sizeof(line), "%s %s %02X%02X%02X%s",
                       kNames[lane_], errTag(sel.lastError),
                       unsigned(sel.lastErrorAddr.high),
@@ -941,6 +973,7 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
 #else
     (void)reader;
 #endif
+    GP_MARK(SeqtrakImport, 1);
     import_.reset(new (std::nothrow) DrumRhythmImport{step_ / 16, project_, generation_, remembered_, this});
     if (!import_) UI::showToast("IMPORT: NO MEMORY", 1200);
   }
@@ -1236,6 +1269,17 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
     UI::showToast(reader.wireLocked() ? "USB LOCKED: REPLUG" : "CHECK DEVICE / R", 1200);
   }
 
+  // The first step of the page draw() shows: the playhead's page while playing (unless
+  // editing or the lock is held), else the cursor's page. Shared by draw() and drawTiming().
+  int pageFirstStep() const {
+    const DrumGridRow& sel = grid_->rows[lane_];
+    const int selSteps = (sel.hasValid && sel.steps > 0) ? int(sel.steps) : 16;
+    const int totalPlaySteps = playing_ ? int(grid_->playElapsedTicks / 24u) : 0;
+    const int playStep = playing_ ? (totalPlaySteps % selSteps) : 0;
+    return (playing_ && !editing_ && !confirmLocked_) ? (playStep / 16) * 16
+                                                      : (step_ / 16) * 16;
+  }
+
   void drawTiming(IGfx& gfx) const {
     const auto& b = Layout::CONTENT;
     static constexpr const char* kNames[] = {
@@ -1243,21 +1287,44 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
     const int value = int(timingValue_) - int(SeqtrakDrumPaste::kNeutral);
     const int start = int(timingStart_) - int(SeqtrakDrumPaste::kNeutral);
     const bool changed = timingValue_ != timingStart_;
+    // Same grid geometry as draw(). The edited cell gets an orange outline; inside it the
+    // micro timing is a proportional tick (120 ticks span the cell), the original dim.
+    DrumGridView::LayoutMetrics m{};
+    DrumGridView::computeMetrics(b.x + 2, b.y + 10, b.w - 4, 72, 34, int(kDrumLanes), m);
+    const IGfxColor highlight(0xff8a3d), original(0x5a6470);
+    const int cellW = std::max(1, m.cellW - 1);
+    const int cellH = std::max(1, m.stripeH - 1);
+    const int col = int(timingStep_) - pageFirstStep();
+    const bool onPage = col >= 0 && col < 16;
+    const int laneY = m.gridY + int(timingLane_) * m.stripeH;
+    // The window keeps off the edited cell; with the cell off the shown page it sits centred.
+    const TimingWindow::Rect area{b.x + 2, b.y + 10, b.w - 4, 73};
+    const TimingWindow::Rect cell = onPage
+        ? TimingWindow::Rect{m.gridX + col * m.cellW, laneY, m.cellW, m.stripeH}
+        : TimingWindow::Rect{area.x + area.w / 2, area.y + area.h / 2, 0, 0};
+    if (onPage) {
+      gfx.drawRect(cell.x, laneY, cellW, cellH, highlight);
+      const auto tickX = [&](int v) {
+        return std::clamp(cell.x + (v + 60) * cellW / 120, cell.x, cell.x + cellW - 2);
+      };
+      gfx.fillRect(tickX(start), laneY + 1, 2, cellH - 2, original);
+      gfx.fillRect(tickX(value), laneY + 1, 2, cellH - 2, highlight);
+    }
+    constexpr int winW = TimingWindow::kDrumW, winH = TimingWindow::kDrumH;
+    const TimingWindow::Rect win = TimingWindow::place(area, winW, winH, cell);
+    TimingWindow::frame(gfx, win.x, win.y, win.w, win.h, highlight);
     char line[48];
-    gfx.setTextColor(COLOR_WHITE);
-    std::snprintf(line, sizeof(line), "HIT TIMING  %s STEP %u", kNames[timingLane_],
+    const int tx = win.x + 4;
+    std::snprintf(line, sizeof(line), "HIT TIMING  %s S%u", kNames[timingLane_],
                   unsigned(timingStep_) + 1u);
-    gfx.drawText(4, b.y + 4, line);
+    TimingWindow::chipText(gfx, tx, win.y + 3, line, COLOR_WHITE);
     std::snprintf(line, sizeof(line), "TIMING %+d TICKS", value);
-    gfx.drawText(4, b.y + 20, line);
+    TimingWindow::chipText(gfx, tx, win.y + 12, line, COLOR_WHITE);
     std::snprintf(line, sizeof(line), "WAS %+d TICKS", start);
-    gfx.drawText(4, b.y + 34, line);
-    gfx.drawText(4, b.y + 48, "120 TICKS PER 1/16, MINUS EARLIER");
-    gfx.drawText(4, b.y + 62, "L/R 10  CTRL+L/R 1  BKSP CENTRE");
+    TimingWindow::chipText(gfx, tx, win.y + 21, line, COLOR_WHITE);
     const char* action = changed ? "ENT WRITE  ESC CANCEL" : "ESC CLOSE";
-    gfx.drawText(4, b.y + 76, action);
-    UI::publishShellInfo(action, "");
-    UI::drawStandardFooter(gfx, action, "");
+    UI::publishShellInfo(action, "120 TICKS PER 1/16");
+    UI::drawStandardFooter(gfx, "L/R 10 CTRL 1 BKSP 0", action);
   }
 #endif
 

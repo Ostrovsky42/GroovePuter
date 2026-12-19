@@ -43,6 +43,7 @@ python3 "${ROOT_DIR}/tests/test_smf_route_persistence_source_regressions.py"
 python3 "${ROOT_DIR}/tests/test_atlas_sound_profile.py"
 python3 "${ROOT_DIR}/tests/test_synth_persistence_source_regressions.py"
 python3 "${ROOT_DIR}/tests/test_midi_probe.py"
+bash "${ROOT_DIR}/tests/run_gp_breadcrumb_tests.sh"
 
 "${CXX}" \
   -std=c++17 \

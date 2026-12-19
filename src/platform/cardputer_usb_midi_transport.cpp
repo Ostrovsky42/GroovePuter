@@ -1213,6 +1213,7 @@ void midiDispatchTask(void*) {
                 !hasPendingTransport && !hasPendingMusical && !hasPendingSmf &&
                     !g_patternDrumGates.peekEarliest(pendingDrumGate),
                 timeline.readMissed, timeline.valid && !timeline.playing,
+                timeline.valid && timeline.playing,
                 [](const uint8_t* packetBytes) {
                     return g_transport.sendReadFragment(packetBytes);
                 });

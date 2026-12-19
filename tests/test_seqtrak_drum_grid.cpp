@@ -105,6 +105,9 @@ int main() {
       std::vector<Packet> toHost;
       unsigned addFrames{0}, delFrames{0};
       unsigned readsPerLane[kDrumLanes]{};
+      // SEQTRAK transport playing while the Cardputer is stopped; statusReads counts polls.
+      bool devicePlays{};
+      unsigned statusReads{};
       bool failNextWriteVerify{false};
       bool condLockUnsupported{false};  // cond-lock replies carry 2 payload bytes
       bool timingIgnored{false};        // 70 10|p writes are received but not stored
@@ -152,7 +155,10 @@ int main() {
             seqtrak::Frame rep{};
             rep.bytes = {0xf0, 0x43, 0x10, 0x7f, 0x1c, 0x0c, f.bytes[6], f.bytes[7], f.bytes[8]};
             rep.size = 9;
-            if (a == statusAddress()) rep.bytes[rep.size++] = uint8_t(playing ? 1 : 0);
+            if (a == statusAddress()) {
+              ++statusReads;
+              rep.bytes[rep.size++] = uint8_t(playing || devicePlays ? 1 : 0);
+            }
             else if (a == projectAddress()) rep.bytes[rep.size++] = project;
             else if (a == modeAddress()) rep.bytes[rep.size++] = mode;
             else if (a.high == 0x01 && a.low == 0x3c) rep.bytes[rep.size++] = lanes[a.middle - 0x10].type;
@@ -214,7 +220,9 @@ int main() {
         });
         auto q = std::move(toHost);
         toHost.clear();
-        for (const auto& p : q) r.receive(p, t, generation);
+        for (const auto& p : q) {
+          if (r.engaged()) r.receive(p, t, generation);  // dispatcher gate
+        }
         t += 2;
         d.tick(playing, t);
       }
@@ -394,6 +402,41 @@ int main() {
     }
     assert(peer.readsPerLane[2] >= r2Before + 2);
     assert(gfx.text.find("KICK STEP 6/16") != std::string::npos);
+
+    // SEQTRAK playing while the Cardputer is stopped: the lane says STOP SEQTRAK,
+    // the status is polled about once a second once the scan has settled, and the
+    // lane is read again by itself when the SEQTRAK stops (R is not pressed).
+    assert(grid.handle(keyEv('3')));  // CLAP (lane 2)
+    peer.devicePlays = true;
+    assert(grid.handle(keyEv('r')));
+    // Each Stale attempt holds the link quiet for a timeout, so a PLAY scan takes
+    // several seconds to settle before the lane reports STOP SEQTRAK.
+    bool sawNotice = false;
+    for (int i = 0; i < 6000; ++i) {
+      peer.pump(reader, grid, t);
+      t += 10;
+      if (i % 20 == 0) {
+        gfx.text.clear(); grid.draw(gfx);
+        sawNotice = sawNotice || gfx.text.find("CLAP STOP SEQTRAK CACHE") != std::string::npos;
+        if (sawNotice && gfx.text.find("SCANNING") == std::string::npos) break;
+      }
+    }
+    assert(sawNotice && reader.devicePlaying());
+    const unsigned polls0 = peer.statusReads;
+    for (int i = 0; i < 300; ++i) { peer.pump(reader, grid, t); t += 10; }  // idle 3 s
+    const unsigned polls = peer.statusReads - polls0;
+    assert(polls >= 2 && polls <= 4);  // about one short status read per second
+    const unsigned r2Stopped = peer.readsPerLane[2];
+    peer.devicePlays = false;
+    for (int i = 0; i < 1500 && peer.readsPerLane[2] < r2Stopped + 1; ++i) {
+      peer.pump(reader, grid, t);
+      t += 10;
+    }
+    assert(peer.readsPerLane[2] >= r2Stopped + 1);
+    for (int i = 0; i < 300; ++i) { peer.pump(reader, grid, t); t += 10; }
+    gfx.text.clear(); grid.draw(gfx);
+    assert(gfx.text.find("STOP SEQTRAK") == std::string::npos);
+    assert(gfx.text.find("CLAP STEP") != std::string::npos);
 
     // Timeout preserves last valid cache, stops retrying after bounded attempts, and shows TIMEOUT.
     assert(grid.handle(keyEv('3')));  // CLAP (lane 2), cached hit on step 1!
@@ -807,22 +850,80 @@ int main() {
       const unsigned writesBeforeTiming = peer.addFrames + peer.delFrames;
       assert(grid.handle(keyEv('e', GROOVEPUTER_E, true, false)));
       drawNow();
-      assert(gfx.text.find("HIT TIMING  SNARE STEP 6") != std::string::npos);
+      assert(gfx.text.find("HIT TIMING  SNARE S6") != std::string::npos);
       assert(gfx.text.find("TIMING +0 TICKS") != std::string::npos);
       assert(gfx.text.find("WAS +0 TICKS") != std::string::npos);
-      assert(gfx.text.find("120 TICKS PER 1/16") != std::string::npos);
       insideContent();
 
       // (2) Left by 10, Ctrl+Left by 1; Esc closes and sends nothing.
       assert(grid.handle(keyEv(0, GROOVEPUTER_LEFT)));
+      gfx.outlines.clear();
+      gfx.fills.clear();
       drawNow();
       assert(gfx.text.find("TIMING -10 TICKS") != std::string::npos);
+      // The draft is drawn on the grid while the window is open: SNARE step 6 (index 5, lane 1)
+      // has an orange outline, the original micro tick (dim, at +0) and the draft tick (-10,
+      // one tick-width left of it). The window keeps off the edited cell.
+      {
+        const auto& cb = Layout::CONTENT;
+        DrumGridView::LayoutMetrics m{};
+        DrumGridView::computeMetrics(cb.x + 2, cb.y + 10, cb.w - 4, 72, 34, 7, m);
+        const int cellX = m.gridX + 5 * m.cellW;
+        const int laneY = m.gridY + m.stripeH;
+        const uint32_t orange = 0xff8a3d;
+        const int cellW = m.cellW - 1, cellH = m.stripeH - 1;
+        bool outlined = false, frameSeen = false, frameClear = true;
+        for (const auto& o : gfx.outlines) {
+          if (o.rgb == orange && o.x == cellX && o.y == laneY && o.w == cellW && o.h == cellH) {
+            outlined = true;
+          }
+          if (o.rgb == orange && o.w == 160 && o.h == 33) {
+            frameSeen = true;
+            const bool overlapsCell = o.x < cellX + m.cellW && cellX < o.x + o.w &&
+                                      o.y < laneY + m.stripeH && laneY < o.y + o.h;
+            frameClear = frameClear && !overlapsCell;
+          }
+        }
+        bool draftTick = false, originalTick = false;
+        for (const auto& f : gfx.fills) {
+          if (f.w == 2 && f.y == laneY + 1 && f.x == cellX + 4) draftTick = true;   // -10 ticks
+          if (f.w == 2 && f.y == laneY + 1 && f.x == cellX + 5) originalTick = true;  // +0 ticks
+        }
+        assert(outlined && frameSeen && frameClear && draftTick && originalTick);
+      }
+      // Off the shown page the edited cell has no outline. With PLAY running the page follows
+      // the playhead: step 21 (index 20) shows page 16..31, so the hit (step 6) is off it.
+      {
+        const auto& cb = Layout::CONTENT;
+        DrumGridView::LayoutMetrics m{};
+        DrumGridView::computeMetrics(cb.x + 2, cb.y + 10, cb.w - 4, 72, 34, 7, m);
+        grid.tick(true, t + 10, 20u * 24u);
+        gfx.outlines.clear();
+        gfx.fills.clear();
+        drawNow();
+        bool cellOutline = false;
+        for (const auto& o : gfx.outlines) {
+          if (o.rgb == 0xff8a3d && o.w == m.cellW - 1 && o.h == m.stripeH - 1) cellOutline = true;
+        }
+        assert(!cellOutline);
+        // Stopping rescans the lane; let it settle before the next step opens the window.
+        grid.tick(false, t + 20);
+        for (int i = 0; i < 3000; ++i) {
+          t += 5;
+          peer.pump(reader, grid, t);
+          drawNow();
+          if (i > 30 && settled()) break;
+        }
+      }
       assert(grid.handle(keyEv(0, GROOVEPUTER_LEFT, false, true)));
       drawNow();
       assert(gfx.text.find("TIMING -11 TICKS") != std::string::npos);
       assert(grid.handle(keyEv(27)));
+      gfx.outlines.clear();
       drawNow();
       assert(gfx.text.find("HIT TIMING") == std::string::npos);
+      // Esc: the window frame is gone with the window; the grid is drawn as before.
+      for (const auto& o : gfx.outlines) assert(!(o.w == 160 && o.h == 33));
       for (int i = 0; i < 50; ++i) peer.pump(reader, grid, t);
       assert(peer.timingWrites == 0 && peer.addFrames + peer.delFrames == writesBeforeTiming);
 

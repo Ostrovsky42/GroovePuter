@@ -62,6 +62,9 @@ namespace UI {
     void endShellFrameModel();
     void publishShellFooter(const char* left, const char* right = nullptr);
     void publishShellInfo(const char* left, const char* right = nullptr);
+    // The info line last published (tests and diagnostics; empty when none).
+    const char* publishedShellInfoLeft();
+    const char* publishedShellInfoRight();
     void publishShellFeelOverlay(bool visible);
     void drawShellFooter(IGfx& gfx, const UiFooterModel& footer);
 

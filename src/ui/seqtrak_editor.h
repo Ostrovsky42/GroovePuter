@@ -1,4 +1,5 @@
 #pragma once
+#include "src/platform/gp_breadcrumb.h"
 #include "src/midi/seqtrak/config.h"
 
 #if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC)
@@ -48,6 +49,19 @@ inline bool visibleSustainAtStep(const Snapshot& snapshot, unsigned index,
   return false;
 }
 // Shared by both synth pages; the underlying page remains unchanged.
+// Footer text for a whole-melody replace: OLD/NEW or DEL/ADD progress with the S/D counts
+// on the left. The caller prints the key hint on the right.
+inline void formatMelodyPasteFooter(char* left, size_t leftSize, bool writing, unsigned base,
+                                    unsigned news, unsigned done, unsigned s, unsigned d) {
+  if (!writing) {
+    std::snprintf(left, leftSize, "OLD %u NEW %u S%u D%u", base, news, s, d);
+  } else if (done < base) {
+    std::snprintf(left, leftSize, "DEL %u/%u S%u D%u", done + 1, base, s, d);
+  } else {
+    std::snprintf(left, leftSize, "ADD %u/%u S%u D%u", done - base + 1, news, s, d);
+  }
+}
+
 class Editor {
  public:
   static bool offered() {
@@ -176,7 +190,7 @@ class Editor {
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
     if (state_) {
       state_->displayed_.reset();
-      state_->barPaste_.reset();
+      resetPaste();
       state_->barClipboard_.reset();
     }
     pendingImport_ = 0;
@@ -195,9 +209,29 @@ class Editor {
     edit_.reset();
     session_.release(handle_);
 #else
+    deviceReader().setStatusWatch(false);
+    (void)deviceReader().takeDeviceStopped();
     deviceReader().close();
 #endif
   }
+#ifndef SEQTRAK_EDIT_SIMULATOR
+  // STOP SEQTRAK: poll the status only while that notice shows, and read again
+  // once the device reports stopped. Writes, pastes and windows never poll.
+  void serviceDeviceStop(bool playing) {
+    auto& reader = deviceReader();
+    bool busy = playing;
+#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+    busy = busy || hardwareApplying_ || hardwareDelta_ || hardwareConfirm_ || insertDraft_ ||
+           newNoteWindow_ || noteSettingsOpen_ || lengthProposalSteps_ != 0;
+    if (state_) {
+      busy = busy || state_->pasteWriting_ || state_->pasteWaiting_ || state_->barPaste_ ||
+             state_->import_;
+    }
+#endif
+    reader.setStatusWatch(!busy && reader.status() == SessionState::Stale && reader.devicePlaying());
+    if (!busy && reader.takeDeviceStopped()) pull();
+  }
+#endif
   const Snapshot* current() const {
 #ifdef SEQTRAK_EDIT_SIMULATOR
     return session_.snapshot(handle_);
@@ -207,12 +241,16 @@ class Editor {
   }
   void tick(bool playing, uint32_t now = millis()) {
     (void)now;
-    (void)playing;
     if (!open_ || !state_) return;
     if (!offered()) {
       close();
       return;
     }
+#ifndef SEQTRAK_EDIT_SIMULATOR
+    serviceDeviceStop(playing);
+#else
+    (void)playing;
+#endif
 #ifdef SEQTRAK_EDIT_SIMULATOR
     if (apply_) advance();
 #endif
@@ -257,7 +295,7 @@ class Editor {
     auto& reader = deviceReader();
     if (state_->barPaste_ && (!reader.view() || refreshPending_ ||
         reader.view()->revision != revision_ || reader.editUnknown())) {
-      state_->barPaste_.reset();
+      resetPaste();
       notice_ = "PREVIEW STALE";
     }
     if (pendingPull_ && !playing && !hardwareApplying_ && !reader.editUnknown()) {
@@ -356,7 +394,10 @@ class Editor {
         syncInsertDefaultsFromRaw(s->raw[focus.index]);
       }
       // Only draw this copy while USB owns the read buffers. Never edit it.
-      if (!state_->displayed_) state_->displayed_.reset(new (std::nothrow) Snapshot);
+      if (!state_->displayed_) {
+        GP_MARK_LIGHT(SeqtrakAlloc, 1);  // light: this path runs per frame
+        state_->displayed_.reset(new (std::nothrow) Snapshot);
+      }
       if (state_->displayed_) *state_->displayed_=*s;
 #else
       rollView_.invalidate();
@@ -397,7 +438,11 @@ class Editor {
     if (state_->pasteWriting_) {
       if (e.key == 27 || (e.scancode == GROOVEPUTER_ESCAPE && e.key != 8 && e.key != 127)) {
         state_->pasteStop_ = true;
-        if (state_->pasteWaiting_ && !deviceReader().editFinished()) deviceReader().cancelEdit();
+        // A whole-melody write runs to its verified end; cancelling it could leave
+        // the device unknown. A bar paste keeps the earlier cancel.
+        if (state_->pasteWaiting_ && !state_->pasteReplace_ && !deviceReader().editFinished()) {
+          deviceReader().cancelEdit();
+        }
       }
       return true;
     }
@@ -418,6 +463,10 @@ class Editor {
         if (!s || s->revision != revision_ || refreshPending_ || deviceReader().editUnknown()) {
           notice_ = "R READ FIRST"; return true;
         }
+        if (state_->pasteReplace_) {
+          state_->pasteBase_.reset(new (std::nothrow) Snapshot(*s));
+          if (!state_->pasteBase_) { notice_ = "NO MEMORY"; return true; }
+        }
         state_->pasteBaseCount_ = s->count;
         state_->pasteIndex_ = 0;
         state_->pasteWriting_ = true;
@@ -430,11 +479,11 @@ class Editor {
           (e.key == 'z' || e.key == 'Z' || e.key == 0x1a || e.scancode == GROOVEPUTER_Z);
       if (undo || e.key == 27 ||
           (e.scancode == GROOVEPUTER_ESCAPE && e.key != 8 && e.key != 127)) {
-        if (undo) {
+        if (undo && !state_->pasteReplace_) {
           state_->barPaste_->undo();
           notice_ = "UNDO PREVIEW CTRL Y REDO";
         } else {
-          state_->barPaste_.reset();
+          resetPaste();
           notice_ = "PREVIEW CANCELLED";
         }
       } else {
@@ -459,7 +508,9 @@ class Editor {
         (e.key == 'c' || e.key == 'C' || e.key == 0x03 || e.scancode == GROOVEPUTER_C);
     const bool pasteBar = e.ctrl && !e.alt && !e.meta &&
         (e.key == 'v' || e.key == 'V' || e.key == 0x16 || e.scancode == GROOVEPUTER_V);
-    if (copyBar || pasteBar) {
+    const bool copyMelody = e.ctrl && !e.alt && !e.meta &&
+        (e.key == 'e' || e.key == 'E' || e.key == 0x05 || e.scancode == GROOVEPUTER_E);
+    if (copyBar || pasteBar || copyMelody) {
       if (e.repeat) return true;
       if (!s || revision_ != s->revision || refreshPending_ || deviceReader().editUnknown()) {
         notice_ = "R READ FIRST"; return true;
@@ -472,16 +523,42 @@ class Editor {
       const int32_t effectiveOrigin = originKnown_ ? origin_ : 0;
       if (!effectiveOriginKnown) { notice_ = "K ALIGN GRID FIRST"; return true; }
       const uint16_t targetBar = static_cast<uint16_t>(state_->focus_.step / 16);
+      if (copyMelody) {
+        const auto result = SharedMelodyBarClipboard::storeMelodyFromSeqtrak(
+            *s, effectiveOrigin, effectiveOriginKnown);
+        if (result != BarClipboardError::Ok) {
+          if (result == BarClipboardError::NoMemory) {
+            SharedMelodyBarClipboard::clear();
+            state_->barClipboard_.reset();
+          }
+          notice_ = result == BarClipboardError::EmptyClipboard ? "MELODY EMPTY" : barErrorText(result);
+          return true;
+        }
+        state_->barClipboard_.reset();
+        std::snprintf(state_->problem_, sizeof(state_->problem_),
+                      "COPIED MELODY %u BARS %u NOTES", unsigned(s->steps / 16), unsigned(s->count));
+        notice_ = state_->problem_;
+        return true;
+      }
       if (copyBar) {
+        GP_MARK(SeqtrakAlloc, 2);
         auto clipboard = std::unique_ptr<BarClipboard>(new (std::nothrow) BarClipboard);
         if (!clipboard) { notice_ = "NO MEMORY"; return true; }
         const auto result = clipboard->copy(*s, targetBar, effectiveOrigin, effectiveOriginKnown);
         if (result != BarClipboardError::Ok) { notice_ = barErrorText(result); return true; }
-        state_->barClipboard_ = std::move(clipboard);
-        (void)SharedMelodyBarClipboard::storeFromSeqtrak(
+        const auto stored = SharedMelodyBarClipboard::storeFromSeqtrak(
             *s, targetBar, effectiveOrigin, effectiveOriginKnown);
+        if (stored != BarClipboardError::Ok) {
+          SharedMelodyBarClipboard::clear();
+          state_->barClipboard_.reset();
+          notice_ = barErrorText(stored);
+          return true;
+        }
+        state_->barClipboard_ = std::move(clipboard);
         state_->nativeClipSeq_ = SharedMelodyBarClipboard::sequence();
         notice_ = "BAR COPIED";
+      } else if (SharedMelodyBarClipboard::holdsMelody()) {
+        previewWholeMelody(*s, effectiveOrigin, effectiveOriginKnown);
       } else {
         const bool tryNative =
             state_->barClipboard_ && state_->barClipboard_->valid() &&
@@ -490,6 +567,7 @@ class Editor {
           notice_ = "NO COPIED BAR";
           return true;
         }
+        GP_MARK(SeqtrakAlloc, 3);
         auto preview = std::unique_ptr<BarPastePreview>(new (std::nothrow) BarPastePreview);
         if (!preview) { notice_ = "NO MEMORY"; return true; }
         BarClipboardError result = BarClipboardError::EmptyClipboard;
@@ -501,6 +579,7 @@ class Editor {
             ((result == BarClipboardError::DifferentContext ||
               result == BarClipboardError::StaleRevision) &&
              SharedMelodyBarClipboard::hasBar())) {
+          GP_MARK(SeqtrakAlloc, 4);
           auto candidate = std::unique_ptr<Snapshot>(new (std::nothrow) Snapshot);
           if (!candidate) { notice_ = "NO MEMORY"; return true; }
           result = SharedMelodyBarClipboard::previewPasteToSeqtrak(
@@ -511,6 +590,7 @@ class Editor {
           notice_ = barErrorText(result);
           return true;
         }
+        resetPaste();
         state_->pasteOrigin_ = effectiveOrigin;
         state_->pasteTotal_ = static_cast<uint16_t>(preview->get()->count - s->count);
         state_->barPaste_ = std::move(preview);
@@ -990,9 +1070,11 @@ class Editor {
       notice_ = "STALE";
       return;
     }
+    GP_MARK(SeqtrakImport, 1);
     if (action == 1) { previewImport(*s); return; }
     if (!state_->import_) return;
     MelodyPromotion::SdFileSystem storage;
+    GP_MARK(SeqtrakImport, 2);
     const auto result = SeqtrakImport::commit(*engine_, guard_, *state_->import_, *s, true, storage);
     notice_ = result == SeqtrakImport::Error::None ? "IMPORTED" : "IMPORT FAILED";
     state_->import_.reset();
@@ -1036,6 +1118,8 @@ class Editor {
       case BarClipboardError::EmptyClipboard: return "NO COPIED BAR";
       case BarClipboardError::OutOfRange: return "OUT OF RANGE";
       case BarClipboardError::InvalidPattern: return "INVALID PATTERN";
+      case BarClipboardError::MelodyLength: return "MELODY: 1/2/4/8 BARS ONLY";
+      case BarClipboardError::NoMemory: return "NO MEMORY";
       case BarClipboardError::Ok: return "";
     }
     return "BAR ERROR";
@@ -1199,6 +1283,7 @@ class Editor {
     }
     const MaterialReference authority{address, residentId(engine_->sceneManager().currentScene(),
                                                           voice_, residentSlotFor(address))};
+    GP_MARK(SeqtrakAlloc, 6);
     state_->import_.reset(new (std::nothrow) SeqtrakImport::Preview());
     if (!state_->import_) { notice_ = "NO MEMORY"; return; }
     const auto result =
@@ -1661,7 +1746,7 @@ class Editor {
   struct State {
     PhraseNotesView::RemoteFocus focus_{};
 #if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DEVICE_EDIT)
-    char problem_[32]{};
+    char problem_[64]{};
     std::unique_ptr<SeqtrakImport::Preview> import_;
 #endif
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
@@ -1672,20 +1757,91 @@ class Editor {
     std::unique_ptr<Snapshot> displayed_;
     std::unique_ptr<BarClipboard> barClipboard_;
     std::unique_ptr<BarPastePreview> barPaste_;
+    // Whole-melody replace: the base rows (deleted first, one at a time) and counts.
+    std::unique_ptr<Snapshot> pasteBase_;
     uint32_t nativeClipSeq_{};
     int32_t pasteOrigin_{};
     uint16_t pasteBaseCount_{}, pasteIndex_{}, pasteTotal_{};
-    bool pasteWriting_{}, pasteWaiting_{}, pasteStop_{}, wasPlaying_{};
+    uint16_t pasteShortened_{}, pasteDropped_{};
+    bool pasteWriting_{}, pasteWaiting_{}, pasteStop_{}, wasPlaying_{}, pasteReplace_{};
 #endif
   };
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+  // Drops every paste preview and write state (counts included). Used by Esc,
+  // Ctrl+Z on a melody preview, the view-change path and close().
+  void resetPaste() {
+    if (!state_) return;
+    auto& st = *state_;
+    st.barPaste_.reset();
+    st.pasteBase_.reset();
+    st.pasteWriting_ = st.pasteWaiting_ = st.pasteStop_ = false;
+    st.pasteReplace_ = false;
+    st.pasteShortened_ = st.pasteDropped_ = 0;
+    st.pasteIndex_ = st.pasteBaseCount_ = st.pasteTotal_ = 0;
+  }
+  // Left and right footer strings for a melody replace preview or write (both fit the
+  // 240 px footer: the left text is at most 22 characters, the right at most 9).
+  void melodyPasteFooter(char* left, size_t leftSize, char* right, size_t rightSize) const {
+    const auto& st = *state_;
+    const unsigned base = st.pasteBaseCount_, total = st.pasteTotal_;
+    const unsigned news = total > base ? total - base : 0u;
+    // Left: progress and the S/D counts. Right: the key hint, always.
+    formatMelodyPasteFooter(left, leftSize, st.pasteWriting_, base, news, st.pasteIndex_,
+                            st.pasteShortened_, st.pasteDropped_);
+    std::snprintf(right, rightSize, "%s", st.pasteWriting_ ? "ESC STOP" : "ENTER WRITE");
+  }
+  // Whole-melody preview: every destination note is replaced on write.
+  void previewWholeMelody(const Snapshot& base, int32_t origin, bool originKnown) {
+    using namespace seqtrak;
+    resetPaste();
+    auto wrapped = std::unique_ptr<PhraseRuntime::RuntimeSynthEventBuffer>(
+        new (std::nothrow) PhraseRuntime::RuntimeSynthEventBuffer{});
+    auto candidate = std::unique_ptr<Snapshot>(new (std::nothrow) Snapshot);
+    auto preview = std::unique_ptr<BarPastePreview>(new (std::nothrow) BarPastePreview);
+    if (!wrapped || !candidate || !preview) { notice_ = "NO MEMORY"; return; }
+    MelodyBarClipboard::PasteStats stats{};
+    const auto result = SharedMelodyBarClipboard::previewMelodyPasteToSeqtrak(
+        base, static_cast<uint16_t>(state_->focus_.step), origin, originKnown,
+        *wrapped, *candidate, stats);
+    if (result != BarClipboardError::Ok) {
+      notice_ = result == BarClipboardError::TooManyNotes ? "MAX 127 NOTES" : barErrorText(result);
+      return;
+    }
+    preview->adopt(*candidate);
+    state_->pasteOrigin_ = origin;
+    state_->pasteReplace_ = true;
+    state_->pasteBaseCount_ = base.count;
+    state_->pasteShortened_ = stats.shortened;
+    state_->pasteDropped_ = stats.dropped;
+    state_->pasteTotal_ = static_cast<uint16_t>(base.count + candidate->count);
+    state_->barPaste_ = std::move(preview);
+    list_ = false;
+    notice_ = "ENTER WRITE  ESC CANCEL";
+    UI::showToast("PASTE MELODY: REPLACE ALL  ENTER WRITE", 2000);
+  }
+  // Every melody summary carries the counts: "PASTE OK 12/12 S1 D0", a stopped
+  // partial "MELODY PARTIAL 3/12 S1 D0". Bar summaries keep their old text.
   void finishBarPaste(const char* reason) {
     auto& st = *state_;
     const unsigned total = st.pasteTotal_;
-    std::snprintf(st.problem_, sizeof(st.problem_), "%s %u/%u", reason,
-                  unsigned(st.pasteIndex_), total);
+    const bool replace = st.pasteReplace_;
+    const bool partial = replace && st.pasteIndex_ > 0 && st.pasteIndex_ < total;
+    if (!replace) {
+      std::snprintf(st.problem_, sizeof(st.problem_), "%s %u/%u", reason,
+                    unsigned(st.pasteIndex_), total);
+    } else {
+      const bool stopped = std::strcmp(reason, "PASTE STOPPED") == 0;
+      const char* label = (partial && stopped) ? "MELODY PARTIAL" : reason;
+      const char* suffix = (partial && !stopped) ? " PARTIAL" : "";
+      std::snprintf(st.problem_, sizeof(st.problem_), "%s %u/%u S%u D%u%s", label,
+                    unsigned(st.pasteIndex_), total, unsigned(st.pasteShortened_),
+                    unsigned(st.pasteDropped_), suffix);
+    }
     notice_ = st.problem_;
     st.pasteWriting_ = st.pasteWaiting_ = st.pasteStop_ = false;
+    st.pasteReplace_ = false;
+    st.pasteBase_.reset();
+    st.pasteShortened_ = st.pasteDropped_ = 0;
     st.barPaste_.reset();
     st.barClipboard_.reset();
     revision_ = 0;
@@ -1695,7 +1851,7 @@ class Editor {
     auto& reader = deviceReader();
     if (playing) st.pasteStop_ = true;
     if (st.pasteWaiting_) {
-      if (st.pasteStop_ && !reader.editFinished()) reader.cancelEdit();
+      if (st.pasteStop_ && !st.pasteReplace_ && !reader.editFinished()) reader.cancelEdit();
       if (!reader.editFinished()) return;
       st.pasteWaiting_ = false;
       if (!reader.editSucceeded()) {
@@ -1703,6 +1859,7 @@ class Editor {
         return;
       }
       ++st.pasteIndex_;
+      GP_MARK_LIGHT(SeqtrakPaste, st.pasteIndex_);
     }
     if (st.pasteStop_) { finishBarPaste("PASTE STOPPED"); return; }
     const auto* target = st.barPaste_ ? st.barPaste_->get() : nullptr;
@@ -1711,25 +1868,36 @@ class Editor {
     if (!target || !currentSnapshot || reader.editUnknown() || refreshPending_) {
       finishBarPaste("PASTE STALE"); return;
     }
+    // Operations done so far: replace-all deletes the base rows first (always the
+    // first row), then adds the new rows in order. A plain bar paste only adds.
+    const unsigned done = st.pasteIndex_;
+    const unsigned base = st.pasteBaseCount_;
+    const bool deleting = st.pasteReplace_ && done < base;
+    const unsigned addsDone = st.pasteReplace_ ? (done > base ? done - base : 0u) : done;
+    const unsigned expectCount = st.pasteReplace_
+        ? (deleting ? base - done : addsDone)
+        : base + done;
+    if (deleting && !st.pasteBase_) { finishBarPaste("PASTE STALE"); return; }
     if (currentSnapshot->usbGeneration != target->usbGeneration ||
         currentSnapshot->project != target->project || currentSnapshot->slot != target->slot ||
         currentSnapshot->mode != target->mode || currentSnapshot->localPart != target->localPart ||
         currentSnapshot->steps != target->steps ||
-        currentSnapshot->count != st.pasteBaseCount_ + st.pasteIndex_) {
+        currentSnapshot->count != expectCount) {
       finishBarPaste("PASTE STALE"); return;
     }
     bool matched[128]{};
-    for (unsigned i = 0; i < st.pasteBaseCount_ + st.pasteIndex_; ++i) {
+    for (unsigned i = 0; i < expectCount; ++i) {
+      const auto& want = deleting ? st.pasteBase_->raw[done + i] : target->raw[i];
       bool found = false;
       for (unsigned j = 0; j < currentSnapshot->count; ++j) {
-        if (!matched[j] && target->raw[i] == currentSnapshot->raw[j]) {
+        if (!matched[j] && want == currentSnapshot->raw[j]) {
           matched[j] = true; found = true; break;
         }
       }
       if (!found) { finishBarPaste("PASTE STALE"); return; }
     }
-    if (st.pasteIndex_ >= total) {
-      if (!originKnown_ && st.pasteIndex_ > 0) {
+    if (done >= total) {
+      if (!originKnown_ && done > 0) {
         origin_ = st.pasteOrigin_;
         originKnown_ = true;
         calibrationProject_ = currentSnapshot->project;
@@ -1738,7 +1906,19 @@ class Editor {
       finishBarPaste("PASTE OK");
       return;
     }
-    const auto& row = target->raw[st.pasteBaseCount_ + st.pasteIndex_];
+    if (deleting) {
+      InsertDefaults none{};
+      std::array<uint8_t, 8> removed{};
+      if (DeviceEdit::previewDetailed(*currentSnapshot, 0, DeviceField::Delete, 1, removed,
+                                      st.pasteOrigin_, none) != PreviewError::Ok) {
+        finishBarPaste("PASTE INVALID"); return;
+      }
+      if (!reader.applyEdit(currentSnapshot->revision, 0, DeviceField::Delete, 1,
+                            st.pasteOrigin_, none)) { finishBarPaste("PASTE BUSY"); return; }
+      st.pasteWaiting_ = true;
+      return;
+    }
+    const auto& row = target->raw[st.pasteReplace_ ? addsDone : base + done];
     const int position = int(row[0]) * 128 + row[1] - st.pasteOrigin_;
     if (position < 0) { finishBarPaste("PASTE RANGE"); return; }
     InsertDefaults insert{};
@@ -1756,7 +1936,10 @@ class Editor {
   }
 #endif
   bool ensureState() {
-    if (!state_) state_.reset(new (std::nothrow) State{});
+    if (!state_) {
+      GP_MARK(SeqtrakAlloc, 5);
+      state_.reset(new (std::nothrow) State{});
+    }
     return state_ != nullptr;
   }
   std::unique_ptr<State> state_;

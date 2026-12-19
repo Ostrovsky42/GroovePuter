@@ -55,7 +55,7 @@ struct DrumPeer {
       seqtrak::Packet packet{};
       packet.bytes[0]=n>3 ? 4 : 4+n;
       for (unsigned j=0;j<n && j<3;++j) packet.bytes[1+j]=reply.bytes[i+j];
-      reader.receive(packet,now,1);
+      if (reader.engaged()) reader.receive(packet,now,1);  // dispatcher gate
     }
     ++now;
   }

@@ -1,4 +1,5 @@
 #pragma once
+#include "src/platform/gp_breadcrumb.h"
 #include "config.h"
 #include <atomic>
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
@@ -29,6 +30,7 @@ class Reader {
 #endif
                   {}
   bool request(uint8_t part) {
+    GP_MARK_LIGHT(SeqtrakReader, 1);
     if (part > 3 || command_.load(std::memory_order_acquire)) return false;
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
     if (editUnknown() && (editIsDrum_ || part != editPart_)) return false;
@@ -45,6 +47,7 @@ class Reader {
     return true;
   }
   void close() {
+    GP_MARK_LIGHT(SeqtrakReader, 2);
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
     const auto previous = command_.exchange(kClose, std::memory_order_acq_rel);
     if (previous == kApply || previous == kDrumApply || previous == kCancel) {
@@ -84,6 +87,7 @@ class Reader {
                  int origin = 0, InsertDefaults insert = {}, uint16_t gateStepTicks = 120) {
     if (gateStepTicks == 0 || gateStepTicks > 120) return false;
     if (command_.load(std::memory_order_acquire) || editUnknown() ||
+        probeWaiting_.load(std::memory_order_acquire) ||
         status() != SessionState::Ready ||
         !deltaInRange(field, delta) || !delta || origin < 0 || origin >= 120) return false;
     const Snapshot* base = view();
@@ -107,7 +111,9 @@ class Reader {
     return true;
   }
   bool applyDrumEdit(const DrumEditRequest& req) {
+    // A status probe owns the link until its answer; the edit is refused, not queued.
     if (command_.load(std::memory_order_acquire) || editUnknown() ||
+        probeWaiting_.load(std::memory_order_acquire) ||
         req.lane >= kDrumLanes || req.slot > 5 || req.steps < 1 ||
         req.steps > 128 || req.step >= req.steps) {
       return false;
@@ -143,6 +149,19 @@ class Reader {
     if (command_.load(std::memory_order_acquire)) return SessionState::Reading;
     return state_.load(std::memory_order_acquire);
   }
+  // The SEQTRAK reported PLAY when the last read stopped. Valid while status() is Stale.
+  bool devicePlaying() const { return devicePlaying_.load(std::memory_order_acquire); }
+  // Set while the status poll gets no answer; the UI then falls back to STALE.
+  bool probeLost() const { return probeLost_.load(std::memory_order_acquire); }
+  // UI side. On only while the STOP SEQTRAK notice is shown; the dispatcher
+  // then polls the status about once a second and nothing else.
+  void setStatusWatch(bool on) { watch_.store(on, std::memory_order_release); }
+  // True once after a poll found the device stopped. The UI then starts a normal read.
+  // A stop only counts while the lane is Stale: a late stop never re-reads a Ready lane.
+  bool takeDeviceStopped() {
+    const bool seen = stopSeen_.exchange(false, std::memory_order_acq_rel);
+    return seen && state_.load(std::memory_order_acquire) == SessionState::Stale;
+  }
   Address lastRequest() const {
     const auto a = lastRequest_.load(std::memory_order_relaxed);
     return {uint8_t(a >> 16), uint8_t(a >> 8), uint8_t(a)};
@@ -159,7 +178,10 @@ class Reader {
   // mutates a published buffer until the UI relinquishes it.
   bool takeRefresh() { return refresh_.exchange(false); }
   bool engaged() const {
-    return active_ || quiet_ || link_.busy() || readTerminate_ || command_.load(std::memory_order_acquire)
+    // A probe waits for its reply with an idle link; the dispatcher must still
+    // deliver that SysEx to receive().
+    return active_ || quiet_ || link_.busy() || probeWaiting_ || readTerminate_ ||
+           command_.load(std::memory_order_acquire)
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
         || failed_
 #endif
@@ -188,6 +210,11 @@ class Reader {
   }
   const ReadLink::Diagnostics& diagnostics() const { return link_.diagnostics(); }
   void invalidate() {
+    if (probeWaiting_) {
+      // Terminate a partly sent probe frame with its EOX, as a read does.
+      probeWaiting_ = false;
+      link_.cancel();
+    }
     if (!active_) return;
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
     if (auto* se = synthEdit()) {
@@ -238,6 +265,10 @@ class Reader {
   }
   void receive(const Packet& packet, uint32_t now, uint32_t generation) {
     if (generation != generation_ || (packet.bytes[0] >> 4) != 0) return;
+    if (probeWaiting_) {
+      receiveProbe(packet, now);
+      return;
+    }
     // Once a request is abandoned, drain its late replies for one timeout.
     // Unrelated device notifications must not extend this pause forever.
     if (quiet_ || !active_) return;
@@ -287,6 +318,7 @@ class Reader {
       } else
 #endif
       session_.onFrame(link_.frame(), generation, now);
+      devicePlaying_.store(session_.devicePlaying(), std::memory_order_release);
       progress_.store(session_.progress(), std::memory_order_relaxed);
     } else if (result != AssembleResult::None) {
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
@@ -308,8 +340,11 @@ class Reader {
   // Pause TX until a fresh STOP is available. Persistent misses fail closed
   // within the fragment deadline, without reusing a previous STOP.
   template <class Sink>
+  // cardputerPlaying: the Cardputer's own transport (or an external Start) plays now.
+  // A seqlock miss (missed) is absorbed for 20 ms, the same window as before.
   void serviceStopped(uint32_t now, uint32_t generation, bool connected,
-                      bool enabled, bool idle, bool missed, bool stopped, Sink send) {
+                      bool enabled, bool idle, bool missed, bool stopped,
+                      bool cardputerPlaying, Sink send) {
     if (missed && connected && enabled) {
       if (generation != generation_) resetConnection(generation);
       if (!waitingForClock_) clockMissSince_ = now;
@@ -318,15 +353,31 @@ class Reader {
     } else {
       waitingForClock_ = false;
     }
-    service(now,generation,connected,enabled && !missed && stopped,idle,send);
+    service(now,generation,connected,enabled && !missed && stopped,idle,send,
+            cardputerPlaying && !missed);
   }
   template <class Sink>
   void service(uint32_t now, uint32_t generation, bool connected, bool permitted, bool idle,
-               Sink send) {
+               Sink send, bool cardputerPlaying = false) {
     usbConnected_.store(connected, std::memory_order_release);
     usbGen_.store(generation, std::memory_order_release);
     if (!connected || generation != generation_) resetConnection(generation);
-    if (!permitted) invalidate();
+    if (permitted) {
+      notPermittedArmed_ = false;
+    } else {
+      if (!notPermittedArmed_) {
+        notPermittedArmed_ = true;
+        notPermittedSince_ = now;
+      }
+      // Only a real loss clears the SEQTRAK notice: the Cardputer's own transport
+      // playing (its notice wins at once), or !permitted outlasting the debounce.
+      // A one-tick timeline miss keeps STOP SEQTRAK and the stop watch.
+      if (cardputerPlaying ||
+          static_cast<uint32_t>(now - notPermittedSince_) >= kNotPermittedDebounceMs) {
+        devicePlaying_.store(false, std::memory_order_release);
+      }
+      invalidate();
+    }
     if (quiet_ && now - lastRx_ >= Session::kTimeoutMs) quiet_ = false;
     if (readTerminate_ && connected && permitted && !failed_ && !link_.busy()
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
@@ -344,6 +395,9 @@ class Reader {
     }
     const auto cmd = command_.load(std::memory_order_acquire);
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+    // A write owns the reply path now. The probe reply, if it still comes, is
+    // handled by the edit or ignored; the link itself is left untouched.
+    if (cmd == kApply || cmd == kDrumApply) probeWaiting_ = false;
     if (cmd == kApply) {
       const auto* base = published_;
       published_ = nullptr;
@@ -401,6 +455,8 @@ class Reader {
     } else
 #endif
     if (cmd) {
+      // A stop seen before a read command belongs to the state that command replaces.
+      stopSeen_.store(false, std::memory_order_release);
       updates_.reset();
       refresh_.store(false);
       if (active_) lastRx_ = now;
@@ -427,6 +483,7 @@ class Reader {
         drumContext_ = false;
         drumLane_ = kDrumLanes;
         drumProject_ = 0xff;
+        devicePlaying_.store(false, std::memory_order_release);
       } else {
         initial = SessionState::TransportError;
         const bool isDrum = cmd >= kDrumRead;
@@ -560,6 +617,7 @@ class Reader {
       }
       state_.store(state, std::memory_order_release);
     }
+    serviceStatusProbe(now, idle, connected && permitted);
     const bool readPartial = link_.partial();
     if (link_.busy() && !link_.service(now, [&](const Packet& p) {
           return (idle || link_.partial()) && send(p);
@@ -715,8 +773,76 @@ class Reader {
       }
     }
   }
+  // A single status read, about once a second, only while the UI watches for a
+  // stop. Every other transfer (read, write, edit, pending command) owns the link.
+  void serviceStatusProbe(uint32_t now, bool idle, bool online) {
+    const bool watch = watch_.load(std::memory_order_acquire);
+    if (watch && !watching_) {
+      probeBackoff_ = kProbeBackoffMinMs;
+      probeAt_ = now;
+      probeLost_.store(false, std::memory_order_release);
+    }
+    watching_ = watch;
+    if (probeWaiting_) {
+      if (static_cast<uint32_t>(now - probeSent_) >= Session::kTimeoutMs) {
+        probeWaiting_ = false;
+        // Only this probe can own the link here. A probe still sending needs its
+        // EOX; an idle link only drops the partial reply.
+        if (link_.busy()) link_.cancel();
+        else link_.reset();
+        probeFailed(now);
+      }
+      return;
+    }
+    if (!watch || !online || !idle || active_ || sessionActive_ || quiet_ || readTerminate_ ||
+        link_.busy() || command_.load(std::memory_order_acquire) ||
+        session_.state() == SessionState::Reading ||
+        !devicePlaying_.load(std::memory_order_acquire)) {
+      return;
+    }
+#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+    if (failed_ || !editIdle()) return;
+#endif
+    if (static_cast<int32_t>(now - probeAt_) < 0) return;
+    Frame request{};
+    if (!encodeRead(statusAddress(), request) || !link_.enqueue(request, now)) return;
+    probeWaiting_ = true;
+    probeSent_ = now;
+  }
+  void receiveProbe(const Packet& packet, uint32_t now) {
+    const auto result = link_.receive(packet, now);
+    // Foreign SysEx (parameter notifications and the like) is not the answer
+    // and not a failure: keep waiting until the answer or the timeout.
+    if (result != AssembleResult::Complete) return;
+    const Reply r = decodeReply(link_.frame(), statusAddress());
+    if (r.kind == ReplyKind::Foreign || r.kind == ReplyKind::Note ||
+        r.kind == ReplyKind::End || r.kind == ReplyKind::Hit || r.kind == ReplyKind::Rest) {
+      return;
+    }
+    probeWaiting_ = false;
+    if (r.kind != ReplyKind::Value) {
+      probeFailed(now);
+      return;
+    }
+    const uint16_t value =
+        r.size == 2 ? static_cast<uint16_t>(r.data[0] * 128U + r.data[1]) : r.data[0];
+    probeLost_.store(false, std::memory_order_release);
+    probeBackoff_ = kProbeBackoffMinMs;
+    probeAt_ = now + kProbeBackoffMinMs;
+    if (value == 0) {
+      devicePlaying_.store(false, std::memory_order_release);
+      stopSeen_.store(true, std::memory_order_release);
+    }
+  }
+  void probeFailed(uint32_t now) {
+    probeLost_.store(true, std::memory_order_release);
+    probeBackoff_ = probeBackoff_ * 2 > kProbeBackoffMaxMs ? kProbeBackoffMaxMs : probeBackoff_ * 2;
+    probeAt_ = now + probeBackoff_;
+  }
   void resetConnection(uint32_t generation) {
     invalidate();
+    stopSeen_.store(false, std::memory_order_release);
+    devicePlaying_.store(false, std::memory_order_release);
     link_.reset();
     updates_.reset();
     generation_ = generation;
@@ -725,6 +851,10 @@ class Reader {
     setFailed(false);
   }
   static constexpr uint8_t kClose = 4, kSamplerRead = 8, kDrumRead = 0x10;
+  static constexpr uint32_t kProbeBackoffMinMs = 1000, kProbeBackoffMaxMs = 8000;
+  // Longer than the 20 ms seqlock window (a writer mid-update, a block or two), short
+  // enough that a real loss hides the notice within a fraction of a second.
+  static constexpr uint32_t kNotPermittedDebounceMs = 250;
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
   DeviceEdit* synthEdit() { return std::get_if<DeviceEdit>(&tx_); }
   const DeviceEdit* synthEdit() const { return std::get_if<DeviceEdit>(&tx_); }
@@ -780,6 +910,8 @@ class Reader {
   uint8_t drumLane_{kDrumLanes}, drumProject_{0xff};
   Assembler updates_{0};
   std::atomic<bool> refresh_{false};
+  std::atomic<bool> devicePlaying_{false}, watch_{false}, stopSeen_{false}, probeLost_{false};
+  uint32_t probeSent_{}, probeAt_{}, probeBackoff_{kProbeBackoffMinMs};
   std::atomic<bool> usbConnected_{false};
   std::atomic<uint32_t> usbGen_{0};
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
@@ -790,6 +922,10 @@ class Reader {
   uint32_t lastRx_{};
   uint32_t clockMissSince_{};
   bool active_{}, failed_{}, quiet_{}, waitingForClock_{}, drumContext_{}, readTerminate_{}, sessionActive_{};
+  std::atomic<bool> probeWaiting_{false};
+  bool notPermittedArmed_{};
+  uint32_t notPermittedSince_{};
+  bool watching_{};
 };
 
 static_assert(sizeof(Reader) < 3072, "reserve at least 1 KiB for UI state");
