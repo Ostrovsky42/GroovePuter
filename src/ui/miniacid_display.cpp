@@ -771,18 +771,31 @@ bool MiniAcidDisplay::handleEvent(UIEvent event) {
         }
     }
     if (global_midi_sync_overlay_.isVisible()) {
-        global_midi_sync_overlay_.handleEvent(event);
-        const int tempoDelta = global_midi_sync_overlay_.takeTempoDelta();
-        const auto& clock = GroovePuterMidi::transportClockRuntime();
-        const bool followsMidiClock = clock.source() ==
-            GroovePuterMidi::TransportClockSource::SeqtrakExternal &&
-            clock.externalFollowEnabled();
-        if (tempoDelta != 0 && !followsMidiClock) {
-            const float before = mini_acid_.projectBpm();
-            withAudioGuard([&]() { mini_acid_.setBpm(before + tempoDelta); });
-            if (mini_acid_.projectBpm() != before) GroovePuterState::markSceneMutated();
+        // Alt or Fn + digit leaves the overlay: it closes and the normal jump
+        // below runs. 7 is the TEMPO key itself, so it only closes. A name being
+        // typed keeps the overlay open and swallows the digit. The digit never
+        // reaches the overlay's handler, so no tempo delta is applied.
+        const bool overlayDigitJump = event.event_type == GROOVEPUTER_KEY_DOWN &&
+            (event.alt || event.meta) && !event.ctrl &&
+            event.key >= '0' && event.key <= '9';
+        if (!overlayDigitJump) {
+            global_midi_sync_overlay_.handleEvent(event);
+            const int tempoDelta = global_midi_sync_overlay_.takeTempoDelta();
+            const auto& clock = GroovePuterMidi::transportClockRuntime();
+            const bool followsMidiClock = clock.source() ==
+                GroovePuterMidi::TransportClockSource::SeqtrakExternal &&
+                clock.externalFollowEnabled();
+            if (tempoDelta != 0 && !followsMidiClock) {
+                const float before = mini_acid_.projectBpm();
+                withAudioGuard([&]() { mini_acid_.setBpm(before + tempoDelta); });
+                if (mini_acid_.projectBpm() != before) GroovePuterState::markSceneMutated();
+            }
+            return true;
         }
-        return true;
+        IPage* typing = getPage_(page_index_);
+        if (typing && typing->capturesTextEntry()) return true;
+        global_midi_sync_overlay_.close();
+        if (event.key == '7') return true;
     }
 
     if (global_help_overlay_.isVisible()) {
@@ -962,12 +975,9 @@ bool MiniAcidDisplay::handleEvent(UIEvent event) {
             if (typing && typing->capturesTextEntry()) return true;
         }
 
-        // On MIDI PLAYER Fn+1..9 mute tracks, and Fn+0 is swallowed there so it
-        // cannot jump either; Alt+digit always jumps (Alt+7 still opens TEMPO).
-        const bool smfPlayerFnNumber =
-            page_index_ == kSmfPlayerPage && event.meta && !event.alt &&
-            !event.ctrl && event.key >= '0' && event.key <= '9';
-        if ((event.alt || event.meta) && !event.ctrl && !smfPlayerFnNumber) {
+        // Alt or Fn + digit jumps on every page, MIDI PLAYER included (plain
+        // 1..9 there mute tracks). Fn/Alt+7 opens TEMPO.
+        if ((event.alt || event.meta) && !event.ctrl) {
             const int targetPage = WorkflowPages::directJumpPage(event.key);
             if (targetPage == WorkflowPages::kTempoOverlayJump) {
                 // Same as Alt+Y (see the MIDI sync handler above).

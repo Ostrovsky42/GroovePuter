@@ -124,7 +124,6 @@ SOURCES := \
 	../src/ui/pages/pattern_edit_page.cpp \
 	../src/ui/pages/synth_sequencer_page.cpp \
 	../src/ui/pages/drum_sequencer_page.cpp \
-	../src/ui/pages/drum_automation_page.cpp \
 	../src/ui/pages/song_page.cpp \
 	../src/ui/pages/phrase_page.cpp \
 	../src/ui/pages/project_page.cpp \

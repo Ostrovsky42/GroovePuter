@@ -17,6 +17,12 @@ public:
     const std::string& getTitle() const override { return title_; }
     void onEnter(int context) override;
     bool handleEvent(UIEvent& event) override;
+    // A file rename typed in the browser owns the digits, so Fn+digit must not jump away.
+    bool capturesTextEntry() const override {
+        return browserVisible_ &&
+               GroovePuterUi::midiFileManager().mode() ==
+                   GroovePuterUi::MidiFileManager::Mode::Rename;
+    }
     void drawHeader(IGfx& gfx) override;
     void drawContent(IGfx& gfx) override;
     void drawFooter(IGfx& gfx) override;

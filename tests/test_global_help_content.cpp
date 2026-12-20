@@ -113,7 +113,7 @@ int main() {
     assert(!sectionContains(WorkflowPages::kPhrase, "PHRASE CORE"));
     assert(!sectionContains(WorkflowPages::kPhrase, "Mutable pattern references"));
     assert(sectionContains(WorkflowPages::kPerform, "PERFORMANCE TOOLS"));
-    assert(sectionContains(WorkflowPages::kPlayer, "Physical track mute"));
+    assert(sectionContains(WorkflowPages::kPlayer, "Mute (not in browser)"));
     assert(sectionContains(WorkflowPages::kPattern, "SEQUENCER HUB"));
     assert(sectionContains(WorkflowPages::kPattern, "saved per-file route"));
 

@@ -25,7 +25,6 @@ def main() -> None:
     voice_source = (ROOT / "src/ui/pages/voice_page.cpp").read_text(encoding="utf-8")
     sampler_source = (ROOT / "src/ui/pages/sampler_page.cpp").read_text(encoding="utf-8")
     drum_source = (ROOT / "src/ui/pages/drum_sequencer_page_legacy.h").read_text(encoding="utf-8")
-    automation_source = (ROOT / "src/ui/pages/drum_automation_page.cpp").read_text(encoding="utf-8")
 
     require(not (ROOT / "src/ui/pages/texture_page.h").exists(),
             "removed TEXTURE page header must not return")
@@ -149,8 +148,8 @@ def main() -> None:
 
     require("if (changed) GroovePuterState::markSceneMutated();" in drum_source,
             "Global Drum FX must mark actual persistent changes")
-    require("GroovePuterState::markSceneMutated();" in automation_source,
-            "Drum Automation edits must reach the revision tracker")
+    require("GroovePuterState::markSceneMutated();" in drum_source,
+            "DRUM SOUND groove edits must reach the revision tracker")
     require(not (ROOT / "src/ui/pages/tape_page.cpp").exists(),
             "dead TAPE page source must not return (engine Tape stays)")
     require(not (ROOT / "src/ui/pages/tape_page.h").exists(),

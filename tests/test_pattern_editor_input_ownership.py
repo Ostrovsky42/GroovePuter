@@ -11,7 +11,7 @@ DRUM_LEGACY = (ROOT / "src/ui/pages/drum_sequencer_page_legacy.h").read_text(enc
 PATTERN_BAR = (ROOT / "src/ui/components/pattern_selection_bar.h").read_text(encoding="utf-8")
 BANK_BAR = (ROOT / "src/ui/components/bank_selection_bar.h").read_text(encoding="utf-8")
 DISPLAY = (ROOT / "src/ui/miniacid_display.cpp").read_text(encoding="utf-8")
-DRUM_AUTOMATION = (ROOT / "src/ui/pages/drum_automation_page.cpp").read_text(encoding="utf-8")
+DRUM_SOUND = (ROOT / "src/ui/pages/drum_sequencer_page_legacy.h").read_text(encoding="utf-8")  # DRUMS AUTO was folded in here
 HELP = (ROOT / "src/ui/global_help_content.h").read_text(encoding="utf-8")
 
 
@@ -98,13 +98,14 @@ require("event.meta && (event.key == ']' || event.key == '}')" in DISPLAY and
         "switchWorkflow_(1)" in DISPLAY,
         "Fn+] must remain workflow switching via meta modifier")
 
-# Drum Automation page must not be affected
-require('#include "pattern_edit_page.h"' not in DRUM_AUTOMATION,
-        "Drum Automation must remain independent of pattern editor")
-require("kMaxPages" not in DRUM_AUTOMATION and "requestPageSwitch" not in DRUM_AUTOMATION,
-        "Drum Automation must not gain pattern-page bindings")
-require("Ctrl+1" not in DRUM_AUTOMATION and "Bank: Ctrl+1" not in DRUM_AUTOMATION,
-        "Drum Automation must not reference pattern bank shortcuts")
+# The SOUND page (which carries the groove rows formerly on AUTO) must stay
+# independent of the pattern editor
+require('#include "pattern_edit_page.h"' not in DRUM_SOUND,
+        "DRUM SOUND must remain independent of pattern editor")
+require("kMaxPages" not in DRUM_SOUND and "requestPageSwitch" not in DRUM_SOUND,
+        "DRUM SOUND must not gain pattern-page bindings")
+require("Ctrl+1" not in DRUM_SOUND and "Bank: Ctrl+1" not in DRUM_SOUND,
+        "DRUM SOUND must not reference pattern bank shortcuts")
 
 # Help text must be updated and stale bindings removed
 require("Alt+[ / ]   Prev/next pattern page" in HELP,

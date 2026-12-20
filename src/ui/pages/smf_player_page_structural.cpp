@@ -268,7 +268,7 @@ bool SmfPlayerPage::handleEvent(UIEvent& event) {
     }
 
     if (event.event_type != GROOVEPUTER_KEY_DOWN || event.alt || event.ctrl ||
-        (event.meta && !numericMuteHotkey)) {
+        event.meta) {
         return SmfPlayerPageBase::handleEvent(event);
     }
 

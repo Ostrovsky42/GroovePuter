@@ -13,7 +13,8 @@ feel = read("src/ui/pages/feel_page.cpp")
 genre = read("src/ui/pages/genre_page.cpp")
 genre_header = read("src/ui/pages/genre_page.h")
 tb303 = read("src/ui/pages/tb303_params_page.cpp")
-drum_automation = read("src/ui/pages/drum_automation_page.cpp")
+drum_sound = read("src/ui/pages/drum_sequencer_page_legacy.h")  # SWING/HUMANIZE live on SOUND
+assert not (ROOT / "src/ui/pages/drum_automation_page.cpp").exists(), "DRUMS AUTO page source must stay removed"
 genre_manager = read("src/dsp/genre_manager.cpp")
 ui_input = read("src/ui/ui_input.h")
 status_chrome = read("src/ui/ui_status_chrome.h")
@@ -105,13 +106,11 @@ for token in (
     assert token in tb303, f"Synth parameter hold acceleration missing: {token}"
 
 for token in (
-    "static UIInput::HoldAccelerator holdAccelerator",
-    "row_ == Row::NodeValue",
-    "row_ == Row::GrooveSwing",
-    "row_ == Row::GrooveHumanize",
-    "delta *= holdAccelerator.multiplier(direction)",
+    "UIInput::HoldAccelerator hold_accelerator_",
+    "adjustGroove(selected_row_,",
+    "direction * hold_accelerator_.multiplier(direction)",
 ):
-    assert token in drum_automation, f"Drum automation hold acceleration missing: {token}"
+    assert token in drum_sound, f"SOUND groove hold acceleration missing: {token}"
 
 # U1B inserted the independent sequenced-source/transport route ahead of the
 # transport state. The BPM contract is unchanged: snapshot it, include it in

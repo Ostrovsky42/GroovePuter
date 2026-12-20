@@ -1,6 +1,5 @@
 #include "drum_sequencer_page.h"
 #include "../seqtrak_studio.h"
-#include "drum_automation_page.h"
 #include "sampler_page.h"
 #include "../ui_common.h"
 #include "src/state/generation_request_state.h"
@@ -442,9 +441,10 @@ bool DrumSequencerPage::handleEvent(UIEvent& ui_event) {
 #endif
 #if GROOVEPUTER_ENABLE_SAMPLER
   // Product sampler controls belong to the DRUMS workflow. Keep the retained
-  // three-tab legacy constructor untouched and attach SAMPLES lazily before the
-  // first Drum event; components inside SamplerPage remain lazy until displayed.
-  if (pageCount() == 3) {
+  // two-tab legacy constructor (GRID, SOUND) untouched and attach SAMPLES lazily
+  // before the first Drum event; components inside SamplerPage remain lazy until
+  // displayed.
+  if (pageCount() == 2) {
     std::shared_ptr<Container> main = getPagePtr(0);
     if (main) {
       auto* mainPage = static_cast<DrumSequencerMainPage*>(main.get());
@@ -494,7 +494,7 @@ bool DrumSequencerPage::handleEvent(UIEvent& ui_event) {
   }
 
   // Output ownership belongs to the logical DRUMS track, not to one sub-page.
-  // Alt+O therefore works from GRID/SOUND/AUTO/SAMPLES. A legacy project has no
+  // Alt+O therefore works from GRID/SOUND/SAMPLES. A legacy project has no
   // fourth visible mode: the first explicit press canonicalizes it to LAYER.
   if (isDrumOutputCycleKey(ui_event)) {
     std::shared_ptr<Container> main = getPagePtr(0);

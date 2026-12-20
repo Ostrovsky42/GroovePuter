@@ -247,7 +247,8 @@ constexpr const char* kDrumLines[] = {
 #ifdef GROOVEPUTER_SEQTRAK_DIAGNOSTIC
     "Alt+T       SEQTRAK drums",
 #endif
-    "Tab         GRID/SOUND/AUTO/SAMPLES",
+    "Tab         GRID/SOUND/SAMPLES",
+    "SOUND       SWG HUM: L/R, Ent AUTO",
     "            SAMPLES: emulator only",
     "Q..I        Select pattern 1..8",
     "B           Toggle bank A/B",
@@ -446,7 +447,7 @@ constexpr const char* kPlayerLines[] = {
     "Enter       Open selected MIDI file",
     "Space       MIDI transport",
     "H           Open/return HUB MIDI",
-    "1..9        Physical track mute",
+    "1..9        Mute (not in browser)",
     "U           Physical mute mixer",
     "I           Channel inspector",
     "S           Structural inspector",

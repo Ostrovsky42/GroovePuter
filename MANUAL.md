@@ -27,7 +27,7 @@ The main navigation model is:
 - `Alt+V`: GENRE;
 - `Alt+P`: MIDI Player;
 - `Alt+X`: LiveMix;
-- `Alt/Fn+1..0`: `1` SYNTH A, `2` SYNTH B, `3` DRUMS, `4` HUB OVERVIEW, `5` SONG, `6` PERFORM, `7` TEMPO (opens the MIDI sync overlay, as `Alt+Y`), `8` MIDI PLAYER, `9` GENRE, `0` PROJECT; MATERIAL has no digit (`]` from SONG). On MIDI PLAYER, Fn+digits mute tracks, so use Alt+digit to jump;
+- `Alt/Fn+1..0`: `1` SYNTH A, `2` SYNTH B, `3` DRUMS, `4` HUB OVERVIEW, `5` SONG, `6` PERFORM, `7` TEMPO (opens the MIDI sync overlay, as `Alt+Y`), `8` MIDI PLAYER, `9` GENRE, `0` PROJECT; MATERIAL has no digit (`]` from SONG). On MIDI PLAYER plain `1..9` mute tracks outside the file browser (inside it they do nothing), and Fn/Alt+digit jump like on every other page. With the TEMPO overlay open, Fn/Alt+digit closes it and jumps (`7` only closes it);
 - `Alt+M`: Song mode;
 - `Alt+\`: switch between the `CLEAN` and `CYBER` themes.
 
@@ -374,7 +374,7 @@ The MIDI page of each synth edits one controller at a time, chosen from a list: 
 
 On Cardputer with the SEQTRAK profile, USB OUT enabled and both transports stopped, press **Alt+T** on any DRUMS tab to open a SEQTRAK drum pattern. From SEQTRAK MELODY press **4** or **Alt+T**. Choose a track with 1–7 or Up/Down. Move with Left/Right or jump 16 steps with Ctrl+Left/Right. The orange bars show velocity. R refreshes the track and Esc returns to the previous editor. If the SEQTRAK is playing, the lane line says `KICK STOP SEQTRAK` (with the lane name, and `CACHE` when it shows the cached copy); stop the SEQTRAK and the selected lane is read again by itself, as R would read it. On Cardputer, Enter adds or deletes a hit when both transports are stopped, and each change is read back from the instrument. A track converted to SYNTH cannot be read as drums.
 
-`Tab` cycles the DRUMS sub-pages: GRID / SOUND / AUTO. SOUND (formerly "GLOBAL SETTINGS", now titled "DRUM SOUND"; SOUND means the timbre) is where the drum engine and drum effects are changed. (A SAMPLES sub-page exists only in the SDL emulator, not on the Cardputer.)
+`Tab` cycles the DRUMS sub-pages: GRID / SOUND. SOUND (formerly "GLOBAL SETTINGS", now titled "DRUM SOUND"; SOUND means the timbre) is where the drum engine and drum effects are changed. SOUND also holds the groove of the current drum pattern on one compact line, `SWING AUTO   HUMAN 20%`: SWING (AUTO, or 0-66%) and HUMAN (AUTO, or 0-100%). Up/Down moves between the two fields, Left/Right changes the highlighted one, and Enter sets it to AUTO. AUTO means the pattern uses the global groove. Right from AUTO goes to 0%, Left below 0% returns to AUTO. The former DRUMS AUTO sub-page is removed: drum effect automation already stored in an old project still plays and is still saved, but it has no editor now. (A SAMPLES sub-page exists only in the SDL emulator, not on the Cardputer.)
 
 The main generation controls are intentionally distinct:
 
@@ -596,7 +596,7 @@ Target, zero and TILT on/off are per session. `SENS` and the axis choices are ke
 
 Open MIDI Player with `Alt+P`.
 
-On MIDI Player, `Fn+1..9` mute tracks and `Fn+0` does nothing, so use `Alt+digit` to jump away: `Alt+0` opens PROJECT, `Alt+7` opens the TEMPO overlay over the player, and `Alt+8` stays on the player.
+On MIDI Player, plain `1..9` mute tracks outside the file browser (inside it they do nothing). `Fn+digit` (and `Alt+digit`) jumps to its page like on any other page: `Fn+1` opens SYNTH A, `Fn+0` opens PROJECT, `Fn+7` opens the TEMPO overlay over the player, and `Fn+8` stays on the player.
 
 Core controls include:
 

@@ -74,7 +74,7 @@ Hard-global Alt shortcuts are handled before page-local input. Outside those res
 
 PROJECT also opens from `Fn+M`. MATERIAL has no digit: `]` from SONG. FEEL has no digit: `]` from GENRE. MATERIAL BANK has no digit: `]` from MATERIAL (SONG -> MATERIAL -> MATERIAL BANK).
 
-On MIDI PLAYER, `Fn+digits` mute tracks (`Fn+1..9`; `Fn+0` does nothing there). Use `Alt+digit` to jump: `Alt+0` opens PROJECT, `Alt+7` opens the TEMPO overlay over the player, and `Alt+8` stays on the player.
+On MIDI PLAYER, plain `1..9` mute tracks outside the file browser (inside it they do nothing). `Fn+digit` and `Alt+digit` jump like on every other page: `Fn+1` opens SYNTH A, `Fn+0` opens PROJECT, `Fn+7` opens the TEMPO overlay over the player, and `Fn+8` stays on the player.
 
 ## MIDI KEYBOARD / PERFORM
 
@@ -448,7 +448,7 @@ Lane labels include their direct mute keys. Default mapping is `3KIK 4SNR 5HH1 6
 
 | Key | Action |
 |---|---|
-| `Tab` | Cycle DRUMS sub-pages: GRID / SOUND / AUTO (SOUND = the timbre; the former GLOBAL SETTINGS, now titled DRUM SOUND: drum engine and drum effects; SAMPLES exists only in the SDL emulator) |
+| `Tab` | Cycle DRUMS sub-pages: GRID / SOUND (SOUND = the timbre; the former GLOBAL SETTINGS, now titled DRUM SOUND: drum engine, drum effects, and the pattern's SWING / HUMAN fields on one line, AUTO (global) or a percentage; Up/Down picks the field, Left/Right steps it, Enter sets AUTO; the former AUTO sub-page is removed, its drum automation still plays but has no editor; SAMPLES exists only in the SDL emulator) |
 | `Q..I` | Pattern 1..8 |
 | `B` | Toggle bank A/B |
 | `Alt+[` / `Alt+]` | Previous / next pattern page |
@@ -737,6 +737,8 @@ Open with `Alt+Y` or `Fn+M -> TEMPO`. BPM is focused on open:
 Outside the panel `Ctrl+=` / `Ctrl+-` do the same by 1 (`Alt+=` / `Alt+-` by 5).
 
 Holding Left/Right speeds up (1 -> 4 BPM per repeat).
+
+With the panel open, `Alt/Fn+digit` closes it and jumps to that page (`Alt+7` or `Fn+7` only closes it, like `Alt+Y`).
 
 `Y` switches CLOCK between INTERNAL and MIDI IN from anywhere in the panel
 (`Down` + `Left/Right` or `Enter` does the same on the CLOCK row).

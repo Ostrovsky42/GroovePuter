@@ -357,7 +357,8 @@ int main() {
     DrumSequencerPage localDrums(gfx,engine,guard);
     UIEvent tab{}; tab.event_type=GROOVEPUTER_APPLICATION_EVENT;
     tab.app_event_type=GROOVEPUTER_APP_EVENT_MULTIPAGE_DOWN;
-    for (int n : {1,2}) {
+    // SOUND is the only tab after GRID (AUTO removed); SAMPLES exists in SDL only.
+    for (int n : {1}) {
       assert(localDrums.handleEvent(tab) && localDrums.activePageIndex()==n);
       assert(localDrums.handleEvent(shortcut) && screen.open());
       assert(localDrums.handleEvent(shortcut) && !screen.open());

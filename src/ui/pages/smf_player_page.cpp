@@ -304,9 +304,9 @@ void SmfPlayerPage::toggleGrooveTransport() {
 }
 
 bool SmfPlayerPage::handleEvent(UIEvent& event) {
-    const bool numericMuteHotkey = event.key >= '1' && event.key <= '9';
+    // Fn/Alt+digit is a page jump handled by the display; the page only takes plain keys.
     if (event.event_type != GROOVEPUTER_KEY_DOWN || event.alt || event.ctrl ||
-        (event.meta && !numericMuteHotkey)) {
+        event.meta) {
         return false;
     }
 
@@ -379,6 +379,8 @@ bool SmfPlayerPage::handleEvent(UIEvent& event) {
             }
             return true;
         }
+        // Plain digits do not mute or jump while the browser is open.
+        if (event.key >= '0' && event.key <= '9') return true;
         return false;
     }
 

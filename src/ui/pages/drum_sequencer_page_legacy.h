@@ -1,5 +1,4 @@
 #include "drum_sequencer_page.h"
-#include "drum_automation_page.h"
 #include "../ui_common.h"
 #include "src/state/scene_revision.h"
 #include "src/state/drum_step_edit.h"
@@ -148,16 +147,27 @@ class GlobalDrumFeelPage : public Container {
 
  private:
   static constexpr int kDrumFxRows = 5;
+  static constexpr int kGrooveRows = 2;  // SWING, HUMAN: two fields on one line
   static constexpr float kDrumStep = 0.05f;
-  static constexpr int kTotalRows = 1 + kDrumFxRows; // engine + FX rows
+  static constexpr float kSwingStep = 0.02f;
+  static constexpr float kSwingMax = 0.66f;
+  static constexpr float kHumanizeStep = 0.05f;
+  static constexpr int kFirstGrooveRow = 1 + kDrumFxRows;  // 6
+  static constexpr int kTotalRows = 1 + kDrumFxRows + kGrooveRows; // engine, FX, groove
 
   void adjustDrumFx(int row, float delta);
+  // Groove rows keep the old DRUMS AUTO semantics: -1 is AUTO (the pattern
+  // inherits the global groove), a step right from AUTO lands on 0, a step left
+  // below 0 returns to AUTO.
+  void adjustGroove(int row, int direction);
+  void clearGroove(int row);
   void applyDrumEngineSelection();
   void syncDrumEngineSelection();
 
   MiniAcid& mini_acid_;
   std::vector<std::string> drum_engine_options_;
   std::shared_ptr<LabelOptionComponent> character_control_;
+  UIInput::HoldAccelerator hold_accelerator_;
   int selected_row_ = 0;
 };
 
@@ -1218,15 +1228,31 @@ bool GlobalDrumFeelPage::handleEvent(UIEvent& ui_event) {
   if (ui_event.event_type == GROOVEPUTER_KEY_DOWN) {
     const int nav = UIInput::navCode(ui_event);
     if (nav == GROOVEPUTER_UP) {
+      hold_accelerator_.reset();
       if (selected_row_ > 0) selected_row_--;
       return true;
     }
     if (nav == GROOVEPUTER_DOWN) {
+      hold_accelerator_.reset();
       if (selected_row_ < kTotalRows - 1) selected_row_++;
       return true;
     }
+    if (selected_row_ >= kFirstGrooveRow &&
+        (nav == GROOVEPUTER_LEFT || nav == GROOVEPUTER_RIGHT)) {
+      const int direction = nav == GROOVEPUTER_RIGHT ? 1 : -1;
+      adjustGroove(selected_row_,
+                   direction * hold_accelerator_.multiplier(direction));
+      return true;
+    }
     if (selected_row_ > 0 && (nav == GROOVEPUTER_LEFT || nav == GROOVEPUTER_RIGHT)) {
+      hold_accelerator_.reset();
       adjustDrumFx(selected_row_ - 1, nav == GROOVEPUTER_LEFT ? -kDrumStep : kDrumStep);
+      return true;
+    }
+    if (selected_row_ >= kFirstGrooveRow &&
+        (ui_event.key == '\n' || ui_event.key == '\r')) {  // Enter sets AUTO
+      hold_accelerator_.reset();
+      clearGroove(selected_row_);
       return true;
     }
   }
@@ -1286,8 +1312,51 @@ void GlobalDrumFeelPage::draw(IGfx& gfx) {
   int decPct = static_cast<int>(std::clamp(dfx.reverbDecay, 0.05f, 0.95f) * 100.0f + 0.5f);
   std::snprintf(buf, sizeof(buf), "DR DEC %d%%", decPct);
   Widgets::drawListRow(gfx, x, y_cursor, w, buf, selected_row_ == 5);
+  y_cursor += gfx.fontHeight() + 2;
 
-  UI::drawStandardFooter(gfx, "[TAB]AUTO [U/D]ROW [L/R]VAL", "CHAR COMP ATT SUS REV");
+  // Groove: one compact line with two fields, SWING (row 6) and HUMAN (row 7).
+  // -1 is AUTO: the pattern uses the global groove (scenes.h PatternGroove).
+  // The highlight covers only the focused field.
+  const PatternGroove& groove = mini_acid_.sceneManager().getCurrentDrumPattern().groove;
+  char swingBuf[16];
+  char humanBuf[16];
+  if (groove.swing >= 0.0f) {
+    std::snprintf(swingBuf, sizeof(swingBuf), "SWING %d%%",
+                  static_cast<int>(std::clamp(groove.swing, 0.0f, 1.0f) * 100.0f + 0.5f));
+  } else {
+    std::snprintf(swingBuf, sizeof(swingBuf), "SWING AUTO");
+  }
+  if (groove.humanize >= 0.0f) {
+    std::snprintf(humanBuf, sizeof(humanBuf), "HUMAN %d%%",
+                  static_cast<int>(std::clamp(groove.humanize, 0.0f, 1.0f) * 100.0f + 0.5f));
+  } else {
+    std::snprintf(humanBuf, sizeof(humanBuf), "HUMAN AUTO");
+  }
+  const UI::ThemePalette palette = UI::themePalette();
+  gfx.fillRect(x, y_cursor, w, Layout::LIST_ITEM_H, palette.background);
+  // Highlight starts at the list column x; the text is inset by 2 as in drawListRow.
+  const int swingX = x;
+  const int swingW = gfx.textWidth(swingBuf) + 4;
+  const int humanX = swingX + swingW + 8;
+  const int humanW = gfx.textWidth(humanBuf) + 4;
+  const auto drawField = [&](int fx, int fw, const char* text, bool focused) {
+    if (focused) {
+      gfx.fillRect(fx, y_cursor, fw, Layout::LIST_ITEM_H, palette.focus);
+      gfx.setTextColor(palette.invert);
+    } else {
+      gfx.setTextColor(palette.text);
+    }
+    gfx.drawText(fx + 2, y_cursor + 1, text);
+  };
+  drawField(swingX, swingW, swingBuf, selected_row_ == kFirstGrooveRow);
+  drawField(humanX, humanW, humanBuf, selected_row_ == kFirstGrooveRow + 1);
+
+#if GROOVEPUTER_ENABLE_SAMPLER
+  // Tab moves on to SAMPLES here (SDL emulator); the device has GRID and SOUND.
+  UI::drawStandardFooter(gfx, "[TAB]SAMPLES [U/D]ROW [L/R]VAL", "CHAR COMP ATT SUS REV SWG HUM");
+#else
+  UI::drawStandardFooter(gfx, "[TAB]GRID [U/D]ROW [L/R]VAL", "CHAR COMP ATT SUS REV SWG HUM");
+#endif
 }
 
 void GlobalDrumFeelPage::adjustDrumFx(int row, float delta) {
@@ -1320,6 +1389,43 @@ void GlobalDrumFeelPage::adjustDrumFx(int row, float delta) {
     mini_acid_.updateDrumReverbDecay(dfx.reverbDecay);
   }
   if (changed) GroovePuterState::markSceneMutated();
+}
+
+void GlobalDrumFeelPage::adjustGroove(int row, int direction) {
+  // direction already carries the hold multiplier (see handleEvent).
+  PatternGroove& groove = mini_acid_.sceneManager().editCurrentDrumPattern().groove;
+  bool changed = false;
+  if (row == kFirstGrooveRow) {
+    const float before = groove.swing;
+    if (groove.swing < 0.0f) {
+      if (direction > 0) groove.swing = 0.0f;
+    } else {
+      const float next = groove.swing + kSwingStep * static_cast<float>(direction);
+      if (next < 0.0f) groove.swing = -1.0f;
+      else groove.swing = std::clamp(next, 0.0f, kSwingMax);
+    }
+    changed = groove.swing != before;
+  } else if (row == kFirstGrooveRow + 1) {
+    const float before = groove.humanize;
+    if (groove.humanize < 0.0f) {
+      if (direction > 0) groove.humanize = 0.0f;
+    } else {
+      const float next = groove.humanize + kHumanizeStep * static_cast<float>(direction);
+      if (next < 0.0f) groove.humanize = -1.0f;
+      else groove.humanize = std::clamp(next, 0.0f, 1.0f);
+    }
+    changed = groove.humanize != before;
+  }
+  if (changed) GroovePuterState::markSceneMutated();
+}
+
+void GlobalDrumFeelPage::clearGroove(int row) {
+  PatternGroove& groove = mini_acid_.sceneManager().editCurrentDrumPattern().groove;
+  float& value = row == kFirstGrooveRow ? groove.swing : groove.humanize;
+  if (value != -1.0f) {
+    value = -1.0f;
+    GroovePuterState::markSceneMutated();
+  }
 }
 
 void GlobalDrumFeelPage::applyDrumEngineSelection() {
@@ -1355,7 +1461,6 @@ DrumSequencerPage::DrumSequencerPage(IGfx& gfx, MiniAcid& mini_acid, AudioGuard 
   (void)gfx;
   addPage(std::make_shared<DrumSequencerMainPage>(mini_acid, audio_guard));
   addPage(std::make_shared<GlobalDrumFeelPage>(mini_acid));
-  addPage(std::make_shared<DrumAutomationPage>(mini_acid));
 }
 
 bool DrumSequencerPage::handleEvent(UIEvent& ui_event) {

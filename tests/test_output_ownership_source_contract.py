@@ -173,7 +173,7 @@ def test_alt_o_ui_uses_existing_audio_guards_and_dirty_state() -> None:
     output_key = drum.index("if (isDrumOutputCycleKey(ui_event))")
     active_tab_gate = drum.index("if (activePageIndex() != 0")
     require(output_key < active_tab_gate,
-            "Drums Alt+O must work from GRID/FEEL/AUTO/SAMPLES, not only main grid")
+            "Drums Alt+O must work from GRID/SOUND/SAMPLES, not only main grid")
     require("Mode::Layer" in drum and "hasExplicitMode(track)" in drum,
             "first Drums Alt+O on legacy state must canonicalize to LAYER")
     require("withAudioGuard" in drum[output_key:active_tab_gate] and
