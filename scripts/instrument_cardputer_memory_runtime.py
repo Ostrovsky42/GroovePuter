@@ -92,7 +92,8 @@ replace_once(
     "        return ensureStarted();\n"
     "    }\n\n"
     "    TaskHandle_t taskHandleForMemoryBaseline() const {\n"
-    "        return player_.memoryBaselineTaskHandle();\n"
+    "        CardputerSmfPlayerService* p = started();\n"
+    "        return p ? p->memoryBaselineTaskHandle() : nullptr;\n"
     "    }",
     "lazy SMF accessor",
 )

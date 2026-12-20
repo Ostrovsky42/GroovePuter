@@ -140,6 +140,10 @@ public:
     // All commands are non-blocking from the UI perspective. File I/O and
     // scanning belong to the platform player task, never the display handler.
     virtual bool requestLoad(const char* path) = 0;
+    // Reason the player could not start (memory, queue or task), or nullptr.
+    // Non-null only while the player has never started, so a start failure is
+    // not reported as a busy queue.
+    virtual const char* lastStartFailure() const { return nullptr; }
     virtual bool togglePlayPause() = 0;
     virtual bool pause() = 0;
     virtual bool restart(SmfPlayerRestartOrigin origin =
@@ -195,6 +199,13 @@ inline void registerSmfPlayerService(ISmfPlayerService* service) {
 
 inline ISmfPlayerService* smfPlayerService() {
     return smfPlayerServiceSlot();
+}
+
+// Toast text for a first command the player refused: the start-failure reason
+// when the player never started, otherwise the generic busy text.
+inline const char* smfCommandBusyToast(const ISmfPlayerService* service) {
+    const char* reason = service ? service->lastStartFailure() : nullptr;
+    return reason ? reason : "MIDI PLAYER BUSY";
 }
 
 inline const char* smfPlayerStateName(SmfPlayerState state) {

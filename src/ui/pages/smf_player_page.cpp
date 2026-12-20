@@ -197,7 +197,13 @@ bool SmfPlayerPage::loadMidiPath(const char* path) {
     }
     const SmfPlayerSnapshot playerState = player_->snapshot();
     if (!player_->requestLoad(path)) {
-        UI::showToast("Player queue busy", 1000);
+        // A player that failed to start keeps its reason; otherwise the queue is busy.
+        const char* startFailure = player_->lastStartFailure();
+        if (startFailure) {
+            UI::showToast(startFailure, 1500);
+        } else {
+            UI::showToast("Player queue busy", 1000);
+        }
         return true;
     }
     browserVisible_ = false;
@@ -246,7 +252,7 @@ bool SmfPlayerPage::togglePlayerTransport() {
     }
     const bool queued = player_->togglePlayPause();
     if (!queued) {
-        UI::showToast("MIDI PLAYER BUSY", 800);
+        UI::showToast(smfCommandBusyToast(player_), 800);
     } else if (wasActive) {
         UI::showToast("MIDI: PAUSE", 700);
     } else if (state.tempoMode == SmfTempoMode::Project) {

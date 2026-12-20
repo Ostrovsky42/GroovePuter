@@ -414,6 +414,7 @@ python3 "${ROOT_DIR}/tests/test_melody_navigation_source_regressions.py"
 bash "${ROOT_DIR}/tests/run_rhythm_browser_catalog_tests.sh"
 bash "${ROOT_DIR}/tests/run_rhythm_browser_engine_tests.sh"
 bash "${ROOT_DIR}/tests/run_drum_ctrl_backspace_tests.sh"
+bash "${ROOT_DIR}/tests/run_drum_wave_rom_tables.sh"
 
 "${CXX}" \
   -std=c++17 \

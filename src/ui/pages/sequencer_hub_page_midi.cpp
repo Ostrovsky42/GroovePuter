@@ -199,7 +199,7 @@ bool toggleHubMidiTransport(MiniAcid& miniAcid) {
 
     const bool queued = service->togglePlayPause();
     if (!queued) {
-        UI::showToast("MIDI PLAYER BUSY", 800);
+        UI::showToast(smfCommandBusyToast(service), 800);
     } else if (wasActive) {
         UI::showToast("MIDI: PAUSE", 700);
     } else if (state.tempoMode == SmfTempoMode::Project) {
