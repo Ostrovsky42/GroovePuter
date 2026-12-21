@@ -412,6 +412,21 @@ uint8_t UsbMidiOutput::generatedActiveCount(MusicalEventTarget target) const {
     return count;
 }
 
+GroovePuterMidi::PatternRouteView UsbMidiOutput::patternRouteView() const {
+    GroovePuterMidi::PatternRouteView view;
+    if (!begun_) return view;
+    auto channel = [this](MusicalEventTarget target, uint8_t voice = 0) -> int8_t {
+        const auto* lane = laneFor(MusicalEventSource::PatternPlayer, target, voice);
+        return lane && lane->enabled ? static_cast<int8_t>(lane->channel) : -1;
+    };
+    view.channel[0] = channel(MusicalEventTarget::SynthA);
+    view.channel[1] = channel(MusicalEventTarget::SynthB);
+    static_assert(kPatternDrumVoiceCount + 2 == sizeof view.channel);
+    for (uint8_t i = 0; i < kPatternDrumVoiceCount; ++i)
+        view.channel[i + 2] = channel(MusicalEventTarget::Drums, i);
+    return view;
+}
+
 bool UsbMidiOutput::begin() {
     configureLanes();
     pendingChannelPanics_ = 0;

@@ -1110,6 +1110,7 @@ void midiDispatchTask(void*) {
     if (!g_output.begin()) {
         Serial.println("[MIDI-DISPATCH] USB MIDI begin failed");
     }
+    GroovePuterMidi::publishPatternRouteView(g_output.patternRouteView());
     g_output.setEnabled(
         GroovePuterMidi::midiDeviceProfileRuntime().settings().enabled);
 
