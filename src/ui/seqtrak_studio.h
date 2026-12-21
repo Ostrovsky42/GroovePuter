@@ -33,7 +33,8 @@ class Studio {
   }
   StudioView lastView() const { return lastView_; }
 
-  void openView(StudioView view, MiniAcid& engine, AudioGuard guard, int voice) {
+  void openView(StudioView view, MiniAcid& engine, AudioGuard guard, int voice,
+                int channel = -1, const GroovePuterUi::EditorOrigin* origin = nullptr) {
     GP_MARK_LIGHT(SeqtrakOpen, static_cast<int>(view));
     if (samplerHeldKey_) {
       quickMidi().releaseAudition();
@@ -86,6 +87,7 @@ class Studio {
     lastView_ = view;
     if (view == StudioView::Hub) {
       hubOpen_ = true;
+      if (channel >= 0 && channel < kChannelCount) selectTrack(channel);
       volumeSetMask_ = 0;
       muteSetMask_ = 0;
       armedControl_ = 0;
@@ -93,11 +95,17 @@ class Studio {
       return;
     }
     if (view == StudioView::Melody) {
-      editor().enter(engine, guard, voice);
+      if (channel >= 7 && channel <= 9)
+        editor().enterPart(engine, guard, voice, channel - 7, origin);
+      else
+        editor().enter(engine, guard, voice);
       return;
     }
 #ifdef GROOVEPUTER_SEQTRAK_DIAGNOSTIC
-    drumPatterns().enter(false);
+    if (channel >= 0 && channel < 7)
+      drumPatterns().enterLane(false, channel, origin ? origin->step() : -1);
+    else
+      drumPatterns().enter(false);
 #endif
   }
 
@@ -341,14 +349,8 @@ class Studio {
         quickMidi().releaseAudition();
         samplerHeldKey_ = 0;
       }
-      selectedTrack_ = static_cast<uint8_t>(
-          (int(selectedTrack_) + (nav == GROOVEPUTER_DOWN ? 1 : (kChannelCount - 1))) %
-          kChannelCount);
-      if (selectedTrack_ < scroll_) {
-        scroll_ = selectedTrack_;
-      } else if (selectedTrack_ >= scroll_ + kVisibleRows) {
-        scroll_ = static_cast<uint8_t>(selectedTrack_ - (kVisibleRows - 1));
-      }
+      selectTrack((selectedTrack_ + (nav == GROOVEPUTER_DOWN ? 1 : kChannelCount - 1)) %
+                  kChannelCount);
       notice_ = nullptr;
       armedControl_ = 0;
       return true;
@@ -462,6 +464,12 @@ class Studio {
   }
 
  private:
+  void selectTrack(uint8_t track) {
+    selectedTrack_ = track;
+    if (track < scroll_) scroll_ = track;
+    if (track >= scroll_ + kVisibleRows) scroll_ = track - kVisibleRows + 1;
+  }
+
   void recordCcStatus(uint8_t track, uint8_t kind) {
     const char* label = (kind == 1) ? "VOL" : "MUTE";
     pendingCcTrack_ = track;

@@ -1,8 +1,8 @@
 # SEQTRAK MELODY keys
 
-Select the SEQTRAK profile, enable USB OUT and stop playback on both devices. Press **Alt+T** from any GroovePuter page (except `SONG`, where `Alt+T` stores marker 4) to toggle **SEQTRAK STUDIO** (`HUB` / `MELODY` / `DRUMS`), or open `Fn+M → SEQTRAK`. You can also use `Alt+Tab` on a synth to reach `MIDI`, press `Enter` on the controller row and select `SEQTRAK MELODY` at the end of the menu. Under `PROJECT → MIDI → SEQTRAK Boot`, choose `OFF`, `HUB`, `MELODY` or `DRUMS` to launch directly after boot when the SEQTRAK profile is active.
+Select the SEQTRAK profile, enable USB OUT and stop playback on both devices. Press **Alt+T** on a linked track or via the last Studio view (except `SONG`, where `Alt+T` stores marker 4) to toggle **SEQTRAK STUDIO** (`HUB` / `MELODY` / `DRUMS`), or open `Fn+M → SEQTRAK`. You can also use `Alt+Tab` on a synth to reach `MIDI`, press `Enter` on the controller row and select `SEQTRAK MELODY` at the end of the menu. Under `PROJECT → MIDI → SEQTRAK Boot`, choose `OFF`, `HUB`, `MELODY` or `DRUMS` to launch directly after boot when the SEQTRAK profile is active.
 
-`SYNTH A` starts on `S1` and `B` on `S2`. Each remembers its last part until restart. Cardputer keeps the Roll/List cursor per synth and part for the current connection, project number and pattern slot. A confirmed grid alignment can also return if the same anchor note is present. `[` and `]` cycle `HUB ↔ MELODY ↔ DRUMS`. `Alt+H` opens SEQTRAK help. `Esc` returns to your previous page. `CHECK DEVICE` takes priority over the remembered part.
+Alt+T follows the active pattern MIDI channel (normally A → S1 and B → S2). GRID opens the matching drum row and step. OVERVIEW selects the channel in HUB. A second Alt+T returns to the local cursor without copying notes. Finish drafts first. For NO ROUTE, select a channel via Fn+M → SEQTRAK → HUB. Cardputer keeps the Roll/List cursor per synth and part for the current connection, project number and pattern slot. A confirmed grid alignment can also return if the same anchor note is present. `[` and `]` cycle `HUB ↔ MELODY ↔ DRUMS`. `Alt+H` opens SEQTRAK help. `Esc` returns to your previous page. `CHECK DEVICE` takes priority over the remembered part.
 
 | Key | Effect |
 |---|---|
@@ -10,7 +10,7 @@ Select the SEQTRAK profile, enable USB OUT and stop playback on both devices. Pr
 | C | Cycle through chord notes from low to high (or sustained notes on an empty cell in Roll) |
 | 1 / 2 / 3 | Read SYNTH 1, SYNTH 2 or DX on the connected SEQTRAK |
 | R | Read the pattern again. CHANGED, STALE and TIMEOUT never trigger a page reload by themselves; after STOP SEQTRAK the pattern is read again once the SEQTRAK has stopped. |
-| 4 or Alt+T on Cardputer | From the orange editor on `SYNTH A/B`, inspect SEQTRAK drums (`Esc` returns to the same melody). From other pages, `Alt+T` toggles SEQTRAK Studio. Finish or cancel any draft first. |
+| 4 on Cardputer | Inspect SEQTRAK drums from Melody. Esc returns to the same melody. Alt+T leaves Studio. |
 | [ / ] | Cycle `HUB ↔ MELODY ↔ DRUMS` inside SEQTRAK Studio (when no draft/modal is open) |
 | Fn+1..0 | Internal mutes on HUB, MELODY, DRUMS and the rhythm browser (1/2 SYN-A/SYN-B, 3..0 drum voices, SP12 swaps 9/0): the normal global mute, with a toast such as `KICK MUTED` / `KICK ON`. While a rhythm is heard it is the audition mute (restored when hearing ends, scene not marked). Key repeat is ignored; no drafts, modals or SysEx are touched. Plain digits keep their meaning |
 | Alt+H | Open contextual SEQTRAK Studio help |
@@ -95,7 +95,7 @@ Open via `Fn+M → SEQTRAK → HUB`, `Alt+T` (when HUB was last open), `[ / ]` f
 
 ## SEQTRAK drum patterns on Cardputer
 
-From any DRUMS tab press **Alt+T** with both transports stopped. From the orange melody editor use **4** or **Alt+T**, or open a track from **SEQTRAK HUB** / `[` `]`. The grid displays all 7 tracks (`KICK`, `SNARE`, `CLAP`, `HAT1`, `HAT2`, `PERC1`, `PERC2`) across 16 steps of the active bar (up to 128 steps total), reading each lane sequentially (`...` pending, `N/A` unsupported, `ERR` failed with request address).
+From GRID press **Alt+T** with both transports stopped. SOUND opens HUB. SAMPLES selects SAMPLER. From the melody editor use **4**, or open a track from **SEQTRAK HUB** / `[` `]`. The grid displays all 7 tracks (`KICK`, `SNARE`, `CLAP`, `HAT1`, `HAT2`, `PERC1`, `PERC2`) across 16 steps of the active bar (up to 128 steps total), reading each lane sequentially (`...` pending, `N/A` unsupported, `ERR` failed with request address).
 
 | Key | Effect |
 |---|---|
@@ -111,7 +111,8 @@ From any DRUMS tab press **Alt+T** with both transports stopped. From the orange
 | Alt+R, Aa or Opt | Open Rhythm Browser (the same keys close it while browsing; Aa/Opt do nothing in the preview, writing and summary screens) with a 7×16 miniature of the cursor bar. -/= shortens/extends the repeat range through bar 8. Short lanes never wrap. ↑/↓ rhythm, ←/→ variant, G/Alt+G group (the same rules as the local DRUMS browser; the position is remembered). 1..0 (or Fn+1..0) mutes SYN-A/SYN-B and the drum voices while hearing (toast, kept across restage, restored when hearing ends; without hearing: `SPACE HEAR, THEN 1-0 MUTE`). Space or Tab hears the rhythm on the SEQTRAK drum tracks (solo, no SysEx, no MIDI Start/Stop/Clock: the pattern stored in the SEQTRAK does not play), M toggles SOLO / WITH SONG, a change waits for the next bar; Enter, Esc, Aa, Opt, Alt+T, [ ], a lost USB link, a stopped transport or an external clock end it. Enter opens the 8->7 mapping preview (`OPS`, `MRG`, `SKIP`, `LCK`, `LEN!=16`, `OMIT:TIM/FX/PRB/VEL`) and sequential verified USB import |
 | Space | Start/Stop transport (or toggle External Follow mute when synced to SEQTRAK clock) |
 | [ / ] | Cycle `HUB ↔ MELODY ↔ DRUMS` (when no edit/import is in flight) |
-| Esc or Alt+T | Return to the previous DRUMS tab, melody editor, or GroovePuter page |
+| Esc | Close one level. After 4, return to Melody. |
+| Alt+T | Leave Studio for the original GroovePuter page when no edit is pending. |
 
 When stopped under editing firmware, `ENT EDIT` allows step Add/Delete; during playback or in read-only builds `READ ONLY` blocks edits. The status line shows `<TRACK> STEP <step>/<len> P<slot> [TX|READ|CHG]`, or `ERR <HH>:<MM>:<LL>` on a failed request. A track assigned to SYNTH shows `N/A`.
 

@@ -1,5 +1,5 @@
 #include "drum_sequencer_page.h"
-#include "../seqtrak_studio.h"
+#include "../external_device_studio.h"
 #include "sampler_page.h"
 #include "../ui_common.h"
 #include "src/state/generation_request_state.h"
@@ -412,31 +412,34 @@ void DrumSequencerPage::openRhythmBrowser_() {
 bool DrumSequencerPage::handleEvent(UIEvent& ui_event) {
 #if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC)
   if (seqtrak::studio().anyOpen()) {
-#ifdef GROOVEPUTER_SEQTRAK_DIAGNOSTIC
-    if (seqtrak::drumPatterns().open()) {
-      auto main = getPagePtr(0);
-      seqtrak::AuditionHost host;
-      if (main) {
-        auto* page = static_cast<DrumSequencerMainPage*>(main.get());
-        host.engine = &page->mini_acid_;
-        host.guard = page->audio_guard_;
-      }
-      return seqtrak::drumPatterns().handle(ui_event, &host);
-    }
-#endif
-    if (seqtrak::editor().open()) return seqtrak::editor().handle(ui_event);
-    return true;
+    auto main = getPagePtr(0);
+    if (!main) return true;
+    auto* grid = static_cast<DrumSequencerMainPage*>(main.get());
+    namespace Studio = GroovePuterUi::ExternalDeviceStudio;
+    return Studio::handleTransition(ui_event, grid->mini_acid_, grid->audio_guard_, 0) ||
+           Studio::handleEvent(ui_event, grid->mini_acid_, grid->audio_guard_, 0);
   }
 #endif
-  if (browserOpen_) return handleBrowserEvent_(ui_event);
+  if (browserOpen_) return UIInput::seqtrakShortcut(ui_event) || handleBrowserEvent_(ui_event);
 #ifdef GROOVEPUTER_SEQTRAK_DIAGNOSTIC
   if (UIInput::seqtrakShortcut(ui_event)) {
+    using namespace GroovePuterUi;
     auto main = getPagePtr(0);
     auto* grid = main ? static_cast<DrumSequencerMainPage*>(main.get()) : nullptr;
-    if (grid && !grid->step_settings_open_) {
-      seqtrak::drumPatterns().enter(grid->mini_acid_.isPlaying());
+    if (ui_event.repeat || !grid || grid->step_settings_open_) return true;
+    // SOUND edits the whole kit, so there is no per-voice cursor on that tab.
+    EditorOrigin origin{};
+    if (activePageIndex() == 0)
+      origin = EditorOrigin::atStep(2 + grid->activeDrumVoice(), grid->activeDrumStep(),
+                                    EditorView::Drums);
+    else if (activePageIndex() == 2)
+      origin.track = EditorOrigin::Sampler;
+    else {
+      if (!ExternalDeviceStudio::offered()) return false;
+      ExternalDeviceStudio::openHub(grid->mini_acid_, grid->audio_guard_, 0);
       return true;
     }
+    return ExternalDeviceStudio::openLinked(grid->mini_acid_, grid->audio_guard_, origin);
   }
 #endif
 #if GROOVEPUTER_ENABLE_SAMPLER

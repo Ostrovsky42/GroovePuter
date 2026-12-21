@@ -711,6 +711,8 @@ bool MiniAcidDisplay::handleEvent(UIEvent event) {
             return true;
         }
         const int voice = page_index_ == WorkflowPages::kSynthB ? 1 : 0;
+        if (GroovePuterUi::ExternalDeviceStudio::handleTransition(
+                event, mini_acid_, audio_guard_, voice)) return true;
         if (GroovePuterUi::ExternalDeviceStudio::hubOpen()) {
             return GroovePuterUi::ExternalDeviceStudio::handleHub(
                 event, mini_acid_, audio_guard_, voice);
@@ -725,34 +727,6 @@ bool MiniAcidDisplay::handleEvent(UIEvent event) {
             }
             return GroovePuterUi::ExternalDeviceStudio::cycleView(
                 event.key == ']' ? 1 : -1, mini_acid_, audio_guard_, voice);
-        }
-        if (UIInput::seqtrakShortcut(event)) {
-            if (GroovePuterUi::ExternalDeviceStudio::melodyToDrumsOnAltTEnabled() &&
-                GroovePuterUi::ExternalDeviceStudio::melodyOpen() &&
-                (page_index_ == WorkflowPages::kSynthA ||
-                 page_index_ == WorkflowPages::kSynthB)) {
-                if (!GroovePuterUi::ExternalDeviceStudio::canSwitchView()) {
-                    showToast("FINISH MELODY EDIT", 1000);
-                    return true;
-                }
-                GroovePuterUi::ExternalDeviceStudio::openDrumsFromMelody(
-                    mini_acid_, audio_guard_, voice);
-                return true;
-            }
-            GroovePuterUi::ExternalDeviceStudio::close();
-            return true;
-        }
-        if (event.event_type == GROOVEPUTER_KEY_DOWN &&
-            !event.alt && !event.ctrl && !event.meta && event.key == '4') {
-            if (GroovePuterUi::ExternalDeviceStudio::melodyOpen()) {
-                if (!GroovePuterUi::ExternalDeviceStudio::canSwitchView()) {
-                    showToast("FINISH MELODY EDIT", 1000);
-                    return true;
-                }
-                GroovePuterUi::ExternalDeviceStudio::openDrumsFromMelody(
-                    mini_acid_, audio_guard_, voice);
-                return true;
-            }
         }
         if (GroovePuterUi::ExternalDeviceStudio::handleEvent(
                 event, mini_acid_, audio_guard_, voice)) {
@@ -1013,9 +987,9 @@ bool MiniAcidDisplay::handleEvent(UIEvent event) {
 
     if (UIInput::seqtrakShortcut(event) &&
         GroovePuterUi::ExternalDeviceStudio::offered()) {
-        GroovePuterUi::ExternalDeviceStudio::openDefault(
-            mini_acid_, audio_guard_,
-            page_index_ == WorkflowPages::kSynthB ? 1 : 0);
+        if (!event.repeat && page_index_ != WorkflowPages::kArrange &&
+            page_index_ != WorkflowPages::kPlayer && page_index_ != WorkflowPages::kPattern)
+            GroovePuterUi::ExternalDeviceStudio::openLinked(mini_acid_, audio_guard_, {});
         return true;
     }
 

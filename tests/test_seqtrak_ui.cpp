@@ -116,7 +116,7 @@ int main() {
   UIEvent close{}; close.event_type = GROOVEPUTER_KEY_DOWN; close.key = 27;
   assert(pageB.handleEvent(close));
   assert(page.handleEvent(shortcut));
-  assert(editor.current()->localPart == 2);
+  assert(editor.current()->localPart == 0);  // linked A overrides the last DX selection
   send('1');
   send(27);
   send('\t', 0, true);

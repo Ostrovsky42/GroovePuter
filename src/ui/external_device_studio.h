@@ -9,6 +9,11 @@
 #include "../midi/seqtrak/config.h"
 #include "ui_common.h"
 #include "ui_input.h"
+#include "editor_origin.h"
+#include "../midi/pattern_route_view.h"
+#ifndef ARDUINO
+#include "../midi/midi_output_route_projection.h"
+#endif
 #if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC)
 #include "seqtrak_drums.h"
 #include "seqtrak_editor.h"
@@ -182,15 +187,6 @@ inline bool melodyBusy() {
   return false;
 }
 
-inline bool melodyToDrumsOnAltTEnabled() {
-#if (defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC)) && \
-    defined(GROOVEPUTER_SEQTRAK_DEVICE_EDIT)
-  return true;
-#else
-  return false;
-#endif
-}
-
 inline bool blocksGlobalNav() {
   return anyOpen();
 }
@@ -210,13 +206,58 @@ inline void openSubView(int subView, MiniAcid& engine, AudioGuard guard,
 #endif
 }
 
+inline bool openLinked(MiniAcid& engine, AudioGuard guard, const EditorOrigin& origin) {
+#if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC)
+  if (!offered()) return false;
+  const int voice = origin.track == 1 ? 1 : 0;
+  auto& studio = seqtrak::studio();
+  if (origin.track == EditorOrigin::Free) {
+    studio.openView(studio.lastView(), engine, guard, voice);
+    return true;
+  }
+#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+  if (seqtrak::deviceReader().editUnknown()) {
+    studio.openView(seqtrak::StudioView::Hub, engine, guard, voice);
+    return true;
+  }
+#endif
+  GroovePuterMidi::PatternRouteView routes;
+  const bool published = GroovePuterMidi::readPatternRouteView(routes);
+#ifndef ARDUINO
+  // Desktop has no hardware dispatch task. Simulate the profile's Pattern lanes.
+  if (!published) {
+    const auto p = GroovePuterMidi::projectMidiOutputRoutes(
+        GroovePuterMidi::midiDeviceProfileRuntime().settings());
+    if (p.patternSynthA.enabled) routes.channel[0] = p.patternSynthA.channel;
+    if (p.patternSynthB.enabled) routes.channel[1] = p.patternSynthB.channel;
+    for (unsigned i = 0; i < p.patternDrums.size(); ++i)
+      if (p.patternDrums[i].enabled) routes.channel[2 + i] = p.patternDrums[i].channel;
+  }
+#else
+  (void)published;
+#endif
+  const int track = origin.track;
+  const bool sampler = track == EditorOrigin::Sampler;
+  const int ch = sampler ? 10 : track >= 0 && track < 10 ? routes.channel[track] : -1;
+  if (!sampler && (track < 2 ? (ch < 7 || ch > 9) : (ch < 0 || ch >= 7))) {
+    UI::showToast("NO ROUTE / FN+M HUB", 1400);
+    return true;
+  }
+  const auto view = sampler || origin.view == EditorView::Hub ? seqtrak::StudioView::Hub
+      : track >= 2 ? seqtrak::StudioView::Drums : seqtrak::StudioView::Melody;
+  studio.openView(view, engine, guard, voice, ch, &origin);
+  return true;
+#else
+  (void)engine; (void)guard; (void)origin;
+  return false;
+#endif
+}
+
 inline void openDefault(MiniAcid& engine, AudioGuard guard, int voice) {
 #if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC)
   seqtrak::studio().openView(seqtrak::studio().lastView(), engine, guard, voice);
 #else
-  (void)engine;
-  (void)guard;
-  (void)voice;
+  (void)engine; (void)guard; (void)voice;
 #endif
 }
 
@@ -298,29 +339,23 @@ inline void openDrumsFromMelody(MiniAcid& engine, AudioGuard guard, int voice) {
 #endif
 }
 
-inline bool trySwitchMelodyToDrums(const UIEvent& ev, MiniAcid& engine,
-                                   AudioGuard guard, int voice) {
-#if defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC) && defined(GROOVEPUTER_SEQTRAK_DEVICE_EDIT)
-  if (seqtrak::editor().open() &&
-      (UIInput::seqtrakShortcut(ev) ||
-       (ev.event_type == GROOVEPUTER_KEY_DOWN && ev.key == '4' && !ev.alt &&
-        !ev.meta && !ev.ctrl && !ev.shift))) {
-    if (!seqtrak::editor().canSwitchToDrums()) {
-      UI::showToast("FINISH MELODY EDIT", 1000);
-    } else if (engine.isPlaying()) {
-      UI::showToast("STOP FIRST", 900);
-    } else {
-      seqtrak::studio().openDrumsFromMelody(engine, guard, voice);
-    }
-    return true;
-  }
+// One command owns exit on every Studio view. Plain 4 still visits Drums.
+inline bool handleTransition(const UIEvent& ev, MiniAcid& engine,
+                             AudioGuard guard, int voice) {
+#if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC)
+  const bool back = UIInput::seqtrakShortcut(ev);
+  const bool drums = melodyOpen() && ev.event_type == GROOVEPUTER_KEY_DOWN &&
+      ev.key == '4' && !ev.alt && !ev.meta && !ev.ctrl && !ev.shift;
+  if (!anyOpen() || (!back && !drums)) return false;
+  if (ev.repeat) return true;
+  if (const char* reason = busyEditMessage()) UI::showToast(reason, 1000);
+  else if (back) seqtrak::studio().closeAll();
+  else openDrumsFromMelody(engine, guard, voice);
+  return true;
 #else
-  (void)ev;
-  (void)engine;
-  (void)guard;
-  (void)voice;
-#endif
+  (void)ev; (void)engine; (void)guard; (void)voice;
   return false;
+#endif
 }
 
 inline bool cycleView(int dir, MiniAcid& engine, AudioGuard guard, int voice) {

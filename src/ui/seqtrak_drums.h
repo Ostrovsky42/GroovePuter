@@ -84,7 +84,8 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
     grid_->changed = true;
   }
   bool canSwitchView() const {
-    return !editing_ && !(import_ && import_->applying()) && !pasteBusy() && !timingOpen_;
+    return !editing_ && !confirmLocked_ && !paste_ &&
+           (!import_ || import_->browsing()) && !timingOpen_;
   }
   static bool offered() {
     return GroovePuterMidi::midiDeviceProfileRuntime().profile() ==
@@ -123,6 +124,7 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
     confirmLocked_ = false;
     closeImport();
     lane_ = 0;
+    grid_->pendingStep = -1;
     grid_->wasPlaying = false;
     grid_->sawConnected = deviceReader().usbConnected();
     grid_->lastUsbGen = deviceReader().usbGeneration();
@@ -148,6 +150,7 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
 
   void selectLane(uint8_t lane) {
     if (lane >= kDrumLanes || !grid_) return;
+    grid_->pendingStep = -1;
     if (lane != lane_) {
       grid_->positions[lane_] = static_cast<uint8_t>(step_);
       grid_->positionMask |= static_cast<uint8_t>(1u << lane_);
@@ -160,9 +163,14 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
     }
   }
 
-  void enterLane(bool playing, uint8_t lane) {
+  void enterLane(bool playing, uint8_t lane, int step = -1) {
     enter(playing);
-    if (open()) selectLane(lane);
+    if (!open() || playing || lane >= kDrumLanes) return;
+#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+    if (deviceReader().editUnknown() || deviceReader().wireLocked()) return;
+#endif
+    selectLane(lane);
+    grid_->pendingStep = step;
   }
 
   // The rhythm browser is showing its choices: Space and Tab are its keys.
@@ -227,6 +235,7 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
     } else if (grid_->sawConnected) {
       grid_->disconnected = true;
     }
+    if (reconnect || grid_->disconnected) grid_->pendingStep = -1;
     if (usbGen != 0) grid_->lastUsbGen = usbGen;
 
     // Playback the browser started to hear a rhythm touches nothing on the
@@ -237,6 +246,7 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
     playing_ = playing;
 
     const uint8_t dirty = reader.takeDrumDirtyMask();
+    if (dirty & (1u << lane_)) grid_->pendingStep = -1;
     if (dirty != 0) {
       grid_->changed = true;
       for (unsigned i = 0; i < kDrumLanes; ++i) {
@@ -369,6 +379,7 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
           snapshot->globalPart == scanLane) {
         if (grid_->contextKnown && (snapshot->project != project_ ||
                                     snapshot->usbGeneration != generation_)) {
+          grid_->pendingStep = -1;
           beginScan();
           grid_->changed = true;
           return;
@@ -389,6 +400,11 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
         row.state = DrumRowState::Ready;
         row.hasValid = true;
         if (scanLane == lane_ && row.steps) {
+          if (grid_->pendingStep >= 0) {
+            step_ = grid_->pendingStep;
+            grid_->pendingStep = -1;
+            if (step_ >= row.steps) UI::showToast("END OF PART", 1200);
+          }
           step_ = std::min<int>(step_, row.steps - 1);
         }
         // Packed cells: one block per lane, sized to the lane (a rescan replaces it).
@@ -554,6 +570,8 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
     if (e.meta || e.alt) return true;
 
     const int nav = UIInput::navCode(e);
+    if (nav || (e.key >= '1' && e.key <= '7') || e.key == 'r' || e.key == 'R')
+      grid_->pendingStep = -1;
     const bool enter = e.key == '\n' || e.key == '\r';
     const bool backspace = e.key == 8 || e.key == 127;
     const bool copyBar = e.ctrl && !e.alt && !e.meta &&
@@ -994,6 +1012,7 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
     std::array<std::unique_ptr<SeqtrakDrumPaste::Cell[]>, kDrumLanes> cells{};
     std::array<uint8_t, kDrumLanes> laneRetries{};
     std::array<uint8_t, kDrumLanes> positions{};
+    int16_t pendingStep{-1};
     uint32_t lastUsbGen{};
     uint32_t dirtySinceMs{};
     uint32_t nextScanAttemptMs{};

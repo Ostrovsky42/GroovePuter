@@ -2,6 +2,7 @@
 #include "src/midi/transport_clock_runtime.h"
 #include "../ui_common.h"
 #include "../ui_input.h"
+#include "../external_device_studio.h"
 #include "../ui_colors.h"
 #include "../ui_utils.h"
 #include "../retro_ui_theme.h"
@@ -904,6 +905,16 @@ bool SequencerHubPage::handleEvent(UIEvent& e) {
 
     if (e.event_type != GROOVEPUTER_KEY_DOWN) return false;
 
+    if (UIInput::seqtrakShortcut(e)) {
+        using namespace GroovePuterUi;
+        if (e.repeat) return true;
+        const bool detail = mode_ == Mode::DETAIL;
+        const int track = detail && isDrumTrack(selectedTrack_) ? 2 + voiceCursor_ : selectedTrack_;
+        const auto view = !detail ? EditorView::Hub :
+            isDrumTrack(track) ? EditorView::Drums : EditorView::Roll;
+        return ExternalDeviceStudio::openLinked(mini_acid_, audio_guard_,
+            EditorOrigin::atStep(track, detail ? stepCursor_ : -1, view));
+    }
     if (mode_ == Mode::DETAIL && UIInput::isBack(e)) {
         mode_ = Mode::OVERVIEW;
         return true;

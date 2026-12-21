@@ -258,7 +258,7 @@ int main() {
     assert(display.currentPageIndex()==WorkflowPages::kSynthA);
     shortcut.key=0; shortcut.scancode=GROOVEPUTER_T;
     assert(display.handleEvent(shortcut) && editor.open());
-    // The global modal handler must send Alt+T and 4 to the synth page.
+    // Plain 4 visits Drums, Alt+T always returns to the local page.
     auto melodyPull = [&](unsigned generation=1) {
       for (unsigned i=0;i<2000 && !reader.view();++i) {
         reader.service(perc.now,generation,true,true,true,[&](Packet p){return device.send(p);});
@@ -271,8 +271,8 @@ int main() {
     UIEvent right{}; right.event_type=GROOVEPUTER_KEY_DOWN; right.scancode=GROOVEPUTER_RIGHT;
     for (int i=0;i<5;++i) assert(display.handleEvent(right));
     UIEvent plainFour{}; plainFour.event_type=GROOVEPUTER_KEY_DOWN; plainFour.key='4';
-    for (auto toggle : {shortcut,plainFour}) {
-      assert(display.handleEvent(toggle) && screen.open() && !editor.open());
+    {
+      assert(display.handleEvent(plainFour) && screen.open() && !editor.open());
       // Switching back cancels any in-progress multi-lane read.
       gfx.text.clear(); display.update();
       assert(gfx.text.find("SEQTRAK DRUMS")!=std::string::npos);
@@ -360,8 +360,9 @@ int main() {
     // SOUND is the only tab after GRID (AUTO removed); SAMPLES exists in SDL only.
     for (int n : {1}) {
       assert(localDrums.handleEvent(tab) && localDrums.activePageIndex()==n);
-      assert(localDrums.handleEvent(shortcut) && screen.open());
-      assert(localDrums.handleEvent(shortcut) && !screen.open());
+      // SOUND controls the entire kit. There is no individual voice to preselect.
+      assert(localDrums.handleEvent(shortcut) && seqtrak::studio().hubOpen());
+      assert(localDrums.handleEvent(shortcut) && !seqtrak::studio().anyOpen());
       perc.pump(reader);
       assert(!reader.engaged() && localDrums.activePageIndex()==n);
     }
@@ -1300,20 +1301,21 @@ int main() {
   }
 
   // Alt+T with the local Alt+E window open: refused (FINISH MELODY EDIT) and the window
-  // stays; after Esc Alt+T opens DRUMS; [ and ] (cycleView) then switch the SEQTRAK views.
+  // stays. After Esc, 4 visits DRUMS and [ and ] switch Studio views.
   {
     namespace ExS = GroovePuterUi::ExternalDeviceStudio;
     UIEvent altE{}; altE.event_type = GROOVEPUTER_KEY_DOWN; altE.alt = true; altE.key = 'e';
     editor.handle(altE);
     assert(!editor.canSwitchToDrums());
     UIEvent altT{}; altT.event_type = GROOVEPUTER_KEY_DOWN; altT.alt = true; altT.key = 't';
-    assert(ExS::trySwitchMelodyToDrums(altT, engine, guard, 0));  // handled, but refused
+    assert(ExS::handleTransition(altT, engine, guard, 0));  // handled, but refused
     assert(!ExS::drumsOpen() && ExS::melodyOpen());
     assert(!editor.canSwitchToDrums());  // the window is still open
     UIEvent esc{}; esc.event_type = GROOVEPUTER_KEY_DOWN; esc.key = 27;
     editor.handle(esc);
     assert(editor.canSwitchToDrums());
-    assert(ExS::trySwitchMelodyToDrums(altT, engine, guard, 0));
+    UIEvent four{}; four.event_type = GROOVEPUTER_KEY_DOWN; four.key = '4';
+    assert(ExS::handleTransition(four, engine, guard, 0));
     assert(ExS::drumsOpen());
     // [ and ] move between the SEQTRAK views
     assert(ExS::cycleView(-1, engine, guard, 0));

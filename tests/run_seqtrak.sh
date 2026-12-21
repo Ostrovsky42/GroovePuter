@@ -32,7 +32,8 @@ make -C platform_sdl -f ../tests/seqtrak_sdl.mk -j"${JOBS:-3}" check simulator
 make -C platform_sdl -f ../tests/seqtrak_sdl.mk -j"${JOBS:-3}" \
     OUT=../build/seqtrak-device-ui \
     SEQTRAK_FLAGS="-DGROOVEPUTER_SEQTRAK_DIAGNOSTIC -DGROOVEPUTER_SEQTRAK_DEVICE_EDIT" \
-    ../build/seqtrak-device-ui/test_seqtrak_device_ui
+    ../build/seqtrak-device-ui/test_seqtrak_device_ui ../build/seqtrak-device-ui/test_editor_navigation
+SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy build/seqtrak-device-ui/test_editor_navigation
 SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy build/seqtrak-device-ui/test_seqtrak_device_ui
 # The grid test uses the same device UI objects and fixture as the integration test.
 "${CXX:-g++}" -std=c++17 -I. -Iplatform_sdl -include platform_sdl/arduino_compat.h \

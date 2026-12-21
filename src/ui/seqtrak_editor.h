@@ -1,4 +1,5 @@
 #pragma once
+#include "editor_origin.h"
 #include "src/platform/gp_breadcrumb.h"
 #include "src/midi/seqtrak/config.h"
 
@@ -127,12 +128,13 @@ class Editor {
   int rollLowPitch() const { return rollView_.lowPitch; }
   uint8_t rollZoomBars() const { return rollZoomBars_; }
   bool canSwitchToDrums() const {
-    return open_ && state_ && !barPreview() && !hardwareApplying_ && !hardwareDelta_ && !hardwareConfirm_ &&
+    return open_ && state_ && !lengthProposalSteps_ && !barPreview() && !hardwareApplying_ && !hardwareDelta_ && !hardwareConfirm_ &&
            !insertDraft_ && !noteSettingsOpen_ &&
            !calibrating_ && !state_->import_ && !pendingImport_ && !deviceReader().editUnknown();
   }
 #endif
-  void enterPart(MiniAcid& engine, AudioGuard guard, int voice, uint8_t part) {
+  void enterPart(MiniAcid& engine, AudioGuard guard, int voice, uint8_t part,
+                 const GroovePuterUi::EditorOrigin* origin = nullptr) {
     const uint8_t targetVoice = voice == 1 ? 1 : 0;
     if (part < 4
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
@@ -141,9 +143,10 @@ class Editor {
         ) {
       rememberedPart_[targetVoice] = part;
     }
-    enter(engine, guard, voice);
+    enter(engine, guard, voice, origin);
   }
-  void enter(MiniAcid& engine, AudioGuard guard, int voice) {
+  void enter(MiniAcid& engine, AudioGuard guard, int voice,
+             const GroovePuterUi::EditorOrigin* origin = nullptr) {
     ownerVoice_ = voice == 1 ? 1 : 0;
     engine_ = &engine;
     rollView_.invalidate();
@@ -172,6 +175,11 @@ class Editor {
       return;
     }
     list_ = !calibrated_;
+    state_->link = origin ? *origin : GroovePuterUi::EditorOrigin{};
+#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+    state_->linkGeneration = deviceReader().usbGeneration();
+    if (deviceReader().editUnknown()) state_->link.position = -1;
+#endif
     open_ = true;
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
     // Keep the affected part visible across re-entry until an explicit read.
@@ -321,6 +329,10 @@ class Editor {
     }
     if (reader.editUnknown()) part_ = reader.unknownPart();
     else if (reader.takeRefresh()) refreshPending_=true;
+    if (reader.editUnknown() || refreshPending_ ||
+        (state_->linkGeneration && reader.usbGeneration() != state_->linkGeneration) ||
+        (reader.status() != SessionState::Reading && !reader.view() && !pendingPull_))
+      state_->link.position = -1;
 #endif
     const auto* s = current();
     if (s && revision_ != s->revision) {
@@ -353,6 +365,7 @@ class Editor {
         }
       }
 #endif
+      if (part_ != s->localPart) state_->link.position = -1;
       revision_ = s->revision;
       part_ = s->localPart;
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
@@ -395,6 +408,7 @@ class Editor {
       } else {
         restoreBookmark(*s);
       }
+      applyLinkedPosition(*s);
       if (focus.index >= 0 && focus.index < s->count) {
         syncInsertDefaultsFromRaw(s->raw[focus.index]);
       }
@@ -407,6 +421,7 @@ class Editor {
 #else
       rollView_.invalidate();
       state_->focus_.load(*s,origin_);
+      applyLinkedPosition(*s);
 #endif
     }
   }
@@ -422,6 +437,8 @@ class Editor {
     const bool esc = e.key == 27 || e.key == 8 || e.scancode == GROOVEPUTER_ESCAPE;
     const bool enter = e.key == '\n' || e.key == '\r';
     const int nav = UIInput::navCode(e);
+    if (nav || (e.key >= '1' && e.key <= '3') || e.key == 'r' || e.key == 'R')
+      state_->link.position = -1;
     const auto* s = current();
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
     if (lengthProposalSteps_) {
@@ -1247,6 +1264,30 @@ class Editor {
     }
   }
 #endif
+  void applyLinkedPosition(const Snapshot& s) {
+    const auto target = state_->link;
+    state_->link.position = -1;
+    if (target.position < 0 || !s.steps ||
+        (state_->linkGeneration && s.usbGeneration != state_->linkGeneration)) return;
+    auto& focus = state_->focus_;
+    focus.move(s, target.step() - focus.step);
+    if (target.step() >= s.steps) UI::showToast("END OF PART", 1200);
+    // A pitched origin must not arm another note in the same time cell.
+    if (target.pitch >= 0) {
+      focus.index = -1;
+      for (int i = 0; i < s.count; ++i) {
+        const auto note = PhraseNotesView::event(s, i, focus.origin);
+        if (note.pitch == target.pitch && note.start == target.position) {
+          focus.index = i;
+          focus.explicitChoice = true;
+          break;
+        }
+      }
+    }
+    list_ = target.view == GroovePuterUi::EditorView::List && focus.index >= 0;
+    focus.top = PhraseNotesView::scroll(0, focus.row(s), s.count);
+    rollView_.invalidate();
+  }
   void pull() {
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
     saveBookmark();
@@ -1763,6 +1804,8 @@ class Editor {
 #endif
   struct State {
     PhraseNotesView::RemoteFocus focus_{};
+    GroovePuterUi::EditorOrigin link{};
+    uint32_t linkGeneration{};
 #if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DEVICE_EDIT)
     char problem_[64]{};
     std::unique_ptr<SeqtrakImport::Preview> import_;

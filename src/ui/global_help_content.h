@@ -83,7 +83,7 @@ constexpr const char* kGenreLines[] = {
 constexpr const char* kSynthALines[] = {
     "=== SYNTH A PATTERN ===",
 #if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC)
-    "Alt+T       SEQTRAK melody (STOP)",
+    "Alt+T       Linked part (STOP)",
 #endif
     "Tab         Pattern/automation",
     "Q..I        Select pattern 1..8",
@@ -148,7 +148,7 @@ constexpr const char* kSynthALines[] = {
 constexpr const char* kSynthBLines[] = {
     "=== SYNTH B PATTERN ===",
 #if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC)
-    "Alt+T       SEQTRAK melody (STOP)",
+    "Alt+T       Linked part (STOP)",
 #endif
     "Tab         Pattern/automation",
     "Q..I        Select pattern 1..8",
@@ -245,7 +245,7 @@ constexpr const char* kSynthBSoundLines[] = {
 constexpr const char* kDrumLines[] = {
     "=== DRUMS ===",
 #ifdef GROOVEPUTER_SEQTRAK_DIAGNOSTIC
-    "Alt+T       SEQTRAK drums",
+    "Alt+T       Linked drum + step",
 #endif
     "Tab         GRID/SOUND/SAMPLES",
     "SOUND       SWG HUM: L/R, Ent AUTO",
@@ -465,7 +465,7 @@ constexpr const char* kPlayerLines[] = {
 
 constexpr const char* kSeqtrakLines[] = {
     "=== SEQTRAK STUDIO ===",
-    "Alt+T       Toggle SEQTRAK Studio",
+    "Alt+T       Return to local track",
     "[ / ]       Cycle HUB / MELODY / DRUMS",
     "Fn+1..0     Mute SYN-A/B, drums (toast)",
     "--- HUB ---",

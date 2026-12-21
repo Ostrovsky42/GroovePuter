@@ -3017,31 +3017,37 @@ bool SynthSequencerPage::toggleSource() {
 }
 
 bool SynthSequencerPage::handleEvent(UIEvent& ui_event) {
-  if (GroovePuterUi::ExternalDeviceStudio::hubOpen()) {
-    return GroovePuterUi::ExternalDeviceStudio::handleHub(
-        ui_event, mini_acid_, audio_guard_, voice_index_);
-  }
-  if (GroovePuterUi::ExternalDeviceStudio::drumsOpen()) {
-    return GroovePuterUi::ExternalDeviceStudio::handleDrums(
-        ui_event, mini_acid_, audio_guard_, voice_index_);
-  }
-  if (GroovePuterUi::ExternalDeviceStudio::trySwitchMelodyToDrums(
-          ui_event, mini_acid_, audio_guard_, voice_index_)) {
-    return true;
-  }
-  if (GroovePuterUi::ExternalDeviceStudio::melodyOpen()) {
-    return GroovePuterUi::ExternalDeviceStudio::handleMelody(ui_event);
+  if (GroovePuterUi::ExternalDeviceStudio::anyOpen()) {
+    namespace Studio = GroovePuterUi::ExternalDeviceStudio;
+    return Studio::handleTransition(ui_event, mini_acid_, audio_guard_, voice_index_) ||
+           Studio::handleEvent(ui_event, mini_acid_, audio_guard_, voice_index_);
   }
   // The controller list on the MIDI tab is modal: it takes every key until closed.
   if (synth_tab_ == SynthTab::Midi && midi_page_ && midi_page_->popupOpen()) {
     return midi_page_->handleEvent(ui_event);
   }
-  if (GroovePuterUi::ExternalDeviceStudio::supportedInBuild() &&
-      !note_settings_open_ && !(pattern_page_ && pattern_page_->stepSettingsOpen()) &&
-      UIInput::seqtrakShortcut(ui_event)) {
-    GroovePuterUi::ExternalDeviceStudio::enterMelody(
-        mini_acid_, audio_guard_, voice_index_);
-    return true;
+  if (UIInput::seqtrakShortcut(ui_event)) {
+    using namespace GroovePuterUi;
+    if (ui_event.repeat || note_settings_open_ ||
+        (pattern_page_ && pattern_page_->stepSettingsOpen())) return true;
+    auto origin = EditorOrigin::atStep(voice_index_, -1, EditorView::Roll);
+    if (synth_tab_ == SynthTab::Notes) {
+      if (mini_acid_.currentSequencedSource(voice_index_) == MiniAcid::SequencedSource::Phrase) {
+        origin.view = phrase_view_ == PhraseView::List ? EditorView::List : EditorView::Roll;
+        origin.position = PhraseNotesCursor::tick(phrase_cursor_) * 80;
+        const auto& phrase = mini_acid_.currentPhraseBuffer(voice_index_);
+        const int selected = editTargetNote();
+        if (selected >= 0 && selected < phrase.count) {
+          const auto note = PhraseNotesView::event(phrase, selected);
+          origin.position = note.start;
+          origin.pitch = note.pitch;
+        }
+      } else if (pattern_page_) {
+        origin = EditorOrigin::atStep(voice_index_, pattern_page_->activePatternStep(),
+                                      EditorView::Roll);
+      }
+    }
+    return ExternalDeviceStudio::openLinked(mini_acid_, audio_guard_, origin);
   }
   if (ui_event.event_type == GROOVEPUTER_APPLICATION_EVENT &&
       ui_event.app_event_type == GROOVEPUTER_APP_EVENT_TOGGLE_SOURCE) {

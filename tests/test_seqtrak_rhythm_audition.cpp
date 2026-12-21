@@ -136,8 +136,15 @@ int main() {
     }
   };
   const auto openDrums = [&]() {
-    // From the hub or the melody editor Alt+T first leaves the Studio.
-    for (int i = 0; i < 3 && !screen.open(); ++i) display.handleEvent(altT);
+    if (studio().anyOpen()) {
+      assert(display.handleEvent(altT));
+      assert(!studio().anyOpen());
+    }
+    assert(display.handleEvent(altT));
+    if (display.currentPageIndex() == WorkflowPages::kSynthA) {
+      assert(editor().open() && !screen.open());
+      assert(display.handleEvent(key('4')));
+    }
     assert(screen.open());
     scanLanes();
   };
