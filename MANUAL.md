@@ -1,6 +1,6 @@
-# GroovePuter Manual — v0.9.38
+# GroovePuter Manual — development copy
 
-This manual describes **v0.9.38**. Read the [release notes](docs/releases/0_9_38_RELEASE.md) before you update from v0.9.24 or earlier: the data folders on the SD card have moved to `/grooveputer`. **v0.9.16 — Foundation Freeze** is the earlier hardware-accepted foundation.
+This copy follows `main` and includes unreleased melody-recipe changes. For the published **v0.9.38** binary, use the [manual pinned to the release tag](https://github.com/Ostrovsky42/GroovePuter/blob/v0.9.38/MANUAL.md). Read the [release notes](docs/releases/0_9_38_RELEASE.md) before you update from v0.9.24 or earlier: the data folders on the SD card have moved to `/grooveputer`. **v0.9.16 — Foundation Freeze** is the earlier hardware-accepted foundation.
 
 If this is your first session, do **not** start by reading the whole manual. Use [`docs/user/QUICKSTART.md`](docs/user/QUICKSTART.md) first. Its first-session vocabulary is deliberately small: `Space`, `Fn+M`, `G`, `D`, `Ctrl+Z` and `Alt+H`.
 

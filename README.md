@@ -71,6 +71,8 @@ GENRE -> FEEL
 Inside GENRE, `Tab` opens the `GEN 2/3` local panel; another `Tab` continues to FEEL. **GEN is the optional middle local panel** for generation target and phrase-shape choices. The default settings are sufficient for the First Five Minutes path, so it is discoverable without becoming mandatory beginner vocabulary.
 
 Latest packaged GitHub Release: [`v0.9.38`](https://github.com/Ostrovsky42/GroovePuter/releases/tag/v0.9.38).
+Development on `main` includes [unreleased recipe updates (#535)](https://github.com/Ostrovsky42/GroovePuter/pull/535). [SEQTRAK Studio and SONG TAKE (#536)](https://github.com/Ostrovsky42/GroovePuter/pull/536) are a separate draft, not part of the published package. See [branch roles and merge gates](docs/MAINTENANCE.md).
+
 Earlier hardware-accepted foundation: [`v0.9.16`](https://github.com/Ostrovsky42/GroovePuter/releases/tag/v0.9.16).
 
 ## First musical win
@@ -103,7 +105,7 @@ For the complete current key map, see [`src/ui/docs/keys.md`](src/ui/docs/keys.m
 
 ## Screenshots
 
-The current 0.9.21 development interface has two themes: **CLEAN** on the left
+These historical 0.9.21 development captures show two themes: **CLEAN** on the left
 and **CYBER** on the right. Each diagonal combines two SDL captures of the same
 screen. Use `Alt+\` to switch themes, or choose **Theme** in PROJECT → DEVICE.
 These are development screenshots, not images of a published release.

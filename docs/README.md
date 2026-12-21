@@ -8,35 +8,35 @@ The distinction matters: a document can be valuable evidence without describing 
 
 ### User
 
-- [`user/QUICKSTART.md`](user/QUICKSTART.md) — first-session guide for v0.9.38.
-- [`../MANUAL.md`](../MANUAL.md) — user workflow manual for v0.9.38.
-- [`../src/ui/docs/keys.md`](../src/ui/docs/keys.md) — canonical Cardputer ADV key map for v0.9.38.
-- [`releases/0_9_38_RELEASE.md`](releases/0_9_38_RELEASE.md) — v0.9.38 release notes: SD card move, new features, install, known limits.
-- [`user/MIDI_SETUP.md`](user/MIDI_SETUP.md) — profile boundaries, committed-Song MIDI export and what remains hardware-unverified.
-- [`user/TROUBLESHOOTING.md`](user/TROUBLESHOOTING.md) — export, SD and MIDI routing failure guidance.
-- [`implementation/0.9.25-0.9.35/HARDWARE_TEST_0_9_35.md`](implementation/0.9.25-0.9.35/HARDWARE_TEST_0_9_35.md) — planned owner acceptance checklist; no tests recorded yet.
-- [`SONG_PAGE_QUICKSTART.md`](SONG_PAGE_QUICKSTART.md) — focused Song-page editing reference.
-- [`releases/0.9.15-midi-ui-polish-2026-10-02.md`](releases/0.9.15-midi-ui-polish-2026-10-02.md) — external-keyboard / PERFORM routing and UI behavior incorporated into the accepted foundation.
-- [`releases/0.9.15-hardware-acceptance.md`](releases/0.9.15-hardware-acceptance.md) — USB Host hardware acceptance procedure and evidence.
+For the published **v0.9.38** binary, use the documents from the same tag:
 
-The latest packaged GitHub Release is **v0.9.38**. The user workflow is `GENERATE → KEEP/EDIT → DEVELOP → FORM/SONG → PERFORM → SAVE/LOAD → EXPORT`. `GEN` remains a local panel inside GENRE: `Tab` opens it, and the next `Tab` continues to FEEL.
+- [Quickstart](https://github.com/Ostrovsky42/GroovePuter/blob/v0.9.38/docs/user/QUICKSTART.md)
+- [Manual](https://github.com/Ostrovsky42/GroovePuter/blob/v0.9.38/MANUAL.md)
+- [Cardputer ADV key map](https://github.com/Ostrovsky42/GroovePuter/blob/v0.9.38/src/ui/docs/keys.md)
+- [Release notes and SD migration](https://github.com/Ostrovsky42/GroovePuter/blob/v0.9.38/docs/releases/0_9_38_RELEASE.md)
 
-**v0.9.16 — Foundation Freeze** is the earlier hardware-accepted foundation. The `.33–.35` documents below record internal candidates that were never published on their own.
+The `main` copies of the [quickstart](user/QUICKSTART.md), [manual](../MANUAL.md) and [key map](../src/ui/docs/keys.md) can change before a new binary ships. [MIDI setup](user/MIDI_SETUP.md), [troubleshooting](user/TROUBLESHOOTING.md) and [Song page quickstart](SONG_PAGE_QUICKSTART.md) provide focused reference. Use the release-tagged versions if the controls differ.
 
-`reference/EXTERNAL_MIDI_COMPATIBILITY.md` is preserved compatibility evidence from the USB-MIDI-device line. It does not replace the later USB Host keyboard acceptance evidence.
+The released workflow is `GENERATE → KEEP/EDIT → DEVELOP → FORM/SONG → PERFORM → SAVE/LOAD → EXPORT`. `GEN` is a local panel inside GENRE: `Tab` opens it and the next `Tab` continues to FEEL.
 
 ### Developer
 
+- [Repository maintenance](MAINTENANCE.md) — active branches, review gates and safe branch cleanup.
+- [Contributor guide](../agents_guide.md) — platform rules, key-map ownership and verification commands.
+
 - [`PRODUCT_POSITIONING.md`](PRODUCT_POSITIONING.md) — product boundaries and priority direction.
-- [`implementation/0.9.25-0.9.35/RELEASE_READINESS.md`](implementation/0.9.25-0.9.35/RELEASE_READINESS.md) — current unpublished package pipeline, artifact boundaries and remaining candidate gates.
+- [`implementation/0.9.25-0.9.35/RELEASE_READINESS.md`](implementation/0.9.25-0.9.35/RELEASE_READINESS.md) — historical 0.9.25–0.9.35 package pipeline and candidate gates.
 - [`implementation/0.9.25-0.9.35/MIDI_EXPORT.md`](implementation/0.9.25-0.9.35/MIDI_EXPORT.md) — committed-Song SMF export contract and verification evidence.
 - [`ci/CI_ORCHESTRATION.md`](ci/CI_ORCHESTRATION.md) — ownership of the seven canonical GitHub Actions pipelines.
 - [`architecture/`](architecture/) — architectural contracts and design notes.
 - [`testing/`](testing/) — acceptance and regression procedures.
 - [`releases/`](releases/) — release-specific evidence and hardware records.
-- [`../PLAN.md`](../PLAN.md) — repository-level execution/product plan where applicable.
+- [`../PLAN.md`](../PLAN.md) — product principles and historical execution roadmap.
 
-### Research
+### Historical evidence and research
+
+- [v0.9.16 Foundation Freeze](https://github.com/Ostrovsky42/GroovePuter/releases/tag/v0.9.16) and [USB Host acceptance](releases/0.9.15-hardware-acceptance.md) — earlier hardware baseline; not evidence for a newer build.
+- [0.9.35 owner acceptance checklist](implementation/0.9.25-0.9.35/HARDWARE_TEST_0_9_35.md) — historical procedure, not a record of completed tests.
 
 - [`0.9.14/`](0.9.14/) — musical-development / semantic work incorporated into the Foundation Freeze line.
 - [`research/`](research/) — cross-cutting research records.
