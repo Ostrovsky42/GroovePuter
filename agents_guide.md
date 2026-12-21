@@ -1,40 +1,24 @@
-# MiniAcid Agent Guide
+# GroovePuter Contributor Guide
 
-Practical guardrails for contributors working in this repo.
+## Read first
 
-## Platform Constraints
-- Target: **M5Stack Cardputer (ESP32-S3)**
-- No PSRAM assumption for release path
-- Audio path is real-time: no allocations or blocking I/O in audio callback
+- [Repository maintenance](docs/MAINTENANCE.md): active branch roles and acceptance gates.
+- [Documentation index](docs/README.md): release manuals, architecture and historical evidence.
+- [Cardputer ADV key map](src/ui/docs/keys.md): use the copy from the branch or tag you change. Development shortcuts can differ from release shortcuts.
 
-## Architecture Snapshot
-- DSP core: `src/dsp/*`
-- UI pages: `src/ui/pages/*`
-- Scene persistence: `scenes.cpp`, `scenes.h`
-- Groove corridors: `src/dsp/groove_profile.*`
+## Platform constraints
 
-## Current UX Conventions
-- Global style: `Alt+\\` (`CLEAN/CYBER/AMBER`)
-- Selection v2 (Pattern/Drum/Song):
-  - `Ctrl + Arrows` expand selection
-  - `Ctrl+C` copy and lock frame
-  - Arrows move locked frame
-  - `Ctrl+V` paste and clear selection
-  - `Esc` / `` ` `` / `~` clear selection
-- Song slots:
-  - `Alt+B` edit slot A/B
-  - `Ctrl+B` play slot A/B
+- Target **M5Stack Cardputer ADV (ESP32-S3)**; keep the normal product path DRAM-only, without a PSRAM dependency.
+- Do not allocate, perform blocking I/O or create duplicate note/transport ownership in the audio callback.
+- Keep standalone workflow usable without external MIDI hardware.
+- Keep firmware behavior, on-device help, key map and applicable user docs aligned in the same change. Do not copy candidate behavior into a published release manual.
 
-## Audio Safety
-- Master high-cut is currently hardcoded in DSP (`kMasterHighCutHz` in `src/dsp/miniacid_engine.h`).
-- Keep defaults conservative for compact speakers.
+## Build and verify
 
-## Documentation Rule
-When changing controls/behavior, update in the same change set:
-- `keys_sheet.md`
-- relevant `docs/*.md` page docs
-- `README.md` if architecture/workflow changed
+```bash
+bash scripts/install_arduino_deps.sh
+bash tests/run_host_tests.sh
+bash scripts/build.sh --warnings all
+```
 
-## Build / Check
-- Quick build: `./build.sh`
-- Release build: `./release.sh`
+Use [CI orchestration](docs/ci/CI_ORCHESTRATION.md) for the required lane. Record the commit and whether the tree was dirty; host or emulator results do not substitute for a Cardputer ADV or SEQTRAK run. Do not flash or publish a release while only updating docs.

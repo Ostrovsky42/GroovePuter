@@ -1,18 +1,10 @@
-# GroovePuter product direction and execution plan
+# GroovePuter product direction and historical execution plan
 
-**Status:** canonical product direction and priority order  
-**Last reviewed:** 2026-08-03  
-**Target branch:** `dev`
+For the current branch roles, integration candidate and release gates, see [Repository maintenance](docs/MAINTENANCE.md). The product principles below remain useful. Version-specific priorities and delivery order are historical and do not authorize new work or a release.
 
-This file is the single source of truth for **why GroovePuter exists, what must be built next, how success is measured, and what is deliberately deferred**.
+## Historical milestone: 0.9.21 Rhythm Browser
 
-Implementation documents under `docs/stages/` are subordinate specifications, acceptance procedures, and historical records. They must map to an item in this file and must not silently reorder the roadmap.
-
-## Current 0.9.21 priority — Rhythm Browser
-
-The next approved product direction is manual-first rhythm discovery: **browse → audition → apply drums → play/edit/record**. A musician must be able to hear named drum candidates alone or with their existing parts and explicitly apply only drums without losing other work. The normative scope, invariants and milestone gates are in [the Rhythm Browser goal](docs/releases/0_9_21_RHYTHM_BROWSER_GOAL.md). Rhythm Browser is the current priority; further 0.9.21 features require a separate product decision and must not silently expand this work. UMG, Looper and Energy FORM are independent tracks and are excluded from this goal. Earlier roadmap text below remains historical direction, not authorization to widen this milestone.
-
-`README.md` describes the product and capabilities that are actually available on the branch. `MANUAL.md` describes current user-visible behavior. Neither file may redefine product priorities independently of this plan.
+The [Rhythm Browser goal](docs/releases/0_9_21_RHYTHM_BROWSER_GOAL.md) scoped the manual-first workflow: browse → audition → apply drums → play/edit/record. Treat this milestone as design history, not the current queue.
 
 ## Product thesis
 
