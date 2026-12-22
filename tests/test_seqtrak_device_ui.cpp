@@ -749,6 +749,8 @@ int main() {
     // When set, Move/Gate writes are counted but not stored: the read-back shows
     // the old event, so the verify step fails.
     bool dropEditWrites{};
+    bool dropAddWrites{};
+    unsigned noteReads{};
     // The device keeps its list sorted by time after an edit (the read-back index moves).
     bool sortOnEdit{};
     // Pattern length the device reports (steps); a paste into a shorter span needs more.
@@ -766,7 +768,7 @@ int main() {
         if (f.bytes[6] == 0x72) {
           std::array<uint8_t, 8> note{};
           for (unsigned i = 0; i < 8; ++i) note[i] = f.bytes[9 + i];
-          notesByPart[p].push_back(note);
+          if (!dropAddWrites) notesByPart[p].push_back(note);
           ++addWrites;
         } else if (f.bytes[6] == 0x73) {
           const uint8_t idx = f.bytes[8];
@@ -795,6 +797,7 @@ int main() {
       response.bytes[2] = 0x10;
       response.size = 9;
       if (f.bytes[6] == 0x75) {
+        ++noteReads;
         const uint8_t p = static_cast<uint8_t>(f.bytes[7] >> 4);
         const uint8_t idx = f.bytes[8];
         if (p < 3 && idx < notesByPart[p].size()) {
@@ -803,8 +806,8 @@ int main() {
       } else if (f.bytes[6] == 1 && f.bytes[8] == 0x15) {
         response.bytes[response.size++] = project;
       } else if (f.bytes[8] == 0x16) {
-        response.bytes[response.size++] = static_cast<uint8_t>(steps >> 8);
-        response.bytes[response.size++] = static_cast<uint8_t>(steps & 0xff);
+        response.bytes[response.size++] = static_cast<uint8_t>(steps / 128);
+        response.bytes[response.size++] = static_cast<uint8_t>(steps % 128);
       } else {
         response.bytes[response.size++] = 0;
       }
@@ -1792,6 +1795,105 @@ int main() {
     assert(countRow(rowCsCut) == 1 && countRow(rowEs) == 1 && countRow(rowPs) == 1);
     assert(countRow(rowCs) == 0 && countRow(rowDs) == 0 && countRow(rowFs) == 0);
   }
+  // Copy a Yamaha four-bar performance using the hardware editor keys, then paste
+  // at bar 3 of an eight-bar destination. An explicit R after completion must
+  // fetch the actual rows, not merely present the planned preview.
+  {
+    using Row = std::array<uint8_t, 8>;
+    auto row = [](uint16_t start, uint16_t gate, uint8_t note, uint8_t vel) -> Row {
+      return {uint8_t(start >> 7), uint8_t(start & 127), 0, note, vel, 64,
+              uint8_t(gate >> 7), uint8_t(gate & 127)};
+    };
+    const std::vector<Row> source = {row(0, 240, 60, 91), row(0, 240, 64, 82),
+      row(0, 240, 67, 73), row(275, 95, 62, 88), row(3780, 400, 69, 96), row(6000, 120, 71, 86)};
+    const std::vector<Row> base = {row(0, 5, 45, 100), row(3720, 240, 47, 100),
+      row(3840, 5, 48, 100), row(11520, 5, 49, 100)};
+    const std::vector<Row> expected = {base[0], row(3720, 120, 47, 100), base[3],
+      row(3840, 240, 60, 91), row(3840, 240, 64, 82), row(3840, 240, 67, 73),
+      row(4115, 95, 62, 88), row(7620, 400, 69, 96), row(9840, 120, 71, 86)};
+    const auto savedSource = s2dev.notesByPart[0];
+    auto select = [&](char key) {
+      press(key);
+      for (unsigned i = 0; i < 500 && (!reader.view() || reader.view()->localPart != key - '1'); ++i) step2();
+      reread();
+      assert(reader.view() && reader.view()->localPart == key - '1');
+    };
+    auto preview = [&]() {
+      moveCursorTo(32);
+      const unsigned writes = s2dev.addWrites + s2dev.editWrites + s2dev.deleteWrites;
+      ctrlVKey();
+      drawNow();
+      assert(editor.barPreview() && hasNow("OLD 1 NEW 6 S1 D0") && hasNow("ENTER WRITE"));
+      assert(s2dev.addWrites + s2dev.editWrites + s2dev.deleteWrites == writes);
+    };
+    auto verifyFreshRead = [&](const std::vector<Row>& want) {
+      const auto reads = s2dev.noteReads;
+      const auto rev = reader.view() ? reader.view()->revision : 0;
+      reread();
+      assert(s2dev.noteReads >= reads + want.size() + 1);
+      assert(reader.view() && reader.view()->revision != rev && reader.view()->steps == 128);
+      assert(reader.view()->count == want.size());
+      assert(std::is_permutation(want.begin(), want.end(), reader.view()->raw.begin()));
+    };
+    auto waitPaste = [&]() {
+      press('\n');
+      editor.tick(false);
+      for (unsigned i = 0; i < 4000 && editor.barPreview(); ++i) step2();
+      drawNow();
+      assert(!editor.barPreview());
+    };
+
+    s2dev.steps = 64;
+    s2dev.notesByPart[0] = source;
+    select('1');
+    moveCursorTo(0);
+    press('k');
+    press('\n');
+    editor.tick(false);
+    UIEvent copy{}; copy.event_type = GROOVEPUTER_KEY_DOWN;
+    copy.key = 'c'; copy.ctrl = true; copy.meta = true;
+    editor.handle(copy);
+    drawNow();
+    assert(hasNow("COPIED MELODY 4 BARS 6 NOTES"));
+    // Cross the same local representation boundary used by local Ctrl+V/Ctrl+Fn+C.
+    // Local screen dispatch is separately covered by test_melody_chord_bar_clipboard_ui.
+    PhraseRuntime::RuntimeSynthEventBuffer empty{}, intermediate{};
+    empty.lengthTicks = 4 * PhraseRuntime::kTicksPerBar;
+    MelodyBarClipboard::PasteStats localStats{};
+    assert(MelodyBarClipboard::preparePasteWhole(empty, 0, *SharedMelodyBarClipboard::buffer(),
+        intermediate, localStats) == MelodyBarClipboard::Result::Ready);
+    assert(SharedMelodyBarClipboard::storeMelodyFromLocal(intermediate));
+    s2dev.steps = 128;
+    s2dev.notesByPart[1] = base;
+    select('2');
+    moveCursorTo(0);
+    press('k');
+    press('\n');
+    editor.tick(false);
+    preview();
+    waitPaste();
+    assert(hasNow("PASTE OK 8/8 S1 D0"));
+    verifyFreshRead(expected);
+    assert(s2dev.notesByPart[0] == source);
+
+    // Device accepts the first ADD at transport level but does not store it.
+    // No later ADD may be sent; the lost row must not yield PASTE OK.
+    s2dev.notesByPart[1] = base;
+    reread();
+    assert(SharedMelodyBarClipboard::storeMelodyFromLocal(intermediate));
+    preview();
+    const auto adds = s2dev.addWrites;
+    s2dev.dropAddWrites = true;
+    waitPaste();
+    s2dev.dropAddWrites = false;
+    assert(!hasNow("PASTE OK") && (hasNow("CHECK DEVICE") || hasNow("MELODY PARTIAL")));
+    assert(s2dev.addWrites == adds + 1);
+    verifyFreshRead({expected[0], expected[1], expected[2]});
+    assert(s2dev.notesByPart[0] == source);
+    s2dev.notesByPart[0] = savedSource;
+  }
+  std::puts("four-bar melody transfer (fresh read-back, silent write loss) PASS");
+
   // Put the device back as the earlier checks left it.
   s2dev.steps = 16;
   s2dev.notesByPart[1] = savedNotes;
