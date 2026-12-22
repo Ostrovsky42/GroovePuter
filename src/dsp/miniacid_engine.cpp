@@ -460,6 +460,7 @@ void MiniAcid::init() {
 }
 
 void MiniAcid::reset() {
+  acceptedMelodyAuditionVoice_.store(-1, std::memory_order_release);
   GroovePuterRhythm::QuantizedGenerationDetail::cancelPendingGenerationActivation(*this);
   LOG_PRINTLN("    - MiniAcid::reset: Start");
   if (synthVoices_[0]) synthVoices_[0]->reset();
@@ -627,6 +628,7 @@ bool MiniAcid::userOwnsNext_(int voiceIndex) const {
 }
 
 bool MiniAcid::invalidateSessionNextForProjectChange() {
+  acceptedMelodyAuditionVoice_.store(-1, std::memory_order_release);
   bool invalidatedUser = false;
   for (int synth = 0; synth < NUM_303_VOICES; ++synth) {
     PendingMaterial& pending = pendingMaterial_[synth];
@@ -668,6 +670,7 @@ void MiniAcid::silenceAwaitingSongVoice_(int voiceIndex) {
 }
 
 void MiniAcid::stop() {
+  acceptedMelodyAuditionVoice_.store(-1, std::memory_order_release);
   {
     using namespace GroovePuterRhythm::QuantizedGenerationDetail;
     if (g_auditionSession.load(std::memory_order_acquire) != 0 &&
@@ -1263,6 +1266,7 @@ const DrumPatternSet* MiniAcid::auditionDrums_() {
 
 void MiniAcid::setSongMode(bool enabled) {
   if (enabled == songMode_) return;
+  acceptedMelodyAuditionVoice_.store(-1, std::memory_order_release);
   cancelAllPairPlay("song");
   songBarIndex_ = -1;
   hardBarrierPatternPlayback_();
@@ -5185,38 +5189,27 @@ const PhraseRuntime::RuntimeSynthEventBuffer* MiniAcid::readableWorkingMelody_(
   return retainedWorkingMelody_(idx);
 }
 
-uint16_t MiniAcid::phraseRelativeTick_(int voiceIndex,
-                                      uint32_t absoluteTick) const {
-  const auto* phrase = readableWorkingMelody_(voiceIndex);
-  if (phrase == nullptr || phrase->lengthTicks == 0) return 0;
+const PhraseRuntime::RuntimeSynthEventBuffer* MiniAcid::playbackMelody_(
+    int voiceIndex) const {
+  if (acceptedMelodyAuditionActive(voiceIndex)) return acceptedMelodyAudition_.get();
+  return readableWorkingMelody_(voiceIndex);
+}
+
+uint16_t MiniAcid::phraseRelativeTick_(int voiceIndex, uint32_t absoluteTick,
+                                      uint16_t lengthTicks) const {
+  if (lengthTicks == 0) return 0;
   const uint32_t origin = melodyPhaseOriginTick_[clamp303Voice(voiceIndex)];
   const uint32_t elapsed =
       absoluteTick >= origin ? absoluteTick - origin : absoluteTick;
-  return static_cast<uint16_t>(elapsed % phrase->lengthTicks);
-}
-
-const PhraseRuntime::RuntimeSynthEvent* MiniAcid::phraseEventAt_(
-    int voiceIndex,
-    uint32_t absoluteTick) const {
-  const auto* phrase = readableWorkingMelody_(voiceIndex);
-  if (phrase == nullptr || phrase->lengthTicks == 0) return nullptr;
-  const uint16_t phraseTick = phraseRelativeTick_(voiceIndex, absoluteTick);
-  // First match wins. RuntimeSynthPlaybackState is monophonic, so several events
-  // sharing a startTick would collapse to the last one while still spending a
-  // set of RNG draws each; taking one keeps both the note and the draw count
-  // determinate.
-  for (uint16_t i = 0; i < phrase->count; ++i) {
-    if (phrase->events[i].startTick == phraseTick) return &phrase->events[i];
-  }
-  return nullptr;
+  return static_cast<uint16_t>(elapsed % lengthTicks);
 }
 
 void MiniAcid::triggerPhraseOnsets_(int voiceIndex, uint32_t absoluteTick,
                                     uint32_t absoluteStartSubtick,
                                     const MacroPlaybackContext* macroContext) {
-  const auto* phrase = readableWorkingMelody_(voiceIndex);
+  const auto* phrase = playbackMelody_(voiceIndex);
   if (phrase == nullptr || phrase->lengthTicks == 0) return;
-  const uint16_t phraseTick = phraseRelativeTick_(voiceIndex, absoluteTick);
+  const uint16_t phraseTick = phraseRelativeTick_(voiceIndex, absoluteTick, phrase->lengthTicks);
   const PhraseRuntime::RuntimeSynthEvent* nextEvent = nullptr;
   uint16_t nextEventIndex = 0;
   if (macroContext != nullptr && macroContext->state.tension != 0) {
@@ -5229,23 +5222,15 @@ void MiniAcid::triggerPhraseOnsets_(int voiceIndex, uint32_t absoluteTick,
       }
     }
   }
-  if (!RuntimePhraseEdit::hasOverlappingNotes(*phrase)) {
-    if (const PhraseRuntime::RuntimeSynthEvent* event =
-            phraseEventAt_(voiceIndex, absoluteTick)) {
-      const uint16_t eventIndex = static_cast<uint16_t>(event - phrase->events);
-      triggerSynthStep_(voiceIndex, *event, absoluteStartSubtick, false,
-                        macroContext, eventIndex, nextEvent, nextEventIndex,
-                        phrase->lengthTicks);
-    }
-    return;
-  }
-  // A chord Melody: every note starting on this tick, in event order, so the
-  // ghost/probability draws stay deterministic.
+  const bool chord = RuntimePhraseEdit::hasOverlappingNotes(*phrase);
+  // A chord plays every onset in event order; monophonic phrases pick the
+  // first match. Resolve the playback buffer only once for the entire tick.
   for (uint16_t i = 0; i < phrase->count; ++i) {
     if (phrase->events[i].startTick == phraseTick) {
       triggerSynthStep_(voiceIndex, phrase->events[i], absoluteStartSubtick,
-                        true, macroContext, i, nextEvent, nextEventIndex,
+                        chord, macroContext, i, nextEvent, nextEventIndex,
                         phrase->lengthTicks);
+      if (!chord) break;
     }
   }
 }
@@ -5470,6 +5455,8 @@ void MiniAcid::setSequencedSource(int voiceIndex, SequencedSource source) {
           ? GroovePuterMaterial::MaterialKind::Melody
           : GroovePuterMaterial::MaterialKind::Pattern;
   if (activeMaterial_[voice].kind == nextKind) return;
+  if (acceptedMelodyAuditionActive(voice))
+    acceptedMelodyAuditionVoice_.store(-1, std::memory_order_release);
   hardBarrierPatternPlayback_(voice);
   activeMaterial_[voice].kind = nextKind;
   PairPlayState& pair = pairPlay_[voice];
@@ -6772,6 +6759,11 @@ void MiniAcid::activatePendingMaterial() {
 void MiniAcid::publishActiveMaterial(int voiceIndex, uint16_t slot,
                                      GroovePuterMaterial::MaterialKind kind) {
   if (voiceIndex < 0 || voiceIndex >= NUM_303_VOICES) return;
+  if (acceptedMelodyAuditionActive(voiceIndex) &&
+      (activeMaterial_[voiceIndex].slot != slot ||
+       kind != GroovePuterMaterial::MaterialKind::Melody)) {
+    acceptedMelodyAuditionVoice_.store(-1, std::memory_order_release);
+  }
   activeMaterial_[voiceIndex].slot = slot;
   activeMaterial_[voiceIndex].kind = kind;
 }
@@ -6826,7 +6818,7 @@ bool MiniAcid::hasUnsavedWorkingMelody(int voiceIndex) const {
 
 MiniAcid::MelodySlotResult MiniAcid::loadSlotMelody_(
     int voiceIndex, int bankIndex, int patternIndex,
-    PhraseRuntime::RuntimeSynthEventBuffer& out) const {
+    PhraseRuntime::RuntimeSynthEventBuffer& out, bool requireIoWindow) const {
   const int idx = clamp303Voice(voiceIndex);
   if (!isMelodySlot(idx, bankIndex, patternIndex)) {
     return MelodySlotResult::NoMelody;
@@ -6844,8 +6836,12 @@ MiniAcid::MelodySlotResult MiniAcid::loadSlotMelody_(
   // and every caller publishes engine state after the window is closed. If
   // no window can be opened (nested control scope) the read still happens,
   // just with audio held.
-  const bool windowOpen = playing && acceptAudioMutationGate_ != nullptr &&
+  const bool windowOpen = (playing || requireIoWindow) &&
+                          acceptAudioMutationGate_ != nullptr &&
                           acceptAudioMutationGate_->openControlIoWindow();
+  if (requireIoWindow && acceptAudioMutationGate_ && !windowOpen) {
+    return MelodySlotResult::Unavailable;
+  }
   const bool loaded =
       MelodyPromotion::loadMaterial(MelodyPromotion::defaultFileSystem(),
                                     PatternPagingService::currentProjectName(),
@@ -6879,6 +6875,53 @@ bool MiniAcid::loadCurrentSlotMelody(
   return loadSlotMelody_(idx, current303BankIndex(idx),
                          display303LocalPatternIndex(idx), out) ==
          MelodySlotResult::Ready;
+}
+
+MiniAcid::MelodyCompareResult MiniAcid::armAcceptedMelodyAudition(int voiceIndex) {
+  if (voiceIndex < 0 || voiceIndex >= NUM_303_VOICES ||
+      isPlaying() || songMode_ || isPageLoading() || draftFirstSlot() >= 0 ||
+      hasPendingMaterial(voiceIndex) || isGoQueued(voiceIndex) ||
+      currentSequencedSource(voiceIndex) != SequencedSource::Phrase ||
+      !hasUnsavedWorkingMelody(voiceIndex) ||
+      !isMelodySlot(voiceIndex, current303BankIndex(voiceIndex),
+                   display303LocalPatternIndex(voiceIndex))) {
+    return MelodyCompareResult::Unavailable;
+  }
+  if (!acceptedMelodyAudition_) {
+    acceptedMelodyAudition_.reset(
+        new (std::nothrow) PhraseRuntime::RuntimeSynthEventBuffer{});
+    if (!acceptedMelodyAudition_) return MelodyCompareResult::NoMemory;
+  }
+  // Stopped, and still under the control guard. The immutable pointer may
+  // be published only once the complete SD read and validation succeed.
+  acceptedMelodyAuditionVoice_.store(-1, std::memory_order_release);
+  if (loadSlotMelody_(voiceIndex, current303BankIndex(voiceIndex),
+                      display303LocalPatternIndex(voiceIndex),
+                      *acceptedMelodyAudition_, /*requireIoWindow=*/true) !=
+      MelodySlotResult::Ready) {
+    acceptedMelodyAudition_.reset();
+    acceptedMelodyAuditionOwner_ = -1;
+    return MelodyCompareResult::LoadFailed;
+  }
+  acceptedMelodyAuditionOwner_ = static_cast<int8_t>(voiceIndex);
+  acceptedMelodyAuditionVoice_.store(acceptedMelodyAuditionOwner_,
+                                      std::memory_order_release);
+  return MelodyCompareResult::Ready;
+}
+
+bool MiniAcid::acceptedMelodyAuditionActive(int voiceIndex) const {
+  return voiceIndex >= 0 &&
+         acceptedMelodyAuditionVoice_.load(std::memory_order_acquire) == voiceIndex;
+}
+
+void MiniAcid::endAcceptedMelodyAudition(int voiceIndex) {
+  if (voiceIndex < 0 || acceptedMelodyAuditionOwner_ != voiceIndex) return;
+  if (acceptedMelodyAuditionActive(voiceIndex)) {
+    acceptedMelodyAuditionVoice_.store(-1, std::memory_order_release);
+    if (playing) hardBarrierPatternPlayback_(voiceIndex);
+  }
+  acceptedMelodyAuditionOwner_ = -1;
+  acceptedMelodyAudition_.reset();
 }
 
 void MiniAcid::releaseSavedWorkingMelody_(int voiceIndex) {
@@ -6927,7 +6970,8 @@ const MiniAcid::ActiveMaterial& MiniAcid::activeMaterial(int voiceIndex) const {
 
 uint16_t MiniAcid::currentPhrasePlayTick(int voiceIndex) const {
   if (voiceIndex < 0 || voiceIndex >= NUM_303_VOICES) return 0;
-  return phraseRelativeTick_(voiceIndex, currentTick_);
+  const auto* phrase = playbackMelody_(voiceIndex);
+  return phrase ? phraseRelativeTick_(voiceIndex, currentTick_, phrase->lengthTicks) : 0;
 }
 
 bool MiniAcid::makePhrase(int voiceIndex, bool emptyMelody) {
