@@ -116,3 +116,9 @@ From any DRUMS tab press **Alt+T** with both transports stopped. From the orange
 When stopped under editing firmware, `ENT EDIT` allows step Add/Delete; during playback or in read-only builds `READ ONLY` blocks edits. The status line shows `<TRACK> STEP <step>/<len> P<slot> [TX|READ|CHG]`, or `ERR <HH>:<MM>:<LL>` on a failed request. A track assigned to SYNTH shows `N/A`.
 
 SEQTRAK HUB CH11 SAMPLER — keys 1–7 queue audition notes 60–66 on channel 11. Hold a key to sustain its sample or loop. Releasing the key sends Note Off. Device playback remains to be verified.
+
+## Local SYNTH MELODY
+
+**Alt+I** (stopped): arm or disarm playback of the saved Melody without changing
+the Working variant. **Space** plays; stopping returns to Working.
+See [local Melody comparison](docs/local-melody-compare.md).

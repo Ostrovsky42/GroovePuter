@@ -349,6 +349,7 @@ With the SEQTRAK profile and USB OUT enabled, stop both devices. Press `Alt+T` t
 | `Alt+G` on STEPS | Legacy genre-based generator of the selected synth; does not use shared STYLE |
 | `Ctrl+Backspace` on STEPS | Clear the whole pattern of the selected synth, one Undo (toast `PATTERN CLEARED  CTRL+Z UNDO`); ignores the selection (an area is erased by `Backspace`, toast `SELECTION CLEARED`) |
 | `Alt+O` | Cycle the synth output mode (toast `SYNTH A OUT:`) |
+| `Alt+I` on local MELODY | While stopped, arm/disarm playback of the saved Melody with Working edits intact. `Space` plays; stopping returns to Working. [Compare and keep both](../../../docs/local-melody-compare.md). |
 | `Alt+Enter` / `Ctrl+Enter` | Accept working material |
 | `Alt+Backspace` | Discard working edits to accepted material |
 | `Enter` with NEXT ready | Request GO; while playing, activate at the next bar |

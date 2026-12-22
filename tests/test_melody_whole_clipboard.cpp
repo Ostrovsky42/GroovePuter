@@ -565,6 +565,77 @@ int main() {
     assert(preview.count == 1 && preview.raw[0][3] == 60);
   }
 
+  // Four-bar performance through both format boundaries. The destination is eight
+  // bars and the paste starts on bar 3, so bars 1-2 and 7-8 are outside the span.
+  {
+    using Row = std::array<uint8_t, 8>;
+    auto row = [](uint16_t start, uint16_t gate, uint8_t note, uint8_t velocity) -> Row {
+      return {uint8_t(start >> 7), uint8_t(start & 127), 0, note, velocity, 64,
+              uint8_t(gate >> 7), uint8_t(gate & 127)};
+    };
+    auto source = pattern(64);
+    const Row melody[] = {row(0, 240, 60, 91), row(0, 240, 64, 82), row(0, 240, 67, 73),
+                          row(275, 95, 62, 88), row(3780, 400, 69, 96), row(6000, 120, 71, 86)};
+    source.count = 6;
+    for (unsigned i = 0; i < source.count; ++i) source.raw[i] = melody[i];
+    assert(SharedMelodyBarClipboard::storeMelodyFromSeqtrak(source, 0, true) ==
+           seqtrak::BarClipboardError::Ok);
+    const Buffer clip = *SharedMelodyBarClipboard::buffer();
+    assert(clip.lengthTicks == 1536 && clip.count == 6);
+    const PhraseRuntime::RuntimeSynthEvent wanted[] = {
+      {0, 768, 60, 91, 100, 0, 0, 0}, {0, 768, 64, 82, 100, 0, 0, 0},
+      {0, 768, 67, 73, 100, 0, 0, 0}, {55, 304, 62, 88, 100, 0, 0, 0},
+      {756, 1280, 69, 96, 100, 0, 0, 0}, {1200, 384, 71, 86, 100, 0, 0, 0}
+    };
+
+    Buffer baseLocal{};
+    baseLocal.lengthTicks = 8 * kLocalBar;
+    baseLocal.count = 4;
+    baseLocal.events[0] = ev(0, 16, 45);
+    baseLocal.events[1] = ev(744, 48 * 16, 47);  // starts before the span, sounds into it
+    baseLocal.events[2] = ev(768, 16, 48);       // replaced
+    baseLocal.events[3] = ev(2304, 16, 49);      // exactly on the first protected bar
+    Buffer after{};
+    PasteStats stats{};
+    assert(preparePasteWhole(baseLocal, 768, clip, after, stats) == Result::Ready);
+    assert(after.lengthTicks == baseLocal.lengthTicks && after.count == 9);
+    assert(stats.shortened == 1 && stats.dropped == 0);
+    assert(std::memcmp(&after.events[0], &baseLocal.events[0], sizeof(wanted[0])) == 0);
+    assert(std::memcmp(&after.events[8], &baseLocal.events[3], sizeof(wanted[0])) == 0);
+    assert(after.events[1].startTick == 744 && after.events[1].note == 47 &&
+           after.events[1].durationSubticks == 24 * 16);
+    for (unsigned i = 0; i < clip.count; ++i) {
+      auto expected = wanted[i];
+      assert(std::memcmp(&clip.events[i], &expected, sizeof(expected)) == 0);
+      expected.startTick += 768;
+      assert(std::memcmp(&after.events[i + 2], &expected, sizeof(expected)) == 0);
+    }
+
+    // Recopied from a four-bar local slot. Check Yamaha bytes independently of the
+    // conversion helper (five Yamaha ticks per local tick).
+    assert(SharedMelodyBarClipboard::storeMelodyFromLocal(clip));
+    auto baseYamaha = pattern(128);
+    baseYamaha.count = 4;
+    baseYamaha.raw[0] = row(0, 5, 45, 100);
+    baseYamaha.raw[1] = row(3720, 240, 47, 100);
+    baseYamaha.raw[2] = row(3840, 5, 48, 100);
+    baseYamaha.raw[3] = row(11520, 5, 49, 100);
+    seqtrak::Snapshot preview{};
+    Buffer scratch{};
+    assert(SharedMelodyBarClipboard::previewMelodyPasteToSeqtrak(
+               baseYamaha, 32, 0, true, scratch, preview, stats) == seqtrak::BarClipboardError::Ok);
+    assert(preview.steps == 128 && preview.count == 9);
+    assert(stats.shortened == 1 && stats.dropped == 0);
+    assert(preview.raw[0] == baseYamaha.raw[0] && preview.raw[2] == baseYamaha.raw[3]);
+    assert(preview.raw[1] == row(3720, 120, 47, 100));
+    const Row expectedYamaha[] = {row(3840, 240, 60, 91), row(3840, 240, 64, 82),
+      row(3840, 240, 67, 73), row(4115, 95, 62, 88), row(7620, 400, 69, 96), row(9840, 120, 71, 86)};
+    for (unsigned i = 0; i < source.count; ++i) {
+      assert(preview.raw[i + 3] == expectedYamaha[i]);
+      assert(source.raw[i] == melody[i]);
+    }
+  }
+
   std::puts("melody whole clipboard PASS");
   return 0;
 }

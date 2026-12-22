@@ -292,6 +292,17 @@ public:
   bool loadCurrentSlotMelody(int voiceIndex,
                              PhraseRuntime::RuntimeSynthEventBuffer& out) const;
 
+  // Local Melody A/B. Control thread only: call under the audio guard.
+  // Audition borrows no Working, NEXT or Undo storage, and never writes SD.
+  enum class MelodyCompareResult : uint8_t { Ready, Unavailable, NoMemory, LoadFailed };
+  MelodyCompareResult armAcceptedMelodyAudition(int voiceIndex);
+  bool acceptedMelodyAuditionActive(int voiceIndex) const;
+  bool acceptedMelodyAuditionCleanupDue(int voiceIndex) const {
+    return voiceIndex >= 0 && acceptedMelodyAuditionOwner_ == voiceIndex &&
+           !acceptedMelodyAuditionActive(voiceIndex);
+  }
+  void endAcceptedMelodyAudition(int voiceIndex);
+
   // Unified Song slots. A Song cell names a slot; the slot's kind decides
   // whether the row plays a Pattern or a Melody. Song is a NEXT producer: this
   // control-side service loads the Melody of the next row into the voice's
@@ -920,9 +931,9 @@ private:
   // Phrase onsets are addressed in phrase-relative time. Keeping the modulo in
   // one place leaves room for a per-voice cycle origin later without touching
   // the sequencer scan.
-  uint16_t phraseRelativeTick_(int voiceIndex, uint32_t absoluteTick) const;
-  const PhraseRuntime::RuntimeSynthEvent* phraseEventAt_(
-      int voiceIndex, uint32_t absoluteTick) const;
+  const PhraseRuntime::RuntimeSynthEventBuffer* playbackMelody_(int voiceIndex) const;
+  uint16_t phraseRelativeTick_(int voiceIndex, uint32_t absoluteTick,
+                               uint16_t lengthTicks) const;
   const PhraseRuntime::RuntimeSynthEventBuffer* readableWorkingMelody_(
       int voiceIndex) const;
   const PhraseRuntime::RuntimeSynthEventBuffer* retainedWorkingMelody_(
@@ -1063,6 +1074,12 @@ private:
   long gateCountdownB_ = 0;
   ClampedLiveNoteIdentity liveNotes_[NUM_303_VOICES] = {-1, -1};
   PhraseRuntime::RuntimePatternEventBank patternRuntimeBank_;
+  // One immutable, heap-backed preview across both synths. Audio may only
+  // read it; control publishes and frees it under AudioGuard. STOP and
+  // material transitions can invalidate it without freeing from audio.
+  std::unique_ptr<PhraseRuntime::RuntimeSynthEventBuffer> acceptedMelodyAudition_;
+  std::atomic<int8_t> acceptedMelodyAuditionVoice_{-1};
+  int8_t acceptedMelodyAuditionOwner_ = -1;
   PhraseRuntime::RuntimeSynthPlaybackState patternPlaybackState_[NUM_303_VOICES]{};
   PhraseRuntime::RuntimeSynthEvent patternRetrigEvent_[NUM_303_VOICES]{};
   PatternEventQueueHandle patternEventQueue_;
@@ -1122,7 +1139,8 @@ private:
   int current303GlobalSlot_(int voiceIndex) const;
   MelodySlotResult loadSlotMelody_(int voiceIndex, int bankIndex,
                                    int patternIndex,
-                                   PhraseRuntime::RuntimeSynthEventBuffer& out) const;
+                                   PhraseRuntime::RuntimeSynthEventBuffer& out,
+                                   bool requireIoWindow = false) const;
   // Working Melody belongs to the slot it was made on or loaded from. After a
   // slot change a saved one (it is on SD) leaves Working with that slot.
   void releaseSavedWorkingMelody_(int voiceIndex);

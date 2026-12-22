@@ -29,6 +29,8 @@
 #include "src/phrase/melody_bar_clipboard.h"
 #include "src/phrase/shared_melody_bar_clipboard.h"
 #include "src/dsp/generated_melody.h"
+#include "src/midi/transport_clock_runtime.h"
+#include "src/audio/audio_mutation_gate.h"
 #include "src/state/generation_shape_state.h"
 #include "src/state/phrase_generation_request_state.h"
 #include "src/state/scene_revision.h"
@@ -515,7 +517,9 @@ void SynthSequencerPage::drawPhraseRoll(IGfx& gfx) {
                 static_cast<char>('A' + mini_acid_.current303BankIndex(voice_index_)),
                 mini_acid_.display303LocalPatternIndex(voice_index_) + 1,
                 mini_acid_.hasUnsavedWorkingMelody(voice_index_) ? "*" : "");
-  const char* statusText = isQueued ? "GO QUEUED" : (hasPending ? "NEXT READY" : melodyLabel);
+  const bool hearingAccepted = mini_acid_.acceptedMelodyAuditionActive(voice_index_);
+  const char* statusText = hearingAccepted ? "HEAR SAVED"
+      : isQueued ? "GO QUEUED" : hasPending ? "NEXT READY" : melodyLabel;
   gfx.drawText(bounds.x + 4, bounds.y, statusText);
   gfx.setTextColor(COLOR_LABEL);
   const int keyX = bounds.x + 4 + textWidth(gfx, statusText) + 10;
@@ -775,7 +779,9 @@ void SynthSequencerPage::drawPhraseRoll(IGfx& gfx) {
                      ? "D VARY  ALT+L/R LEN  BS DEL  V LIST"
                      : "ENTER ADD  D VARY  V LIST  ^Z UNDO");
     if (mini_acid_.hasUnsavedWorkingMelody(voice_index_)) {
-      UI::publishShellInfo("ALT+ENT SAVE  ALT+BS DISCARD");
+      UI::publishShellInfo(hearingAccepted ? "SAVED AUDIO  WORKING SHOWN"
+                            : "ALT+ENT SAVE  ALT+BS DISCARD",
+                          hearingAccepted ? "SPACE PLAY / STOP" : "ALT+I COMPARE");
     }
     else if (GroovePuterUi::ExternalDeviceStudio::offered()) {
       UI::publishShellInfo(GroovePuterUi::ExternalDeviceStudio::shortcutHint(),
@@ -815,7 +821,8 @@ void SynthSequencerPage::drawPhraseList(IGfx& gfx) {
   gfx.drawText(bounds.x + 4, bounds.y, "NOTES");
   gfx.setTextColor(COLOR_LABEL);
   gfx.drawText(bounds.x + 4 + textWidth(gfx, "NOTES") + 10, bounds.y,
-               "V ROLL   ALT+R SRC");
+               mini_acid_.acceptedMelodyAuditionActive(voice_index_)
+                   ? "SAVED AUDIO / WORKING SHOWN" : "V ROLL   ALT+R SRC");
 
   uint16_t order[PhraseRuntime::kMaxSynthEvents];
   PhraseNotesView::order(order, phrase.count, [&](uint16_t a, uint16_t b) {
@@ -3043,6 +3050,54 @@ bool SynthSequencerPage::handleEvent(UIEvent& ui_event) {
         mini_acid_, audio_guard_, voice_index_);
     return true;
   }
+  const bool localMelody = synth_tab_ == SynthTab::Notes &&
+      mini_acid_.currentSequencedSource(voice_index_) == MiniAcid::SequencedSource::Phrase;
+  if (localMelody && !note_settings_open_ &&
+      ui_event.event_type == GROOVEPUTER_KEY_DOWN && ui_event.alt &&
+      !ui_event.ctrl && !ui_event.meta && !ui_event.shift &&
+      (ui_event.key == 'i' || ui_event.key == 'I' || ui_event.scancode == GROOVEPUTER_I)) {
+    if (ui_event.repeat) return true;
+    if (mini_acid_.isPlaying()) {
+      UI::showToast("STOP FIRST TO COMPARE", 1200);
+      return true;
+    }
+    if (GroovePuterMidi::externalClockOwnsTransport()) {
+      UI::showToast("COMPARE USES LOCAL TRANSPORT", 1200);
+      return true;
+    }
+    hold_active_ = false;
+    const auto compare = [&]() {
+      if (mini_acid_.acceptedMelodyAuditionActive(voice_index_)) {
+        mini_acid_.endAcceptedMelodyAudition(voice_index_);
+        UI::showToast("WORKING  SPACE LISTEN", 1200);
+        return;
+      }
+      using Result = MiniAcid::MelodyCompareResult;
+      const Result result = mini_acid_.armAcceptedMelodyAudition(voice_index_);
+      UI::showToast(result == Result::Ready ? "ACCEPTED  SPACE LISTEN"
+                    : result == Result::NoMemory ? "COMPARE: LOW MEMORY"
+                    : result == Result::LoadFailed ? "ACCEPTED LOAD FAILED"
+                    : "COMPARE NEEDS SAVED + WORKING", 1200);
+    };
+    const auto guarded = [&]() {
+      if (audio_guard_) audio_guard_(compare);
+      else compare();
+    };
+    // Cardputer dispatch is already guarded; step outside that scope so
+    // the compare's guard owns the SD I/O window at depth one.
+    if (auto* gate = mini_acid_.audioMutationGate()) gate->prepareOutsideDispatch(guarded);
+    else guarded();
+    return true;
+  }
+  // Space uses normal transport. Any other local action returns to Working
+  // first, so ACCEPT, DISCARD and Undo can never target the audition buffer.
+  if (mini_acid_.acceptedMelodyAuditionActive(voice_index_) &&
+      ((ui_event.event_type == GROOVEPUTER_KEY_DOWN && ui_event.key != ' ') ||
+       ui_event.event_type == GROOVEPUTER_APPLICATION_EVENT)) {
+    const auto end = [&]() { mini_acid_.endAcceptedMelodyAudition(voice_index_); };
+    if (audio_guard_) audio_guard_(end);
+    else end();
+  }
   if (ui_event.event_type == GROOVEPUTER_APPLICATION_EVENT &&
       ui_event.app_event_type == GROOVEPUTER_APP_EVENT_TOGGLE_SOURCE) {
     // STEP SETTINGS is modal: Opt is ignored while it is open.
@@ -3440,6 +3495,9 @@ void SynthSequencerPage::extendHeldNote() {
 }
 
 void SynthSequencerPage::onExit() {
+  const auto end = [&]() { mini_acid_.endAcceptedMelodyAudition(voice_index_); };
+  if (audio_guard_) audio_guard_(end);
+  else end();
   GroovePuterUi::ExternalDeviceStudio::closeEditors();
   MultiPage::onExit();
   // The pair is sticky per synth: leaving the page does not stop it.
@@ -3453,6 +3511,11 @@ void SynthSequencerPage::onEnter(int context) {
 }
 
 void SynthSequencerPage::tick() {
+  if (mini_acid_.acceptedMelodyAuditionCleanupDue(voice_index_)) {
+    const auto end = [&]() { mini_acid_.endAcceptedMelodyAudition(voice_index_); };
+    if (audio_guard_) audio_guard_(end);
+    else end();
+  }
   if (GroovePuterUi::ExternalDeviceStudio::anyOpen()) {
     GroovePuterUi::ExternalDeviceStudio::tick(mini_acid_.isPlaying(), millis());
     return;
