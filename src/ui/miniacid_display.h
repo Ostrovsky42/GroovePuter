@@ -18,6 +18,8 @@
 #include "workflow_mode.h"
 #include "src/input/performance_instrument_types.h"
 #include "workspace_launcher_overlay.h"
+#include "src/performance/live_control_mix.h"
+#include "src/performance/live_control_macros.h"
 #include "src/platform/cardputer_midi_settings_session.h"
 #include "src/state/ui_session_state.h"
 
@@ -48,6 +50,11 @@ public:
   void togglePreviousPage();
   void dismissSplash();
   bool handleEvent(UIEvent event);
+  bool liveControlVisible() const { return liveControlVisible_; }
+  // Called by the device adapter with physical, unmodified keys. Only keys
+  // armed by a panel key-down can remain held; modifiers/focus loss release.
+  bool reconcileLiveControlKeys(uint16_t digits, uint8_t punches, bool tilt);
+  void closeLiveControl();
   int currentPageIndex() const { return page_index_; }
   // True when a held Alt+Up/Down should repeat: the current page scrolls with
   // it and no overlay takes the keys.
@@ -94,6 +101,21 @@ private:
   GlobalHelpOverlay global_help_overlay_;
   GlobalMidiSyncOverlay global_midi_sync_overlay_;
   WorkspaceLauncherOverlay workspace_launcher_;
+  bool liveControlVisible_{false};
+  bool liveControlWasPlaying_{false};
+  bool liveSp12_{false};
+  bool liveTiltHeld_{false};
+  uint16_t liveHeldDigits_{0};
+  uint8_t liveHeldPunches_{0};
+  uint8_t liveMacroFocus_{0};
+  GroovePuterPerformance::LiveControlMix liveMix_;
+  GroovePuterPerformance::LiveControlMacros liveMacros_;
+  GroovePuterPerformance::Macros::State liveMacroBase_{};
+  void openLiveControl_();
+  bool handleLiveControl_(const UIEvent& event);
+  void applyLiveControl_();
+  void drawLiveControl_();
+
 
   AudioGuard audio_guard_;
   IAudioRecorder* audio_recorder_ = nullptr;

@@ -101,7 +101,11 @@ static void handleEvents(AppState& s) {
   };
   while (SDL_PollEvent(&e)) {
     if (e.type == SDL_QUIT) {
+      if (s.ui) s.ui->closeLiveControl();
       s.running = false;
+    } else if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
+      if (s.ui) s.ui->closeLiveControl();
+      s_hKeyHeld = false;
     } else if (e.type == SDL_MOUSEMOTION) {
       UIEvent grooveputerEvent{};
       grooveputerEvent.event_type = e.motion.state != 0 ? GROOVEPUTER_MOUSE_DRAG : GROOVEPUTER_MOUSE_MOVE;
@@ -163,6 +167,9 @@ static void handleEvents(AppState& s) {
       }
       if (s.ui) s.ui->handleEvent(grooveputerEvent);
     } else if (e.type == SDL_KEYDOWN) {
+      if (e.key.repeat && s.ui && (s.ui->liveControlVisible() ||
+          (e.key.keysym.scancode == SDL_SCANCODE_U &&
+           (e.key.keysym.mod & KMOD_ALT)))) continue;
       if (s.ui) s.ui->dismissSplash();
       SDL_Scancode sc = e.key.keysym.scancode;
       UIEvent grooveputerEvent{};
@@ -315,6 +322,24 @@ static void handleEvents(AppState& s) {
         s.keyboard.keyUp(static_cast<char>(keycode));
       }
     }
+  }
+  if (s.ui && s.ui->liveControlVisible()) {
+    const auto* keys = SDL_GetKeyboardState(nullptr);
+    uint16_t digits = 0;
+    uint8_t punches = 0;
+    if (SDL_GetKeyboardFocus() && !(SDL_GetModState() &
+        (KMOD_ALT | KMOD_CTRL | KMOD_GUI | KMOD_SHIFT))) {
+      for (uint8_t i = 0; i < 10; ++i) {
+        if (keys[SDL_SCANCODE_1 + i]) digits |= static_cast<uint16_t>(1u << i);
+      }
+      constexpr SDL_Scancode kPunchKeys[] = {
+          SDL_SCANCODE_Q, SDL_SCANCODE_W, SDL_SCANCODE_E, SDL_SCANCODE_R
+      };
+      for (uint8_t i = 0; i < 4; ++i) {
+        if (keys[kPunchKeys[i]]) punches |= static_cast<uint8_t>(1u << i);
+      }
+    }
+    s.ui->reconcileLiveControlKeys(digits, punches, false);
   }
 }
 

@@ -43,6 +43,10 @@
 #endif
 #include "../audio/pattern_paging.h"
 #include <cstdio>
+#include <cstring>
+#ifdef GROOVEPUTER_TILT
+#include "src/input/tilt_axis.h"
+#endif
 #include "../debug_log.h"
 
 namespace {
@@ -271,6 +275,16 @@ void MiniAcidDisplay::syncProjectKey_() {
 }
 
 void MiniAcidDisplay::update(void (*frameOverlay)()) {
+    // An external MIDI Stop or hardware transport button may stop playback
+    // without visiting the overlay's Space handler.
+    if (liveControlVisible_) {
+        if (liveControlWasPlaying_ && !mini_acid_.isPlaying()) closeLiveControl();
+        else {
+            liveControlWasPlaying_ = mini_acid_.isPlaying();
+            if (liveSp12_ != (mini_acid_.currentDrumEngineName() == "SP12")) applyLiveControl_();
+        }
+    }
+
     if (mini_acid_.rhythmAuditionCleanupDue()) {
         withAudioGuard([&]() { mini_acid_.serviceRhythmAuditionCleanup(); });
     }
@@ -368,6 +382,7 @@ void MiniAcidDisplay::update(void (*frameOverlay)()) {
         global_midi_sync_overlay_.draw(gfx_, mini_acid_);
     }
     
+    if (liveControlVisible_) drawLiveControl_();
     drawToast();
     if (frameOverlay) frameOverlay();
     gfx_.flush();
@@ -526,6 +541,7 @@ void MiniAcidDisplay::transitionToPage_(int index, int context) {
     }
 
     if (page_index_ == index && context == 0) return;
+    closeLiveControl();
     reset_pending_until_ms_ = 0;
 
     Serial.printf("[UI] transitionToPage: %d -> %d (ctx=%d)\n", page_index_, index, context);
@@ -574,7 +590,7 @@ void MiniAcidDisplay::openPageHelp_() {
 }
 
 bool MiniAcidDisplay::repeatsAltVertical() {
-    if (splash_active_ || global_midi_sync_overlay_.isVisible() ||
+    if (liveControlVisible_ || splash_active_ || global_midi_sync_overlay_.isVisible() ||
         global_help_overlay_.isVisible() || workspace_launcher_.isVisible()) {
         return false;
     }
@@ -587,6 +603,8 @@ void MiniAcidDisplay::dismissSplash() {
 }
 
 bool MiniAcidDisplay::handleEvent(UIEvent event) {
+    if (liveControlVisible_) return handleLiveControl_(event);
+
     if (reset_pending_until_ms_ != 0) {
         // Modifier-only events (no key) must not cancel: Ctrl and Alt arrive before Backspace.
         const bool modifierOnly = event.key == 0;
@@ -640,6 +658,16 @@ bool MiniAcidDisplay::handleEvent(UIEvent event) {
     
     if (splash_active_) {
         dismissSplash();
+        return true;
+    }
+
+    if (event.event_type == GROOVEPUTER_KEY_DOWN && event.alt && !event.ctrl &&
+        !event.meta && (event.key == 'u' || event.key == 'U')) {
+        if (page_index_ == kSmfPlayerPage) {
+            showToast("LIVE: PROJECT TRACKS ONLY", 1000);
+        } else {
+            openLiveControl_();
+        }
         return true;
     }
 
@@ -923,6 +951,228 @@ bool MiniAcidDisplay::handleEvent(UIEvent event) {
     }
     
     return false;
+}
+
+namespace {
+using LiveMix = GroovePuterPerformance::LiveControlMix;
+using MacroControl = GroovePuterPerformance::Macros::Control;
+constexpr MacroControl kLiveControls[] = {
+    MacroControl::Tension, MacroControl::Energy, MacroControl::Space, MacroControl::Mutation
+};
+constexpr const char* kLiveControlNames[] = {"Q TEN", "W ENE", "E SPC", "R MUT"};
+char lowerLiveKey(char key) { return key >= 'A' && key <= 'Z' ? key + ('a' - 'A') : key; }
+int liveSlot(char key, const char* keys) {
+    for (int i = 0; i < 4; ++i) if (key == keys[i]) return i;
+    return -1;
+}
+int liveMacroValue(const GroovePuterPerformance::Macros::State& state, unsigned index) {
+    switch (index) {
+        case 0: return state.tension;
+        case 1: return state.energy;
+        case 2: return state.space;
+        default: return state.mutation;
+    }
+}
+}
+
+void MiniAcidDisplay::openLiveControl_() {
+    if (liveControlVisible_) return;
+    liveControlVisible_ = true;
+    liveControlWasPlaying_ = mini_acid_.isPlaying();
+    liveHeldDigits_ = 0;
+    liveHeldPunches_ = 0;
+    liveTiltHeld_ = false;
+    liveMix_.open(mini_acid_.liveControlActiveMask());
+    liveMacroBase_ = mini_acid_.performanceMacroState();
+    // Local performance notes must never be stranded behind a modal input owner.
+    performance_keyboard_.releaseMissingKeys(nullptr, 0);
+    applyLiveControl_();
+}
+
+void MiniAcidDisplay::applyLiveControl_() {
+    const bool sp12 = mini_acid_.currentDrumEngineName() == "SP12";
+    liveSp12_ = sp12;
+    uint16_t solo = liveHeldDigits_;
+    if (sp12) {
+        solo = static_cast<uint16_t>((solo & 0xffu) |
+            ((solo & 0x100u) << 1) | ((solo & 0x200u) >> 1));
+    }
+    liveMix_.setSolo(solo);
+    const auto macros = liveMacros_.effective(liveMacroBase_, liveHeldPunches_);
+    withAudioGuard([&]() {
+        mini_acid_.setLiveControlActiveMask(liveMix_.effective());
+        mini_acid_.setPerformanceMacroState(macros);
+    });
+#ifdef GROOVEPUTER_TILT
+    GroovePuterTilt::gClutchHeld = liveTiltHeld_;
+#endif
+}
+
+bool MiniAcidDisplay::reconcileLiveControlKeys(uint16_t digits, uint8_t punches, bool tilt) {
+    if (!liveControlVisible_) return false;
+    const uint16_t remainingDigits = liveHeldDigits_ & digits;
+    const uint8_t remainingPunches = liveHeldPunches_ & punches;
+    const bool remainingTilt = liveTiltHeld_ && tilt;
+    if (remainingDigits == liveHeldDigits_ && remainingPunches == liveHeldPunches_ &&
+        remainingTilt == liveTiltHeld_) return false;
+    liveHeldDigits_ = remainingDigits;
+    liveHeldPunches_ = remainingPunches;
+    liveTiltHeld_ = remainingTilt;
+    applyLiveControl_();
+    return true;
+}
+
+void MiniAcidDisplay::closeLiveControl() {
+    if (!liveControlVisible_) return;
+    liveControlVisible_ = false;
+    liveHeldDigits_ = 0;
+    liveHeldPunches_ = 0;
+    liveTiltHeld_ = false;
+    withAudioGuard([&]() {
+        mini_acid_.clearLiveControlActiveMask();
+        mini_acid_.setPerformanceMacroState(liveMacroBase_);
+    });
+#ifdef GROOVEPUTER_TILT
+    GroovePuterTilt::gClutchHeld = false;
+#endif
+}
+
+bool MiniAcidDisplay::handleLiveControl_(const UIEvent& event) {
+    if (event.event_type != GROOVEPUTER_KEY_DOWN) return true;
+    const char key = lowerLiveKey(event.key);
+    const bool plain = !event.alt && !event.ctrl && !event.meta;
+    if ((plain && (key == 0x1b || key == '`' || event.scancode == GROOVEPUTER_ESCAPE)) ||
+        (event.alt && !event.ctrl && !event.meta && key == 'u')) {
+        closeLiveControl();
+        return true;
+    }
+    if (!plain) reconcileLiveControlKeys(0, 0, false);
+    if (plain && key == ' ') {
+        if (GroovePuterMidi::externalClockOwnsTransport()) {
+            showToast(GroovePuterMidi::toggleFollowOutputMute(), 900);
+        } else if (mini_acid_.isPlaying()) {
+            closeLiveControl();
+            withAudioGuard([&]() { mini_acid_.stop(); });
+        } else {
+            performance_keyboard_.setTransportPlaying(true);
+            withAudioGuard([&]() { mini_acid_.start(); });
+            liveControlWasPlaying_ = mini_acid_.isPlaying();
+        }
+        performance_keyboard_.setTransportPlaying(mini_acid_.isPlaying());
+        return true;
+    }
+    if (!event.ctrl && !event.alt) {
+        const int nav = UIInput::navCode(event);
+        if (nav == GROOVEPUTER_UP || nav == GROOVEPUTER_DOWN) {
+            liveMacroFocus_ = (liveMacroFocus_ + (nav == GROOVEPUTER_UP ? 3 : 1)) % 4;
+            return true;
+        }
+        if (nav == GROOVEPUTER_LEFT || nav == GROOVEPUTER_RIGHT) {
+            const int value = liveMacroValue(liveMacroBase_, liveMacroFocus_) +
+                (nav == GROOVEPUTER_LEFT ? -5 : 5);
+            liveMacroBase_.set(kLiveControls[liveMacroFocus_],
+                               value < -100 ? -100 : value > 100 ? 100 : value);
+            applyLiveControl_();
+            return true;
+        }
+    }
+    if (event.alt || event.meta) return true;
+    const uint16_t digit = LiveMix::trackBit(key);
+    if (digit) {
+        if (event.ctrl) liveMix_.toggle(LiveMix::trackBit(key, mini_acid_.currentDrumEngineName() == "SP12"));
+        else liveHeldDigits_ |= digit;
+        applyLiveControl_();
+        return true;
+    }
+    int slot = liveSlot(key, "asdf");
+    if (slot >= 0) {
+        const bool ok = event.ctrl ? liveMix_.save(slot) : liveMix_.recall(slot);
+        showToast(ok ? (event.ctrl ? "MIX SAVED" : "MIX RECALLED") : "MIX EMPTY", 700);
+        applyLiveControl_();
+        return true;
+    }
+    slot = liveSlot(key, "zxcv");
+    if (slot >= 0) {
+        const bool ok = event.ctrl ? liveMacros_.savePreset(slot, liveMacroBase_)
+                                   : liveMacros_.recallPreset(slot, liveMacroBase_);
+        showToast(ok ? (event.ctrl ? "MACRO SAVED" : "MACRO RECALLED") : "MACRO EMPTY", 700);
+        applyLiveControl_();
+        return true;
+    }
+    if (plain) {
+        slot = liveSlot(key, "qwer");
+        if (slot >= 0) {
+            liveHeldPunches_ |= static_cast<uint8_t>(1u << slot);
+            applyLiveControl_();
+        } else if (UIInput::isConfirm(event)) {
+            liveMacroBase_.set(kLiveControls[liveMacroFocus_], 0);
+            applyLiveControl_();
+        } else if (key == 't') {
+#ifdef GROOVEPUTER_TILT
+            liveTiltHeld_ = true;
+            applyLiveControl_();
+#else
+            showToast("TILT: UNAVAILABLE", 700);
+#endif
+        }
+    }
+    return true;
+}
+
+void MiniAcidDisplay::drawLiveControl_() {
+    const auto p = UI::themePalette();
+    const int w = gfx_.width();
+    gfx_.setFont(GfxFont::kFont5x7);
+    gfx_.fillRect(0, 0, w, gfx_.height(), p.background);
+    gfx_.fillRect(0, 0, w, 16, p.panel);
+    gfx_.setTextColor(p.title);
+    gfx_.drawText(4, 4, "LIVE CONTROL");
+    gfx_.setTextColor(mini_acid_.isPlaying() ? p.active : p.secondary);
+    gfx_.drawText(w - 52, 4, mini_acid_.isPlaying() ? "PLAY" : "STOP");
+    const bool sp12 = mini_acid_.currentDrumEngineName() == "SP12";
+    const char* labels[] = {"A", "B", "K", "S", "HC", "HO", "TM", "TH",
+                            sp12 ? "CL" : "RM", sp12 ? "RM" : "CL"};
+    const int cell = (w - 8) / 10;
+    for (unsigned i = 0; i < 10; ++i) {
+        const char digit = i == 9 ? '0' : static_cast<char>('1' + i);
+        const auto track = LiveMix::trackBit(digit, sp12);
+        const bool enabled = (liveMix_.effective() & track) != 0;
+        const int x = 4 + cell * i;
+        gfx_.fillRect(x, 20, cell - 1, 20, enabled ? p.active : p.inset);
+        gfx_.setTextColor(enabled ? p.invert : p.secondary);
+        char text[2] = {digit, 0};
+        gfx_.drawText(x + 2, 21, text);
+        gfx_.drawText(x + 2, 31, labels[i]);
+    }
+    gfx_.setTextColor(p.secondary);
+    gfx_.drawText(4, 43, liveMix_.solo() ? "SOLO  RELEASE TO RETURN" : "HOLD 1-0 SOLO  CTRL MUTE");
+    const auto state = mini_acid_.performanceMacroState();
+    for (unsigned i = 0; i < 4; ++i) {
+        const int x = 4 + static_cast<int>(i % 2) * (w / 2);
+        const int y = 56 + static_cast<int>(i / 2) * 12;
+        char text[26];
+        std::snprintf(text, sizeof(text), "%s %s %+d", i == liveMacroFocus_ ? ">" : " ",
+                      kLiveControlNames[i], liveMacroValue(state, i));
+        gfx_.setTextColor((liveHeldPunches_ & (1u << i)) ? p.active :
+                          i == liveMacroFocus_ ? p.focus : p.text);
+        gfx_.drawText(x, y, text);
+    }
+    char line[40];
+    std::snprintf(line, sizeof(line), "MIX %c%c%c%c  MACRO %c%c%c%c",
+        liveMix_.has(0) ? 'A' : '-', liveMix_.has(1) ? 'S' : '-',
+        liveMix_.has(2) ? 'D' : '-', liveMix_.has(3) ? 'F' : '-',
+        liveMacros_.hasPreset(0) ? 'Z' : '-', liveMacros_.hasPreset(1) ? 'X' : '-',
+        liveMacros_.hasPreset(2) ? 'C' : '-', liveMacros_.hasPreset(3) ? 'V' : '-');
+    gfx_.setTextColor(p.text);
+    gfx_.drawText(4, 82, line);
+    gfx_.setTextColor(p.secondary);
+    gfx_.drawText(4, 94, "ASDF/ZXCV recall  CTRL+ save");
+#ifdef GROOVEPUTER_TILT
+    gfx_.drawText(4, 106, liveTiltHeld_ ? "T TILT HELD  ARROWS MACRO" : "T TILT  ARROWS MACRO  ENT ZERO");
+#else
+    gfx_.drawText(4, 106, "ARROWS MACRO  ENT ZERO");
+#endif
+    gfx_.drawText(4, 120, "SPACE PLAY/STOP  ESC CLOSE");
 }
 
 void MiniAcidDisplay::initMuteButtons(int x, int y, int w, int h) {}

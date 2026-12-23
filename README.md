@@ -54,6 +54,12 @@ The development workflow is built around a different question from ordinary rand
 
 > Given the material I accepted, what may change, what must stay recognizable, and what related section should come next?
 
+### Perform (development)
+
+The Live Control panel (`Alt+U`) combines temporary track solos, mix groups, punch-in
+macros, macro presets and the Cardputer tilt clutch. See the [key map](src/ui/docs/keys.md)
+and [acceptance procedure](docs/testing/LIVE_CONTROL_ACCEPTANCE.md).
+
 ## Current status
 
 **v0.9.38** is the latest published and packaged release: new drums in every genre, graph harmony, a USB/DIN `MIDI OUT` switch and TILT control. Read the [release notes](docs/releases/0_9_38_RELEASE.md) before you update from v0.9.24 or earlier: the data folders on the SD card have moved.

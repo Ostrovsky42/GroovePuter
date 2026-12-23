@@ -2,6 +2,7 @@
 #include "miniacid_engine.h"
 #include "sound_quality_presets.h"
 #include "src/performance/performance_macro_cc.h"
+#include "src/performance/live_control_editor_ops.h"
 #include "p0_preservation_evaluator.h"
 #include "src/dsp/musical_development.h"
 #include "src/phrase/runtime_phrase_edit.h"
@@ -484,6 +485,7 @@ void MiniAcid::reset() {
     LOG_PRINTLN("    - MiniAcid::reset: ERROR: drums is NULL!");
   }
   playing = false;
+  liveControlMask_ = kNoLiveControlMask;
   mute303 = false;
   mute303_2 = false;
   muteKick = false;
@@ -1784,6 +1786,23 @@ void MiniAcid::adjustSynthParameter(int voiceIndex, int knobIndex, int steps) {
   }
 }
 
+bool MiniAcid::resetSynthParameter(int voiceIndex, int knobIndex) {
+  if (voiceIndex < 0 || voiceIndex >= NUM_303_VOICES ||
+      knobIndex < 0 || knobIndex >= synthParameterCount(voiceIndex)) {
+    return false;
+  }
+  auto& voice = synthVoices_[voiceIndex];
+  if (!voice) return false;
+  const Parameter& parameter = voice->getParameter(knobIndex);
+  float target = 0.0f;
+  if (!GroovePuterLiveControl::continuousDefaultNormalized(parameter, target))
+    return false;
+  const float before = parameter.value();
+  if (std::fabs(parameter.normalized() - target) <= 0.000001f) return false;
+  voice->setParameterNormalized(knobIndex, target);
+  return voice->getParameter(knobIndex).value() != before;
+}
+
 void MiniAcid::setSynthEngine(int voiceIndex, const std::string& engineName) {
   int idx = clamp303Voice(voiceIndex);
   if (!synthVoices_[idx]) {
@@ -2039,6 +2058,36 @@ void MiniAcid::setTrackMuted(int index, bool muted) {
     case 8: toggleMuteRim(); break;
     case 9: toggleMuteClap(); break;
   }
+}
+
+uint16_t MiniAcid::liveControlActiveMask() const {
+  if (liveControlMask_ != kNoLiveControlMask) return liveControlMask_;
+  uint16_t active = 0;
+  for (int track = 0; track < 10; ++track) {
+    if (isTrackActive(track)) active |= static_cast<uint16_t>(1u << track);
+  }
+  return active;
+}
+
+void MiniAcid::updateLiveControlActiveMask_(uint16_t mask) {
+  if (liveControlMask_ == mask) return;
+  const uint16_t before = liveControlActiveMask();
+  liveControlMask_ = mask;
+  const uint16_t silenced = before & ~liveControlActiveMask();
+  for (int voice = 0; voice < NUM_303_VOICES; ++voice) {
+    if (silenced & (1u << voice)) hardBarrierPatternPlayback_(voice);
+  }
+  for (int voice = 0; voice < NUM_DRUM_VOICES; ++voice) {
+    if (silenced & (1u << (voice + 2))) retrigDrums_[voice].active = false;
+  }
+}
+
+void MiniAcid::setLiveControlActiveMask(uint16_t active) {
+  updateLiveControlActiveMask_(active & 0x03ffu);
+}
+
+void MiniAcid::clearLiveControlActiveMask() {
+  updateLiveControlActiveMask_(kNoLiveControlMask);
 }
 
 void MiniAcid::setTrackVolume(VoiceId id, float volume) {
@@ -3248,6 +3297,17 @@ void MiniAcid::generateAudioBuffer(int16_t *buffer, size_t numSamples) {
 #endif
 
   // Cache immutable-per-buffer flags
+  const bool playbackMute303 = playbackTrackMuted_(0, mute303);
+  const bool playbackMute303_2 = playbackTrackMuted_(1, mute303_2);
+  const bool playbackMuteKick = playbackTrackMuted_(2, muteKick);
+  const bool playbackMuteSnare = playbackTrackMuted_(3, muteSnare);
+  const bool playbackMuteHat = playbackTrackMuted_(4, muteHat);
+  const bool playbackMuteOpenHat = playbackTrackMuted_(5, muteOpenHat);
+  const bool playbackMuteMidTom = playbackTrackMuted_(6, muteMidTom);
+  const bool playbackMuteHighTom = playbackTrackMuted_(7, muteHighTom);
+  const bool playbackMuteRim = playbackTrackMuted_(8, muteRim);
+  const bool playbackMuteClap = playbackTrackMuted_(9, muteClap);
+
   const float* trackVolumes = sceneManager_.currentScene().trackVolumes;
 #if GROOVEPUTER_ENABLE_TAPE
   const bool looperActive = (tapeState.mode != TapeMode::Stop);
@@ -3369,42 +3429,42 @@ void MiniAcid::generateAudioBuffer(int16_t *buffer, size_t numSamples) {
                  }
 
                  switch(v) {
-                     case kDrumKickVoice: if (!muteKick) { drums->triggerKick(accent, trigVelocity);
+                     case kDrumKickVoice: if (!playbackMuteKick) { drums->triggerKick(accent, trigVelocity);
 #if GROOVEPUTER_ENABLE_SAMPLER
 if(sampleStore) samplerTrack->triggerPad(0, accent?1.0f:0.6f, *sampleStore, step.fx == (uint8_t)StepFx::Reverse);
 #endif
  } break;
-                     case kDrumSnareVoice: if (!muteSnare) { drums->triggerSnare(accent, trigVelocity);
+                     case kDrumSnareVoice: if (!playbackMuteSnare) { drums->triggerSnare(accent, trigVelocity);
 #if GROOVEPUTER_ENABLE_SAMPLER
 if(sampleStore) samplerTrack->triggerPad(1, accent?1.0f:0.6f, *sampleStore, step.fx == (uint8_t)StepFx::Reverse);
 #endif
  } break;
-                     case kDrumHatVoice: if (!muteHat) { drums->triggerHat(accent, trigVelocity);
+                     case kDrumHatVoice: if (!playbackMuteHat) { drums->triggerHat(accent, trigVelocity);
 #if GROOVEPUTER_ENABLE_SAMPLER
 if(sampleStore) samplerTrack->triggerPad(2, accent?1.0f:0.6f, *sampleStore, step.fx == (uint8_t)StepFx::Reverse);
 #endif
  } break;
-                     case kDrumOpenHatVoice: if (!muteOpenHat) { drums->triggerOpenHat(accent, trigVelocity);
+                     case kDrumOpenHatVoice: if (!playbackMuteOpenHat) { drums->triggerOpenHat(accent, trigVelocity);
 #if GROOVEPUTER_ENABLE_SAMPLER
 if(sampleStore) samplerTrack->triggerPad(3, accent?1.0f:0.6f, *sampleStore, step.fx == (uint8_t)StepFx::Reverse);
 #endif
  } break;
-                     case kDrumMidTomVoice: if (!muteMidTom) { drums->triggerMidTom(accent, trigVelocity);
+                     case kDrumMidTomVoice: if (!playbackMuteMidTom) { drums->triggerMidTom(accent, trigVelocity);
 #if GROOVEPUTER_ENABLE_SAMPLER
 if(sampleStore) samplerTrack->triggerPad(4, accent?1.0f:0.6f, *sampleStore, step.fx == (uint8_t)StepFx::Reverse);
 #endif
  } break;
-                     case kDrumHighTomVoice: if (!muteHighTom) { drums->triggerHighTom(accent, trigVelocity);
+                     case kDrumHighTomVoice: if (!playbackMuteHighTom) { drums->triggerHighTom(accent, trigVelocity);
 #if GROOVEPUTER_ENABLE_SAMPLER
 if(sampleStore) samplerTrack->triggerPad(5, accent?1.0f:0.6f, *sampleStore, step.fx == (uint8_t)StepFx::Reverse);
 #endif
  } break;
-                     case kDrumRimVoice: if (!muteRim) { drums->triggerRim(accent, trigVelocity);
+                     case kDrumRimVoice: if (!playbackMuteRim) { drums->triggerRim(accent, trigVelocity);
 #if GROOVEPUTER_ENABLE_SAMPLER
 if(sampleStore) samplerTrack->triggerPad(6, accent?1.0f:0.6f, *sampleStore, step.fx == (uint8_t)StepFx::Reverse);
 #endif
  } break;
-                     case kDrumClapVoice: if (!muteClap) { drums->triggerClap(accent, trigVelocity);
+                     case kDrumClapVoice: if (!playbackMuteClap) { drums->triggerClap(accent, trigVelocity);
 #if GROOVEPUTER_ENABLE_SAMPLER
 if(sampleStore) samplerTrack->triggerPad(7, accent?1.0f:0.6f, *sampleStore, step.fx == (uint8_t)StepFx::Reverse);
 #endif
@@ -3422,13 +3482,13 @@ if(sampleStore) samplerTrack->triggerPad(7, accent?1.0f:0.6f, *sampleStore, step
     // Synth voices are instruments as well as sequencer voices. Their envelopes
     // must be rendered while transport is stopped so live NoteOn/NoteOff reaches
     // the audio output and release tails can complete naturally.
-    if (!mute303 && synthVoices_[0]) {
+    if (!playbackMute303 && synthVoices_[0]) {
       float v = synthVoices_[0]->process() * 0.5f;
       v = distortion303.process(v);
       v *= trackVolumes[(int)VoiceId::SynthA];
       sample303 += delay303.process(v);
     } else delay303.process(0.0f);
-    if (!mute303_2 && synthVoices_[1]) {
+    if (!playbackMute303_2 && synthVoices_[1]) {
       float v = synthVoices_[1]->process() * 0.5f;
       v = distortion3032.process(v);
       v *= trackVolumes[(int)VoiceId::SynthB];
@@ -3441,14 +3501,14 @@ if(sampleStore) samplerTrack->triggerPad(7, accent?1.0f:0.6f, *sampleStore, step
     if (playing) {
       // Engine-wide drum state must not depend on any individual mute.
       drums->beginSample();
-      if (!muteKick)    drumsMix += drums->processKick() * trackVolumes[(int)VoiceId::DrumKick];
-      if (!muteSnare)   drumsMix += drums->processSnare() * trackVolumes[(int)VoiceId::DrumSnare];
-      if (!muteHat)     drumsMix += drums->processHat() * trackVolumes[(int)VoiceId::DrumHatC];
-      if (!muteOpenHat) drumsMix += drums->processOpenHat() * trackVolumes[(int)VoiceId::DrumHatO];
-      if (!muteMidTom)  drumsMix += drums->processMidTom() * trackVolumes[(int)VoiceId::DrumTomM];
-      if (!muteHighTom) drumsMix += drums->processHighTom() * trackVolumes[(int)VoiceId::DrumTomH];
-      if (!muteRim)     drumsMix += drums->processRim() * trackVolumes[(int)VoiceId::DrumRim];
-      if (!muteClap)    drumsMix += drums->processClap() * trackVolumes[(int)VoiceId::DrumClap];
+      if (!playbackMuteKick)    drumsMix += drums->processKick() * trackVolumes[(int)VoiceId::DrumKick];
+      if (!playbackMuteSnare)   drumsMix += drums->processSnare() * trackVolumes[(int)VoiceId::DrumSnare];
+      if (!playbackMuteHat)     drumsMix += drums->processHat() * trackVolumes[(int)VoiceId::DrumHatC];
+      if (!playbackMuteOpenHat) drumsMix += drums->processOpenHat() * trackVolumes[(int)VoiceId::DrumHatO];
+      if (!playbackMuteMidTom)  drumsMix += drums->processMidTom() * trackVolumes[(int)VoiceId::DrumTomM];
+      if (!playbackMuteHighTom) drumsMix += drums->processHighTom() * trackVolumes[(int)VoiceId::DrumTomH];
+      if (!playbackMuteRim)     drumsMix += drums->processRim() * trackVolumes[(int)VoiceId::DrumRim];
+      if (!playbackMuteClap)    drumsMix += drums->processClap() * trackVolumes[(int)VoiceId::DrumClap];
       drumsMix *= 0.60f;
       
       // DC blocker: y[n] = x[n] - x[n-1] + 0.995 * y[n-1]
@@ -5188,8 +5248,8 @@ void MiniAcid::triggerSynthStep_(
       synthIdx == 0 ? SongTrack::SynthA : SongTrack::SynthB);
   if (songPattern < 0) return;
   if (songMode_ && songVoiceState_[synthIdx] == SongVoiceState::Awaiting) return;
-  if (synthIdx == 0 && mute303) return;
-  if (synthIdx == 1 && mute303_2) return;
+  if (synthIdx == 0 && playbackTrackMuted_(0, mute303)) return;
+  if (synthIdx == 1 && playbackTrackMuted_(1, mute303_2)) return;
 
   PhraseRuntime::RuntimeSynthEvent transformedEvent{};
   const PhraseRuntime::RuntimeSynthEvent* playableEvent = &event;
@@ -5273,14 +5333,14 @@ void MiniAcid::triggerDrumVoice_(int voiceIdx, int stepIdx) {
 
   bool muted = false;
   switch(voiceIdx) {
-      case kDrumKickVoice: muted = muteKick; break;
-      case kDrumSnareVoice: muted = muteSnare; break;
-      case kDrumHatVoice: muted = muteHat; break;
-      case kDrumOpenHatVoice: muted = muteOpenHat; break;
-      case kDrumMidTomVoice: muted = muteMidTom; break;
-      case kDrumHighTomVoice: muted = muteHighTom; break;
-      case kDrumRimVoice: muted = muteRim; break;
-      case kDrumClapVoice: muted = muteClap; break;
+      case kDrumKickVoice: muted = playbackTrackMuted_(2, muteKick); break;
+      case kDrumSnareVoice: muted = playbackTrackMuted_(3, muteSnare); break;
+      case kDrumHatVoice: muted = playbackTrackMuted_(4, muteHat); break;
+      case kDrumOpenHatVoice: muted = playbackTrackMuted_(5, muteOpenHat); break;
+      case kDrumMidTomVoice: muted = playbackTrackMuted_(6, muteMidTom); break;
+      case kDrumHighTomVoice: muted = playbackTrackMuted_(7, muteHighTom); break;
+      case kDrumRimVoice: muted = playbackTrackMuted_(8, muteRim); break;
+      case kDrumClapVoice: muted = playbackTrackMuted_(9, muteClap); break;
   }
 
   if (muted || !step.hit) return;
@@ -7235,7 +7295,7 @@ void MiniAcid::applyPendingDrumEngineSwitch() {
 
 bool MiniAcid::synthEngineSwitchDue() const {
   for (int idx = 0; idx < NUM_303_VOICES; ++idx) {
-    const bool muted = idx == 0 ? mute303 : mute303_2;
+    const bool muted = playbackTrackMuted_(idx, idx == 0 ? mute303 : mute303_2);
     if (synthVoices_[idx].switchPending() &&
         (muted || synthVoices_[idx].switchSettled())) {
       return true;
@@ -7246,7 +7306,7 @@ bool MiniAcid::synthEngineSwitchDue() const {
 
 void MiniAcid::commitSettledSynthEngineSwitches() {
   for (int idx = 0; idx < NUM_303_VOICES; ++idx) {
-    const bool muted = idx == 0 ? mute303 : mute303_2;
+    const bool muted = playbackTrackMuted_(idx, idx == 0 ? mute303 : mute303_2);
     if (synthVoices_[idx].switchPending() &&
         (muted || synthVoices_[idx].switchSettled())) {
       synthVoices_[idx].commitSwitch();

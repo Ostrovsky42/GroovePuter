@@ -1197,39 +1197,37 @@ void loop() {
 #endif
 #ifdef GROOVEPUTER_TILT
   {
-    // Tilt to CC offset. Global on/off: the apostrophe key toggles it on any page,
-    // it stays on across page changes, and the sensor is read only while it is on.
-    // The mode is always off after boot.
+    // Tilt to CC offset. The apostrophe latches the mode across page changes;
+    // Live Control can also acquire it for one physical hold (RETURN on release).
+    // Both are off at boot. The IMU is read only while tilt is active.
     using namespace GroovePuterTilt;
-    const uint32_t tiltNow = millis();
-    {
-      // Shared settings: read the SD file once, a little after boot; write on request.
-      if (gSaveRequested) {
-        gSaveRequested = false;
-        GroovePuterTilt::saveSettingsFile();
-      }
+    if (gSaveRequested) {
+      gSaveRequested = false;
+      GroovePuterTilt::saveSettingsFile();
     }
     if (gZeroRequested) {
       gZeroRequested = false;
       if (gController.enabled()) gController.recalibrate();
     }
-    if (gToggleRequested) {
-      // First switch-on of this session: read the shared settings (mounts the card once).
-      static bool settingsLoaded = false;
-      if (!settingsLoaded) {
-        settingsLoaded = true;
-        GroovePuterTilt::loadSettingsFile();
-      }
-      gToggleRequested = false;
-      if (gController.enabled()) {
-        gController.disable();
-        UI::showToast("TILT OFF", 700);
-      } else if (M5.Imu.isEnabled()) {
-        gController.enable(tiltNow);
-        UI::showToast("TILT ON: ZERO = THIS POSE", 900);
-      } else {
-        UI::showToast("TILT: NO IMU", 900);
-      }
+    const bool toggle = gToggleRequested;
+    gToggleRequested = false;
+    // Read shared settings once before the first switch-on, including a clutch
+    // press. Capture the current time after the SD read.
+    static bool settingsLoaded = false;
+    if ((toggle || gClutchHeld) && !settingsLoaded) {
+      settingsLoaded = true;
+      GroovePuterTilt::loadSettingsFile();
+    }
+    const uint32_t tiltNow = millis();
+    switch (gController.serviceActivation(gClutchHeld, toggle, M5.Imu.isEnabled(), tiltNow)) {
+      case TiltActivation::LatchedOn: UI::showToast("TILT ON: ZERO = THIS POSE", 900); break;
+      case TiltActivation::LatchedOff: UI::showToast("TILT OFF", 700); break;
+      case TiltActivation::ClutchOn: UI::showToast("TILT CLUTCH: HOLD", 700); break;
+      case TiltActivation::ClutchOff: UI::showToast("TILT CLUTCH: RETURN", 700); break;
+      case TiltActivation::AlreadyLatched: UI::showToast("TILT ALREADY ON", 700); break;
+      case TiltActivation::NoImu: UI::showToast("TILT: NO IMU", 900); break;
+      case TiltActivation::SensorLost: UI::showToast("TILT OFF: SENSOR LOST", 900); break;
+      case TiltActivation::None: break;
     }
     if (gController.due(tiltNow) && M5.Imu.update()) {
       const auto& d = M5.Imu.getImuData();
@@ -1788,7 +1786,8 @@ void loop() {
     }
   }
 
-  const bool hHeld = (GroovePuterInput::containsHid(currentKeysState, 0x0B) ||
+  const bool hHeld = !(g_miniDisplay && g_miniDisplay->liveControlVisible()) &&
+                     (GroovePuterInput::containsHid(currentKeysState, 0x0B) ||
                       GroovePuterInput::containsWord(currentKeysState, 'h') ||
                       GroovePuterInput::containsWord(currentKeysState, 'H') ||
                       M5Cardputer.Keyboard.isKeyPressed('h') ||
@@ -1807,6 +1806,33 @@ void loop() {
   if (dispatched) {
     ++nextPressId;
     if (g_miniDisplay) g_miniDisplay->dismissSplash();
+  }
+
+  // Live Control owns only keys it received on key-down. Reconcile against
+  // physical HID (or word fallback) every scan, including modifier release.
+  if (g_miniDisplay && g_miniDisplay->liveControlVisible()) {
+    uint16_t digits = 0;
+    uint8_t punches = 0;
+    bool tilt = false;
+    if (!currentKeysState.alt && !currentKeysState.ctrl &&
+        !currentKeysState.fn && !currentKeysState.shift && !currentKeysState.opt) {
+      for (uint8_t i = 0; i < 10; ++i) {
+        const char key = i == 9 ? '0' : static_cast<char>('1' + i);
+        if (GroovePuterInput::containsHid(currentKeysState, 0x1e + i) ||
+            GroovePuterInput::containsWord(currentKeysState, key))
+          digits |= static_cast<uint16_t>(1u << i);
+      }
+      constexpr char kPunchKeys[] = "qwer";
+      for (uint8_t i = 0; i < 4; ++i) {
+        const char key = kPunchKeys[i];
+        if (GroovePuterInput::containsHid(currentKeysState, 0x04 + key - 'a') ||
+            GroovePuterInput::containsWord(currentKeysState, key))
+          punches |= static_cast<uint8_t>(1u << i);
+      }
+      tilt = GroovePuterInput::containsHid(currentKeysState, 0x17) ||
+             GroovePuterInput::containsWord(currentKeysState, 't');
+    }
+    if (g_miniDisplay->reconcileLiveControlKeys(digits, punches, tilt)) drawUI();
   }
 
   if (repeatActive &&

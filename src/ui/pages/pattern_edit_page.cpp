@@ -30,6 +30,7 @@
 #include "../material_accept_ux.h"
 #include "../material_development_ux.h"
 #include "../key_normalize.h"
+#include "../live_control_editor_keys.h"
 
 namespace UI {
 inline void drawPatternInputLockedFooter(IGfx& gfx,
@@ -446,12 +447,49 @@ bool PatternEditPage::handleEventLegacy(UIEvent& ui_event) {
         [&](SynthPattern& pattern) { edit(pattern, step); });
   };
 
-  // Pattern rotation is one logical mutation regardless of 16 affected steps.
-  if (ui_event.alt &&
-      (nav == GROOVEPUTER_LEFT || nav == GROOVEPUTER_RIGHT)) {
-    const int dir = nav == GROOVEPUTER_RIGHT ? 1 : -1;
-    commitPatternMutation(
-        [&](SynthPattern& pattern) { rotate(pattern, dir); });
+  // Alt+L/R is the existing rotate command. Ctrl+J/K gives the same
+  // operation a consistent binding on both STEPS and the drum grid.
+  int rotation = GroovePuterLiveControl::rotateChord(ui_event);
+  if (!rotation && ui_event.alt &&
+      (nav == GROOVEPUTER_LEFT || nav == GROOVEPUTER_RIGHT))
+    rotation = nav == GROOVEPUTER_RIGHT ? 1 : -1;
+  if (rotation) {
+    // Existing manual edits publish immediately through the bounded Pattern
+    // owner. Refuse when another material publication owns the next boundary.
+    if (mini_acid_.songModeEnabled()) {
+      UI::showToast("ROTATE: SONG OFF FIRST", 1000);
+      return true;
+    }
+    if (mini_acid_.isPageLoading() ||
+        GroovePuterRhythm::hasPendingQuantizedGeneration(mini_acid_) ||
+        mini_acid_.hasPendingMaterial(voice_index_) ||
+        mini_acid_.isGoQueued(voice_index_)) {
+      UI::showToast("ROTATE: NEXT/GEN BUSY", 1000);
+      return true;
+    }
+    // Even a clean but retained Working Pattern would shadow the newly
+    // rotated accepted slot in the grid; accept/discard it first.
+    if (mini_acid_.currentWorking303Pattern(voice_index_) ||
+        mini_acid_.hasUnsavedWorkingMelody(voice_index_)) {
+      UI::showToast("ROTATE: SAVE FIRST", 1000);
+      return true;
+    }
+    if (mini_acid_.isMelodySlot(voice_index_,
+                               mini_acid_.current303BankIndex(voice_index_),
+                               editPatternIndex())) {
+      UI::showToast("ROTATE: STEPS ONLY", 1000);
+      return true;
+    }
+    const PatternMutationResult result = commitPatternMutation(
+        [&](SynthPattern& pattern) { rotate(pattern, rotation); });
+    if (result == PatternMutationResult::Committed) {
+      if (has_selection_) clearSelection();
+      resetNoteHoldTracking();
+      UI::showToast(rotation < 0 ? "ROTATE -1 CTRL+Z" : "ROTATE +1 CTRL+Z", 900);
+    } else {
+      UI::showToast(result == PatternMutationResult::NoChange
+                        ? "ROTATE: NO CHANGE" : "ROTATE FAILED", 900);
+    }
     return true;
   }
 
