@@ -683,6 +683,9 @@ public:
   const Parameter& synthParameter(int voiceIndex, int knobIndex) const;
   uint8_t synthParameterCount(int voiceIndex) const;
   void adjustSynthParameter(int voiceIndex, int knobIndex, int steps);
+  // Reset one continuous engine parameter to its declared factory default.
+  // Discrete options (including presets) are left intact; true only on change.
+  bool resetSynthParameter(int voiceIndex, int knobIndex);
   bool applySoundQualityPreset(int voiceIndex, int presetIndex);
   int soundQualityPresetIndex(int voiceIndex) const;
   void setSynthEngine(int voiceIndex, const std::string& engineName);
@@ -721,6 +724,12 @@ public:
   // through the existing toggles, so LED and synth barrier behave as 1..0 do.
   // Control side, under AudioGuard.
   void setTrackMuted(int index, bool muted);
+  // Control-side, under AudioGuard. Applies a playback-only active-track mask;
+  // the persisted scene mute flags and normal mixer remain unchanged.
+  uint16_t liveControlActiveMask() const;
+  void setLiveControlActiveMask(uint16_t active);
+  void clearLiveControlActiveMask();
+
   void setTrackVolume(VoiceId id, float volume);
   float getTrackVolume(VoiceId id) const;
 
@@ -1012,6 +1021,14 @@ private:
   volatile bool muteHighTom;
   volatile bool muteRim;
   volatile bool muteClap;
+  static constexpr uint16_t kNoLiveControlMask = 0x8000u;
+  uint16_t liveControlMask_ = kNoLiveControlMask;
+  bool playbackTrackMuted_(int index, bool baseMuted) const {
+    return liveControlMask_ == kNoLiveControlMask
+        ? baseMuted : (liveControlMask_ & (1u << index)) == 0;
+  }
+  void updateLiveControlActiveMask_(uint16_t mask);
+
   volatile bool delay303Enabled;
   volatile bool delay3032Enabled;
   volatile bool distortion303Enabled = false;

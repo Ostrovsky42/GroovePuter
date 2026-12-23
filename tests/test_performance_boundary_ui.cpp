@@ -179,6 +179,55 @@ int main() {
   PerformanceKeyboard keyboard(router);
   MiniAcidDisplay display(gfx, engine, keyboard);
   display.dismissSplash();
+  {
+    // Live Control is a modal input owner. Temporary masks never overwrite
+    // the mixer / scene, and overlapping holds restore the baseline exactly.
+    auto enterLive = key('u'); enterLive.alt = true;
+    const uint16_t beforeMix = engine.liveControlActiveMask();
+    const auto beforeMacro = engine.performanceMacroState();
+    GroovePuterPerformance::Macros::State baseline{};
+    baseline.tension = -20;
+    baseline.energy = 15;
+    assert(engine.setPerformanceMacroState(baseline));
+    assert(display.handleEvent(enterLive) && display.liveControlVisible());
+    const auto beforeRevision = GroovePuterState::sceneRevisionState().currentRevision;
+    auto groupSave = key('a'); groupSave.ctrl = true;
+    assert(display.handleEvent(groupSave));
+    auto muteKick = key('3'); muteKick.ctrl = true;
+    assert(display.handleEvent(muteKick));
+    assert(engine.liveControlActiveMask() == (beforeMix ^ 4));
+    assert(engine.isTrackActive(2) == ((beforeMix & 4) != 0));
+    assert(display.handleEvent(key('1')) && display.handleEvent(key('3')));
+    assert(engine.liveControlActiveMask() == 5);
+    assert(display.reconcileLiveControlKeys(4, 0, false));
+    assert(engine.liveControlActiveMask() == 4);
+    assert(display.reconcileLiveControlKeys(0, 0, false));
+    assert(engine.liveControlActiveMask() == (beforeMix ^ 4));
+    assert(display.handleEvent(key('a')));
+    assert(engine.liveControlActiveMask() == beforeMix);
+    auto presetSave = key('z'); presetSave.ctrl = true;
+    assert(display.handleEvent(presetSave));
+    assert(display.handleEvent(key('q')) && display.handleEvent(key('w')));
+    assert(engine.performanceMacroState().tension == 60);
+    assert(engine.performanceMacroState().energy == 55);
+    assert(display.reconcileLiveControlKeys(0, 2, false));
+    assert(engine.performanceMacroState().tension == -20);
+    assert(engine.performanceMacroState().energy == 55);
+    assert(display.reconcileLiveControlKeys(0, 0, false));
+    assert(engine.performanceMacroState().energy == 15);
+    assert(display.handleEvent(scan(GROOVEPUTER_RIGHT)));
+    assert(engine.performanceMacroState().tension == -15);
+    assert(display.handleEvent(key('z')));
+    assert(engine.performanceMacroState().tension == -20);
+    gfx.text.clear(); display.update();
+    assert(gfx.has("LIVE CONTROL") && gfx.has("HOLD 1-0 SOLO"));
+    assert(display.handleEvent(key('q')) && display.handleEvent(key('1')));
+    assert(display.handleEvent(scan(GROOVEPUTER_ESCAPE)));
+    assert(!display.liveControlVisible() && engine.liveControlActiveMask() == beforeMix);
+    assert(engine.performanceMacroState().tension == -20);
+    assert(GroovePuterState::sceneRevisionState().currentRevision == beforeRevision);
+    assert(engine.setPerformanceMacroState(beforeMacro));
+  }
   overlayGfx = &gfx;
   gfx.flushes = 0;
   for (int frame = 0; frame < 2; ++frame) {

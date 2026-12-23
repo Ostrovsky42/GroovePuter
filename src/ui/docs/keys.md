@@ -57,6 +57,7 @@ sound editing lives in local `NOTES -> KNOBS -> MORE` tabs.
 | `Alt+V` | GENRE |
 | `Alt+W` | Waveform overlay except Phrase REPLACE |
 | `Alt+X` | LiveMix ON/OFF |
+| `Alt+U` | Open/close LIVE CONTROL for project tracks (not MIDI Player) |
 | `Alt+M` | Song mode ON/OFF |
 | `Alt+\` | Theme: `CLEAN` <-> `CYBER` (the key shows the name) |
 
@@ -76,6 +77,35 @@ workflows left to right:
 PROJECT also opens from `Fn+M`. FEEL has no digit: `]` from GENRE. MATERIAL BANK has no digit: `]` from
 MATERIAL (SONG -> MATERIAL -> MATERIAL BANK). On MIDI
 PLAYER, `Fn+1..9` mute tracks, so use `Alt+digit` to leave it.
+
+## LIVE CONTROL
+
+`Alt+U` opens a modal performance panel on a project page. It uses the ten existing
+project tracks and the four temporary sequenced-material macros. MIDI Player tracks
+still use their own mixer. Close other modal menus before opening Live Control.
+
+| Key | Action |
+|---|---|
+| `1..0` held | Solo one or more tracks; release restores the preceding live mix |
+| `Ctrl+1..0` | Toggle a track in the live mix; does not change saved project mutes |
+| `A/S/D/F` | Recall mix group 1–4; empty slots leave the current mix unchanged |
+| `Ctrl+A/S/D/F` | Store the underlying live mix in group 1–4 |
+| `Q/W/E/R` held | Punch in TENSION / ENERGY / SPACE / MUTATION; release restores the underlying macro values |
+| `Up/Down`, `Left/Right` | Select macro, adjust by 5 (−100..100) |
+| `Enter` | Reset focused macro to zero |
+| `Z/X/C/V` | Recall macro preset 1–4 |
+| `Ctrl+Z/X/C/V` | Save underlying macro values to preset 1–4 (inside this panel only) |
+| `T` held | TILT clutch on supported Cardputer builds; release returns CC offsets to baseline |
+| `Space` | Project play/stop; under external sync, existing follow-mute action |
+| `Esc` / `Alt+U` | Close and release temporary overrides |
+
+The group and macro slots are unassigned on startup and live in RAM. Mix overrides end
+on close or transport stop; the project's own mutes stay as they were. Macro edits and
+preset recall remain the session's macro baseline, while punch-in values never survive
+release/close. The physical 9/0 mapping follows the selected drum engine (SP12 swaps
+CLAP/RIM). A different page or emulator focus loss closes the panel. When latched TILT
+is already enabled, clutch leaves it unchanged. No new project fields, DSP effects or
+SMF mixer changes are introduced. See [acceptance procedure](../../../docs/testing/LIVE_CONTROL_ACCEPTANCE.md).
 
 ## MIDI KEYBOARD / PERFORM
 
@@ -327,6 +357,7 @@ variation, repeat cycle `1/2/4/8`, and presets.
 | `G` on STEPS | Genre/recipe/rhythm/STYLE/harmony generation of the selected synth, NOTE ENTRY OFF |
 | `P` on STEPS | Cycle shared request level P1 -> P2 -> P3 (P1 faithful, P2 variation, P3 rework); affects the next G, NOTE ENTRY OFF |
 | `Alt+G` on STEPS | Legacy genre-based generator of the selected synth; does not use shared STYLE |
+| `Ctrl+J/K` or `Alt+Left/Right` on STEPS | Rotate selected 16-step synth pattern one step earlier/later; one Undo. Refused while Song, NEXT, Working Pattern or pending generation owns the slot |
 | `Ctrl+Backspace` on STEPS | Clear the whole pattern of the selected synth, one Undo (toast `PATTERN CLEARED  CTRL+Z UNDO`); ignores the selection (an area is erased by `Backspace`, toast `SELECTION CLEARED`) |
 | `Alt+O` | Cycle the synth output mode (toast `SYNTH A OUT:`) |
 | `Alt+Enter` / `Ctrl+Enter` | Accept working material |
@@ -408,6 +439,7 @@ Undo after activation require STOP (`UNDO/REDO: STOP OR WAIT`).
 | `Y/H` | Filter type +/- |
 | `N/M` | Distortion / Delay |
 | `Ctrl+A/X/C/V` | Reset Cutoff / Resonance / Env Amount / Env Decay |
+| `Ctrl+R` | Reset the focused continuous engine parameter to its declared default. Discrete selectors, presets and effects are excluded |
 
 `Ctrl+A` selects every step of the pattern in PATTERN and DRUMS; `Alt+A` accents
 the selected step. In SOUND, `Ctrl+A` resets the selected TB303 synth's cutoff. SOUND confirms the reset
@@ -430,6 +462,7 @@ Lane labels include their direct mute keys. Default mapping is `3KIK 4SNR 5HH1 6
 | `Ctrl+Backspace` | Clear the WHOLE pattern of the slot as one Undo step and drop the selection (also when something is selected). Toasts `DRUMS CLEARED  CTRL+Z UNDO`, `DRUMS ALREADY CLEAR`, `DRUMS CLEAR FAILED` |
 | `Alt+Backspace` | Does not touch the pattern; shows the hint `CTRL+BKSP CLEARS PATTERN` |
 | `A` | Toggle accent on the selected existing hit only |
+| `Ctrl+J/K` on GRID | Rotate only the focused drum lane one step earlier/later, carrying all step attributes; one Undo. Refused in Song or during pending generation |
 | `Alt+E` on the grid | DRUMS STEP SETTINGS window for the cursor cell (all selected cells when an area is selected; the first cell of the area gives the value, `MIXED` when the values in the area differ). `Up/Down` picks PROB (0..100, step 5), TIMING (-23..23 ticks, step 1), VEL (1..127, step 5) or FLAM/ROLL (OFF -> FLAM -> ROLL; FLAM is a second, softer hit 2 ticks later, ROLL is 4 rising hits in the step); `Left/Right` or `-`/`=` changes it; `Backspace` resets the selected field, `Ctrl+Backspace` all fields of the step (or of the selection); each key press is one Undo step (`Ctrl+Z` takes back only the last press). The window hint `L/R:SET  ENT/ESC:CLOSE` is unchanged. `Enter` or `Esc` closes; `Opt` and other keys are ignored while it is open. A RETRIG/REVERSE/PITCH step FX shows by name and is replaced by FLAM or ROLL. A field that differs from a plain step (PROB 100, TIMING 0, VEL 100, FLAM/ROLL OFF) shows a small square left of its name and an accent-coloured value; the default shows neither. Values move to the next multiple of 5, so 100 is always reachable. On the grid a cell with TIMING other than 0 shows a small square in its top corner (left = earlier, right = later), only on a step that sounds. A note cell with a 2x2 dot is a step whose PROB, VEL or FLAM/ROLL differs from the default |
 | `Opt` alone, or `Alt+R`, on the grid | RHYTHM BROWSER: `Up/Down` picks a rhythm, `G` next group, `Alt+G` previous group (both wrap), `Left/Right` variant, `Tab` hear with the song (a change waits for the next bar), `M` solo, `1..0` mute while hearing (`1`/`2` SYN-A/SYN-B, `3..0` the rhythm's drum voices, same map as the lane labels; the browser does not draw mute state, the track screens do), `Enter` APPLY, `Esc` or `Opt` closes. The bottom hint is `UP/DN RHYTHM L/R VAR G/Alt+G GRP`; the info line shows `VAR n/m  N BPM`, then `TAB HEAR  G GROUP` before the audition and `1-0 MUTE  M SOLO` during it; the footer is `ENTER APPLY` / `ESC CLOSE`; an empty group shows `EMPTY`; there is no ATLAS/PRESET/VOCAB label. The position (rhythm, group, variant) is remembered between openings. A miniature at the right shows the selected rhythm as 16 steps x 8 drum voices (solid = hit, dim = soft hit); it is rebuilt only when the selection, variant or scene revision changes. Mutes are for listening only: they end with the audition (`Tab` again, `Enter`, `Esc`, leaving DRUMS, transport stop) and return to the mutes set before; APPLY writes all 8 voices, muted or not. APPLY writes the selected rhythm into the 8 drum voices of the current drum pattern (the slot shown as `ENTER: ALL 8 VOICES -> DRUMS A1`; toast `ALL 8 VOICES -> A1 CTRL+Z`); automation lanes and groove stay. One Undo step (`Ctrl+Z` on the grid restores the previous pattern). APPLY ends the audition, keeps the transport running and returns to the grid. Opens from the grid tab only |
 | `G` | Generation on DRUMS: strong regeneration of RHYTHM + FEEL as one Undo step, at the current P-level |

@@ -11,6 +11,7 @@ The distinction matters: a document can be valuable evidence without describing 
 - [`user/QUICKSTART.md`](user/QUICKSTART.md) — first-session guide for v0.9.38.
 - [`../MANUAL.md`](../MANUAL.md) — user workflow manual for v0.9.38.
 - [`../src/ui/docs/keys.md`](../src/ui/docs/keys.md) — canonical Cardputer ADV key map for v0.9.38.
+- [`testing/LIVE_CONTROL_ACCEPTANCE.md`](testing/LIVE_CONTROL_ACCEPTANCE.md) — development Live Control keys and hardware check procedure.
 - [`releases/0_9_38_RELEASE.md`](releases/0_9_38_RELEASE.md) — v0.9.38 release notes: SD card move, new features, install, known limits.
 - [`user/MIDI_SETUP.md`](user/MIDI_SETUP.md) — profile boundaries, committed-Song MIDI export and what remains hardware-unverified.
 - [`user/TROUBLESHOOTING.md`](user/TROUBLESHOOTING.md) — export, SD and MIDI routing failure guidance.

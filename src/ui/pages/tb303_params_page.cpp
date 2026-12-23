@@ -15,6 +15,7 @@
 #include "../ui_utils.h"
 #include "../../debug_log.h"
 #include "../key_normalize.h"
+#include "../live_control_editor_keys.h"
 
 #include <algorithm>
 #include <cctype>
@@ -958,6 +959,45 @@ bool TB303ParamsPage::handleEvent(UIEvent& ui_event) {
   }
 
   static UIInput::HoldAccelerator knobAccelerator;
+
+  // Ctrl+R resets the focused continuous engine parameter without changing
+  // TYPE, PRESET, waveform lists, post-engine toggles, or another synth voice.
+  if (GroovePuterLiveControl::resetFocusedParameterChord(ui_event)) {
+    knobAccelerator.reset();
+    int parameterIndex = -1;
+    if (!more_tab_) {
+      if (cutoff_knob_ && cutoff_knob_->isFocused()) parameterIndex = 0;
+      else if (resonance_knob_ && resonance_knob_->isFocused()) parameterIndex = 1;
+      else if (env_amount_knob_ && env_amount_knob_->isFocused()) parameterIndex = 2;
+      else if (env_decay_knob_ && env_decay_knob_->isFocused()) parameterIndex = 3;
+    } else if (!isTb303Engine()) {
+      if (osc_control_ && osc_control_->isFocused()) parameterIndex = 4;
+      else if (filter_control_ && filter_control_->isFocused()) parameterIndex = 5;
+    }
+    if (parameterIndex < 0 ||
+        parameterIndex >= mini_acid_.synthParameterCount(voice_index_)) {
+      UI::showToast("RESET: CONTINUOUS KNOBS", 1000);
+      return true;
+    }
+    const Parameter& parameter = mini_acid_.synthParameter(voice_index_, parameterIndex);
+    if (parameter.hasOptions() || parameter.max() <= parameter.min()) {
+      UI::showToast("RESET: CONTINUOUS KNOBS", 1000);
+      return true;
+    }
+    char toast[32];
+    std::snprintf(toast, sizeof(toast), "RESET: %s", parameter.label());
+    bool changed = false;
+    const auto reset = [&]() {
+      changed = mini_acid_.resetSynthParameter(voice_index_, parameterIndex);
+    };
+    // The generic withAudioGuard wrapper marks even no-ops as dirty. For
+    // this reset we publish a scene revision only if its actual value moved.
+    if (audio_guard_) audio_guard_(reset);
+    else reset();
+    if (changed) GroovePuterState::markSceneMutated();
+    UI::showToast(changed ? toast : "RESET: ALREADY DEFAULT", 1000);
+    return true;
+  }
 
   if (UIInput::isGlobalNav(ui_event)) return false;
   const int nav = UIInput::navCode(ui_event);

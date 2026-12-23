@@ -33,6 +33,9 @@
 #include "../ui_clipboard.h"
 #include "../../debug_log.h"
 #include "../key_normalize.h"
+#include "../live_control_editor_keys.h"
+#include "src/performance/live_control_editor_ops.h"
+#include "src/generation/migration/quantized_generation_commit.h"
 
 namespace UI {
 inline void drawDrumInputLockedFooter(IGfx& gfx,
@@ -766,6 +769,39 @@ owner.togglePrepared<GroovePuterUndo::DrumPatternUndoPayload>(
   std::shared_ptr<Container> active = getPagePtr(0);
   if (!active) return handleEventLegacy(ui_event);
   auto* page = static_cast<DrumSequencerMainPage*>(active.get());
+
+  const int rotation = GroovePuterLiveControl::rotateChord(ui_event);
+  if (rotation) {
+    if (page->mini_acid_.songModeEnabled()) {
+      UI::showToast("ROTATE: SONG OFF FIRST", 1000);
+      return true;
+    }
+    if (page->mini_acid_.isPageLoading() ||
+        GroovePuterRhythm::hasPendingQuantizedGeneration(page->mini_acid_)) {
+      UI::showToast("ROTATE: GEN BUSY", 1000);
+      return true;
+    }
+    if (page->patternRowFocused() || page->bankRowFocused()) {
+      UI::showToast("ROTATE: FOCUS DRUM LANE", 1000);
+      return true;
+    }
+    const int voice = page->activeDrumVoice();
+    bool prepared = false;
+    bool differs = false;
+    const bool changed = page->commitDrumPatternMutation([&](DrumPatternSet& pattern) {
+      prepared = true;
+      const DrumPattern before = pattern.voices[voice];
+      GroovePuterLiveControl::rotateDrumLane(pattern, voice, rotation);
+      differs = std::memcmp(&before, &pattern.voices[voice], sizeof(before)) != 0;
+    });
+    if (changed) {
+      if (page->has_selection_) page->clearSelection();
+      UI::showToast(rotation < 0 ? "LANE -1 CTRL+Z" : "LANE +1 CTRL+Z", 900);
+    } else {
+      UI::showToast(prepared && !differs ? "ROTATE: NO CHANGE" : "ROTATE FAILED", 900);
+    }
+    return true;
+  }
 
   // Single-cell Backspace is a manual persistent Drum edit. Intercept it before
   // the retained legacy handler so deletion uses the same bounded before-state
