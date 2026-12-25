@@ -10,6 +10,7 @@ export SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy
 
 bash tests/run_genre_development_tests.sh
 bash tests/run_gf2_0r_recipe_catalog_tests.sh
+python3 tests/test_global_help_source_regressions.py
 for test in genre_action_text global_help_content arrangement_style; do
   "${CXX:-g++}" -std=c++17 -I. -Iplatform_sdl -Wno-c++20-extensions \
     -DUSE_RETRO_THEME -DUSE_AMBER_THEME "tests/test_$test.cpp" -o "$out/test_$test"

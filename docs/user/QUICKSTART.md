@@ -12,9 +12,11 @@ Choose **New**, press `Enter` and accept the suggested name or type your own. Pr
 
 ## 2. Choose the groove
 
-`Alt+V` opens GENRE. Use up/down to choose a field and left/right to change it. For this walkthrough choose **Electro**, **RECIPE Electro Funk**, **RHYTHM AUTO** and **STYLE P3**. Check that the action row reads **G STEPS 1B DRUMS+A+B**. Press `G` to generate one bar. Press `Space` to listen, then `Space` again to stop.
+`Alt+V` opens GENRE. Use up/down to choose a field and left/right to change it. For this walkthrough choose **Electro**, **RECIPE Electro Funk**, **RHYTHM AUTO** and **STYLE P3**. Check that the action row reads **G STEPS 1B DRUMS+A+B**.
 
-If the action row shows a different target or protected drums, press `Tab` to open **GEN**. Select **STEPS** and set **DRUMS** to **NEW**. Press `Esc` to return to GENRE.
+`Tab` opens the middle **GEN** panel. You do not need this panel for a fresh project with the action shown above. If the target or drum setting differs, select **STEPS** and set **DRUMS** to **NEW** in GEN, then press `Esc` to return to GENRE.
+
+Press `G` to generate one bar. Press `Space` to listen, then `Space` again to stop.
 
 ## 3. Put four bars in the Song
 
