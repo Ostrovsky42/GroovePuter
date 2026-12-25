@@ -8,12 +8,17 @@
 #include <cassert>
 #include <cstdio>
 #include <cstring>
+#include <string>
+#include "src/midi/smf_track_inspector.h"
+#include "src/midi/smf_track_mute.h"
+#include "src/midi/transport_clock_runtime.h"
 
 #define private public
 #define protected public
 #include "src/dsp/miniacid_engine.h"
 #include "src/ui/miniacid_display.h"
 #include "src/ui/midi_file_manager.h"
+#include "src/ui/pages/project_page.h"
 #include "src/ui/pages/smf_player_page.h"
 #undef protected
 #undef private
@@ -35,7 +40,14 @@ class DigitGfx : public IGfx {
   void begin() override {}
   void clear(IGfxColor) override {}
   void drawPixel(int, int, IGfxColor) override {}
-  void drawText(int, int, const char*) override {}
+  std::string lastText;
+  std::string frameText;
+  bool clipped = false;
+  void drawText(int x, int y, const char* text) override {
+    lastText = text ? text : "";
+    frameText += lastText + "\n";
+    clipped |= x < 0 || y < 0 || x + textWidth(text) > width() || y + fontHeight() > height();
+  }
   void drawImage(int, int, const uint16_t*, int, int) override {}
   void drawRect(int, int, int, int, IGfxColor) override {}
   void drawCircle(int, int, int, IGfxColor) override {}
@@ -50,7 +62,7 @@ class DigitGfx : public IGfx {
   void startWrite() override {}
   void endWrite() override {}
   void flush() override {}
-  int textWidth(const char* value) const override { return value ? std::strlen(value) : 0; }
+  int textWidth(const char* value) const override { return value ? 6 * std::strlen(value) : 0; }
   int fontHeight() const override { return 8; }
   int width() const override { return 240; }
   int height() const override { return 135; }
@@ -79,6 +91,37 @@ UIEvent fn(char k) {
   e.meta = true;
   return e;
 }
+
+using namespace GroovePuterMidi;
+
+struct TestPlayer : ISmfPlayerService {
+  bool loaded{true};
+  SmfPlayerSnapshot transport{};
+  int toggles{0};
+  mutable int snapshots{0};
+  const char* failure{nullptr};
+  const char* lastStartFailure() const override { return failure; }
+  bool requestLoad(const char*) override { return false; }
+  bool togglePlayPause() override { ++toggles; return true; }
+  bool pause() override { return true; }
+  bool restart(SmfPlayerRestartOrigin) override { return true; }
+  bool stop() override { return true; }
+  bool panic() override { return true; }
+  bool seekBars(int) override { return false; }
+  bool toggleRouting() override { return false; }
+  bool toggleTempoMode() override { return false; }
+  bool adjustTempoBpm(int) override { return false; }
+  bool resetTempo() override { return false; }
+  bool cycleVelocityBoost() override { return false; }
+  SmfPlayerSnapshot snapshot() const override {
+    ++snapshots;
+    SmfPlayerSnapshot s = transport;
+    s.state = !loaded ? SmfPlayerState::Unloaded :
+              s.state == SmfPlayerState::Unloaded ? SmfPlayerState::Playing : s.state;
+    return s;
+  }
+  SmfChannelInspectorSnapshot channelInspector() const override { return {}; }
+};
 
 }  // namespace
 
@@ -203,7 +246,7 @@ int main() {
     UIEvent plain{};
     plain.event_type = GROOVEPUTER_KEY_DOWN;
     plain.key = *d;
-    (void)ui.handleEvent(plain);
+    CHECK(ui.handleEvent(plain));
     CHECK(ui.currentPageIndex() == WorkflowPages::kPlayer);
     CHECK(!overlayOpen());
   }
@@ -271,6 +314,171 @@ int main() {
   CHECK(overlayOpen());
   closeOverlay();
 
+  // 7. A loaded file has a silent metadata track and one audible track.
+  TestPlayer service;
+  registerSmfPlayerService(&service);
+  const auto generation = smfBeginSessionOpen();
+  smfTrackInspectorState().reset(2);
+  smfTrackMuteState().reset(2);
+  SmfEvent on{};
+  on.kind = SmfEventKind::NoteOn;
+  smfTrackInspectorState().observe(1, on);
+  CHECK(smfCompleteSessionOpen(generation));
+  ui.goToPage(WorkflowPages::kPlayer);
+  CHECK(!player->browserVisible_);
+  auto key = [&](char ch) {
+    UIEvent e{};
+    e.event_type = GROOVEPUTER_KEY_DOWN;
+    e.key = ch;
+    CHECK(ui.handleEvent(e));
+  };
+  bool active[10];
+  for (int i = 0; i < 10; ++i) active[i] = engine.isTrackActive(i);
+  const int snapshots = service.snapshots;
+  key('1');
+  CHECK(smfTrackMuteState().snapshot().mutedMask == 2u);
+  key('0');
+  CHECK(smfTrackMuteState().snapshot().mutedMask == 2u);
+  for (int i = 0; i < 10; ++i) CHECK(engine.isTrackActive(i) == active[i]);
+  CHECK(service.snapshots == snapshots);
+
+  // The file can have its own tempo, independent of the project underneath.
+  // Fractional changes must invalidate the cached header even within one BPM.
+  auto frame = [&]() {
+    gfx.frameText.clear();
+    gfx.clipped = false;
+    ui.update();
+    CHECK(!gfx.clipped);
+  };
+  auto shows = [&](const char* s) { return gfx.frameText.find(s) != std::string::npos; };
+  auto& smf = service.transport;
+  std::strcpy(smf.filename, "Night Shift.mid");
+  smf.bpmX10 = 1225;
+  smf.loopMode = SmfLoopMode::Section;
+  smf.loopStartBar = 17;
+  smf.loopEndBar = 24;
+  smf.velocityBoost = 10;
+  smf.bar = 19;
+  smf.beat = 3;
+  smf.totalBars = 48;
+  smf.currentTick = 3700;
+  smf.endTick = 9600;
+  for (auto style : {VisualStyle::MINIMAL, VisualStyle::RETRO_CLASSIC}) {
+    UI::currentStyle = style;
+    smf.bpmX10 = 1225;
+    frame();
+    CHECK(shows("MIDI PLAYER") && shows("122.5 BPM FILE"));
+    CHECK(shows("BAR 19.3 / 48   38%") && shows("A-B 17-24"));
+    CHECK(shows("TRK 02/02 MUTE") && !shows("1/16 1BAR"));
+    CHECK(shows("SPC PAUSE") && !shows("REJECT"));
+    ++smf.bpmX10;
+    frame();
+    CHECK(shows("122.6 BPM FILE"));
+    key('d');
+    frame();
+    CHECK(shows("REJECT") && shows("STALL") && shows("D PLAYER"));
+    key('d');
+  }
+  smf.state = SmfPlayerState::Paused;
+  smf.loopMode = SmfLoopMode::Off;
+  auto& runtime = transportClockRuntime();
+  const auto originalClock = runtime.source();
+  const bool originalFollow = runtime.externalFollowEnabled();
+  const bool originalMute = runtime.followOutputMuted();
+  runtime.setSource(TransportClockSource::SeqtrakExternal);
+  runtime.setExternalFollowEnabled(true);
+  runtime.setFollowOutputMuted(true);
+  frame();
+  CHECK(shows("OFF  A 17  E END") && shows("GP MUTED") && !shows("SPC SOUND"));
+  smf.state = SmfPlayerState::Playing;
+  frame();
+  CHECK(shows("SPC SOUND"));
+  runtime.setSource(originalClock);
+  runtime.setExternalFollowEnabled(originalFollow);
+  runtime.setFollowOutputMuted(originalMute);
+  smf.state = SmfPlayerState::Error;
+  std::strcpy(smf.message, "Cannot open MIDI");
+  frame();
+  CHECK(shows("Cannot open MIDI") && !shows("Night Shift.mid") && !shows("BAR 19"));
+
+  // 8. While typing, even a loaded player must leave transport, clock and HUB alone.
+  using Manager = GroovePuterUi::MidiFileManager;
+  auto rename = [&]() {
+    files.entryCount_ = files.windowCount_ = 1;
+    files.windowStart_ = files.selection_ = 0;
+    files.workspace_.entries[0].kind = Manager::EntryKind::MidiFile;
+    std::strcpy(files.workspace_.entries[0].name, "beat.mid");
+    key('r');
+    CHECK(files.mode() == Manager::Mode::Rename);
+  };
+  key('b');
+  CHECK(player->browserVisible_);
+  for (auto state : {SmfPlayerState::Loading, SmfPlayerState::Error}) {
+    smf.state = state;
+    frame();
+    CHECK(!shows("LOADED") && !shows("Night Shift.mid"));
+  }
+  smf.state = SmfPlayerState::Playing;
+  smf.message[0] = '\0';
+  frame();
+  CHECK(shows("MIDI FILES") && shows("LOADED") && shows("Night Shift.mid"));
+  CHECK(!shows("SPC PAUSE") && !shows("1/16 1BAR"));
+  rename();
+  const auto clock = transportClockRuntime().source();
+  const auto playing = engine.isPlaying();
+  for (const char* p = "1c gh"; *p; ++p) key(*p);
+  CHECK(ui.currentPageIndex() == WorkflowPages::kPlayer);
+  CHECK(std::strcmp(files.renameBuffer_, "beat1c gh") == 0);
+  CHECK(transportClockRuntime().source() == clock);
+  CHECK(service.toggles == 0 && engine.isPlaying() == playing);
+  files.cancelOperation();
+  files.mode_ = Manager::Mode::ConfirmDelete;
+  key(' ');
+  key('c');
+  key('h');
+  CHECK(ui.handleEvent(fn(' ')));
+  CHECK(ui.currentPageIndex() == WorkflowPages::kPlayer);
+  CHECK(files.mode() == Manager::Mode::ConfirmDelete);
+  CHECK(transportClockRuntime().source() == clock);
+  CHECK(service.toggles == 0 && engine.isPlaying() == playing);
+  key('\b');
+  CHECK(files.mode() == Manager::Mode::Browse);
+
+  // 9. The same file manager also opens from PROJECT > IMPORT MIDI.
+  ui.goToPage(WorkflowPages::kProject);
+  auto* project = dynamic_cast<ProjectPage*>(ui.getPage_(WorkflowPages::kProject));
+  CHECK(project);
+  project->openImportMidiDialog();
+  rename();
+  key('\t');
+  CHECK(project->capturesTextEntry());
+  for (bool tempo : {false, true}) {
+    if (tempo) ui.global_midi_sync_overlay_.open();
+    CHECK(ui.handleEvent(fn('1')));
+    CHECK(ui.handleEvent(alt('2')));
+    CHECK(overlayOpen() == tempo);
+    CHECK(ui.currentPageIndex() == WorkflowPages::kProject);
+    CHECK(std::strcmp(files.renameBuffer_, "beat") == 0);
+    closeOverlay();
+  }
+  files.cancelOperation();
+  CHECK(!project->capturesTextEntry());
+
+  // 10. M/T can be the first command, before the playback task exists.
+  service.loaded = false;
+  ui.goToPage(WorkflowPages::kPlayer);
+  CHECK(player->browserVisible_);
+  for (char command : {'m', 't'}) {
+    service.failure = "SMF memory unavailable";
+    key(command);
+    UI::drawToast(gfx);
+    CHECK(gfx.lastText == service.failure);
+    service.failure = nullptr;
+    key(command);
+    UI::drawToast(gfx);
+    CHECK(gfx.lastText == "MIDI PLAYER BUSY");
+  }
+  registerSmfPlayerService(nullptr);
   std::puts("digit jumps (table, TEMPO, MIDI PLAYER): PASS");
   return 0;
 }

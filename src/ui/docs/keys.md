@@ -55,14 +55,14 @@ sound editing lives in local `NOTES -> KNOBS -> MORE` tabs.
 | `Ctrl+=` / `Ctrl+-` | BPM +1 / -1 (`Alt+=` / `Alt+-` by 5), toast `BPM 128`; a page that owns the key keeps it (HUB volume, PERFORM octave) |
 | `Alt+K` | SAMPLER |
 | `Alt+V` | GENRE |
-| `Alt+W` | Waveform overlay except Phrase REPLACE |
+| `Alt+W` | Toggle the local audio trace. In TAKE and JAM it sits between the genre and KEEP. Turn it off to see the selection there. In MATERIAL BANK this key still runs REPLACE. |
 | `Alt+X` | LiveMix ON/OFF |
 | `Alt+M` | Song mode ON/OFF |
 | `Alt+\` | Theme: `CLEAN` <-> `CYBER` (the key shows the name) |
 
 Hard-global Alt shortcuts are handled before page-local input. Outside those reserved chords, the active page gets first refusal before late global fallbacks.
 
-`Alt/Fn+digit` jumps to one page per digit:
+`Alt/Fn+digit` normally jumps to one page per digit. In SEQTRAK Studio, `Fn+digit` controls local mutes. Use `Fn+M` for the launcher.
 
 | Digit | Page | Digit | Page |
 |---|---|---|---|
@@ -72,17 +72,23 @@ Hard-global Alt shortcuts are handled before page-local input. Outside those res
 | `4` | HUB OVERVIEW | `9` | GENRE |
 | `5` | SONG | `0` | PROJECT |
 
-PROJECT also opens from `Fn+M`. MATERIAL has no digit: `]` from SONG. FEEL has no digit: `]` from GENRE. MATERIAL BANK has no digit: `]` from MATERIAL (SONG -> MATERIAL -> MATERIAL BANK).
+PROJECT also opens from `Fn+M`. To open MATERIAL, press `Fn+M`, select SONG with up/down and MATERIAL with left/right, then press `Enter`. MATERIAL BANK is in the same group. Use the GENERATE group for FEEL.
 
-On MIDI PLAYER, plain `1..9` mute tracks outside the file browser (inside it they do nothing). `Fn+digit` and `Alt+digit` jump like on every other page: `Fn+1` opens SYNTH A, `Fn+0` opens PROJECT, `Fn+7` opens the TEMPO overlay over the player, and `Fn+8` stays on the player.
+On MIDI PLAYER, plain `1..9` mute audible MIDI tracks and `0` does nothing. Browsing files never mutes tracks. `Fn+digit` and `Alt+digit` jump between pages. For example, `Fn+1` opens SYNTH A, `Fn+0` opens PROJECT, `Fn+7` opens TEMPO and `Fn+8` stays on the player.
+
+When renaming a MIDI file in PLAYER or PROJECT → IMPORT MIDI, plain digits, `C`, `G`, `H` and Space type characters. `Fn+digit` and `Alt+digit` leave the name and page unchanged.
 
 ## MIDI KEYBOARD / PERFORM
 
 ### GENRE TAKE grid
 
-Stop playback. On GENRE press `Tab` for GEN, set TARGET to TAKE and press `G`. The four-bar draft uses four consecutive free slots on the current page. SONG stays untouched. `Space` starts or stops the draft loop. The playing column is inverted and underlined. Digits mute tracks.
+Stop playback. On GENRE press `Tab` for GEN, set TARGET to TAKE and press `G`. The four-bar draft uses four consecutive free slots on the current page. SONG stays untouched. `Space` starts or stops the draft loop. The highlighted bar number follows playback. A thin line shows the step across DRUM, BASS and LEAD. The outline marks the cell being edited. Digits mute tracks.
 
-Move with the arrows. `Enter` toggles KEEP (`#`) and OPEN (`.`). ALL selects a lane, a bar or the whole grid. `O` switches a bar OFF (`-`) or back on. Leave at least one bar on. `G` rerolls OPEN cells in ON bars. It draws new rhythms and melodic shapes from the recipe while preserving the harmony. A manual rhythm stays pinned. `DRUMS FIXED BY RECIPE` means the kit stayed the same. OPEN bass and lead still reroll. During playback `G` stops and restarts at the first ON bar.
+From SONG, press `J` while stopped to start JAM at the selected row. `J` in the grid reviews all enabled bars for placement. An exclamation mark next to a destination row warns that it is in use. In JAM, KEEP protects parts from rerolling. All enabled parts go to SONG.
+
+`Alt+W` switches between the local audio trace and the selection label. The trace follows the internal mix after volume control. MIDI sent to external devices supplies no return audio. Cardputer saves the setting after playback stops.
+
+Move with the arrows. `Enter` toggles KEEP (padlock) and OPEN (no padlock). ALL selects a lane, a bar or the whole grid. `O` switches a bar OFF or back on. Leave at least one bar on. `G` rerolls OPEN cells in ON bars. It draws new rhythms and melodic shapes from the recipe while preserving the harmony. A manual rhythm stays pinned. `DRUMS FIXED BY RECIPE` means the kit stayed the same. OPEN bass and lead still reroll. During playback `G` stops and restarts at the first ON bar.
 
 `Ctrl+C` copies a cell or a BAR header. Move horizontally along the marked row. `Ctrl+V` copies the notes exactly and marks the destination KEEP, even across different chords. `Esc` cancels the copy.
 
@@ -92,7 +98,7 @@ Move with the arrows. `Enter` toggles KEEP (`#`) and OPEN (`.`). ALL selects a l
 
 In either scope, `Tab` or `Esc` returns to the same grid cell. The new key stays in effect for the next roll. Discard restores the key from before the draft.
 
-`Esc` in the grid or keeping the last cell opens the summary. OPEN cells become rests and OFF bars are omitted. `X` discards, `Esc` goes back and `Enter` opens SONG placement. Choose a row with Up/Down or jump eight with Left/Right. `Enter` places the draft. If any row is occupied, `OVERWRITE ROWS n-m?` asks for confirmation. `Enter` replaces the row references, including Voice and STEPS overrides. The old patterns remain in their slots. `Esc` cancels and returns to the row cursor. Later rows stay put. The song extends as needed up to row 128. `Esc` at the cursor returns to the draft. Leaving the workflow discards the draft. `Ctrl+Z` in SONG undoes placement in one step.
+`Esc` in the grid or keeping the last cell opens the summary. In a regular TAKE, OPEN cells become rests. Both modes omit OFF bars. `X` discards, `Esc` goes back and `Enter` opens SONG placement. Choose a row with Up/Down or jump eight with Left/Right. `Enter` places the draft. If any row is occupied, `OVERWRITE ROWS n-m?` asks for confirmation. `Enter` replaces the row references, including Voice and STEPS overrides. The old patterns remain in their slots. `Esc` cancels and returns to the row cursor. Later rows stay put. The song extends as needed up to row 128. `Esc` at the cursor returns to the draft. Leaving the workflow discards the draft. `Ctrl+Z` in SONG undoes placement in one step.
 
 | Key | Action |
 |---|---|
@@ -311,7 +317,13 @@ variation, repeat cycle `1/2/4/8`, and presets.
 
 ## SYNTH A / SYNTH B
 
-With the SEQTRAK profile and USB OUT enabled, stop both devices. Press `Alt+T` to open [SEQTRAK MELODY](../../../keys_sheet.md). Follow the active pattern channel and position (normally A → S1, B → S2). OVERVIEW selects the matching channel in HUB. Select S1/S2/DX with `1/2/3`, switch Roll/List with `V` and exit with `Esc`. The previous local tab stays selected. Enter on an empty step adds one note. R refreshes after CHANGED, STALE or TIMEOUT. While the SEQTRAK plays the notice is `STOP SEQTRAK` (the header tag reads `STOP SEQ`): the status is polled about once a second (only on this screen, not during a write, paste or window) and the pattern is read again when the SEQTRAK stops. Inside SEQTRAK MELODY, 4 visits drums and Alt+T returns to the local page without copying notes. `Fn+1..0` mutes the internal tracks on every SEQTRAK screen (HUB, MELODY, DRUMS, the rhythm browser): 1/2 SYN-A/SYN-B, 3..0 the drum voices (SP12 swaps 9/0), with a toast such as `KICK MUTED` / `KICK ON`; key repeat is ignored and no draft, modal or device write is touched. While a rhythm is heard it is the audition mute.
+Follow [MIDI setup](../../../docs/user/MIDI_SETUP.md) to enable SEQTRAK over USB and stop both devices. Press `Alt+T` to open [SEQTRAK MELODY](../../../keys_sheet.md). Follow the active pattern channel and position (normally A → S1, B → S2). OVERVIEW selects the matching channel in HUB. Select S1/S2/DX with `1/2/3`, switch Roll/List with `V` and exit with `Esc`. The previous local tab stays selected. Enter on an empty step adds one note. R refreshes after CHANGED, STALE or TIMEOUT. While the SEQTRAK plays the notice is `STOP SEQTRAK` (the header tag reads `STOP SEQ`): the status is polled about once a second (only on this screen, not during a write, paste or window) and the pattern is read again when the SEQTRAK stops. Inside SEQTRAK MELODY, 4 visits drums and Alt+T returns to the local page without copying notes. `Fn+1..0` mutes the internal tracks on every SEQTRAK screen (HUB, MELODY, DRUMS, the rhythm browser): 1/2 SYN-A/SYN-B, 3..0 the drum voices (SP12 swaps 9/0), with a toast such as `KICK MUTED` / `KICK ON`; key repeat is ignored and no draft, modal or device write is touched. While a rhythm is heard it is the audition mute.
+
+On local SYNTH A/B, `Opt` or `Alt+R` switches between the 16 steps and Melody. The local Piano Roll keeps 10 pitch rows, transport, tabs, shortcuts and numbered mutes on screen. In Song mode a temporary switch to STEPS lasts until the next Song selection. Use `Opt` on the SONG cell to store that choice for the row.
+
+When you use `Alt+T` from a local melody, the linked SEQTRAK Roll opens a 17-row grid. Direct entry to Studio and entry from STEPS use a compact grid with the transport visible. In the linked Roll, `Alt+E` makes room for the note fields. `Esc` cancels the draft and restores the full grid.
+
+In the local Melody Roll, use `Shift+J` to zoom between one, two and four bars, up to the phrase length. Plain `J` joins notes locally and changes zoom in SEQTRAK. The labels `GP MUTE`, `HEAR` and `SQ MUTE` distinguish a local track, temporary listening and a device request. In HUB, `--` means unknown. `REQUESTED` identifies a value sent to the device without readback.
 
 `Tab` cycles `NOTES -> KNOBS -> MORE`.
 
@@ -442,6 +454,8 @@ with an `A FILTER 800Hz` or `B FILTER 800Hz` toast. Other synth engines show
 
 ## DRUMS
 
+In the SEQTRAK drum browser (`Alt+R`), `Tab` auditions the rhythm. `Enter` previews the import. Check the SQ project and the pattern digits for tracks 1–7 (`-` skips a lane). With playback stopped, `Enter` again starts verified writes. After `PLAN UPDATED`, review the new preview before confirming. `Esc` goes back.
+
 With the same SEQTRAK settings and both transports stopped, `Alt+T` on GRID opens the same drum row and step. SOUND opens HUB and SAMPLES selects SAMPLER there. Use `1–7` to select a drum track, `Left/Right` for steps, `Ctrl+Left/Right` for groups of 16 and `R` to refresh. On Cardputer, `Enter` adds or deletes a hit, and each change is read back from the instrument. `Alt+E` on a hit opens `HIT TIMING` over the grid (Left/Right 10 ticks, Ctrl 1, Backspace centre, Enter writes once if changed, Esc closes); while the window is open the hit shows its draft timing as a tick in its cell, and the window sits clear of that hit. The write is not an Undo step and is not yet confirmed on real SEQTRAK hardware; try it first on a copy of the project. `Ctrl+C` / `Ctrl+V` copy the bar's 7 lanes (hit, note, velocity, gate, timing) and open the verified paste preview `PASTE BAR X -> BAR Y`. `T` toggles TIMING (starts ON), `Enter` writes one verified step at a time, and `Esc` stops after the current step. Locks are not copied; locked target steps are left alone. The writes change the SEQTRAK and are not an Undo step. `Esc` returns to the previous screen.
 
 Lane labels include their direct mute keys. Default mapping is `3KIK 4SNR 5HH1 6HH2 7PR1 8PR2 9RIM 0CLP`; SP12 follows its global swap as `0RIM 9CLP`. Accent is shown on the individual hit cell; there is no separate aggregate ACC row.
@@ -459,7 +473,7 @@ Lane labels include their direct mute keys. Default mapping is `3KIK 4SNR 5HH1 6
 | `Alt+Backspace` | Does not touch the pattern; shows the hint `CTRL+BKSP CLEARS PATTERN` |
 | `A` | Toggle accent on the selected existing hit only |
 | `Alt+E` on the grid | DRUMS STEP SETTINGS window for the cursor cell (all selected cells when an area is selected; the first cell of the area gives the value, `MIXED` when the values in the area differ). `Up/Down` picks PROB (0..100, step 5), TIMING (-23..23 ticks, step 1), VEL (1..127, step 5) or FLAM/ROLL (OFF -> FLAM -> ROLL; FLAM is a second, softer hit 2 ticks later, ROLL is 4 rising hits in the step); `Left/Right` or `-`/`=` changes it; `Backspace` resets the selected field, `Ctrl+Backspace` all fields of the step (or of the selection); each key press is one Undo step (`Ctrl+Z` takes back only the last press). The window hint `L/R:SET  ENT/ESC:CLOSE` is unchanged. `Enter` or `Esc` closes; `Opt` and other keys are ignored while it is open. A RETRIG/REVERSE/PITCH step FX shows by name and is replaced by FLAM or ROLL. A field that differs from a plain step (PROB 100, TIMING 0, VEL 100, FLAM/ROLL OFF) shows a small square left of its name and an accent-coloured value; the default shows neither. Values move to the next multiple of 5, so 100 is always reachable. On the grid a cell with TIMING other than 0 shows a small square in its top corner (left = earlier, right = later), only on a step that sounds. A note cell with a 2x2 dot is a step whose PROB, VEL or FLAM/ROLL differs from the default |
-| `Opt` alone, `Aa` alone, or `Alt+R`, on the grid | RHYTHM BROWSER: `Up/Down` picks a rhythm, `G` next group, `Alt+G` previous group (both wrap), `Left/Right` variant, `Tab` hear with the song (a change waits for the next bar), `M` solo, `1..0` mute while hearing (also on the SEQTRAK browser, where `Fn+1..0` does the same and a toast names the voice; without hearing: `SPACE HEAR, THEN 1-0 MUTE`) (`1`/`2` SYN-A/SYN-B, `3..0` the rhythm's drum voices, same map as the lane labels; the browser does not draw mute state, the track screens do), `Enter` APPLY, `Esc`, `Opt` or `Aa` closes. The bottom hint is `UP/DN RHYTHM L/R VAR G/Alt+G GRP`; the info line shows `VAR n/m  N BPM`, then `TAB HEAR  G GROUP` before the audition and `1-0 MUTE  M SOLO` during it; the footer is `ENTER APPLY` / `ESC CLOSE`; an empty group shows `EMPTY`; there is no ATLAS/PRESET/VOCAB label. The position (rhythm, group, variant) is remembered between openings. A miniature at the right shows the selected rhythm as 16 steps x 8 drum voices (solid = hit, dim = soft hit); it is rebuilt only when the selection, variant or scene revision changes. Mutes are for listening only: they end with the audition (`Tab` again, `Enter`, `Esc`, leaving DRUMS, transport stop) and return to the mutes set before; APPLY writes all 8 voices, muted or not. APPLY writes the selected rhythm into the 8 drum voices of the current drum pattern (the slot shown as `ENTER: ALL 8 VOICES -> DRUMS A1`; toast `ALL 8 VOICES -> A1 CTRL+Z`); automation lanes and groove stay. One Undo step (`Ctrl+Z` on the grid restores the previous pattern). APPLY ends the audition, keeps the transport running and returns to the grid. Opens from the grid tab only |
+| `Opt` alone, `Aa` alone, or `Alt+R`, on the grid | RHYTHM BROWSER: `Up/Down` picks a rhythm, `G` next group, `Alt+G` previous group (both wrap), `Left/Right` variant, `Tab` hear with the song (a change waits for the next bar), `M` solo, `1..0` mute while hearing (also on the SEQTRAK browser, where `Fn+1..0` does the same and a toast names the voice; without hearing: `TAB HEAR, THEN 1-0 MUTE`) (`1`/`2` SYN-A/SYN-B, `3..0` the rhythm's drum voices, same map as the lane labels; the browser does not draw mute state, the track screens do), `Enter` APPLY, `Esc`, `Opt` or `Aa` closes. The bottom hint is `UP/DN RHYTHM L/R VAR G/Alt+G GRP`; the info line shows `VAR n/m  N BPM`, then `TAB HEAR  G GROUP` before the audition and `1-0 MUTE  M SOLO` during it; the footer is `ENTER APPLY` / `ESC CLOSE`; an empty group shows `EMPTY`; there is no ATLAS/PRESET/VOCAB label. The position (rhythm, group, variant) is remembered between openings. A miniature at the right shows the selected rhythm as 16 steps x 8 drum voices (solid = hit, dim = soft hit); it is rebuilt only when the selection, variant or scene revision changes. Mutes are for listening only: they end with the audition (`Tab` again, `Enter`, `Esc`, leaving DRUMS, transport stop) and return to the mutes set before; APPLY writes all 8 voices, muted or not. APPLY writes the selected rhythm into the 8 drum voices of the current drum pattern (the slot shown as `ENTER: ALL 8 VOICES -> DRUMS A1`; toast `ALL 8 VOICES -> A1 CTRL+Z`); automation lanes and groove stay. One Undo step (`Ctrl+Z` on the grid restores the previous pattern). APPLY ends the audition, keeps the transport running and returns to the grid. Opens from the grid tab only |
 | `G` | Generation on DRUMS: strong regeneration of RHYTHM + FEEL as one Undo step, at the current P-level |
 | `Ctrl+G` | Randomize focused drum voice |
 | `Alt+G` | Full-pattern CHAOS (in the RHYTHM BROWSER: previous group) |
@@ -486,17 +500,30 @@ Lane labels include their direct mute keys. Default mapping is `3KIK 4SNR 5HH1 6
 | `Opt` | (Cardputer) Synth A/B column: that voice's source STEPS <-> MELODY, as `Opt` on the synth page |
 | `Ctrl+B` | Play Song slot A/B from the next row. Pressed again on the same row before the boundary it cancels the switch (`PLAY SWITCH CANCELLED`); a reverse on the same row can share the boundary |
 | `Alt+[` / `Alt+]` | Previous / next pattern page when the resident 16-slot page is full |
+| `D` | Insert a linked repeat after this row. Changes to the patterns affect every linked cell |
+| `Ctrl+D` | At STOP insert an independent copy of the row in free A/B/Drums slots on the current page |
+| `Ctrl+U` | At STOP separate the focused linked cell in place. Other tracks stay linked |
+| `Ctrl+Z` | Undo or redo the last copy in SONG, including the loop range. Undo frees copied slots and preserves Melody files on SD |
 | `Ctrl+N` / `Ctrl+M` | Insert / remove row |
 | `V` | Cycle lanes ALL -> AB -> DR |
 | `X` | Split compare |
-| `L` | Loop-lock around playhead |
-| `Ctrl+L` | Loop mode |
+| `J` | JAM from this row at STOP. Four free slots, starts TAKE immediately. Enter protects from G, O disables a bar. J opens placement for all enabled bars |
+| `K` | At STOP preview the join into this row in playback order. K, Esc or Space restores the original position and loop |
+| `L` | Loop selected rows, or the four-row block at the cursor, clipped at the end. Repeat on the same range to disable |
+| `Ctrl+L` | Loop selection, or disable the loop when nothing is selected |
 | `Ctrl+R` | Reverse playback |
 | `Alt+X` | LiveMix ON/OFF |
-| `Ctrl+C/V` | Copy / Paste |
+| `Ctrl+C/V` | Copy / paste linked cells with their STEPS overrides |
 | `P` | Cursor to playhead |
+| `Alt+Q/E/R/T` | Store row markers 1–4. In SONG, `Alt+T` stores marker 4. Use `Fn+M → SEQTRAK` to open Studio. |
+| `Ctrl+Alt+Q/E/R/T` | Go to the corresponding marker |
 | `Alt+J` | While stopped, open GENRE with TARGET TAKE. Press `G` to draft. Summary `Enter` goes to this row and asks before overwriting. During playback shows `STOP FIRST` |
-| `F` | FORM: energy curve. `Up/Down` energy in the order SILENCE, DR, DR+A, DR+B, A+B, +B SPACE, FULL, `Left/Right` section, `Enter` 4/8 bars, `N` add, `Backspace` delete, `1/2/3` BUILD/DROP/WAVE, `G` insert rows after the source block (selection, else the TAKE at the cursor), one Ctrl+Z; `F`/`Esc` back to GRID. Opening FORM loads the genre's own form (32 bars) when the genre changed since the last visit; `FORM: <GENRE>` |
+| `F` | Open FORM. `Left/Right` selects a section. `Up/Down` changes its energy. `Enter` switches between 4 and 8 rows. `N` adds a section and `Backspace` removes one. `1–8` selects a preset. `G` inserts rows after the selection or the TAKE at the cursor. `Ctrl+Z` undoes the insertion. `F` or `Esc` returns to GRID. |
+
+FORM loads the current genre's curve when the genre changes. The tracks under
+the curve show which parts each new row will contain. The header counts added
+bars using FEEL CYCLE. The footer shows the number of rows and where they
+will be inserted. For example, 32 rows at 2 bars per row add 64 bars.
 
 For Synth A/B, a Song row refers to a slot. The slot's saved descriptor selects
 Pattern or Melody playback; the row does not store a separate type. Accepted Melody
@@ -537,15 +564,9 @@ against the Song's current logical end every frame. Moving `TO` manually selects
 `LAST ACCEPTED` is retrospective only and disappears (`LAST --`) if its
 generated material is no longer structurally present in the Song.
 
-For the bounded musical-play cycle, press `G` for a new TAKE on the defaults
-(`LENGTH 4B`, `STYLE P3`), then `D` while its source remains unedited and
-unchanged. The result is `DEVELOP + BREAK 8B` or `BREAK ONLY 4B`; playback
-changes at the next bar boundary. `Ctrl+Z` removes the added cycle in one step.
-Non-4-bar, edited, P1/P2 Takes are refused (`P: SET P3, THEN G`); changing STYLE after making
-the TAKE does not convert it. Acid and House do not grow at all: `D` says
-`<GENRE> CAN'T GROW: SONG F FORM`: the genre's form is the way to a longer song
-(F in SONG; the form of the genre is loaded, see the FORM section). Another TAKE in the same
-genre cannot help. On `MATERIAL BANK`, `D` still means derive.
+For an example, choose Electro → Electro Funk with RHYTHM AUTO in GENRE and apply it with `G`. In MATERIAL, use `LENGTH 4B`, `STYLE P3` and `TO APPEND`. Press `G` for a new TAKE, then `D` before editing it. The result depends on the rhythm. It can be `DEVELOP + BREAK 8B`, `BREAK ONLY 4B` or `DEVELOP ONLY`. Playback changes at the next bar boundary. `Ctrl+Z` removes the added cycle in one step.
+
+If you see `P: SET P3, THEN G` or `SET 4B, PRESS G`, choose those settings before making a new take. For `CAN'T GROW: SONG F FORM`, open SONG with `Alt+5` and press `F` to use the genre's form. On MATERIAL BANK, `D` still means derive.
 
 ### Make room (MATERIAL, `R`)
 
@@ -646,12 +667,19 @@ A+B 4, FULL 8`; Dub `DR+A 8, DR+B 4, FULL 8, DR 4, FULL 8`; Trip-Hop `A+B 4, DR+
 | Key | Action |
 |---|---|
 | `L` | Loop `OFF -> SONG -> A-B -> OFF` (A-B without marks: 4 bars from the playhead) |
-| `S` / `A` | Mark A (loop start) at the current bar |
+| `A` | Mark A (loop start) at the current bar |
 | `E` | Mark B (loop end, inclusive) at the current bar and loop A-B |
 
-The header chip shows `LOOP` (whole song) or `L5-8` (bars). The loop restarts
-through the ordinary start path, so each wrap has a short gap; in PROJECT tempo
-it re-arms on the next master bar like a seek. A new file clears the A/B marks.
+The position row shows `LOOP SONG` or `A-B 5-8` for an active loop.
+`OFF  A 5  E END` means the start is marked and looping is off. Press `E`
+at the last bar to start looping the section. Each wrap uses the ordinary
+start path and has a short gap. In PROJECT tempo it re-arms on the next
+master bar like a seek. A new file clears the A/B marks.
+
+The trace responds to MIDI notes. The thin line below it shows file position
+and moves through rests. Press `D` for USB counters and timing statistics.
+In `B` (MIDI FILES), the highlight follows the selection and `LOADED`
+identifies the file already in the player.
 
 ### HUB MIDI
 
@@ -670,13 +698,23 @@ Open from MIDI Player with `H` after a file is loaded.
 | `0` | All MIDI tracks on |
 | `Space` | MIDI transport |
 | `O` | SEQTRAK outputs: which tracks occupy KICK..CYM, SYN1, SYN2, DX, and which reach nothing (OFF) |
-| `Y`, `Y` | GRAB (paused): the selected layer over the player's A-B loop (else GEN LENGTH bars from the current bar) becomes the Working Melody of GEN TARGET A/B; the first `Y` shows what and where, the second takes it; Ctrl+Z on the synth page undoes it |
+| `Y` | Preview the selected layer while paused or stopped. Use the active A-B loop or up to GEN LENGTH bars starting here |
+| GRAB `Tab` | Switch SYNTH A/B for this capture, starting from GEN TARGET |
+| GRAB `Esc` | Cancel the read or discard the preview |
+| GRAB `Y` | Save in a free slot on the current page and open its piano roll. A synth with unsaved edits is protected |
 
-Each row shows where the track sounds now: `SYN1`/`SYN2`/`DX`/`KICK`..`CYM`,
+Each row shows note starts across a 16-bar window. The highlighted brackets
+show the range to capture. GRAB displays the actual notes in a 1, 2, 4 or
+8-bar melody. A `+` marks padding and a `*` next to the count marks notes
+crossing a boundary.
+
+The top left shows the selected layer's output and level, including
+`SYN1`/`SYN2`/`DX`/`KICK`..`CYM`,
 `DRUM` (GM drums split over the drum outputs), `MULTI`, or `OFF`. AUTO is
 resolved from the source channel (CH1/2/3 -> SYN1/SYN2/DX, CH10 -> drums,
-others -> OFF). A per-track choice is blue; OFF and two unmuted tracks on one
-SYN1/SYN2/DX are red.
+others -> OFF). A `*` marks a manual route. An exclamation mark flags OFF
+or two unmuted tracks sharing SYN1/SYN2/DX. The bottom right shows the
+local synth that would receive a capture.
 
 Route changes work during PLAY and persist immediately per matching file identity.
 There is no pause-first or Enter-to-commit route mode. RAW routing keeps source
@@ -697,13 +735,11 @@ channels and therefore does not accept explicit SEQTRAK destination overrides.
 | `Enter` on New | NEW PROJECT: type the name (prefilled, random), `Enter` creates a blank project, `Esc` cancels and creates nothing; an existing name is refused and the dialog stays open |
 | `Enter` on Export MIDI | Export the selected committed Song to the SD card; playback must be stopped |
 
-In PROJECT > MIDI, `Device Profile` selects the external target (SEQTRAK, GM
-or GENERIC). `External MIDI` selects `INTERNAL` or `INT + MIDI`; the built-in
-sound remains active in both modes, and MIDI input remains independently
-configured. The selection is marked with `*` until `Enter` saves it and takes
-effect after reboot. Changing the profile does not turn external output back on.
+In PROJECT > MIDI, `Device Profile` selects `SEQTRAK`, `GM`, `GENERIC`, `REAPER`, `FM-1`, `S-1`, `P-6` or `CIRCUIT`. `External MIDI` selects `INTERNAL` or `INT + MIDI`. The internal sound stays active. A star marks a pending selection. Press `Enter` to save, then restart. Changing the profile leaves the output switch alone.
 
-`MIDI OUT` (last row of PROJECT > MIDI) selects the wires for outgoing notes,
+`USB Role` chooses `COMPUTER`, `KEYBOARD` or `OFF`. Use COMPUTER for a direct SEQTRAK connection and KEYBOARD for a USB keyboard. Some builds lock the role. [Setup and first read](../../../docs/user/MIDI_SETUP.md)
+
+`MIDI OUT` in PROJECT > MIDI selects the wires for outgoing notes,
 clock and transport: `USB`, `DIN` (Grove port) or `USB+DIN`. `Right` or
 `Enter` step forward USB -> DIN -> USB+DIN -> USB; `Left` steps back. The
 default is `USB+DIN` for new projects, after Clear Project and for older files.

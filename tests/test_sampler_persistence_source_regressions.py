@@ -42,7 +42,9 @@ cardputer_read_ack = cardputer_storage_header[cardputer_storage_header.index("bo
 assert cardputer_read_ack.index("if (!reader.validateRead()) return false;") < cardputer_read_ack.index("persistCurrentSceneName()") < cardputer_read_ack.index("return !reader.failed();")
 scene_cpp = (ROOT / "scenes.cpp").read_text(encoding="utf-8")
 load = scene_cpp[scene_cpp.index("bool SceneManager::loadSceneEventedWithReader"):]
-assert load.index("if (acknowledge && !acknowledge()) return false;") < load.index("*scene_ = *loaded;")
+before_publish = load[:load.index("*scene_ = *loaded;")]
+ack = before_publish.split("if (acknowledge && !acknowledge()) {", 1)[1].split("}", 1)[0]
+assert "return false;" in ack, "A failed filter acknowledgement must abort before publication"
 assert "manager.writeSceneJson(filtered) && filtered.finish()" in store_cpp
 
 # Sample IDs use all 32 bits. A signed JSON conversion turns IDs above INT_MAX
@@ -102,6 +104,6 @@ assert "setEnabled(sceneManager_.currentScene().samplerEnabled)" in engine_cpp
 save_start = engine_cpp.index("bool MiniAcid::saveSceneToStorage()")
 save_end = engine_cpp.index("bool MiniAcid::autoSaveSceneRecovery()", save_start)
 save_body = engine_cpp[save_start:save_end]
-assert save_body.index("syncSceneStateToManager()") < save_body.index("writeScene(sceneManager_)")
+assert save_body.index("syncSceneStateToManager()") < save_body.index("PatternPagingService::saveProject(*sceneStorage_, sceneManager_")
 
 print("sampler persistence source regressions passed")

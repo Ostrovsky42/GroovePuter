@@ -45,8 +45,10 @@ public:
     bool markLoopEnd() override;
     bool requestGrab(const GroovePuterMidi::SmfGrabRequest& request) override;
     GroovePuterMidi::SmfGrabResult grabResult() const override;
+    const PhraseRuntime::RuntimeSynthEventBuffer* previewGrabbedMelody() const override;
     bool takeGrabbedMelody(PhraseRuntime::RuntimeSynthEventBuffer& out) override;
     void acknowledgeGrab() override;
+    void cancelGrab() override;
     bool persistTrackOutputRoutes(uint32_t generation) override;
     GroovePuterMidi::SmfPlayerSnapshot snapshot() const override;
     GroovePuterMidi::SmfChannelInspectorSnapshot channelInspector() const override;
@@ -97,7 +99,6 @@ private:
     struct Command {
         CommandType type{CommandType::TogglePlayPause};
         int32_t value{0};
-        GroovePuterMidi::SmfGrabRequest grab{};
         char path[kPathBytes]{};
     };
 
@@ -142,7 +143,7 @@ private:
 
     bool loadFile(const char* path);
     bool scanMetadata();
-    bool prepareStreamAt(uint32_t tick);
+    bool prepareStreamAt(uint32_t tick, bool cancellableGrab = false);
     bool startFromTick(uint32_t tick);
     bool startOriginalFromTick(uint32_t tick);
     bool armProjectFromTick(uint32_t tick);
@@ -206,10 +207,11 @@ private:
                              uint32_t anchorBlock,
                              const GroovePuterMidi::ProjectTransportBlockSnapshot& transport);
     void restartLoop();
-    // GRAB mailbox. The UI moves Idle/Failed -> Working (request) and
-    // Ready/Failed -> Idle (take/acknowledge); the player task moves
-    // Working -> Ready/Failed and touches the buffer only while Working.
-    std::atomic<uint8_t> grabState_{0};
+    // A single request is in flight, so the queue needs only its Grab tag.
+    // The worker owns the buffer in Working/Cancelling, and only the UI may
+    // release a Ready/Failed result. A cancelled scan releases its own buffer.
+    std::atomic<GroovePuterMidi::SmfGrabState> grabState_{GroovePuterMidi::SmfGrabState::Idle};
+    GroovePuterMidi::SmfGrabRequest grabRequest_{};
     GroovePuterMidi::SmfGrabResult grabInfo_{};
     std::unique_ptr<PhraseRuntime::RuntimeSynthEventBuffer> grabBuffer_;
     void runGrab(const GroovePuterMidi::SmfGrabRequest& request);

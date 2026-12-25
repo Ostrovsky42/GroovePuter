@@ -15,6 +15,8 @@
 #include "src/ui/pages/drum_sequencer_page.h"
 #undef private
 
+#include "src/ui/ui_common.h"
+
 SerialMock Serial;
 SDMock SD;
 
@@ -27,11 +29,8 @@ class BrowserTestGfx final : public IGfx {
   void clear(IGfxColor) override {}
   void drawPixel(int, int, IGfxColor) override {}
   int maxRight = 0;
-  // Right edge of text in the browser's middle band (y 27..67: names, info,
-  // hear line), which must stay clear of the miniature at x 186.
+  // The name column must end before the 16 x 8 preview at x 124.
   int bandRight = 0;
-  // Miniature cells: fills at x >= 180 (solid hit 2x4, soft hit 2x1). The beat grid
-  // is drawn with lines, not fills, so it is not counted as hits.
   int miniHits = 0;
   int miniSoft = 0;
   void drawText(int x, int y, const char* value) override {
@@ -39,15 +38,15 @@ class BrowserTestGfx final : public IGfx {
     text += value;
     const int right = x + int(std::strlen(value)) * 6;
     if (right > maxRight) maxRight = right;
-    if (y >= 27 && y <= 67 && right > bandRight) bandRight = right;
+    if (y >= 36 && y <= 92 && right > bandRight) bandRight = right;
   }
   void drawImage(int, int, const uint16_t*, int, int) override {}
   void drawRect(int, int, int, int, IGfxColor) override {}
   void drawCircle(int, int, int, IGfxColor) override {}
   void drawKnobFace(int, int, int, IGfxColor, IGfxColor) override {}
-  void fillRect(int x, int, int, int h, IGfxColor) override {
-    if (x < 180) return;
-    if (h == 1) ++miniSoft;
+  void fillRect(int x, int, int w, int h, IGfxColor) override {
+    if (x < 124 || w != 5) return;
+    if (h == 2) ++miniSoft;
     else ++miniHits;
   }
   void fillCircle(int, int, int, IGfxColor) override {}
@@ -345,8 +344,13 @@ int main() {
   optTap.app_event_type = GROOVEPUTER_APP_EVENT_TOGGLE_SOURCE;
   assert(drumPage.handleEvent(optTap));
   gfx.text.clear();
-  drumPage.draw(gfx);
-  assert(gfx.text.find("RHYTHMS") != std::string::npos);
+  {
+    UI::UiShellFrameModel frame{};
+    UI::beginShellFrameModel(frame);
+    drumPage.draw(gfx);
+    UI::endShellFrameModel();
+    assert(frame.panel == UI::Panel::Rhythms);
+  }
   UIEvent closeOpt{};
   closeOpt.event_type = GROOVEPUTER_KEY_DOWN;
   closeOpt.scancode = GROOVEPUTER_ESCAPE;
@@ -356,8 +360,13 @@ int main() {
   open.key = 'r';
   open.alt = true;
   assert(drumPage.handleEvent(open));
-  drumPage.draw(gfx);
-  assert(gfx.text.find("RHYTHM") != std::string::npos);
+  {
+    UI::UiShellFrameModel frame{};
+    UI::beginShellFrameModel(frame);
+    drumPage.draw(gfx);
+    UI::endShellFrameModel();
+    assert(frame.panel == UI::Panel::Rhythms);
+  }
   UIEvent listen{};
   listen.event_type = GROOVEPUTER_KEY_DOWN;
   listen.key = '\t';
@@ -468,7 +477,7 @@ int main() {
     assert(gfx.text.find("ATLAS") == std::string::npos);
     assert(gfx.text.find("PRESET") == std::string::npos);
     assert(gfx.text.find("VOCAB") == std::string::npos);
-    assert(gfx.text.find("G/Alt+G GRP") != std::string::npos);
+    assert(std::strstr(UI::publishedShellInfoLeft(), "G GROUP"));
     drumPage.browser_.group = 1;
     drumPage.browser_.index = static_cast<uint8_t>(inHouse);
 
@@ -526,9 +535,11 @@ int main() {
     gfx.maxRight = 0;
     drumPage.draw(gfx);
     char target[32];
-    std::snprintf(target, sizeof(target), "ENTER: ALL 8 VOICES -> DRUMS %c%d",
+    std::snprintf(target, sizeof(target), "GP DR %c%d  ALL 8 VOICES",
                   bank == 1 ? 'B' : 'A', slot + 1);
     assert(gfx.text.find(target) != std::string::npos);
+    assert(std::strstr(UI::publishedShellInfoRight(), "ENT APPLY") &&
+           std::strstr(UI::publishedShellInfoLeft(), "TAB HEAR"));
     assert(gfx.text.find("UNAVAILABLE") == std::string::npos);
     assert(gfx.text.find("VAR 1/") != std::string::npos);
     assert(gfx.maxRight <= 240);
@@ -541,7 +552,7 @@ int main() {
       gfx.bandRight = 0;
       drumPage.draw(gfx);
       assert(gfx.maxRight <= 240);
-      assert(gfx.bandRight < 186);  // text never runs into the miniature
+      assert(gfx.bandRight < 124);  // text never runs into the miniature
     }
 
     UIEvent enter{};
@@ -556,7 +567,7 @@ int main() {
     assert(GroovePuterUndo::undoOwner().kind() == GroovePuterUndo::UndoKind::Pattern);
     gfx.text.clear();
     drumPage.draw(gfx);
-    assert(gfx.text.find("ENTER APPLY") == std::string::npos);  // back on the grid
+    assert(!std::strstr(UI::publishedShellInfoRight(), "ENT APPLY"));  // back on the grid
 
     UIEvent undo{};
     undo.event_type = GROOVEPUTER_APPLICATION_EVENT;
@@ -581,7 +592,7 @@ int main() {
     assert(std::memcmp(live.voices, expected.drums.voices, sizeof(live.voices)) == 0);
     gfx.text.clear();
     drumPage.draw(gfx);
-    assert(gfx.text.find("ENTER APPLY") == std::string::npos);
+    assert(!std::strstr(UI::publishedShellInfoRight(), "ENT APPLY"));
     assert(drumPage.handleEvent(undo));
     assert(std::memcmp(&live, &beforeApply, sizeof(DrumPatternSet)) == 0);
     engine.stop();
@@ -652,7 +663,7 @@ int main() {
     assert(gfx.text.find("TAB HEAR  M SOLO") == std::string::npos);
 
     // Miniature of the first entry (variant 0) matches the candidate that
-    // hearing and APPLY materialize: one fill per hit, soft hits as 2x1 dots.
+    // hearing and APPLY materialize: one fill per hit, soft hits as 5x2 marks.
     {
       RhythmBrowser::Descriptor shown{};
       assert(RhythmBrowser::descriptorAt(0, shown));
@@ -737,7 +748,7 @@ int main() {
     assert(gfx.text.find("3KIK") == std::string::npos);
     assert(gfx.text.find("0CLP") == std::string::npos);
     assert(gfx.maxRight <= 240);
-    assert(gfx.bandRight < 186);
+    assert(gfx.bandRight < 124);
     assert(gfx.miniHits + gfx.miniSoft > 0);
 
     // Esc ends the audition and restores the mutes from before HEAR.

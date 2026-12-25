@@ -7,11 +7,10 @@
 #include <new>
 
 #include "midi_file_name_policy.h"
-#include "ui_colors.h"
+#include "arrangement_style.h"
 #include "ui_common.h"
 #include "ui_utils.h"
 #include "ui_widgets.h"
-#include "components/music_visuals.h"
 #include "src/midi/smf_player_service.h"
 
 #ifdef ARDUINO
@@ -50,13 +49,40 @@ void copyText(char* dst, std::size_t size, const char* src) {
     std::snprintf(dst, size, "%s", src ? src : "");
 }
 
-const char* kindPrefix(MidiFileManager::EntryKind kind) {
-    switch (kind) {
-        case MidiFileManager::EntryKind::Parent: return "< ";
-        case MidiFileManager::EntryKind::Directory: return "/ ";
-        case MidiFileManager::EntryKind::MidiFile: return "  ";
+void drawEntryIcon(IGfx& gfx, int x, int y,
+                   MidiFileManager::EntryKind kind, IGfxColor color) {
+    using Kind = MidiFileManager::EntryKind;
+    if (kind == Kind::Parent) {
+        gfx.drawLine(x, y + 3, x + 3, y, color);
+        gfx.drawLine(x, y + 3, x + 3, y + 6, color);
+        gfx.fillRect(x + 1, y + 3, 8, 1, color);
+        gfx.fillRect(x + 8, y, 1, 3, color);
+    } else if (kind == Kind::Directory) {
+        gfx.fillRect(x, y, 4, 2, color);
+        gfx.drawRect(x, y + 1, 10, 6, color);
+        gfx.fillRect(x + 1, y + 3, 8, 1, color);
+    } else {
+        gfx.fillRect(x + 4, y, 1, 6, color);
+        gfx.fillRect(x + 5, y, 2, 1, color);
+        gfx.fillRect(x + 7, y + 1, 1, 2, color);
+        gfx.fillRect(x + 1, y + 5, 3, 2, color);
+        gfx.fillRect(x + 2, y + 4, 2, 1, color);
     }
-    return "  ";
+}
+
+// Keep the current folder and the rename cursor visible at the right edge.
+void drawTextTail(IGfx& gfx, int x, int y, int width, const char* text) {
+    if (gfx.textWidth(text) > width) {
+        gfx.drawText(x, y, "...");
+        const int dots = gfx.textWidth("...");
+        x += dots;
+        width -= dots;
+        while (*text && gfx.textWidth(text) > width) {
+            const char* slash = std::strchr(text + 1, '/');
+            text = slash ? slash : text + 1;
+        }
+    }
+    gfx.drawText(x, y, text);
 }
 
 #ifdef ARDUINO
@@ -795,151 +821,169 @@ MidiFileManager::EventResult MidiFileManager::handleEvent(
 void MidiFileManager::draw(IGfx& gfx,
                            const Rect& bounds,
                            const char* purposeLabel) {
+    const auto style = UI::arrangementStyle();
+    const bool player = purposeLabel && std::strcmp(purposeLabel, "PLAYER") == 0;
     const int lineHeight = std::max(8, gfx.fontHeight());
-    const int headerLines = 2;
-    const int footerHeight = lineHeight + 4;
-    const int listTop = bounds.y + headerLines * lineHeight + 4;
-    const int listBottom = bounds.y + bounds.h - footerHeight - 2;
-    visibleRows_ = std::max(1, (listBottom - listTop) / (lineHeight + 2));
-    if (visibleRows_ > 7) visibleRows_ = 7;
+    const int pathY = bounds.y + 2 + (player ? 0 : lineHeight + 2);
+    const int listTop = pathY + lineHeight + 5;
+    const int listBottom = bounds.y + bounds.h - (player ? 1 : lineHeight + 4);
+    // Both hosts scroll by the same page. PLAYER uses the spare room for spacing.
+    const int pageHeight = bounds.h - 3 * lineHeight - 10;
+    visibleRows_ = std::clamp(pageHeight / (lineHeight + 2), 1, 7);
     ensureSelectionVisible();
 
-    gfx.fillRect(bounds.x, bounds.y, bounds.w, bounds.h, COLOR_BG);
-    gfx.setTextColor(MusicVisuals::accentForStyle());
-    char title[48];
-    std::snprintf(title, sizeof(title), "MIDI FILES / %s",
-                  purposeLabel ? purposeLabel : "BROWSE");
-    Widgets::drawClippedText(gfx, bounds.x + 2, bounds.y,
-                             bounds.w - 4, title);
+    gfx.fillRect(bounds.x, bounds.y, bounds.w, bounds.h, style.background);
+    const int left = bounds.x + 4;
+    const int right = bounds.x + bounds.w - 4;
+    if (!player) {
+        char title[48];
+        std::snprintf(title, sizeof(title), "MIDI FILES / %s",
+                      purposeLabel ? purposeLabel : "BROWSE");
+        gfx.setTextColor(style.ink);
+        Widgets::drawClippedText(gfx, left, bounds.y + 1, right - left, title);
+        if (mode_ == Mode::Browse) {
+            gfx.setTextColor(style.secondary);
+            Widgets::drawClippedText(gfx, left, listBottom + 2, right - left,
+                                     "ENT OPEN  R RENAME  X DEL  F REFRESH");
+        }
+    }
+    if (mode_ == Mode::Rename) return drawRenameOverlay(gfx, bounds);
+    if (mode_ == Mode::ConfirmDelete) return drawDeleteOverlay(gfx, bounds);
 
-    gfx.setTextColor(COLOR_LABEL);
-    char pathLine[kPathBytes + 24]{};
-    std::snprintf(pathLine, sizeof(pathLine), "%s  D%d F%d%s",
-                  currentPath_, directoryCount_, fileCount_,
-                  truncated_ ? " +" : "");
-    Widgets::drawClippedText(gfx, bounds.x + 2, bounds.y + lineHeight,
-                             bounds.w - 4, pathLine);
-
+    int pathRight = right;
+    if (storageReady_ && entryCount_ > 0) {
+        char position[24];
+        std::snprintf(position, sizeof(position), "%02d/%02d%s",
+                      selection_ + 1, entryCount_, truncated_ ? "+" : "");
+        pathRight -= gfx.textWidth(position);
+        gfx.setTextColor(style.ink);
+        gfx.drawText(pathRight, pathY, position);
+        pathRight -= 8;
+    }
+    gfx.setTextColor(style.secondary);
+    drawTextTail(gfx, left, pathY, pathRight - left, currentPath_);
+    gfx.fillRect(left, listTop - 3, right - left, 1, style.rule);
     drawRows(gfx, bounds, listTop, listBottom);
-
-    gfx.setTextColor(COLOR_LABEL);
-    Widgets::drawClippedText(gfx, bounds.x + 2,
-                             bounds.y + bounds.h - footerHeight + 1,
-                             bounds.w - 4,
-                             "ENT OPEN  R RENAME  X DELETE  F REFRESH");
-
-    if (mode_ == Mode::Rename) drawRenameOverlay(gfx, bounds);
-    if (mode_ == Mode::ConfirmDelete) drawDeleteOverlay(gfx, bounds);
 }
 
 void MidiFileManager::drawRows(IGfx& gfx,
                                const Rect& bounds,
                                int listTop,
                                int listBottom) {
-    const int rowHeight = std::max(10, gfx.fontHeight() + 2);
-    if (!storageReady_) {
-        gfx.setTextColor(COLOR_DANGER);
-        const char* failure = "SD UNAVAILABLE";
+    const auto style = UI::arrangementStyle();
+    const int rowHeight = (listBottom - listTop) / visibleRows_;
+    if (!storageReady_ || entryCount_ == 0) {
+        const char* message = storageReady_ ? "NO MIDI FILES" : "SD UNAVAILABLE";
         if (storageFailure_ == StorageFailure::DirectoryOpenFailed) {
-            failure = "MIDI FOLDER OPEN FAILED";
+            message = "MIDI FOLDER OPEN FAILED";
         } else if (storageFailure_ == StorageFailure::DirectoryReadFailed) {
-            failure = "MIDI FOLDER READ FAILED";
+            message = "MIDI FOLDER READ FAILED";
         }
-        gfx.drawText(bounds.x + 4, listTop + rowHeight, failure);
-        gfx.setTextColor(COLOR_LABEL);
-        gfx.drawText(bounds.x + 4, listTop + rowHeight * 2, "F: RETRY");
+        const char* hint = storageReady_ ? "COPY .MID TO " GROOVEPUTER_DATA_ROOT "/midi"
+                                         : "F RETRY";
+        const int centerY = (listTop + listBottom) / 2;
+        gfx.setTextColor(storageReady_ ? style.text : style.warning);
+        gfx.drawText(bounds.x + (bounds.w - gfx.textWidth(message)) / 2,
+                     centerY - 11, message);
+        gfx.setTextColor(style.secondary);
+        gfx.drawText(bounds.x + (bounds.w - gfx.textWidth(hint)) / 2,
+                     centerY + 3, hint);
         return;
     }
-    if (entryCount_ == 0) {
-        gfx.setTextColor(COLOR_LABEL);
-        gfx.drawText(bounds.x + 4, listTop + rowHeight, "NO MIDI FILES");
-        gfx.drawText(bounds.x + 4, listTop + rowHeight * 2,
-                     "COPY .MID TO /MIDI");
-        return;
+
+    const int left = bounds.x + 4;
+    const int right = bounds.x + bounds.w - 8;
+    if (entryCount_ > visibleRows_) {
+        const int railX = bounds.x + bounds.w - 3;
+        const int railHeight = rowHeight * visibleRows_ - 2;
+        const int thumb = std::max(4, railHeight * visibleRows_ / entryCount_);
+        const int top = listTop + 1;
+        const int offset = (railHeight - thumb) * scroll_ / (entryCount_ - visibleRows_);
+        gfx.fillRect(railX, top, 1, railHeight, style.rule);
+        gfx.fillRect(railX, top + offset, 1, thumb, style.ink);
     }
 
     for (int row = 0; row < visibleRows_; ++row) {
         const int index = scroll_ + row;
         if (index >= entryCount_) break;
-        const int y = listTop + row * rowHeight;
-        if (y + rowHeight > listBottom) break;
         const Entry* entryPtr = entryAt(index);
         if (!entryPtr) break;
         const Entry& entry = *entryPtr;
         const bool selected = index == selection_;
-        if (selected) {
-            gfx.fillRect(bounds.x + 2, y, bounds.w - 4, rowHeight,
-                         MusicVisuals::accentForStyle());
-        }
-        gfx.setTextColor(selected ? COLOR_BG : COLOR_TEXT);
-
-        char sizeText[12]{};
-        int sizeWidth = 0;
+        const int y = listTop + row * rowHeight;
+        const int textY = y + (rowHeight - gfx.fontHeight()) / 2;
+        int nameRight = right;
         if (entry.kind == EntryKind::MidiFile) {
+            char sizeText[16];
             if (entry.sizeBytes < 1024u) {
-                std::snprintf(sizeText, sizeof(sizeText), "%luB",
+                std::snprintf(sizeText, sizeof(sizeText), "%lu B",
                               static_cast<unsigned long>(entry.sizeBytes));
             } else {
-                std::snprintf(sizeText, sizeof(sizeText), "%luK",
-                              static_cast<unsigned long>((entry.sizeBytes + 1023u) / 1024u));
+                const uint32_t kb = 1u + (entry.sizeBytes - 1u) / 1024u;
+                std::snprintf(sizeText, sizeof(sizeText), "%lu KB",
+                              static_cast<unsigned long>(kb));
             }
-            sizeWidth = textWidth(gfx, sizeText) + 4;
+            const int sizeX = right - gfx.textWidth(sizeText);
+            gfx.setTextColor(selected ? style.text : style.secondary);
+            gfx.drawText(sizeX, textY, sizeText);
+            nameRight = sizeX - 8;
         }
 
-        char label[kNameBytes + 4]{};
-        std::snprintf(label, sizeof(label), "%s%s", kindPrefix(entry.kind), entry.name);
-        Widgets::drawClippedText(gfx, bounds.x + 4, y + 1,
-                                 bounds.w - 8 - sizeWidth, label);
-        if (sizeWidth > 0) {
-            gfx.drawText(bounds.x + bounds.w - sizeWidth, y + 1, sizeText);
+        const char* name = entry.kind == EntryKind::Parent ? "Back" : entry.name;
+        const int nameX = left + 17;
+        const int nameWidth = nameRight - nameX;
+        if (selected) {
+            const int width = std::min(nameWidth, gfx.textWidth(name));
+            gfx.fillRect(left, y + 1, nameX - left + width + 3, rowHeight - 2, style.cursor);
         }
+        drawEntryIcon(gfx, left + 3, textY, entry.kind,
+                      selected ? style.background : style.ink);
+        gfx.setTextColor(selected ? style.background : style.text);
+        Widgets::drawClippedFilename(gfx, nameX, textY, nameWidth, name);
     }
 }
 
 void MidiFileManager::drawRenameOverlay(IGfx& gfx, const Rect& bounds) {
-    const int width = std::min(210, bounds.w - 12);
-    const int height = 66;
+    const auto style = UI::arrangementStyle();
+    const int width = std::min(220, bounds.w - 12);
+    const int height = 60;
     const int x = bounds.x + (bounds.w - width) / 2;
     const int y = bounds.y + (bounds.h - height) / 2;
-    gfx.fillRect(x, y, width, height, COLOR_DARKER);
-    gfx.drawRect(x, y, width, height, MusicVisuals::accentForStyle());
-    gfx.setTextColor(COLOR_TEXT);
-    gfx.drawText(x + 6, y + 5, "RENAME MIDI");
-    gfx.fillRect(x + 5, y + 22, width - 10, 18, COLOR_PANEL);
-    gfx.setTextColor(COLOR_WHITE);
-    char input[kNameBytes + 8]{};
+    gfx.fillRect(x, y, width, height, style.background);
+    gfx.drawRect(x, y, width, height, style.rule);
+    gfx.setTextColor(style.ink);
+    gfx.drawText(x + 7, y + 6, "RENAME MIDI");
+    gfx.fillRect(x + 6, y + 20, width - 12, 17, style.cursor);
+    gfx.setTextColor(style.background);
+    char input[kNameBytes + 8];
     std::snprintf(input, sizeof(input), "%s_.mid", renameBuffer_);
-    Widgets::drawClippedText(gfx, x + 8, y + 26, width - 16, input);
-    gfx.setTextColor(COLOR_LABEL);
-    gfx.drawText(x + 6, y + 47, "ENTER SAVE   ESC CANCEL");
+    drawTextTail(gfx, x + 9, y + 25, width - 18, input);
+    gfx.setTextColor(style.secondary);
+    gfx.drawText(x + 7, y + 44, "ENTER SAVE   ESC CANCEL");
 }
 
 void MidiFileManager::drawDeleteOverlay(IGfx& gfx, const Rect& bounds) {
+    const auto style = UI::arrangementStyle();
     const Entry* entry = selectedEntry();
-    const int width = std::min(210, bounds.w - 12);
-    const int height = 72;
+    const int width = std::min(220, bounds.w - 12);
+    const int height = 62;
     const int x = bounds.x + (bounds.w - width) / 2;
     const int y = bounds.y + (bounds.h - height) / 2;
-    gfx.fillRect(x, y, width, height, COLOR_DARKER);
-    gfx.drawRect(x, y, width, height, COLOR_DANGER);
-    gfx.setTextColor(COLOR_DANGER);
-    gfx.drawText(x + 6, y + 5, "DELETE MIDI FILE?");
-    gfx.setTextColor(COLOR_TEXT);
-    Widgets::drawClippedText(gfx, x + 6, y + 22, width - 12,
-                             entry ? entry->name : "?");
+    gfx.fillRect(x, y, width, height, style.background);
+    gfx.drawRect(x, y, width, height, style.rule);
+    gfx.setTextColor(style.warning);
+    gfx.drawText(x + 7, y + 6, "DELETE MIDI FILE?");
+    gfx.setTextColor(style.text);
+    Widgets::drawClippedFilename(gfx, x + 7, y + 21, width - 14, entry ? entry->name : "?");
 
-    const int buttonY = y + 45;
-    const int buttonWidth = 58;
-    const int noX = x + width / 2 - buttonWidth - 6;
-    const int yesX = x + width / 2 + 6;
-    gfx.fillRect(noX, buttonY, buttonWidth, 18,
-                 deleteConfirmed_ ? COLOR_PANEL : MusicVisuals::accentForStyle());
-    gfx.fillRect(yesX, buttonY, buttonWidth, 18,
-                 deleteConfirmed_ ? COLOR_DANGER : COLOR_PANEL);
-    gfx.setTextColor(deleteConfirmed_ ? COLOR_LABEL : COLOR_BG);
-    gfx.drawText(noX + 20, buttonY + 4, "NO");
-    gfx.setTextColor(deleteConfirmed_ ? COLOR_WHITE : COLOR_LABEL);
-    gfx.drawText(yesX + 16, buttonY + 4, "YES");
+    const int noX = x + width / 2 - 52;
+    const int yesX = x + width / 2 + 4;
+    gfx.fillRect(deleteConfirmed_ ? yesX : noX, y + 38, 48, 16,
+                 deleteConfirmed_ ? style.warning : style.cursor);
+    gfx.setTextColor(deleteConfirmed_ ? style.secondary : style.background);
+    gfx.drawText(noX + (48 - gfx.textWidth("NO")) / 2, y + 42, "NO");
+    gfx.setTextColor(deleteConfirmed_ ? style.background : style.secondary);
+    gfx.drawText(yesX + (48 - gfx.textWidth("YES")) / 2, y + 42, "YES");
 }
 
 }  // namespace GroovePuterUi

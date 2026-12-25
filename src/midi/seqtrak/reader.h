@@ -666,6 +666,8 @@ class Reader {
             ownEcho = (b[10] == req.note && b[11] == req.velocity);
           } else if (req.op == DrumEditOp::Delete && drumGrp == 0x20 && f.size == 11) {
             ownEcho = true;
+          } else if (drumGrp == 0x10) {
+            ownEcho = de->isOwnTimingEcho(f);
           }
         }
         if (!ownEcho) {

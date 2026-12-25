@@ -40,7 +40,9 @@ int main() {
     assert(hub.handleHub(e, engine, guard, 0));
   };
   drain(true);
-  draw(); assert(gfx.text.find("M? V?") != std::string::npos);
+  draw(); assert(gfx.text.find("--\n--\n") != std::string::npos);
+  assert(gfx.text.find("--\n--\n") == gfx.text.rfind("--\n--\n"));
+  assert(std::string(UI::publishedShellInfoLeft()) == "NO CC DATA");
   key(0, GROOVEPUTER_RIGHT);
   draw(); assert(gfx.text.find("SET V105? PRESS AGAIN") != std::string::npos);
   key(0, GROOVEPUTER_RIGHT, true);
@@ -48,21 +50,45 @@ int main() {
   key(0, GROOVEPUTER_RIGHT);
   drain(true);
   assert(sent.size() == 1 && sent.back() == (std::array<uint8_t,3>{7,7,105}));
-  draw(); assert(gfx.text.find("M? V>105") != std::string::npos);
+  draw(); assert(gfx.text.find("--\n105\n") != std::string::npos);
+  assert(std::string(UI::publishedShellInfoLeft()) == "VOL REQUESTED");
   key(0, GROOVEPUTER_RIGHT); drain(true);
   assert(sent.back() == (std::array<uint8_t,3>{7,7,110}));
   key('m'); drain(true); assert(sent.size() == 2);
   key('m'); drain(true);
   assert(sent.size() == 3 && sent.back() == (std::array<uint8_t,3>{7,23,127}));
-  draw(); assert(gfx.text.find("M> V>110") != std::string::npos);
+  draw(); assert(gfx.text.find("ON\n110\n") != std::string::npos);
   key(0, GROOVEPUTER_DOWN);
   key(0, GROOVEPUTER_LEFT);
   key(0, GROOVEPUTER_UP);
   key(0, GROOVEPUTER_DOWN);
-  draw(); assert(gfx.text.find("M? V?") != std::string::npos);
+  draw(); assert(gfx.text.find("--\n--\n") != std::string::npos);
   key(0, GROOVEPUTER_LEFT);
   draw(); assert(gfx.text.find("SET V95? PRESS AGAIN") != std::string::npos);
   drain(true); assert(sent.size() == 3);
+  // Backpressure must not publish a rejected value, nor replace a pending CC.
+  for (unsigned i = 0; i < QuickMidi::kCcSlots; ++i)
+    midi.requestCc(0, uint8_t(40 + i), 80);
+  key(0, GROOVEPUTER_LEFT);
+  draw(); assert(gfx.text.find("BUSY") != std::string::npos);
+  key('m'); key('m');
+  draw(); assert(gfx.text.find("BUSY") != std::string::npos);
+  drain(true); assert(sent.size() == 3 + QuickMidi::kCcSlots);
+  for (unsigned i = 0; i < QuickMidi::kCcSlots; ++i)
+    assert(sent[3+i] == (std::array<uint8_t,3>{0, uint8_t(40+i), 80}));
+  key(0, GROOVEPUTER_LEFT);
+  draw(); assert(gfx.text.find("SET V95? PRESS AGAIN") != std::string::npos);
+  key('m');
+  draw(); assert(gfx.text.find("SET MUTE ON? AGAIN") != std::string::npos);
+  key('m'); drain(true);
+  assert(sent.back() == (std::array<uint8_t,3>{8,23,127}));
+  for (unsigned i = 0; i < QuickMidi::kCcSlots; ++i)
+    assert(midi.requestCc(0, uint8_t(40 + i), 81));
+  key('m');  // a rejected second toggle must leave the known value intact
+  draw(); assert(gfx.text.find("BUSY") != std::string::npos);
+  drain(true);
+  key('m'); drain(true);
+  assert(sent.back() == (std::array<uint8_t,3>{8,23,0}));
   drain(false);
   key(0, GROOVEPUTER_LEFT);
   draw(); assert(gfx.text.find("NO USB") != std::string::npos);

@@ -152,6 +152,8 @@ public:
     bool active() const { return active_; }
     bool returning() const { return returning_; }
     uint8_t value() const { return value_; }
+    uint8_t origin() const { return startValue_; }
+    uint8_t destination() const { return target_; }
     double startBar() const { return startBar_; }
     uint8_t bars() const { return bars_; }
 
@@ -273,6 +275,13 @@ public:
         return sweep_.poll(elapsed_, send);
     }
 
+    // Immutable endpoints and shape of the running sweep, plus its musical phase.
+    uint32_t curve() const {
+        if (!sweep_.active()) return 0;
+        const auto phase = static_cast<uint32_t>(elapsed_ * 128 / sweep_.bars());
+        return sweep_.origin() | (sweep_.destination() << 7) |
+               (sweep_.returning() ? 1u << 14 : 0u) | (sweep_.bars() << 15) | (phase << 21);
+    }
     bool sweepActive() const { return sweep_.active(); }
     bool returning() const { return sweep_.returning(); }
     uint8_t value() const { return sweep_.value(); }
@@ -311,6 +320,7 @@ public:
     }
     uint8_t selected() const { return selected_; }
     uint8_t owner() const { return owner_; }
+    uint32_t curve() const { return automation_.curve(); }
     bool sweeping() const { return automation_.sweepActive(); }
 
     // A default for a controller that has no value yet (TILT gives REVERB and DELAY 0,
@@ -467,6 +477,27 @@ public:
                                 (static_cast<uint32_t>(owner & 0xFu) << 23u));
     }
 
+    // Dispatcher publishes held CC levels in groups of four. Zero means unknown.
+    void publishKnobs(const CutoffVoice& voice) {
+        for (int base = 0; base < kControllerCount; base += 4) {
+            uint32_t word = 0;
+            for (int i = 0; i < 4 && base + i < kControllerCount; ++i) {
+                CutoffVoice::Level level{};
+                if (voice.levelFor(base + i, level))
+                    word |= (uint32_t(level.value) + 1u) << (8 * i);
+            }
+            auto& slot = knobs_[base / 4];
+            if (slot.loadRelaxed() != word) slot.storeRelease(word);
+        }
+        const auto curve = voice.curve();
+        if (curve_.loadRelaxed() != curve) curve_.storeRelease(curve);
+    }
+    int knobValue(unsigned i) const {
+        if (i >= kControllerCount) return -1;
+        return int((knobs_[i / 4].loadAcquire() >> (8 * (i % 4))) & 255u) - 1;
+    }
+    uint32_t curve() const { return curve_.loadAcquire(); }
+
     // Any task.
     uint8_t value() const { return static_cast<uint8_t>(published_.loadAcquire() & 0x7Fu); }
     bool sweeping() const { return (published_.loadAcquire() & 0x80u) != 0u; }
@@ -480,6 +511,7 @@ public:
 private:
     MidiRealtimeWord request_;
     MidiRealtimeWord published_;
+    MidiRealtimeWord knobs_[(kControllerCount + 3) / 4], curve_;
     uint32_t sequence_{0};
 };
 

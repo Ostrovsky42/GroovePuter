@@ -2,6 +2,7 @@
 #include "platform_sdl/sdl_display.h"
 #include <cassert>
 #include <cstdio>
+#include <string>
 
 SerialMock Serial;
 SDMock SD;
@@ -10,6 +11,16 @@ class MiniScreen : public SDLDisplay {
  public:
   MiniScreen() : SDLDisplay(240, 135) {}
   std::array<uint16_t, seqtrak::kDrumLanes> hits{};
+  std::string text;
+  std::array<std::string, seqtrak::kDrumLanes> slots{};
+  void drawText(int x, int y, const char* label) override {
+    if (label) text += label;
+    if (label && y == Layout::CONTENT.y + 46 && x >= 4 && (x - 4) % 33 == 0) {
+      const unsigned lane = (x - 4) / 33;
+      if (lane < slots.size()) slots[lane] = label;
+    }
+    SDLDisplay::drawText(x, y, label);
+  }
   void fillRect(int x, int y, int w, int h, IGfxColor color) override {
     if (w == 2 && h == 4 && x >= 186 && x < 234 &&
         (x - 186) % 3 == 0 && y >= Layout::CONTENT.y + 14 &&
@@ -76,6 +87,47 @@ int main() {
     e.key = k;
     assert(imp.handle(e, rows, false, reader));
   };
+#ifndef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+  DrumRhythmImport readOnly;
+  key(readOnly, '\n');
+  screen.text.clear();
+  readOnly.draw(screen);
+  assert(screen.text.find("SQ 1  BAR 1") != std::string::npos);
+  assert(screen.text.find("WRITE") == std::string::npos);
+  assert(std::string(UI::publishedShellInfoLeft()) == "READ ONLY");
+  key(readOnly, '\n');
+  assert(readOnly.phase() == DrumRhythmImport::Phase::Preview);
+  std::puts("SEQTRAK read-only import preview PASS");
+#else
+  // Even equal operation counts must not authorize a new slot, length or set of cells.
+  {
+    DrumRhythmImport preview(0, 2);
+    using Phase = DrumRhythmImport::Phase;
+    auto confirm = [&] { key(preview, '\n'); assert(preview.phase() == Phase::Preview); };
+    confirm();
+    rows[0].slot = 1;
+    confirm();
+    screen.text.clear();
+    preview.draw(screen);
+    assert(screen.text.find("SQ 3  BAR 1") != std::string::npos);
+    for (unsigned lane = 0; lane < kDrumLanes; ++lane)
+      assert(screen.slots[lane] == (lane == 0 ? "P2" : "P1"));
+    assert(std::string(UI::publishedShellInfoLeft()).find("ENT WRITE") != std::string::npos);
+    rows[0].steps = 64;
+    confirm();
+    rows[0].setHit(1, false);
+    confirm();
+    const auto ops = preview.plannedTotal();
+    rows[0].setHit(1, true);
+    rows[0].setHit(2, false);
+    confirm();
+    assert(ops == preview.plannedTotal());
+    key(preview, '\n');
+    assert(preview.phase() == Phase::Applying);
+    rows[0].setHit(2, true);
+    rows[0].steps = 128;
+    rows[0].slot = 0;
+  }
   DrumRhythmImport single;
   key(single, '\n');
   DrumRhythmImport all;
@@ -104,4 +156,5 @@ int main() {
   key(partial, '\n');
   assert(partial.plannedTotal() == 5 && partial.lockedSkipped() == 1 && partial.skippedLanes() == 1);
   std::puts("SEQTRAK import miniature PASS");
+#endif
 }

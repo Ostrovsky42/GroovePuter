@@ -28,6 +28,20 @@ inline bool seqtrakShortcut(const UIEvent& e) {
          (e.key == 't' || e.key == 'T' || e.scancode == GROOVEPUTER_T);
 }
 
+enum class MelodyNav { None, Previous, Next, ToggleView, NextChordNote };
+
+inline MelodyNav melodyNav(const UIEvent& e, bool list) {
+  if (e.event_type != GROOVEPUTER_KEY_DOWN || e.alt || e.meta || e.ctrl || e.shift)
+    return MelodyNav::None;
+  if (navCode(e) == (list ? GROOVEPUTER_UP : GROOVEPUTER_LEFT)) return MelodyNav::Previous;
+  if (navCode(e) == (list ? GROOVEPUTER_DOWN : GROOVEPUTER_RIGHT)) return MelodyNav::Next;
+  if (!e.repeat && (e.key == 'v' || e.key == 'V' || e.scancode == GROOVEPUTER_V))
+    return MelodyNav::ToggleView;
+  if (e.key == 'c' || e.key == 'C' || e.scancode == GROOVEPUTER_C)
+    return MelodyNav::NextChordNote;
+  return MelodyNav::None;
+}
+
 inline int melodyPitch(const UIEvent& e, bool list) {
   if (e.alt || e.meta || e.ctrl) return 0;
   const int nav = navCode(e);

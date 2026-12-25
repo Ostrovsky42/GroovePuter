@@ -7,11 +7,11 @@ namespace seqtrak {
 
 // Lock-free UI/control -> MidiDispatchTask channel for live audition notes and
 // immediate SEQTRAK CCs. Coalesces rapid updates to the same (ch, cc) while
-// preserving independent ordered delivery across distinct (ch, cc) pairs (up to
-// 8 concurrent channels/controllers). Zero heap allocation.
+// preserving independent ordered delivery across distinct (ch, cc) pairs.
+// One full 11-track mute sweep and one fader fit even while SysEx owns the wire.
 class QuickMidi {
  public:
-  static constexpr std::size_t kCcSlots = 8;
+  static constexpr std::size_t kCcSlots = 12;
 
   void requestAudition(uint8_t zeroBasedChannel, uint8_t note, uint8_t velocity,
                        uint16_t durationMs = 120) {
@@ -28,7 +28,9 @@ class QuickMidi {
                       std::memory_order_release);
   }
 
-  void requestCc(uint8_t zeroBasedChannel, uint8_t cc, uint8_t value) {
+  // Only supersede the same controller. A full mailbox refuses a new address
+  // without disturbing any accepted message or advancing its sequence.
+  bool requestCc(uint8_t zeroBasedChannel, uint8_t cc, uint8_t value) {
     const uint8_t ch = static_cast<uint8_t>(zeroBasedChannel & 0x0fu);
     const uint8_t c = static_cast<uint8_t>(cc & 0x7fu);
     std::size_t target = kCcSlots;
@@ -45,12 +47,12 @@ class QuickMidi {
         freeIdx = i;
       }
     }
-    if (target == kCcSlots) {
-      target = (freeIdx < kCcSlots) ? freeIdx : 0u;
-    }
+    if (target == kCcSlots) target = freeIdx;
+    if (target == kCcSlots) return false;
     const uint16_t ack = ccAck_[target].load(std::memory_order_acquire);
     const uint16_t seq = nextSeqSkipping(ccSeqGen_, ack);
     ccSlots_[target].store(pack(ch, c, value, seq), std::memory_order_release);
+    return true;
   }
 
   void cancelPending() {

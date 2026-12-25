@@ -269,7 +269,14 @@ int main() {
     cycle.app_event_type = GROOVEPUTER_APP_EVENT_CYCLE_GRID;
     editor.handle(cycle);
   };
-  auto drawPage = [&]() { gfx.text.clear(); page.draw(gfx); };
+  auto drawPage = [&]() {
+    gfx.text.clear();
+    UI::UiShellFrameModel frame{};
+    UI::beginShellFrameModel(frame);
+    page.draw(gfx);
+    UI::endShellFrameModel();
+    if (!editor.linkedRollVisible()) UI::drawShellFooter(gfx, frame.footer);
+  };
   auto toStep = [&](int target) {
     for (int i = 0; i < 80 && editor.focusStep() != target; ++i)
       send(0, false, false, GROOVEPUTER_RIGHT);

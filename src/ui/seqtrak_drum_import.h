@@ -4,6 +4,8 @@
 #include "src/midi/seqtrak/config.h"
 #ifdef GROOVEPUTER_SEQTRAK_DIAGNOSTIC
 #include "screen_geometry.h"
+#include "arrangement_style.h"
+#include "src/midi/midi_device_profile_descriptor.h"
 #include "components/rhythm_browser_view.h"
 #include "rhythm_audition_session.h"
 #include "src/generation/rhythm_browser/rhythm_browser_catalog.h"
@@ -11,6 +13,7 @@
 #include "src/midi/seqtrak/reader.h"
 #include "src/ui/seqtrak_drum_paste.h"
 #include "ui_common.h"
+#include "ui_theme.h"
 #include "ui_input.h"
 #include "ui_widgets.h"
 #include <algorithm>
@@ -73,7 +76,15 @@ class DrumRhythmImport {
  public:
   // Local 8 voices: Kick(0), Snare(1), CHat(2), OHat(3), MidTom(4), HighTom(5), Rim(6), Clap(7)
   // SEQTRAK 7 lanes: KICK(0), SNARE(1), CLAP(2), HAT1(3), HAT2(4), PERC1(5), PERC2(6)
-  static constexpr uint8_t kLocalToSeqtrak[8] = {0, 1, 3, 4, 5, 6, 5, 2};
+  // Import uses the factory instrument map even if performance routes were edited.
+  static constexpr auto kLocalToSeqtrak = [] {
+    constexpr auto& routes = GroovePuterMidi::deviceProfileDescriptor(
+        GroovePuterMidi::MidiDeviceProfile::SeqtrakNative).drumRoutes;
+    std::array<uint8_t, 8> channels{};
+    for (unsigned i = 0; i < channels.size(); ++i) channels[i] = routes[i].channel;
+    return channels;
+  }();
+  static_assert(kLocalToSeqtrak[4] == 5 && kLocalToSeqtrak[6] == 5, "MidTom and Rim share PERC1");
 
 
   enum class Phase : uint8_t { Browse = 0, Preview = 1, Applying = 2, Summary = 3 };
@@ -161,22 +172,27 @@ class DrumRhythmImport {
           UI::showToast("STOP FIRST", 900);
           return true;
         }
-        // After hearing, writes wait until the grid has settled, and the plan
-        // is made again from the grid as it is now.
-        if (auditioned_) {
-          if (host && host->gridBusy) {
-            UI::showToast("WAIT FOR SYNC", 900);
-            return true;
-          }
-          auditioned_ = false;
-          const uint16_t ops = opTotal_;
-          const uint16_t adds = addCount_;
-          if (!preparePreview(rows) || ops != opTotal_ || adds != addCount_) {
-            UI::showToast("PLAN UPDATED", 900);
-            return true;
-          }
-        }
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+        if (host && host->gridBusy) {
+          UI::showToast("WAIT FOR SYNC", 900);
+          return true;
+        }
+        // A scan can finish while previewing. Equal counts can hide a different
+        // destination or different cells. Confirm only the plan shown to the user.
+        const auto slots = slots_;
+        const auto lengths = lengths_;
+        const auto changes = changes_;
+        const auto locks = knownLockedSkipped_;
+        if (!preparePreview(rows)) {
+          phase_ = Phase::Browse;
+          UI::showToast("UNAVAILABLE", 900);
+          return true;
+        }
+        if (slots != slots_ || lengths != lengths_ || changes != changes_ ||
+            locks != knownLockedSkipped_) {
+          UI::showToast("PLAN UPDATED", 900);
+          return true;
+        }
         if (reader.editUnknown()) {
           UI::showToast("CHECK DEVICE FIRST", 1100);
           return true;
@@ -244,7 +260,7 @@ class DrumRhythmImport {
     }
     if (RhythmAuditionSession::isMuteKey(e.key)) {
       if (audition_.active()) audition_.toggleMute(e.key, true);
-      else UI::showToast("SPACE HEAR, THEN 1-0 MUTE", 1000);
+      else UI::showToast("TAB HEAR, THEN 1-0 MUTE", 1000);
       return true;
     }
     if (enter) {
@@ -365,15 +381,14 @@ class DrumRhythmImport {
 
   void draw(IGfx& gfx) const {
     const auto& b = Layout::CONTENT;
-    const IGfxColor orange(0xFF8A3D);
+    const auto palette = UI::arrangementStyle();
     UI::publishShellFeelOverlay(false);
-    gfx.fillRect(b.x, b.y, b.w, b.h, IGfxColor::Black());
+    gfx.fillRect(b.x, b.y, b.w, b.h, palette.background);
 
     char line[48]{};
     char range[16];
     if (firstBar_ == lastBar_) std::snprintf(range, sizeof(range), "BAR %c", '1' + firstBar_);
     else std::snprintf(range, sizeof(range), "BARS %c-%c", '1' + firstBar_, '1' + lastBar_);
-    gfx.setTextColor(orange);
     if (phase_ == Phase::Browse) {
       RhythmBrowserView::Miniature mini;
       mini.y = 14;
@@ -385,93 +400,131 @@ class DrumRhythmImport {
           if (miniatureSkipped_[lane]) mini.skippedRows |= uint16_t(1u << lane);
       }
       RhythmBrowserView::Options options;
+      options.highlightSelection = true;
       options.title = "SEQTRAK IMPORT";
       options.infoX = 150;
       options.state = audition_.stateLine();
+      std::snprintf(line, sizeof(line), "SQ %s  -/= REPEAT  MINI:B%c", range, '1' + firstBar_);
+      options.destination = line;
+      options.action = "ENTER PREVIEW SQ";
       RhythmBrowserView::draw(gfx, Rect{b.x, b.y, b.w, b.h}, sel_,
-                              {IGfxColor::Black(), orange, COLOR_WHITE, IGfxColor(0x909090),
-                               COLOR_LIGHT_GRAY, IGfxColor(0x909090)},
+                              {palette.background, palette.text, palette.text, palette.secondary,
+                               palette.rule, palette.rule, palette.cursor, palette.drums, palette.divider},
                               options, mini);
-      gfx.setTextColor(COLOR_WHITE);
-      std::snprintf(line, sizeof(line), "%s  -/= REPEAT  MINI:B%d", range, firstBar_ + 1);
-      gfx.drawText(b.x + 3, b.y + RhythmBrowserView::kOwnerY, line);
-      gfx.setTextColor(orange);
-      gfx.drawText(b.x + 3, b.y + RhythmBrowserView::kOwnerY + 10,
-                   audition_.active() ? "ENTER PREVIEW  SPACE STOP  M SOLO" : "ENTER PREVIEW  SPACE HEAR");
-      const char* left = audition_.active() ? "SPACE STOP" : "SPACE HEAR";
-      const char* right = audition_.active() ? "1-0 MUTE  M SOLO" : "L/R VAR  ENT NEXT";
-      UI::publishShellInfo(left, audition_.active() ? right : "L/R VAR  ENT PREVIEW");
+      const char* left = audition_.active() ? "TAB STOP" : "TAB HEAR";
+      const char* right = audition_.active() ? "1-0 MUTE  M SOLO" : "ESC BACK";
+      UI::publishShellInfo(left, right);
       UI::drawStandardFooter(gfx, left, right);
       return;
     }
 
+    const auto label = [&](int x, int y, const char* text, IGfxColor color) {
+      gfx.setTextColor(color);
+      gfx.drawText(b.x + x, b.y + y, text);
+    };
+    const auto header = [&](const char* title, const char* detail) {
+      label(4, 1, title, palette.cursor);
+      label(b.w - 4 - gfx.textWidth(detail), 1, detail, palette.secondary);
+      gfx.fillRect(b.x + 4, b.y + 11, b.w - 8, 1, palette.rule);
+    };
+    static constexpr const char* tracks[] = {"KICK", "SNARE", "CLAP", "HAT1", "HAT2", "PERC1", "PERC2"};
     if (phase_ == Phase::Preview) {
-      {
-        RhythmBrowser::Descriptor d{};
-        sel_.descriptor(d);
-        std::snprintf(line, sizeof(line), "MAP 8->7: %s", d.name ? d.name : "RHYTHM");
+      RhythmBrowser::Descriptor d{};
+      sel_.descriptor(d);
+      std::snprintf(line, sizeof line, "SQ %u  %s", unsigned(project_) + 1, range);
+      header("PREVIEW", line);
+      std::snprintf(line, sizeof line, "%.26s", d.name ? d.name : "RHYTHM");
+      label(4, 15, line, palette.text);
+      label(b.w - 52, 15, "MAP 8->7", palette.secondary);
+      std::snprintf(line, sizeof line, "ADD %u   REMOVE %u   LOCKED %u",
+                    unsigned(addCount_), unsigned(delCount_), unsigned(knownLockedSkipped_));
+      label(4, 26, line, palette.ink);
+      for (unsigned lane = 0; lane < kDrumLanes; ++lane) {
+        unsigned count = 0;
+        for (int bar = firstBar_; bar <= lastBar_; ++bar)
+          count += __builtin_popcount(changes_[bar][lane]);
+        const int x = 4 + lane * 33;
+        label(x, 37, tracks[lane], count ? palette.text : palette.secondary);
+        if (!lengths_[lane]) {
+          label(x, 46, "SKIP", palette.secondary);
+          continue;
+        }
+        std::snprintf(line, sizeof line, "P%u", unsigned(slots_[lane]) + 1);
+        label(x, 46, line, palette.secondary);
+        std::snprintf(line, sizeof line, "%u", count);
+        label(x, 55, line, count ? palette.cursor : palette.rule);
       }
-      gfx.drawText(4, b.y, line);
-      gfx.setTextColor(COLOR_WHITE);
-      std::snprintf(line, sizeof(line), "OPS +%u -%u (%s)",
-                    unsigned(addCount_), unsigned(delCount_), range);
-      gfx.drawText(4, b.y + 14, line);
-      std::snprintf(line, sizeof(line), "MRG(PERC1):%u SKIP:%u KNOWN LCK:%u",
-                    unsigned(mergeConflicts_), unsigned(skippedLanes_),
-                    unsigned(knownLockedSkipped_));
-      gfx.drawText(4, b.y + 27, line);
-      std::snprintf(line, sizeof(line), "LEN!=16:%u  OMIT:TIM/FX/PRB/VEL",
-                    unsigned(lengthMismatches_));
-      gfx.drawText(4, b.y + 40, line);
-      gfx.drawText(4, b.y + 52, "UNSEEN P/C LOCKS SKIPPED ON TX");
-      gfx.drawText(4, b.y + 62, "LOCAL SCENE UNTOUCHED");
-      gfx.setTextColor(orange);
-      gfx.drawText(4, b.y + 74, "ENTER WRITE VERIFIED   ESC BACK");
-      UI::publishShellInfo("ENT WRITE  ESC BACK", "READS & VERIFIES EACH OP");
-      UI::drawStandardFooter(gfx, "ENT WRITE  ESC BACK", "LOCAL UNTOUCHED");
+      std::snprintf(line, sizeof line, "PERC1 MERGE %u  SKIP %u  NON-16 %u",
+                    unsigned(mergeConflicts_), unsigned(skippedLanes_), unsigned(lengthMismatches_));
+      if (mergeConflicts_ || skippedLanes_ || lengthMismatches_)
+        label(4, 65, line, palette.secondary);
+      label(4, 74, "OMIT:TIM/FX/PRB/VEL   SKIP NEW LOCKS", palette.secondary);
+      label(4, 83, "LOCAL SCENE UNTOUCHED", palette.secondary);
+#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+      const char* action = opTotal_ ? "ENT WRITE" : "ENT SUMMARY";
+#else
+      const char* action = "READ ONLY";
+#endif
+      UI::publishShellInfo(action, "ESC BACK");
+      UI::drawStandardFooter(gfx, action, "ESC BACK");
       return;
     }
 
     if (phase_ == Phase::Applying) {
-      gfx.drawText(4, b.y, stopRequested_ ? "STOPPING / CHECKING..." : "SEQTRAK IMPORTING...");
-      gfx.setTextColor(COLOR_WHITE);
-      std::snprintf(line, sizeof(line), "OP %u/%u  OK:%u LCK:%u",
-                    unsigned(opCursor_) + (opCursor_ < opTotal_ ? 1u : 0u),
-                    unsigned(opTotal_), unsigned(okCount_),
-                    unsigned(probeLockedSkipped_));
-      gfx.drawText(4, b.y + 24, line);
-      gfx.drawText(4, b.y + 44, "DO NOT DISCONNECT USB");
-      UI::publishShellInfo("WRITING & VERIFYING", "ESC STOP");
-      UI::drawStandardFooter(gfx, "WRITING & VERIFYING", "ESC STOP");
+      header(stopRequested_ ? "STOPPING / CHECKING" : "WRITE + VERIFY", range);
+      if (waitVerify_) {
+        std::snprintf(line, sizeof line, "%s  %s  STEP %u", pending_.op == 1 ? "ADD" : "REMOVE",
+                      tracks[pending_.lane], unsigned(pending_.step) + 1);
+        label(4, 20, line, palette.text);
+      } else {
+        label(4, 20, "PREPARING", palette.secondary);
+      }
+      std::snprintf(line, sizeof line, "%u/%u", unsigned(opCursor_), unsigned(opTotal_));
+      label(b.w - 4 - gfx.textWidth(line), 20, line, palette.ink);
+      // A queued write is still unconfirmed. Advance only on a verified edit or lock.
+      const int width = b.w - 8;
+      gfx.fillRect(b.x + 4, b.y + 34, width, 2, palette.rule);
+      const int done = opTotal_ ? width * opCursor_ / opTotal_ : 0;
+      if (done) gfx.fillRect(b.x + 4, b.y + 34, done, 2, palette.cursor);
+      std::snprintf(line, sizeof line, "WRITTEN %u    LOCKED %u", unsigned(okCount_), unsigned(lockedSkipped()));
+      label(4, 46, line, palette.text);
+      label(4, 75, "DO NOT DISCONNECT USB", palette.warning);
+      const char* action = stopRequested_ ? "WAIT" : "ESC STOP";
+      UI::publishShellInfo("SEQTRAK", action);
+      UI::drawStandardFooter(gfx, "SEQTRAK", action);
       return;
     }
 
-    // Phase::Summary
-    const uint16_t left = leftCount();
-    const uint16_t totalLocked = lockedSkipped();
-    // Every planned op was skipped by a probe lock: nothing reached the device.
     const bool nothingWritten = !faultReason_ && opTotal_ > 0 && okCount_ == 0 &&
                                 probeLockedSkipped_ == opTotal_;
-    const char* title = faultReason_ ? "IMPORT STOPPED"
-        : nothingWritten ? "NOTHING WRITTEN"
-        : "IMPORT COMPLETE";
-    gfx.drawText(4, b.y, title);
-    gfx.setTextColor(COLOR_WHITE);
-    std::snprintf(line, sizeof(line), "OK:%u LCK:%u UNK:%u LEFT:%u",
-                  unsigned(okCount_), unsigned(totalLocked),
-                  unsigned(unkCount_), unsigned(left));
-    gfx.drawText(4, b.y + 18, line);
-    if (faultReason_) {
-      gfx.drawText(4, b.y + 32, faultReason_);
-    } else if (skippedLanes_ || totalLocked) {
-      std::snprintf(line, sizeof(line), "SKIP:%u LCK:%u (PROBE:%u) KEPT",
-                    unsigned(skippedLanes_), unsigned(totalLocked),
-                    unsigned(probeLockedSkipped_));
-      gfx.drawText(4, b.y + 32, line);
+    header(faultReason_ ? "IMPORT STOPPED" : nothingWritten ? "NOTHING WRITTEN" :
+           "IMPORT COMPLETE", range);
+    if (!faultReason_ && !lockedSkipped() && !skippedLanes_ && !unkCount_ && !leftCount()) {
+      RhythmBrowser::Descriptor d{};
+      sel_.descriptor(d);
+      std::snprintf(line, sizeof line, "%.36s", d.name ? d.name : "RHYTHM");
+      label(4, 20, line, palette.text);
+      std::snprintf(line, sizeof line, "SQ %u   WRITTEN %u", unsigned(project_) + 1, unsigned(okCount_));
+      label(4, 36, line, palette.ink);
+      if (okCount_) {
+        std::snprintf(line, sizeof line, "ADDED %u   REMOVED %u", unsigned(addCount_), unsigned(delCount_));
+        label(4, 49, line, palette.secondary);
+      }
+    } else {
+      std::snprintf(line, sizeof line, "WRITTEN %u    LOCKED %u", unsigned(okCount_), unsigned(lockedSkipped()));
+      label(4, 20, line, palette.ink);
+      std::snprintf(line, sizeof line, "UNVERIFIED %u  LEFT %u", unsigned(unkCount_), unsigned(leftCount()));
+      label(4, 34, line, unkCount_ ? palette.warning : palette.text);
+      std::snprintf(line, sizeof line, "NEW LOCKS %u   SKIPPED TRACKS %u",
+                    unsigned(probeLockedSkipped_), unsigned(skippedLanes_));
+      label(4, 48, line, palette.secondary);
     }
-    gfx.drawText(4, b.y + 68, "ESC / ENTER BACK TO DRUMS");
-    UI::publishShellInfo(faultReason_ ? "CHECK DRUM GRID" : title, "ESC BACK");
-    UI::drawStandardFooter(gfx, "ENT/ESC BACK", "SEQTRAK DRUMS");
+    gfx.fillRect(b.x + 4, b.y + 63, b.w - 8, 1, palette.rule);
+    const char* reason = faultReason_ ? faultReason_ : !opTotal_ ? "NO CHANGES TO WRITE" :
+                         nothingWritten ? "ALL CHANGES LOCKED" : "WRITE VERIFIED";
+    label(4, 73, reason, faultReason_ ? palette.warning : palette.text);
+    UI::publishShellInfo("ENT / ESC", "BACK TO DRUMS");
+    UI::drawStandardFooter(gfx, "ENT / ESC", "BACK TO DRUMS");
   }
 
   uint16_t plannedTotal() const { return opTotal_; }
@@ -544,7 +597,6 @@ class DrumRhythmImport {
     }
     switch (audition_.begin(*host->engine, host->guard, true, &candidate_.drums, true)) {
       case RhythmAuditionSession::Begin::Started:
-        auditioned_ = true;
         break;
       case RhythmAuditionSession::Begin::ExternalClock:
         UI::showToast("START EXTERNAL CLOCK", 1000);
@@ -614,6 +666,8 @@ class DrumRhythmImport {
     probeLockedSkipped_ = 0;
 
     changes_ = {};
+    slots_ = {};
+    lengths_ = {};
     scan_ = firstBar_ * kDrumLanes * 16;
     for (uint8_t lane = 0; lane < kDrumLanes; ++lane) {
       const auto& row = rows[lane];
@@ -667,7 +721,6 @@ class DrumRhythmImport {
   Phase phase_{Phase::Browse};
   RhythmBrowser::Selection sel_;
   RhythmAuditionSession audition_;
-  bool auditioned_{false};
   RhythmBrowser::Workspace workspace_{};
   RhythmBrowser::Candidate candidate_{};
   uint8_t candidateIndex_{0}, candidateVariant_{0};

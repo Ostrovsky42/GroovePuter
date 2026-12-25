@@ -90,7 +90,7 @@ def main() -> None:
             "storage recovery lifecycle contract is incomplete")
     require("return false;\n}\n\nbool SceneStorageCardputer::hasSceneAuto" in card_storage,
             "recovery reader must not silently fall back to the main project")
-    require("sceneStorage_->clearSceneAuto()" in engine,
+    require("storage.clearSceneAuto()" in (ROOT / "src/audio/pattern_paging.cpp").read_text(encoding="utf-8"),
             "manual saves must clear stale recovery state")
     require("lastSceneLoadRecoveredAutosave" in project and
             '"Recovered unsaved project"' in project,

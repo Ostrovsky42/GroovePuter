@@ -202,6 +202,7 @@ void SmfPlayerPage::onEnter(int context) {
 }
 
 bool SmfPlayerPage::handleEvent(UIEvent& event) {
+    if (browserDialogOpen()) return SmfPlayerPageBase::handleEvent(event);
     const bool numericMuteHotkey = event.key >= '1' && event.key <= '9';
     const bool hubShortcut = event.key == 'h' || event.key == 'H';
 

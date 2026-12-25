@@ -31,7 +31,11 @@ int main() {
   assert(model.footer.left[sizeof(model.footer.left) - 1] == '\0');
   assert(model.footer.right[sizeof(model.footer.right) - 1] == '\0');
 
+  model.panel = UI::Panel::Knobs;
+  model.footer.wave = UI::UiFooterModel::WaveMark::Saw;
   model.clear();
+  assert(model.panel == UI::Panel::Default);
+  assert(model.footer.wave == UI::UiFooterModel::WaveMark::None);
   assert(!model.footer.valid);
   assert(model.footer.left[0] == '\0');
   assert(model.footer.right[0] == '\0');

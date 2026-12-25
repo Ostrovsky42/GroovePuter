@@ -3,6 +3,7 @@
 
 #include "../amber_ui_theme.h"
 #include "../amber_widgets.h"
+#include "../arrangement_style.h"
 #include "../retro_ui_theme.h"
 #include "../retro_widgets.h"
 #include "../ui_common.h"
@@ -25,6 +26,8 @@ struct CellState {
   bool settingsDot{false};
   bool selected{false};
   uint8_t velocity{100};
+  bool velocityKnown{true};
+  bool sounding{false};
   int8_t timing{0};
 };
 
@@ -36,6 +39,7 @@ struct ViewConfig {
   int boundsH{0};
   int labelWidth{kDefaultLaneLabelWidth};
   int rowCount{8};
+  bool keyedLabels{true};
   int firstStepNumber{1};
   int cursorCol{0};
   int cursorRow{0};
@@ -125,6 +129,89 @@ inline void drawStepNumbers(IGfx& gfx, int gridX, int cellWidth, int y,
 inline void drawLockCornerMark(IGfx& gfx, int x, int y, int w, int h, IGfxColor color) {
   if (w >= 4 && h >= 4) {
     gfx.fillRect(x + w - 2, y + h - 2, 2, 2, color);
+  }
+}
+
+// Anchor the existing velocity curve at the palette's normal (VEL 100) ink.
+inline IGfxColor editorHitInk(IGfxColor ink, uint8_t velocity) {
+  if (velocity == 100) return ink;
+  const unsigned brightness = velocityToBrightness(velocity);
+  const auto channel = [brightness](uint32_t value) {
+    return std::min<uint32_t>(255, (value & 255u) * brightness / velocityToBrightness(100));
+  };
+  const uint32_t rgb = ink.color24();
+  return IGfxColor((channel(rgb >> 16) << 16) | (channel(rgb >> 8) << 8) | channel(rgb));
+}
+
+// Both editors group columns by beat. HUB retains its compact uniform grid.
+template <class CellFn>
+void drawEditor(IGfx& gfx, const ViewConfig& cfg, const LayoutMetrics& m, CellFn&& cellAt) {
+  const auto p = UI::arrangementStyle();
+  const auto settings = UI::currentStyle == VisualStyle::RETRO_CLASSIC ? p.divider : p.warning;
+  for (int row = 0; row < cfg.rowCount; ++row) {
+    const int y = m.gridY + row * m.stripeH;
+    const bool focus = cfg.gridFocused && row == cfg.cursorRow;
+    // A pixel above and below the seven-pixel glyph keeps its inverted
+    // strokes legible, particularly the top/bottom bars of S and H.
+    if (focus) gfx.fillRect(cfg.boundsX + 2, y - 1, m.labelW - 4, 9, p.cursor);
+    const char* label = cfg.labels[row];
+    if (!cfg.keyedLabels) {
+      gfx.setTextColor(focus ? p.background : p.text);
+      gfx.drawText(cfg.boundsX + 3, y, label);
+      continue;
+    }
+    const char key[] = {label[0], '\0'};
+    gfx.setTextColor(focus ? p.background : p.secondary);
+    gfx.drawText(cfg.boundsX + 3, y, key);
+    gfx.setTextColor(focus ? p.background : p.text);
+    gfx.drawText(cfg.boundsX + 10, y, label + 1);
+  }
+
+  for (int col = 0; col < kColumns; ++col) {
+    const int x = m.gridX + DrumGridGeometry::editorColumnX(col);
+    const bool focus = cfg.gridFocused && col == cfg.cursorCol;
+    const bool downbeat = col % 4 == 0;
+    if (focus || downbeat) {
+      const int n = col + 1;
+      const char label[] = {'1', static_cast<char>('0' + n % 10), '\0'};
+      const char* number = n < 10 ? label + 1 : label;
+      gfx.setTextColor(focus ? p.cursor : p.text);
+      gfx.drawText(x + 6 - gfx.textWidth(number) / 2, m.gridY - 9, number);
+      if (focus) gfx.fillRect(x + 2, m.gridY - 2, 7, 1, p.cursor);
+    } else {
+      gfx.fillRect(x + 5, m.gridY - 5, 1, 2, p.rule);
+    }
+    for (int row = 0; row < cfg.rowCount; ++row) {
+      const int y = m.gridY + row * m.stripeH;
+      const CellState c = cellAt(col, row);
+      const bool cursor = focus && row == cfg.cursorRow;
+      if (c.selected || cursor) {
+        gfx.drawRect(x, y, 11, 8, cursor ? p.cursor : p.divider);
+        if (c.selected && cursor) gfx.fillRect(x + 3, y + 7, 5, 1, p.ink);
+      }
+      if (c.outOfBounds) {
+        gfx.fillRect(x + 4, y + 3, 3, 1, p.rule);
+        continue;
+      }
+      if (!c.hit) {
+        if (!cursor) gfx.fillRect(x + 1, y + 2, 9, 4, downbeat ? p.cellBeat : p.cellOff);
+        continue;
+      }
+      const int inset = cursor ? 2 : 1;
+      const int hitW = 11 - 2 * inset;
+      gfx.fillRect(x + inset, y + 2, hitW, 4,
+                   c.velocityKnown ? editorHitInk(p.drums, c.velocity) : p.drums);
+      if (c.sounding) gfx.fillRect(x + 2, y + 6, 7, 1, p.live);
+      if (c.customOrLocked) drawLockCornerMark(gfx, x, y, 10, 7, settings);
+      if (c.accent) gfx.fillRect(x + 3, y + 4, 5, 1, settings);
+      // Micro-timing and the custom settings dot live above the hit, so
+      // neither can be hidden by the other or by a bright cursor fill.
+      StepTimingMark::draw(gfx, x, y - 1, 11, 1, c.timing, p.text);
+      if (c.settingsDot) gfx.fillRect(x + 4, y, 2, 2, settings);
+    }
+    if (col == cfg.playheadCol) {
+      gfx.drawLine(x - 1, m.gridY - 10, x - 1, m.gridBottom - 1, p.live);
+    }
   }
 }
 

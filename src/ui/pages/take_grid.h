@@ -6,7 +6,14 @@
 // Page objects may be evicted during GENRE -> SONG -> GENRE on Cardputer.
 // Keep only the compact handoff here. Notes stay in the engine's resident slots.
 namespace TakeUi {
+// Ordinary SONG -> GENRE uses positive row + 1. JAM uses a separate
+// context range so it cannot auto-start when returning from placement.
+constexpr int kJamContext = Song::kMaxPositions + 1;
 struct Grid {
+  bool jam = false;
+  uint16_t placementMask() const {
+    return jam ? take_session_.enabledCells() : take_kept_mask_;
+  }
   bool take_confirm_exit_ = false;
   int scopedBar() const { return settings ? take_grid_col_ - 1 : -1; }
   uint8_t take_grid_row_ = 1;

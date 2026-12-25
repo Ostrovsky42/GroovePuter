@@ -1,3 +1,6 @@
+#include "../components/dial_math.h"
+#include "../arrangement_style.h"
+#include "fonts/Adafruit5x7.h"
 #include "synth_midi_page.h"
 #include "../seqtrak_editor.h"
 
@@ -75,10 +78,6 @@ void SynthMidiPage::draw(IGfx& gfx) {
   UI::drawStandardHeader(gfx, mini_acid_, title_.c_str());
   LayoutManager::clearContent(gfx);
 
-  const auto& content = Layout::CONTENT;
-  const int x = content.x + Layout::CONTENT_PAD_X;
-  const int width = content.w - 2 * Layout::CONTENT_PAD_X;
-  const UI::ThemePalette palette = UI::themePalette();
   const Channel& channel = GroovePuterMidi::gCutoffControl[voice_index_];
   const bool sweeping = channel.sweeping();
   const int barsDone = channel.barsElapsed();
@@ -86,17 +85,12 @@ void SynthMidiPage::draw(IGfx& gfx) {
   const int controller = channel.controller() < GroovePuterMidi::kControllerCount ? channel.controller() : 0;
   // The dispatcher has caught up with this page's last request: stop stepping from it.
   if (requested_ >= 0 && known && channel.value() == requested_) requested_ = -1;
-  const char* controllerName = GroovePuterMidi::kControllers[controller].name;
+
   // The sweep belongs to its owner, which may not be the controller shown on row 0.
   const int owner = channel.owner() < GroovePuterMidi::kControllerCount ? channel.owner() : controller;
   const bool foreignSweep = sweeping && owner != controller;
   const char* ownerName = GroovePuterMidi::kControllers[owner].name;
 
-  // Identity: the synth leads, the route is secondary and sits left of the tab strip.
-  const int headerY = content.y + 2;
-  const char* synthName = voice_index_ == 0 ? "SYNTH A" : "SYNTH B";
-  gfx.setTextColor(palette.voice(voice_index_));
-  gfx.drawText(x, headerY, synthName);
   const auto& profileRuntime = GroovePuterMidi::midiDeviceProfileRuntime();
   const GroovePuterMidi::MidiPerformanceRouteProjection routeProjection =
       GroovePuterMidi::projectMidiPerformanceRoutes(profileRuntime.settings());
@@ -115,107 +109,117 @@ void SynthMidiPage::draw(IGfx& gfx) {
   char route[24]{};
   std::snprintf(route, sizeof(route), "%s CH%02u", profileLabel,
                 static_cast<unsigned>(routeChannel + 1u));
-  gfx.setTextColor(palette.secondary);
-  gfx.drawText(x + gfx.textWidth(synthName) + 10, headerY, route);
-  gfx.fillRect(x, content.y + 13, width, 1, palette.grid);
-
-  constexpr int kRowH = 13;
-  constexpr int kRowStep = 15;
-  constexpr int kBarW = 84;
-  constexpr int kBarH = 6;
-  const int rowsY = content.y + 17;
-  const int valueRight = x + width - 2;
-  const int barX = x + 70;
-
-  auto rowY = [&](int row) { return rowsY + row * kRowStep; };
-  // Focus: a band across the row with a 3 px accent marker on its left edge. The band
-  // uses gridDim, not selectBg: in CLEAN selectBg is almost black and vanishes on the
-  // black background. Drawn before the row's text and bars, so they sit on top of it.
-  auto drawFocus = [&](int row) {
-    if (row != focus_) return;
-    gfx.fillRect(x - 1, rowY(row) - 1, width + 2, kRowH, palette.gridDim);
-    gfx.fillRect(x - 1, rowY(row) - 1, 3, kRowH, palette.accent);
+  const auto p = UI::arrangementStyle();
+  gfx.setTextColor(p.text);
+  gfx.drawText(4, 21, route);
+  char cc[12];
+  std::snprintf(cc, sizeof(cc), "CC%02u", unsigned(GroovePuterMidi::kControllers[controller].number));
+  gfx.setTextColor(p.ink);
+  gfx.drawText(104, 21, cc);
+  gfx.drawLine(93, 20, 93, 28, p.rule);
+  auto centered = [&](int cx, int y, const char* str, IGfxColor color) {
+    gfx.setTextColor(color);
+    gfx.drawText(cx - gfx.textWidth(str) / 2, y, str);
   };
-  auto labelColor = [&](int row) { return row == focus_ ? palette.selectBright : palette.secondary; };
-  auto drawBar = [&](int row, int value, IGfxColor color) {
-    const int y = rowY(row) + (kRowH - kBarH) / 2;
-    gfx.drawRect(barX, y, kBarW, kBarH, palette.dim);
-    const int filled = value * kBarW / 127;
-    if (filled > 0) gfx.fillRect(barX + 1, y + 1, filled > kBarW - 2 ? kBarW - 2 : filled, kBarH - 2, color);
-  };
-
-  // Controller row: its name, its value (-- until the user sets one), its bar.
-  drawFocus(0);
-  gfx.setTextColor(labelColor(0));
-  gfx.drawText(x + 8, rowY(0) + 2, controllerName);
-  if (known) drawBar(0, channel.value(), palette.accent);
-  char value[8]{};
-  if (known) std::snprintf(value, sizeof(value), "%u", static_cast<unsigned>(channel.value()));
-  else std::snprintf(value, sizeof(value), "--");
-  gfx.setTextColor(palette.text);
-  gfx.drawText(valueRight - gfx.textWidth(value), rowY(0) + 2, value);
-
-  // SWEEP row: the shape when idle (RAMP or RETURN), four segments while running.
-  drawFocus(1);
-  gfx.setTextColor(labelColor(1));
-  gfx.drawText(x + 8, rowY(1) + 2, "SWEEP");
-  const int bars = GroovePuterMidi::kDurations[channel.durationIndex()];
-  if (sweeping && bars <= 4) {
-    const int segW = (kBarW - (bars - 1)) / bars;
-    for (int i = 0; i < bars; ++i) {
-      const int sx = barX + i * (segW + 1);
-      const int sy = rowY(1) + (kRowH - kBarH) / 2;
-      if (i < barsDone) gfx.fillRect(sx, sy, segW, kBarH, palette.accent2);
-      else gfx.drawRect(sx, sy, segW, kBarH, palette.dim);
+  auto dial = [&](int cx, int cy, int index, int value, bool large) {
+    const bool active = index == controller && focus_ == 0;
+    const auto color = active ? p.cursor : large ? p.ink : p.secondary;
+    const int r = large ? 26 : 18;
+    auto dx = [&](int t, int d) { return cx + ((UI::dialSine(80+t)*d + 8192) >> 14); };
+    auto dy = [&](int t, int d) { return cy + ((UI::dialSine(48+t)*d + 8192) >> 14); };
+    const int level = value < 0 ? -1 : (value * 96 + 63) / 127;
+    for (int t = 0; t <= 96; ++t) {
+      const auto stroke = t <= level ? color : p.rule;
+      if (t) gfx.drawLine(dx(t-1,r),dy(t-1,r),dx(t,r),dy(t,r),stroke);
+      if (t % (large ? 4 : 8) == 0) {
+        const int edge = r + (t % 24 ? 4 : 6);
+        gfx.drawLine(dx(t,r+2),dy(t,r+2),dx(t,edge),dy(t,edge),stroke);
+      }
     }
-    // A sweep on another controller is named, so RUNNING is never read as "this one".
-    const char* state = foreignSweep ? ownerName : "RUNNING";
-    gfx.setTextColor(palette.accent2);
-    gfx.drawText(valueRight - gfx.textWidth(state), rowY(1) + 2, state);
-  } else if (sweeping) {
-    char count[20]{};
-    if (foreignSweep) std::snprintf(count, sizeof(count), "%s %d/%d", ownerName, barsDone, bars);
-    else std::snprintf(count, sizeof(count), "%d/%d", barsDone, bars);
-    gfx.setTextColor(palette.accent2);
-    gfx.drawText(valueRight - gfx.textWidth(count), rowY(1) + 2, count);
+    if (level >= 0) {
+      const int a = large ? r-5 : 0;
+      gfx.drawLine(dx(level,a),dy(level,a),dx(level,r-2),dy(level,r-2),color);
+      gfx.fillRect(dx(level,a)-1,dy(level,a)-1,3,3,color);
+    }
+    char number[6] = "--";
+    if (value >= 0) std::snprintf(number, sizeof(number), "%u", unsigned(uint8_t(value)));
+    if (!large) centered(cx,35,number,active ? p.text : p.secondary);
+    else {
+      int left = cx - gfx.textWidth(number);
+      for (const char* c = number; *c; ++c, left += 12) {
+        const auto& glyph = adafruit_5x7::kFont5x7[*c - 32];
+        for (int col=0; col<5; ++col)
+          for (int row=0; row<7; ++row)
+            if (glyph[col] & (1 << row)) gfx.fillRect(left+2*col,cy-7+2*row,2,2,p.text);
+      }
+    }
+    const char* label = GroovePuterMidi::kControllers[index].name;
+    const int w = gfx.textWidth(label);
+    if (active) gfx.fillRect(cx-w/2-3,94,w+6,11,p.cursor);
+    centered(cx,96,label,active ? p.background : p.text);
+  };
+
+  const uint32_t curve = sweeping ? channel.curve() : 0;
+  const int bars = curve ? int((curve >> 15) & 63) : GroovePuterMidi::kDurations[channel.durationIndex()];
+  char info[32];
+  if (!focus_) {
+    const int base = offeredPosition(controller) / 4 * 4;
+    const int count = offeredCount();
+    for (int i=0; i<4 && base+i<count; ++i) {
+      // Preserve the controller list order while pairing cutoff with resonance.
+      constexpr int first[] = {0,3,1,2};
+      const int index = offeredIndex(base ? base+i : first[i]);
+      const int value = index == controller ? (known ? int(channel.value()) : -1) : channel.knobValue(index);
+      const int cx = 33+58*i;
+      dial(cx,70,index,value,false);
+      if (sweeping && index == owner) gfx.fillRect(cx-4,88,9,1,p.ink);
+    }
+    if (sweeping) std::snprintf(info,sizeof(info),"%s %d/%d",ownerName,barsDone,bars);
+    else std::snprintf(info,sizeof(info),"SWEEP %s %dB",channel.returning() ? "RETURN" : "RAMP",bars);
+    UI::publishShellInfo("ENT LIST",info);
   } else {
-    const char* shape = channel.returning() ? "RETURN" : "RAMP";
-    gfx.setTextColor(palette.secondary);
-    gfx.drawText(valueRight - gfx.textWidth(shape), rowY(1) + 2, shape);
+    dial(45,66,controller,known ? int(channel.value()) : -1,true);
+    gfx.drawLine(87,35,87,103,p.rule);
+    auto field = [&](int row,int y,const char* name,const char* value) {
+      const bool hot = focus_ == row;
+      const int x = 234-gfx.textWidth(value);
+      if (hot) gfx.fillRect(x-3,y-2,237-x,11,p.cursor);
+      gfx.setTextColor(p.secondary);
+      gfx.drawText(98,y,name);
+      gfx.setTextColor(hot ? p.background : p.text);
+      gfx.drawText(x,y,value);
+    };
+    if (sweeping) std::snprintf(info,sizeof(info),"%d/%d BARS",barsDone,bars);
+    else std::snprintf(info,sizeof(info),"%s",channel.returning() ? "RETURN" : "RAMP");
+    field(1,36,foreignSweep ? ownerName : "SWEEP",info);
+    const int target = GroovePuterMidi::clampForController(controller,target_);
+    std::snprintf(info,sizeof(info),"%d",target);
+    field(2,80,sweeping ? "NEXT TARGET" : "TARGET",info);
+    std::snprintf(info,sizeof(info),"%d BARS",GroovePuterMidi::kDurations[channel.durationIndex()]);
+    field(3,96,sweeping ? "NEXT TIME" : "TIME",info);
+    const int start = curve ? int(curve & 127) : channel.value();
+    const int end = curve ? int((curve >> 7) & 127) : target;
+    const bool back = curve ? (curve & 16384u) != 0 : channel.returning();
+    if (known || curve) {
+      const int ticks = bars > 8 ? 8 : bars;
+      for (int k=0;k<=ticks;++k)
+        for (int y=49;y<=72;y+=5) gfx.drawPixel(99+134*k/ticks,y,p.rule);
+      auto height = [&](int t) {
+        if (start == end) return 60;
+        const int q = back ? (t < 67 ? 2*t : 268-2*t) : t;
+        return 69 - (end > start ? q : 134-q)*18/134;
+      };
+      const int pos = int(curve >> 21)*134/128;
+      for (int i=1;i<=134;++i)
+        gfx.drawLine(98+i,height(i-1),99+i,height(i),curve && i>pos ? p.secondary : p.ink);
+      if (curve) gfx.fillRect(97+pos,height(pos)-2,5,5,p.ink);
+    } else centered(166,58,"SET A VALUE",p.secondary);
+    if (focus_ == 1) {
+      std::snprintf(info,sizeof(info),"STOPS %s",ownerName);
+      UI::publishShellInfo(foreignSweep ? "ENT REPLACE" : sweeping ? "ENT CANCEL" : "ENT START",
+                           foreignSweep ? info : sweeping ? (channel.returning() ? "NEXT RETURN" : "NEXT RAMP") : "L/R SHAPE");
+    } else UI::publishShellInfo(focus_ == 2 ? "L/R TARGET" : "L/R TIME","ESC KNOBS");
   }
-
-  // TARGET: the value the sweep reaches, on the same scale.
-  drawFocus(2);
-  gfx.setTextColor(labelColor(2));
-  gfx.drawText(x + 8, rowY(2) + 2, "TARGET");
-  drawBar(2, target_, palette.secondary);
-  char target[8]{};
-  std::snprintf(target, sizeof(target), "%u", static_cast<unsigned>(target_));
-  gfx.setTextColor(palette.text);
-  gfx.drawText(valueRight - gfx.textWidth(target), rowY(2) + 2, target);
-
-  // TIME: how long the sweep takes; Left and Right choose 1, 2, 4, 8, 16 or 32 bars.
-  drawFocus(3);
-  gfx.setTextColor(labelColor(3));
-  gfx.drawText(x + 8, rowY(3) + 2, "TIME");
-  char length[12]{};
-  std::snprintf(length, sizeof(length), bars == 1 ? "1 BAR" : "%d BARS", bars);
-  gfx.setTextColor(palette.text);
-  gfx.drawText(valueRight - gfx.textWidth(length), rowY(3) + 2, length);
-
-  // Context hint: what Enter does right now.
-  gfx.setTextColor(palette.secondary);
-  // Enter acts on the focused row, so the hint follows the focus even during a sweep.
-  char sweepHint[40]{};
-  if (foreignSweep) std::snprintf(sweepHint, sizeof(sweepHint), "ENTER: START, STOPS %s", ownerName);
-  const char* hint = focus_ == 0 ? "ENTER: CONTROLLER  CTRL+A: STANDARD"
-      : focus_ == 1 ? (foreignSweep ? sweepHint
-                       : sweeping ? "ENTER: CANCEL SWEEP"
-                       : "ENTER: START  L/R: RAMP/RETURN")
-      : focus_ == 2 ? "L/R: TARGET  CTRL+A: STANDARD"
-      : "L/R: LENGTH";
-  gfx.drawText(x + 8, rowY(3) + kRowStep + 3, hint);
-
   if (popup_.isOpen()) {
     const char* names[GroovePuterMidi::kControllerCount + 1]{};
     int count = 0;
@@ -229,6 +233,11 @@ void SynthMidiPage::draw(IGfx& gfx) {
 
 bool SynthMidiPage::handleEvent(UIEvent& ui_event) {
   if (popup_.isOpen()) {
+    // SDL reports Escape by scancode, Cardputer by character.
+    if (ui_event.event_type == GROOVEPUTER_KEY_DOWN && ui_event.scancode == GROOVEPUTER_ESCAPE) {
+      popup_.close();
+      return true;
+    }
     const auto result = popup_.handleEvent(ui_event);
     if (result == UI::SelectionPopupResult::Confirmed) {
 #if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC)
@@ -240,6 +249,11 @@ bool SynthMidiPage::handleEvent(UIEvent& ui_event) {
 #endif
       selectController(static_cast<uint8_t>(offeredIndex(popup_.selectedIndex())));
     }
+    return true;
+  }
+  if (focus_ && ui_event.event_type == GROOVEPUTER_KEY_DOWN &&
+      (ui_event.scancode == GROOVEPUTER_ESCAPE || ui_event.key == 27)) {
+    focus_ = 0;
     return true;
   }
   if (UIInput::isGlobalNav(ui_event)) return false;
@@ -334,8 +348,9 @@ void SynthMidiPage::adjust(int direction, bool fine) {
     return;
   }
   if (focus_ == 2) {
-    int next = target_ + direction * step;
-    target_ = static_cast<uint8_t>(next < 0 ? 0 : next > 127 ? 127 : next);
+    const auto cc = channel.controller();
+    const int next = GroovePuterMidi::clampForController(cc, target_) + direction * step;
+    target_ = GroovePuterMidi::clampForController(cc, next < 0 ? 0 : next > 127 ? 127 : next);
   }
 }
 
@@ -357,7 +372,7 @@ void SynthMidiPage::toggleSweep() {
     UI::showToast("PLAY FIRST", 1000);
     return;
   }
-  channel.request(Request::kStartSweep, target_, channel.controller());
+  channel.request(Request::kStartSweep, GroovePuterMidi::clampForController(channel.controller(), target_), channel.controller());
   char toast[32];
   std::snprintf(toast, sizeof(toast), "SWEEP %s %d BARS",
                 channel.returning() ? "RETURN" : "RAMP",

@@ -1,16 +1,17 @@
 #ifndef GROOVEPUTER_UI_RHYTHM_BROWSER_VIEW_H
 #define GROOVEPUTER_UI_RHYTHM_BROWSER_VIEW_H
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 
 #include "../../generation/rhythm_browser/rhythm_browser_selection.h"
 #include "../ui_core.h"
+#include "../ui_widgets.h"
 
 // Drawing of the rhythm browser, shared by the local DRUMS page and the SEQTRAK
 // import. It knows a Selection, a palette and plain miniature rows; it knows
-// nothing about the engine, the scene or the device. Each owner draws its own
-// lines below y + kHintY (the hint is drawn here) and its own shell footer.
+// nothing about the engine, scene or device. Owners supply destination and action.
 namespace RhythmBrowserView {
 
 constexpr int kStateY = 51;  // audition state line, only while hearing
@@ -23,7 +24,10 @@ struct Palette {
   IGfxColor text;
   IGfxColor muted;
   IGfxColor line;     // beat lines in the miniature
-  IGfxColor skipped;  // miniature rows that will not be written
+  IGfxColor skipped;
+  IGfxColor cursor;
+  IGfxColor drums;
+  IGfxColor divider;  // miniature rows that will not be written
 };
 
 // Per row, a bit per step. soft (may be null) marks hits below the ghost
@@ -40,8 +44,11 @@ struct Miniature {
 
 struct Options {
   const char* title = "RHYTHMS";
+  const char* destination = nullptr;
+  const char* action = nullptr;
   int infoX = 125;              // where "VAR n/m bpm" starts on the title line
   const char* state = nullptr;  // PENDING NEXT BAR / SOLO / WITH SONG, null = none
+  bool highlightSelection = false;
 };
 
 inline void drawMiniature(IGfx& gfx, const Rect& b, const Palette& palette,
@@ -60,9 +67,9 @@ inline void drawMiniature(IGfx& gfx, const Rect& b, const Palette& palette,
       if (!(mini.hit[row] & bit)) continue;
       const int cellX = mx + step * 3;
       if (mini.soft && (mini.soft[row] & bit)) {
-        gfx.fillRect(cellX, rowY + 1, 2, 1, palette.muted);
+        gfx.fillRect(cellX, rowY + 1, 2, 1, skipped ? palette.skipped : palette.drums);
       } else {
-        gfx.fillRect(cellX, rowY, 2, 4, skipped ? palette.skipped : palette.text);
+        gfx.fillRect(cellX, rowY, 2, 4, skipped ? palette.skipped : palette.drums);
       }
     }
   }
@@ -71,11 +78,12 @@ inline void drawMiniature(IGfx& gfx, const Rect& b, const Palette& palette,
 inline void draw(IGfx& gfx, const Rect& b, const RhythmBrowser::Selection& sel,
                  const Palette& palette, const Options& options, const Miniature& mini) {
   gfx.fillRect(b.x, b.y, b.w, b.h, palette.bg);
+  gfx.drawRect(b.x + 1, b.y, b.w - 2, b.h, palette.divider);
   gfx.setTextColor(palette.title);
   char title[40];
   std::snprintf(title, sizeof(title), "%s [%s]", options.title,
                 RhythmBrowser::Selection::groupLabel(sel.group));
-  gfx.drawText(b.x + 3, b.y + 1, title);
+  Widgets::drawClippedText(gfx, b.x + 3, b.y + 1, options.infoX - 10, title);
 
   RhythmBrowser::Descriptor adjacent{};
   gfx.setTextColor(palette.muted);
@@ -89,7 +97,13 @@ inline void draw(IGfx& gfx, const Rect& b, const RhythmBrowser::Selection& sel,
     gfx.drawText(b.x + 12, b.y + 21, "EMPTY");
   } else if (sel.descriptor(descriptor)) {
     gfx.setTextColor(palette.title);
-    gfx.drawText(b.x + 3, b.y + 21, ">");
+    if (options.highlightSelection) {
+      const int width = mini.x - 12;
+      gfx.fillRect(b.x + 8, b.y + 20, width, 9, palette.cursor);
+      gfx.setTextColor(palette.bg);
+    } else {
+      gfx.drawText(b.x + 3, b.y + 21, ">");
+    }
     gfx.drawText(b.x + 12, b.y + 21, descriptor.name);
     gfx.setTextColor(palette.muted);
     const uint8_t nextIndex = sel.neighbor(1);
@@ -115,13 +129,22 @@ inline void draw(IGfx& gfx, const Rect& b, const RhythmBrowser::Selection& sel,
       std::snprintf(info, sizeof(info), "VAR %u/%u",
                     unsigned(sel.variant + 1), unsigned(descriptor.variantCount));
     gfx.setTextColor(palette.text);
-    gfx.drawText(b.x + options.infoX, b.y + 1, info);
+    const int x = b.x + b.w - 4 - gfx.textWidth(info);
+    gfx.drawText(x, b.y + 1, info);
   }
   // The state line keeps the colour of the last line drawn above.
   if (options.state) gfx.drawText(b.x + 3, b.y + kStateY, options.state);
   gfx.setTextColor(palette.muted);
   gfx.drawText(b.x + 3, b.y + kHintY, "UP/DN RHYTHM L/R VAR G/Alt+G GRP");
   drawMiniature(gfx, b, palette, mini);
+  if (options.destination) {
+    gfx.setTextColor(palette.text);
+    gfx.drawText(b.x + 3, b.y + kOwnerY, options.destination);
+  }
+  if (options.action) {
+    gfx.setTextColor(palette.title);
+    gfx.drawText(b.x + 3, b.y + kOwnerY + 10, options.action);
+  }
 }
 
 }  // namespace RhythmBrowserView

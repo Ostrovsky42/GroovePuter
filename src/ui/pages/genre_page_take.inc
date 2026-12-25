@@ -164,6 +164,12 @@ bool GenrePage::handleTakeGridEvent(UIEvent& event) {
       return true;
     }
   }
+  // JAM places the whole audible arrangement. KEEP only protects cells
+  // from G. The ordinary TAKE workflow still exports just its kept cells.
+  if (ui.jam && !event.alt && !event.meta && !event.ctrl && key == 'j') {
+    if (!event.repeat && !ui.take_session_.clipboard.armed) ui.take_confirm_exit_ = true;
+    return true;
+  }
   // SDL and Cardputer fall back to pattern randomization for I/O/P.
   // Consume these even with modifiers while the source is borrowed.
   if (ui.take_session_.clipboard.armed &&
@@ -184,8 +190,16 @@ bool GenrePage::handleTakeGridEvent(UIEvent& event) {
     return true;
   }
   if (ui.take_confirm_exit_) {
+    if (event.repeat) return true;
+    if (ui.jam && key == ' ') {
+      withAudioGuard([&] {
+        if (mini_acid_.isPlaying()) mini_acid_.stop();
+        else mini_acid_.start();
+      });
+      return true;
+    }
     if (UIInput::isConfirm(event)) {
-      if (mini_acid_.isPlaying()) mini_acid_.stop();
+      if (mini_acid_.isPlaying()) withAudioGuard([&] { mini_acid_.stop(); });
       ui.take_confirm_exit_ = false;
       ui.placing = true;
       if (ui.fromSong) {
@@ -264,100 +278,208 @@ bool GenrePage::handleTakeGridEvent(UIEvent& event) {
   return true;
 }
 
-// The shell owns y=0..15 and y=119..134. Keep the grid legible in monochrome.
+// The shell owns y=0..15 and y=109..134. Keep the grid legible in monochrome.
 void GenrePage::drawTakeGrid(IGfx& gfx) {
   const auto& ui = TakeUi::grid;
-  const auto p = UI::themePalette();
+  const auto& take = ui.take_session_;
+  const auto& scene = mini_acid_.sceneManager().currentScene();
+  const auto p = UI::arrangementStyle();
+  const auto base = p.cellOff;
+  const auto strong = p.cellBeat;
+  const int col = ui.take_grid_col_, row = ui.take_grid_row_;
+  const bool playing = mini_acid_.isPlaying();
+  const int current = playing ? mini_acid_.draftBar() : -1;
+  const int step = std::clamp(mini_acid_.currentStep(), 0, 15);
+  const uint16_t enabled = take.enabledCells();
+  const uint16_t kept = ui.take_kept_mask_ & enabled;
+  const char* names[] = {"ALL", "DRUM", "BASS", "LEAD"};
+  UI::publishPanel(ui.jam ? UI::Panel::Jam : UI::Panel::Take);
+  UI::publishShellFeelOverlay(true);
   gfx.setFont(GfxFont::kFont5x7);
-  gfx.fillRect(0, 16, 240, 103, p.background);
-  auto text = [&](int x, int y, const char* label, bool inverse = false) {
-    gfx.setTextColor(inverse ? p.background : p.text);
+  gfx.fillRect(0, 16, 240, 93, p.background);
+  auto text = [&](int x, int y, const char* label, IGfxColor color) {
+    gfx.setTextColor(color);
     gfx.drawText(x, y, label);
   };
-  auto footer = [&](const char* hint) {
-    UI::publishShellInfo(hint);
-    UI::publishShellFooter(hint);
+  auto footer = [&](const char* left, const char* right) {
+    UI::publishShellInfo(left, right);
+    UI::publishShellFooter(left, right);
   };
-  const auto& grid = ui.take_session_;
-
-  const bool playing = mini_acid_.isPlaying();
-  const int current = playing ? mini_acid_.draftBar()
-                              : std::max(0, ui.take_grid_col_ - 1);
-  const uint16_t kept = grid.enabledCells() & ui.take_kept_mask_;
   char line[48];
-  std::snprintf(line, sizeof line, "TAKE DRAFT  KEEP %d/%d  BAR %d/4 %c",
-      __builtin_popcount(kept), __builtin_popcount(grid.enabledCells()),
-      current + 1, playing ? '>' : ' ');
-  text(4, 18, line);
-  gfx.drawLine(3, 28, 236, 28, p.dim);
-  const char* levels[] = {"=", "P1", "P2", "P3"};
-  if (ui.take_confirm_exit_) {
-    std::snprintf(line, sizeof line, "SAVE %d BARS?   OPEN = EMPTY", __builtin_popcount(grid.onBars));
-    text(5, 34, line);
-    int row = 0;
-    for (int bar = 0; bar < 4; ++bar) {
-      if (!(grid.onBars & (1 << bar))) continue;
-      std::snprintf(line, sizeof line, "BAR %d    %-5s %-5s %-5s", bar + 1,
-          kept & (1 << bar) ? "DRUM" : "-",
-          kept & (16 << bar) ? "BASS" : "-", kept & (256 << bar) ? "LEAD" : "-");
-      text(5, 50 + 16 * row++, line);
+
+  // Use the same pitch scale across all visible bars of each synth.
+  constexpr int n = Bank<SynthPattern>::kPatterns;
+  const int first = take.recipe.firstLocalSlot;
+  const bool resident = take.recipe.pageIndex == mini_acid_.currentPageIndex() &&
+                        first >= 0 && first <= kPatternsPerPage - 4;
+  const uint16_t visible = ui.take_confirm_exit_ ? enabled & ui.placementMask() : enabled;
+  int lo[2] = {127, 127}, hi[2] = {-1, -1};
+  for (int bar = 0; resident && bar < 4; ++bar) {
+    const int slot = first + bar;
+    for (int v = 0; v < 2; ++v) {
+      if (!(visible & (1 << (4 * (v + 1) + bar)))) continue;
+      const auto& banks = v ? scene.synthBBanks : scene.synthABanks;
+      for (const auto& ev : banks[slot / n].patterns[slot % n].steps) {
+        if (ev.note < 0) continue;
+        lo[v] = std::min(lo[v], int(ev.note));
+        hi[v] = std::max(hi[v], int(ev.note));
+      }
     }
-    footer("ENT SAVE   X DISCARD   ESC BACK");
-    return;
   }
-  const char* rows[] = {"ALL", "DRUM", "BASS", "LEAD"};
-  for (int row = 0; row < 4; ++row) {
-    const int y = row ? 47 + row * 13 : 31;
-    const bool sourceRow = grid.clipboard.armed && row == grid.clipboard.row;
-    if (sourceRow) {
-      gfx.fillRect(1, y, 34, 12, p.text);
-      text(2, y + 2, ">", true);
+  auto stepX = [](int s) { return 2 * s + s / 4; };
+  auto mini = [&](int bar, int part, int x, int y, int height, IGfxColor color) {
+    if (!resident) return;
+    const int slot = first + bar;
+    if (part == 1) {
+      const auto& kit = scene.drumBanks[slot / n].patterns[slot % n];
+      for (int k = 0; k < DrumPatternSet::kVoices; ++k) {
+        const int dy = k * (height - 2) / (DrumPatternSet::kVoices - 1);
+        for (int s = 0; s < DrumPattern::kSteps; ++s) {
+          if (kit.voices[k].steps[s].hit)
+            gfx.fillRect(x + stepX(s), y + height - 2 - dy, 2, 2, color);
+        }
+      }
+    } else {
+      const int v = part - 2;
+      const auto& banks = v ? scene.synthBBanks : scene.synthABanks;
+      const auto& pat = banks[slot / n].patterns[slot % n];
+      const int span = hi[v] - lo[v];
+      for (int s = 0; s < SynthPattern::kSteps; ++s) {
+        const int note = pat.steps[s].note;
+        if (note < 0) continue;
+        const int dy = span > 0 ? (note - lo[v]) * (height - 2) / span : height / 2;
+        gfx.fillRect(x + stepX(s), y + height - 2 - dy, 2, 2, color);
+      }
     }
-    text(8, y + 2, rows[row], sourceRow);
-    for (int col = 0; col <= 4; ++col) {
-      const int x = 36 + col * 40;
-      const int bar = col - 1;
-      const bool off = col && !(grid.onBars & (1 << bar));
-      const bool head = col && playing && bar == current && !row;
-      if (head) {
-        gfx.fillRect(x + 2, y, 34, 12, p.text);
-        gfx.fillRect(x + 2, 99, 34, 2, p.text);
-      }
-      if (playing && bar == current && row) {
-        gfx.drawLine(x + 2, y, x + 2, y + 10, p.text);
-        gfx.drawLine(x + 35, y, x + 35, y + 10, p.text);
-      }
-      const bool focus = row == ui.take_grid_row_ && col == ui.take_grid_col_;
-      if (focus) gfx.drawRect(x, y - 1, 38, 14, p.text);
-      if (sourceRow && bar == grid.clipboard.source)
-        text(x + 3, y + 2, ">", head);
-      const char* label = "ALL";
-      if (!row && col) {
-        std::snprintf(line, sizeof line, "BAR%d", col);
-        label = line;
-      } else if (row && col) {
-        const bool locked = kept & (1 << (4 * (row - 1) + bar));
-        label = off ? "-" : locked ? "#" : ".";
-        if (off) gfx.drawLine(x + 11, y + 5, x + 26, y + 5, p.text);
-        else if (locked) gfx.fillRect(x + 12, y + 1, 14, 10, p.text);
-        else gfx.fillRect(x + 17, y + 7, 3, 2, p.text);
-        text(x + 16, y + 2, label, locked && !off);
+  };
+
+  if (ui.take_confirm_exit_) {
+    const int active = __builtin_popcount(take.onBars);
+    text(4, 20, "PLACE IN SONG", p.cursor);
+    std::snprintf(line, sizeof line, "%d ROWS   %d BAR/ROW", active,
+                  ui.jam ? scene.feel.patternBars : 1);
+    text(236 - gfx.textWidth(line), 20, line, p.text);
+    gfx.fillRect(4, 31, 232, 1, p.rule);
+    const auto& song = scene.songs[take.recipe.songSlot];
+    int target = ui.row;
+    bool occupied = false;
+    for (int bar = 0; bar < 4; ++bar) {
+      const int x = 45 + 48 * bar;
+      const bool on = take.onBars & (1 << bar);
+      std::snprintf(line, sizeof line, "BAR %d", bar + 1);
+      text(x + 4, 36, line, on ? p.text : p.rule);
+      if (!on) {
+        text(x + 9, 58, "OFF", p.secondary);
         continue;
       }
-      text(x + (38 - gfx.textWidth(label)) / 2, y + 2, label, head);
-      if (!row && col) {
-        std::snprintf(line, sizeof line, "%s %c", levels[grid.bars[bar].level], "=CNL"[grid.bars[bar].lively]);
-        text(x + 7, 47, off ? "OFF" : line);
+      for (int part = 1; part <= 3; ++part) {
+        const int y = 47 + (part - 1) * 11;
+        if (visible & (1 << (4 * (part - 1) + bar))) mini(bar, part, x, y, 9, p.track(part == 1 ? 2 : part - 2));
+        else gfx.fillRect(x + 12, y + 4, 11, 1, p.rule);
       }
+      if (target < Song::kMaxPositions) {
+        const bool used = GeneratedPhraseSong::takeRowOccupied(song, target);
+        occupied |= used;
+        std::snprintf(line, sizeof line, "%03d%s", target + 1, used ? "!" : "");
+        text(x + 8, 84, line, used ? p.warning : p.cursor);
+      } else {
+        text(x + 8, 84, "---", p.warning);
+      }
+      ++target;
+    }
+    for (int part = 1; part <= 3; ++part)
+      text(4, 48 + 11 * (part - 1), names[part], p.secondary);
+    text(4, 84, "ROW", p.text);
+    text(4, 100, ui.jam ? "ALL ON PARTS" : "OPEN = EMPTY", p.secondary);
+    if (target > Song::kMaxPositions) text(112, 100, "PAST SONG END", p.warning);
+    else if (occupied) text(112, 100, "! ROW IN USE", p.warning);
+    else text(112, 100, "ENTER TO REVIEW", p.secondary);
+    footer("ENT NEXT   X DISCARD", "ESC BACK");
+    return;
+  }
+
+  char genre[13];
+  GenreTempoText::upperGenreName(take.recipe.genre, genre, sizeof genre);
+  constexpr int labelY = 23;
+  text(4, labelY, genre, p.text);
+  if (UI::waveformOverlay.enabled) {
+    // Keep the trace stable as KEEP changes digit count. Leave a 4px gutter
+    // next to both labels and give longer genre names room on the left.
+    const int right = 236 - gfx.textWidth("KEEP 12/12") - 4;
+    const int left = std::max(4 + gfx.textWidth(genre) + 4, right - 128);
+    UI::drawTakeWaveform(gfx, mini_acid_, {left, 17, right - left, 19});
+  } else {
+    if (!col) std::snprintf(line, sizeof line, "%s", row ? names[row] : "ALL PARTS");
+    else if (!row) std::snprintf(line, sizeof line, "BAR %02d", col);
+    else std::snprintf(line, sizeof line, "%s %02d", names[row], col);
+    text(121 - gfx.textWidth(line) / 2, labelY, line, p.cursor);
+  }
+  std::snprintf(line, sizeof line, "KEEP %d/%d", __builtin_popcount(kept), __builtin_popcount(enabled));
+  text(236 - gfx.textWidth(line), labelY, line, p.secondary);
+  gfx.fillRect(4, 37, 232, 1, p.rule);
+
+  constexpr int top = 39, headH = 9, firstRow = top + headH + 2, h = 16;
+  const auto& clip = take.clipboard;
+  for (int part = 0; part <= 3; ++part) {
+    const int y = part ? firstRow + (part - 1) * h : top;
+    const bool all = row == part && !col;
+    if (all) gfx.fillRect(2, y, 35, part ? h - 2 : headH, p.cursor);
+    text(4, y + (part ? 4 : 1), names[part],
+         all ? p.background : row == part ? p.cursor : part ? p.text : p.secondary);
+  }
+  for (int bar = 0; bar < 4; ++bar) {
+    const int x = 40 + 50 * bar;
+    const bool on = take.onBars & (1 << bar);
+    const bool head = on && bar == current;
+    if (head) {
+      gfx.fillRect(x, top, 46, headH, p.live);
+      for (int i = 0; i < 3; ++i) gfx.fillRect(x + 2 + i, top + 2 + i, 1, 5 - 2 * i, p.background);
+    }
+    const auto& local = take.bars[bar];
+    if (on && (local.level || local.lively)) {
+      const char* levels[] = {"=", "P1", "P2", "P3"};
+      std::snprintf(line, sizeof line, "%d %s %c", bar + 1, levels[local.level], "=CNL"[local.lively]);
+    } else {
+      std::snprintf(line, sizeof line, "%02d", bar + 1);
+    }
+    text(x + (46 - gfx.textWidth(line)) / 2 + (head ? 1 : 0), top + 1, line,
+         !on ? p.rule : head ? p.background : p.text);
+    if (row == 0 && col == bar + 1) gfx.drawRect(x - 1, top - 1, 48, headH + 2, p.cursor);
+    if (clip.armed && clip.source == bar) gfx.fillRect(x + 1, top + headH - 1, 44, 1, p.cursor);
+    for (int part = 1; part <= 3; ++part) {
+      const int y = firstRow + (part - 1) * h;
+      if (!on) {
+        if (part == 2) text(x + 14, y + 4, "OFF", p.secondary);
+        else gfx.fillRect(x + 17, y + 6, 12, 1, p.rule);
+      } else {
+        gfx.fillRect(x, y, 46, h - 2, head ? strong : base);
+        if (kept & (1 << (4 * (part - 1) + bar))) {
+          gfx.drawRect(x + 2, y + 4, 5, 5, p.cursor);
+          gfx.fillRect(x + 1, y + 7, 7, 5, p.cursor);
+          gfx.fillRect(x + 4, y + 8, 1, 2, p.background);
+        }
+        for (int i = 0; i < 4; ++i) gfx.fillRect(x + 9 + i * 9, y + 12, 1, 1, p.rule);
+        const int playX = x + 9 + stepX(step);
+        if (head) gfx.fillRect(playX, y + 1, 1, h - 4, p.live);
+        mini(bar, part, x + 9, y + 2, 11, p.track(part == 1 ? 2 : part - 2));
+        if (head) gfx.fillRect(playX, y + h - 4, 2, 2, p.live);
+      }
+      if (row == part && col == bar + 1) gfx.drawRect(x - 1, y - 1, 48, h, p.cursor);
     }
   }
-  if (grid.clipboard.armed) {
-    std::snprintf(line, sizeof line, "PASTE  %s  BAR %d -> %d", grid.clipboard.row ?
-        rows[grid.clipboard.row] : "FULL", grid.clipboard.source + 1, ui.take_grid_col_);
-    text(4, 106, line);
-    footer("L/R TARGET   CTRL+V PASTE   ESC BACK");
-  } else {
-    text(4, 106, "ENT KEEP   G ROLL   O OFF   TAB GENRE");
-    footer("CTRL+C COPY  SPACE PLAY  ESC DONE");
+  if (clip.armed) {
+    std::snprintf(line, sizeof line, "PASTE  %s  BAR %d -> %d", clip.row ? names[clip.row] : "FULL",
+                  clip.source + 1, col);
+    text(4, 100, line, p.cursor);
+    footer("L/R TARGET", "CTRL+V PASTE  ESC BACK");
+    return;
   }
+  const uint16_t selected = enabled & (col ? 0x111 << (col - 1) : 0xfff) &
+                            (row ? 15 << (4 * (row - 1)) : 0xfff);
+  text(4, 100, !selected ? "BAR OFF" : (kept & selected) == selected ? "ENT FREE" : "ENT KEEP",
+       selected ? p.cursor : p.secondary);
+  text(72, 100, "G ROLL", p.text);
+  if (col) text(127, 100, selected ? "O OFF" : "O ON", p.secondary);
+  text(181, 100, "TAB GENRE", p.secondary);
+  footer(ui.jam ? "J PLACE ALL" : "CTRL+C COPY", playing ? "SPACE STOP   ESC DONE" : "SPACE PLAY   ESC DONE");
 }

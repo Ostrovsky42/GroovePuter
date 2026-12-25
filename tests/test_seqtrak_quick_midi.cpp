@@ -450,6 +450,45 @@ void testQuickMidiStage2FifoNoteOffAndCancel() {
   assert(sent.size() == 1 && sent[0].kind == MidiMsg::Kind::NoteOff);
 }
 
+// While a SysEx exchange blocks the wire, a sweep of the HUB must not
+// evict CH01 when the ninth (or the eleventh) mute arrives.
+void testDeferredHubMutes() {
+  seqtrak::QuickMidi qm;
+  std::vector<MidiMsg> out;
+  auto note = [](uint8_t, uint8_t, uint8_t) { return true; };
+  auto cc = [&](uint8_t ch, uint8_t id, uint8_t value) {
+    out.push_back({MidiMsg::Kind::Cc, ch, id, value});
+    return true;
+  };
+  for (uint8_t ch = 0; ch < 11; ++ch) {
+    qm.requestCc(ch, 23, 127);
+    qm.service(ch, true, true, false, note, note, cc);
+  }
+  assert(out.empty());
+  qm.service(12, true, false, false, note, note, cc);
+  assert(out.size() == 11);
+  for (uint8_t ch = 0; ch < 11; ++ch) {
+    assert(out[ch].ch == ch && out[ch].d1 == 23 && out[ch].d2 == 127);
+  }
+
+  out.clear();
+  qm.requestAudition(7, 60, 100, 10);
+  qm.service(20, true, false, false, note, note, cc);
+  for (unsigned i = 0; i < seqtrak::QuickMidi::kCcSlots; ++i)
+    assert(qm.requestCc(0, uint8_t(40+i), 64));
+  assert(!qm.requestCc(1, 23, 127));
+  assert(qm.requestCc(0, 40, 88)); // still coalesces while full
+  int releases = 0;
+  auto off = [&](uint8_t, uint8_t, uint8_t) { ++releases; return true; };
+  qm.service(30, true, true, false, note, off, cc);
+  assert(releases == 1 && out.empty());
+  qm.service(31, true, false, false, note, off, cc);
+  assert(out.size() == seqtrak::QuickMidi::kCcSlots && out.back().d1 == 40 && out.back().d2 == 88);
+  assert(qm.requestCc(1, 23, 127));
+  qm.service(32, true, false, false, note, off, cc);
+  assert(out.size() == seqtrak::QuickMidi::kCcSlots + 1 && out.back().ch == 1);
+}
+
 }  // namespace
 
 int main() {
@@ -459,6 +498,7 @@ int main() {
   testQuickMidiSysexSuppressionAndCcDedup();
   testProjectKeyStepIntegration();
   testQuickMidiStage2FifoNoteOffAndCancel();
+  testDeferredHubMutes();
   std::puts("seqtrak quick midi PASS");
   return 0;
 }

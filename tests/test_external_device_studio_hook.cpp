@@ -209,7 +209,7 @@ void testStudioHook() {
   assert(ExternalDeviceStudio::blocksGlobalNav());
   gfx.text.clear();
   ExternalDeviceStudio::draw(gfx);
-  assert(gfx.text.find("SEQTRAK HUB") != std::string::npos);
+  assert(gfx.text.find("HUB\nMUTE\nVOL\n") != std::string::npos);
 
   assert(ExternalDeviceStudio::cycleView(1, engine, guard, 0));
   assert(ExternalDeviceStudio::melodyOpen() && !ExternalDeviceStudio::hubOpen());

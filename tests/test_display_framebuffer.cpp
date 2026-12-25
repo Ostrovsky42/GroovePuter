@@ -1,11 +1,54 @@
 #include <cassert>
+#include <limits>
 #include "src/ui/dirty_tile_tracker.h"
 #include "display.h"
 #include "src/ui/display_framebuffer.h"
+#include "src/ui/screen_geometry.h"
 
 uint16_t* rejectAllocation(std::size_t) { return nullptr; }
 
+void checkClipRect() {
+  constexpr int max = std::numeric_limits<int>::max();
+  constexpr int min = std::numeric_limits<int>::min();
+  const LayoutRect disjoint[] = {
+    {-2, 0, 1, 1}, {240, 0, 1, 1}, {0, -2, 1, 1}, {0, 135, 1, 1},
+    {4, 5, 0, 1}, {4, 5, 1, -1},
+    {min, 1, max, 1}, {1, min, 1, max}, {max, 1, max, 1}, {1, max, 1, max}
+  };
+  for (const LayoutRect& rect : disjoint) {
+    const LayoutRect clipped = Layout::clipRect(rect, 240, 135);
+    assert(clipped.w == 0 && clipped.h == 0);
+  }
+  const LayoutRect clipped = Layout::clipRect({-2, -3, max, max}, 240, 135);
+  assert(clipped.x == 0 && clipped.y == 0 && clipped.w == 240 && clipped.h == 135);
+  const LayoutRect corner = Layout::clipRect({239, 134, max, max}, 240, 135);
+  assert(corner.x == 239 && corner.y == 134 && corner.w == 1 && corner.h == 1);
+}
+
+void checkFillRows(DisplayFrameBuffer::Allocator alloc = nullptr) {
+  constexpr int width = 5;
+  constexpr int height = 4;
+  constexpr uint16_t background = 0x9abc;
+  constexpr uint16_t color = 0x1234;
+  CardputerFrame actual;
+  CardputerFrame expected;
+  assert(actual.assign(width * height, background, alloc));
+  assert(expected.assign(width * height, background, alloc));
+
+  actual.fillRows(width + 2, width, 3, 3, color);
+  for (int y = 1; y < height; ++y) {
+    for (int x = 2; x < width; ++x) expected.set(y * width + x, color);
+  }
+  for (int i = 0; i < width * height; ++i) {
+    if (alloc) assert(actual.compact()[i] == expected.compact()[i]);
+    else assert(actual.data()[i] == expected.data()[i]);
+  }
+}
+
 int main() {
+  checkClipRect();
+  checkFillRows();
+  checkFillRows(rejectAllocation);
   CardputerFrame screen;
   assert(screen.assign(32400, 0, rejectAllocation));
   const auto* pixels = screen.compact();

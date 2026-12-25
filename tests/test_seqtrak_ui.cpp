@@ -150,10 +150,12 @@ int main() {
   draw("DRAFT CANCELLED");
   send(0, GROOVEPUTER_RIGHT, true);
   draw("DRAFT");
+  assert(page.handleEvent(shortcut) && editor.open());
   send('\n');
   draw("CHECK");
   page.tick();
   draw("VERIFY");
+  assert(page.handleEvent(shortcut) && editor.open());
   page.tick();
   draw("VERIFIED");
   assert(editor.current()->raw[1][6] == 1 && editor.current()->raw[1][7] == 112);
@@ -185,6 +187,7 @@ int main() {
   send('1');
   send('i');
   draw("IMPORT 5 NOTES");
+  assert(page.handleEvent(shortcut) && editor.open());
   screen.capture(out / "import.bmp");
   send(27);
   draw("SEQTRAK S1");

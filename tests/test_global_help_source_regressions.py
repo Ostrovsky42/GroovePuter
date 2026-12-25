@@ -113,7 +113,11 @@ assert "You do not need this panel for" in quickstart
 
 assert "../user/QUICKSTART.md" in docs_index or "user/QUICKSTART.md" in docs_index
 assert "first-session guide for v0.9.38" in docs_index
-assert "user workflow manual for v0.9.38" in docs_index
+assert "user workflow manual for the 0.9.58-dev candidate" in docs_index
+assert "Cardputer ADV key map for the 0.9.58-dev candidate" in docs_index
+assert "(tests/SONG_JAM_CARDPUTER_ADV.md)" in docs_index
+assert "(docs/tests/SONG_JAM_CARDPUTER_ADV.md)" in manual
+assert (ROOT / "docs/tests/SONG_JAM_CARDPUTER_ADV.md").is_file()
 assert "latest packaged GitHub Release is **v0.9.38**" in docs_index
 assert "latest packaged GitHub Release" in docs_index
 assert "older 0.9.1-era manual" not in docs_index

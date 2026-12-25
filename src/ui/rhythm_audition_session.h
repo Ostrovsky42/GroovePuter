@@ -140,12 +140,12 @@ class RhythmAuditionSession {
       }
       engine_->setTrackMuted(track, engine_->isTrackActive(track));
     });
-    if (showToast) toastMute(engine_, track);
+    if (showToast) toastMute(engine_, track, "HEAR");
     return track;
   }
-  static void toastMute(const MiniAcid* engine, int track) {
-    char text[20];
-    std::snprintf(text, sizeof(text), "%s %s", trackName(track),
+  static void toastMute(const MiniAcid* engine, int track, const char* owner = "GP MUTE") {
+    char text[28];
+    std::snprintf(text, sizeof(text), "%s %s %s", owner, trackName(track),
                   engine->isTrackActive(track) ? "ON" : "MUTED");
     UI::showToast(text, 700);
   }

@@ -127,12 +127,12 @@ def main() -> None:
     )
 
     require(
-        "constexpr uint8_t kVisibleMidiRows = 7u;" in page
+        "constexpr uint8_t kVisibleMidiRows = 5u;" in page
         and "drawArrangementRow(" in page
-        and "HubMidiBarStrip::fill(" in page
-        and "layerHasNotesInBar(index, bar)" in page
+        and "kWindowBars = 16" in page
+        and "layerHasNotesInBar(index, static_cast<uint16_t>(bar - 1u))" in page
         and "drawBarRuler(" in page,
-        "HUB MIDI must render seven rows, each with a per-bar strip and a ruler",
+        "HUB MIDI must render five rows, each with a per-bar strip and a ruler",
     )
     require(
         "kSmfStructuralFormSegments = 16" in structural
@@ -144,36 +144,38 @@ def main() -> None:
         "load-time structural analysis must publish a bounded normalized sixteen-segment form",
     )
     require(
-        "arrangementPlayheadX(" in page
-        and "player.currentTick" in page
-        and "player.endTick" in page
-        and "const int rulerTop = std::min(kOverlayBandHeight, screenHeight);" in page
-        and "const int rowsTop = std::min(rulerTop + kRulerHeight, screenHeight);" in page
-        and "const int rowsBottom = std::max(rowsTop, screenHeight - kOverlayBandHeight);" in page
-        and "gfx.fillRect(playheadX, rowsTop, 2, rowsHeight, kAccent);" in page,
-        "all rows and the shared playhead must stay between the overlay bands",
+        "UI::publishPanel(UI::Panel::MidiHub)" in page
+        and "UI::publishPanel(UI::Panel::MidiGrab)" in page
+        and "Layout::FOOTER.y - Layout::CONTENT.y" in page
+        and "windowFirstBar(range.first, player.totalBars)" in page
+        and "player.bar - first < kWindowBars" in page
+        and "bar > kSmfStructuralBarLimit" in page,
+        "MIDI selection must share the shell and show the file position within bounded analysis",
     )
     require(
-        "drawOverlayBands(" in page
-        and page.count("kOverlayScrim") >= 5
-        and "player.filename" in page
-        and "player.totalBars" in page
-        and "formatPitchRange(" in page
-        and "layer.noteCount" in page,
-        "filename/bar and selected routing/note/range text must use dark bands",
+        page.count("const GrabRange range = grabRange(player)") == 2
+        and "request.startBar = range.first" in page
+        and "request.endBar = range.last" in page
+        and "request.generation = projection.generation" in page
+        and "midiGrabGeneration_ != smfSessionGeneration()" in page,
+        "the bracket and GRAB must use the same range and protect against file changes",
     )
     require(
-        "rowBackground(isMuted, isSelected)" in page
-        and "isSelected ? kAccent" in page
-        and "isSelected ? '>'" not in page
-        and "isMuted ? \"MUTE\" : \"ON\"" not in page,
-        "selection and mute must be graphical rather than arrow or ON/MUTE labels",
+        "drawGrabRoll(gfx, *melody" in page
+        and "note.startTick" in page and "note.durationSubticks" in page
+        and "service->previewGrabbedMelody()" in page
+        and "new (std::nothrow) PhraseRuntime::RuntimeSynthEventBuffer" not in page
+        and "takeGrabbedMelody(" not in page,
+        "GRAB must render the player-owned melody directly, without a second buffer",
     )
     require(
-        "kActivityRamp[8]" in page
-        and "kMutedActivityRamp[8]" in page
-        and page.count("kAccent") <= 6,
-        "the strip must use the density hue ramp and reserve the accent for selection/playhead/loop A-B",
+        "midiGrabPresented_" in page
+        and "event.repeat" in page
+        and "kGrabConfirmMs" not in page
+        and "service->cancelGrab()" in page
+        and "grabIntoFreeSlot(" not in page.split("void SequencerHubPage::saveGrab()")[0]
+        and "PlayerHubNavigation::kOpenGrabbedMelodyContext" in page,
+        "a fresh confirmation after preview must be the only path to saving in the editor",
     )
     require(
         "dirty_tiles_.scan(frame_.data(), w_" in cardputer_display
@@ -192,10 +194,11 @@ def main() -> None:
     require(
         "formatTrackChannel(" in page
         and "formatRouteDestination(" in page
-        and "formatPitchRange(" in page
-        and "%s>%s V%u" in page
-        and 'hints = soloActive ? "S:OFF <>RTE" : "S:SOLO <>RTE";' in page,
-        "selected-layer footer must expose level, Solo and direct route arrows",
+        and "formatEffectiveSmfRoute(route, destination" in page
+        and "smfTrackLevelState().levelFor(track)" in page
+        and "S SOLO" in page and "S UNSOLO" in page
+        and "A/E LOOP" in page and "Y GRAB" in page,
+        "the selected layer must show its output, level and the solo, loop and grab actions",
     )
 
     solo_start = page.index("if (event.key == 's' || event.key == 'S')")

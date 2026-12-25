@@ -36,23 +36,24 @@ class MultiPageHelpDialog : public Frame, public EventHandler {
         int dialog_h = h - dialog_margin * 2;
         if (dialog_w <= 4 || dialog_h <= 4) return;
 
-        gfx.fillRect(dialog_x, dialog_y, dialog_w, dialog_h, COLOR_DARKER);
-        gfx.drawRect(dialog_x, dialog_y, dialog_w, dialog_h, COLOR_WHITE);
+        const auto p = UI::arrangementStyle();
+        gfx.fillRect(dialog_x, dialog_y, dialog_w, dialog_h, p.background);
+        gfx.drawRect(dialog_x, dialog_y, dialog_w, dialog_h, p.divider);
 
         int legend_h = gfx.fontHeight() + 4;
         if (legend_h < 10) legend_h = 10;
         int legend_y = dialog_y + dialog_h - legend_h;
         if (legend_y <= dialog_y + 2) return;
 
-        gfx.setTextColor(COLOR_LABEL);
-        gfx.drawLine(dialog_x + 2, legend_y, dialog_x + dialog_w - 3, legend_y, COLOR_GRAY);
+        gfx.setTextColor(p.secondary);
+        gfx.drawLine(dialog_x + 2, legend_y, dialog_x + dialog_w - 3, legend_y, p.divider);
 
         const char* legend = "push ESC to close";
         int legend_x = dialog_x + (dialog_w - textWidth(gfx, legend)) / 2;
         if (legend_x < dialog_x + 4) legend_x = dialog_x + 4;
         int legend_text_y = legend_y + (legend_h - gfx.fontHeight()) / 2;
         gfx.drawText(legend_x, legend_text_y, legend);
-        gfx.setTextColor(COLOR_WHITE);
+        gfx.setTextColor(p.text);
 
         int body_x = dialog_x + 4;
         int body_y = dialog_y + 4;

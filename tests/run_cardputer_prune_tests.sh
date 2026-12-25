@@ -78,6 +78,7 @@ ar rcs "${ARCHIVE}" "${OBJECTS[@]}"
 
 TESTS=(
   test_cardputer_prune_audio
+  test_waveform_snapshot
   test_cardputer_prune_compat
   test_synth_note_display_truth
   test_project_melody_copy

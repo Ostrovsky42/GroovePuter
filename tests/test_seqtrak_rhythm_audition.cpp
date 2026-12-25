@@ -423,7 +423,7 @@ int main() {
     assert(display.handleEvent(altR));
     // No hearing: a digit only says how to hear; nothing is muted.
     assert(display.handleEvent(key('3')));
-    assert(engine.isTrackActive(2) && has("SPACE HEAR, THEN 1-0 MUTE"));
+    assert(engine.isTrackActive(2) && has("TAB HEAR, THEN 1-0 MUTE"));
     assert(display.handleEvent(space));
     assert(screen.auditioning());
     assert(has("1-0 MUTE  M SOLO"));
@@ -433,7 +433,7 @@ int main() {
     // Mute the kick: no kick NoteOn reaches MIDI, the other voices go on.
     assert(display.handleEvent(key('3')));
     assert(!engine.isTrackActive(2));
-    assert(has("KICK MUTED"));
+    assert(has("HEAR KICK MUTED"));
     Counts muted;
     blocks(400, muted);
     assert(muted.kickHits == 0 && muted.drumHits > 0 && muted.synthHits == 0);

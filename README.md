@@ -1,230 +1,152 @@
 # GroovePuter
 
-[![Status](https://img.shields.io/badge/status-v0.9.38%20release-blue)](#current-status)
-[![Platform](https://img.shields.io/badge/platform-M5Stack%20Cardputer%20ADV-blue)](#hardware)
-[![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+**A pocket groovebox for the M5Stack Cardputer ADV.** Jam with two synths and eight drum lanes, lift a melody from a MIDI file and export your song to a DAW.
 
-[Experimental SEQTRAK MELODY builds and tests](docs/research/seqtrak/IMPLEMENTATION.md)
+[First five minutes](docs/user/QUICKSTART.md) · [Быстрый старт](docs/user/QUICKSTART.ru.md) · [Manual](MANUAL.md) · [Key map](src/ui/docs/keys.md) · [MIDI setup](docs/user/MIDI_SETUP.md)
 
-## Generate a groove. Keep what works. Develop it into a song.
+**[0.9.58-dev](docs/releases/0_9_58_RELEASE.md)** is the development build shown here. **[v0.9.38](https://github.com/Ostrovsky42/GroovePuter/releases/tag/v0.9.38)** is the latest published and packaged release.
 
-**GroovePuter is a pocket composition groovebox for M5Stack Cardputer ADV.**
+<picture>
+  <source media="(max-width: 640px)" srcset="docs/screenshots/0.9.58-dev/grooveputer-mobile.png">
+  <img src="docs/screenshots/0.9.58-dev/grooveputer.png" alt="GroovePuter in action. CLEAN shows the filter controls in orange. CYBER shows a four-bar JAM with two cells locked against regeneration.">
+</picture>
 
-It generates editable drums, bass, harmony and melody, lets you keep the material you like, and develops related sections instead of solving every musical decision with another unrelated random pattern.
+*SDL captures of the 240 × 135 display. Press `Alt+\` to switch between CLEAN and CYBER.*
 
-```text
-GENERATE
-   ↓
-KEEP + EDIT
-   ↓
-DEVELOP
-   ↓
-SONG / MIDI / external gear
-```
+## Start a four-bar jam
 
-GroovePuter works standalone with its internal synths and drums, and can also play or control external MIDI instruments such as Yamaha SEQTRAK.
+Use a writable microSD card, the internal clock and the built-in instruments. Start with playback stopped.
 
-Originally based on [MiniAcid](https://github.com/urtubia/miniacid); the current project has grown into a substantially larger composition, sequencing, MIDI and musical-material system.
+1. Press `Alt+0` and use `Tab` to reach **SCENES**. Save any open project, then choose **New** and confirm the name.
+2. Press `Alt+5` for **SONG**. On the first row, press `J`. Four bars start playing. JAM needs four consecutive free pattern slots.
+3. Use the arrows to select **BASS** in bar 1. Press `Enter` to lock it. Do the same for **DRUM** in bar 2. The display now reads `KEEP 2/12`. Press `G` to hear a new take around those parts. Playback restarts at the first enabled bar.
+4. Press `J` to review the take, then `Enter` to see the destination. Check that rows 001–004 are empty and press `Enter` to place the music. Use `Esc` to go back.
 
-## Start in five minutes
+**JAM places every enabled part in the song.** The locks protect your choices while you try variations. To place only the cells you mark, start a [TAKE](MANUAL.md#genre-take-grid) with `Alt+J` from SONG.
 
-If this is your first session, start with **[`docs/user/QUICKSTART.md`](docs/user/QUICKSTART.md)**.
+## Take a melody from a MIDI file
 
-The first-session key vocabulary is intentionally small:
+The example below takes 22 notes from bars 17–20 of **SAW LEAD**. The preview shows the notes, the free slot **B1** and the destination **SYNTH A** before you save.
 
-```text
-Space     PLAY / STOP
-Fn+M      workspace launcher → GENRE / MATERIAL
-G         generate the thing on screen
-D         DEVELOP on MATERIAL
-Ctrl+Z    undo
-Alt+H     help for this page
-```
+<picture>
+  <source media="(max-width: 640px)" srcset="docs/screenshots/0.9.58-dev/grab-mobile.png">
+  <img src="docs/screenshots/0.9.58-dev/grab.png" alt="HUB MIDI brackets four bars on the fourth track. GRAB previews the phrase in a piano roll with the destination highlighted.">
+</picture>
 
-The full expert key map remains available after you have made some music; it is not prerequisite reading.
+1. Put a `.mid` file in `/grooveputer/midi/` on the card. Open **MIDI PLAYER** with `Alt+8` and load it with `Enter`. If needed, use `T` to switch to the file’s own tempo.
+2. Press `H` for **HUB MIDI** and select a layer with `↑` or `↓`. With [MIDI output configured](docs/user/MIDI_SETUP.md), press `Space` to play and `S` to solo it. Press `A` on the first bar and `E` on the last.
+3. Pause with `Space` and press `Y` to preview. `Tab` switches between SYNTH A and B. Press `Y` again to save in a free slot on the current page and open the piano roll. `Esc` cancels.
 
-## Why it is different
+On SYNTH A/B, press `Opt` to switch between the piano roll and the 16-step grid. In SONG this lasts until the next row. To save the choice for a row, press `Opt` on its synth cell in SONG.
 
-### Generate
-Genre-aware rhythm, bass, harmonic and melodic material is generated as editable project data, not as an opaque audio result.
+HUB MIDI shows up to nine layers. [GRAB](MANUAL.md#hub-midi) accepts up to eight bars and protects unsaved synth edits. Without an active A–B loop, it starts at the current bar and uses GEN LENGTH. A `+` marks an empty bar added to fit a 1, 2, 4 or 8-bar melody.
 
-### Keep + edit
-Accepted material remains yours: it can be edited, arranged, saved, undone and reused rather than disappearing when you ask for another idea.
+## Try a beat and move the snare
 
-### Develop
-The development workflow is built around a different question from ordinary randomization:
+Open **DRUMS** with `Alt+3`. Press `Alt+R` and use ↑/↓ to pick a rhythm and ←/→ to try its variations. Press `Tab` to hear it with your track. Wait for **WITH SONG** before judging the groove. Press `Esc` to keep your original beat or `Enter` to replace **all eight drum lanes** in the displayed slot.
 
-> Given the material I accepted, what may change, what must stay recognizable, and what related section should come next?
+<picture>
+  <source media="(max-width: 640px)" srcset="docs/screenshots/0.9.58-dev/drums-mobile.png">
+  <img src="docs/screenshots/0.9.58-dev/drums.png" alt="RHYTHMS auditions Offbeat Open Hat with the song. STEP EDIT moves the snare on step 05 one tick early.">
+</picture>
 
-## Current status
+On the grid, select a snare hit and press `Alt+E`. Move down to **TIMING** and press ← once to pull the hit one tick early. Press `Backspace` to reset timing or `Enter` to close the editor.
 
-**v0.9.38** is the latest published and packaged release: new drums in every genre, graph harmony, a USB/DIN `MIDI OUT` switch and TILT control. Read the [release notes](docs/releases/0_9_38_RELEASE.md) before you update from v0.9.24 or earlier: the data folders on the SD card have moved.
+## Turn a loop into a song
 
-**v0.9.16 — Foundation Freeze** is the earlier hardware-accepted foundation for ownership, persistence, MIDI, generation, memory and hardware validation.
+In **SONG**, press `D` to repeat a row. To give the repeat a different beat, stop playback, select its drum cell and press `Ctrl+U`. Edit that copy with `Enter`. Both synth parts stay linked to the original.
 
-The first-user goal remains deliberately small: a new owner should be able to start GroovePuter, choose a musical direction, generate a result, make a TAKE, develop it, recover from a mistake and save without first learning the internal architecture.
+<picture>
+  <source media="(max-width: 640px)" srcset="docs/screenshots/0.9.58-dev/arrange-mobile.png">
+  <img src="docs/screenshots/0.9.58-dev/arrange.png" alt="JOIN plays the transition from row 02 to 03. FORM previews the drum, bass and lead parts of a Techno arrangement.">
+</picture>
 
-The GENERATE workflow has **two workflow pages**:
+- **Listen to the join.** With playback stopped and Song mode on (`Alt+M`), select the row you want to hear next. `K` loops the transition into it. Press `K` again to restore the previous position and loop.
+- **Shape the track.** Press `F` to preview the [song form](MANUAL.md#6-song). Follow the drum, bass and lead lanes to see where each part drops out or returns. Check the insertion point before pressing `G`.
+- **Save the project.** Stop playback and choose **PROJECT → SCENES → Save**. If you see `WORKING UNSAVED`, review the synth edit. To keep it, press `Alt+Enter` in the synth editor and save the project again.
+- **Open it in your DAW.** Choose [Export MIDI](MANUAL.md#12-export-midi) in SCENES. The `.mid` file in `/grooveputer/midi/` contains separate conductor, Synth A, Synth B and Drums tracks. Keep the project for your sounds and effects.
 
-```text
-GENRE -> FEEL
-```
+[SONG and JAM guide](docs/SONG_PAGE_QUICKSTART.md) · [Develop a take with MATERIAL](MANUAL.md#develop-a-four-bar-take) · [Perform and record a loop](MANUAL.md#9-perform-and-external-keyboard)
 
-Inside GENRE, `Tab` opens the `GEN 2/3` local panel; another `Tab` continues to FEEL. **GEN is the optional middle local panel** for generation target and phrase-shape choices. The default settings are sufficient for the First Five Minutes path, so it is discoverable without becoming mandatory beginner vocabulary.
+## Play with Yamaha SEQTRAK
 
-Latest packaged GitHub Release: [`v0.9.38`](https://github.com/Ostrovsky42/GroovePuter/releases/tag/v0.9.38).
-Earlier hardware-accepted foundation: [`v0.9.16`](https://github.com/Ostrovsky42/GroovePuter/releases/tag/v0.9.16).
+Stop both devices and follow the [USB setup and first read](docs/user/MIDI_SETUP.md#first-seqtrak-read). From a routed synth or drum grid, `Alt+T` opens the matching SEQTRAK part or lane. Press it again to return to your local cursor. The two patterns stay separate.
 
-Unpublished integration candidate: **v0.9.58-dev** (SEQTRAK Studio, fine note timing, SEQTRAK drum bar copy with micro timing, SONG TAKE). It is not released, and its SEQTRAK and SONG TAKE features still need hardware acceptance. See [MANUAL.md](MANUAL.md).
+<picture>
+  <source media="(max-width: 640px)" srcset="docs/screenshots/0.9.58-dev/seqtrak-mobile.png">
+  <img src="docs/screenshots/0.9.58-dev/seqtrak.png" alt="SEQTRAK Studio with simulated device data. The melody editor shows Synth 1 and the drum grid selects CLAP on step 5.">
+</picture>
 
-## First musical win
+**Use a copy of your Yamaha project.** Some [Studio keys](keys_sheet.md) write directly to the instrument. Local Undo cannot restore those edits. The examples use simulated device data. USB operation and drum microtiming still need [hardware testing](docs/releases/0_9_58_READINESS.md).
 
-The current bounded development gesture is:
-
-```text
-CHOOSE DIRECTION
-      ↓
-MAKE TAKE
-      ↓
-DEVELOP
-```
-
-The default MATERIAL settings (`LENGTH 4B`, `STYLE REWORK`) make a TAKE that `D` can develop:
-
-1. `Space` — start playback.
-2. `Alt+V` (or `Fn+M` -> GENRE) — choose Genre / Variant / Rhythm.
-3. `G` — generate and listen.
-4. `Fn+M` — open the workspace launcher and go to MATERIAL.
-5. `G` — create a fresh TAKE.
-6. `D` — develop it into related DEVELOPMENT / BREAK material.
-7. `Ctrl+Z` — undo the retained cycle if you do not want it.
-8. `Alt+0` — PROJECT; use the on-screen Save action.
-9. Stop playback, open PROJECT → SCENES, and choose **Export MIDI** to create an interchange copy of the committed Song.
-
-Acid and House do not grow: pick another genre on GENRE first.
-
-For the complete current key map, see [`src/ui/docs/keys.md`](src/ui/docs/keys.md). On-device page-aware help is available with `Alt+H`.
-
-## Screenshots
-
-The current 0.9.21 development interface has two themes: **CLEAN** on the left
-and **CYBER** on the right. Each diagonal combines two SDL captures of the same
-screen. Use `Alt+\` to switch themes, or choose **Theme** in PROJECT → DEVICE.
-These are development screenshots, not images of a published release.
-
-| Screen | CLEAN / CYBER | Full screenshots |
-|:---|:---|:---|
-| **GENRE** | ![GENRE: CLEAN and CYBER themes](docs/screenshots/themes/genre-themes.svg) | [CLEAN](docs/screenshots/themes/genre-clean.png) · [CYBER](docs/screenshots/themes/genre-cyber.png) |
-| **OVERVIEW** | ![OVERVIEW: CLEAN and CYBER themes](docs/screenshots/themes/overview-themes.svg) | [CLEAN](docs/screenshots/themes/overview-clean.png) · [CYBER](docs/screenshots/themes/overview-cyber.png) |
-| **SYNTH** | ![SYNTH: CLEAN and CYBER themes](docs/screenshots/themes/synth-themes.svg) | [CLEAN](docs/screenshots/themes/synth-clean.png) · [CYBER](docs/screenshots/themes/synth-cyber.png) |
-| **DRUMS** | ![DRUMS: CLEAN and CYBER themes](docs/screenshots/themes/drums-themes.svg) | [CLEAN](docs/screenshots/themes/drums-clean.png) · [CYBER](docs/screenshots/themes/drums-cyber.png) |
-| **SONG** | ![SONG: CLEAN and CYBER themes](docs/screenshots/themes/song-themes.svg) | [CLEAN](docs/screenshots/themes/song-clean.png) · [CYBER](docs/screenshots/themes/song-cyber.png) |
-| **PERFORM** | ![PERFORM: CLEAN and CYBER themes](docs/screenshots/themes/perform-themes.svg) | [CLEAN](docs/screenshots/themes/perform-clean.png) · [CYBER](docs/screenshots/themes/perform-cyber.png) |
-| **PROJECT** | ![PROJECT: CLEAN and CYBER themes](docs/screenshots/themes/project-themes.svg) | [CLEAN](docs/screenshots/themes/project-clean.png) · [CYBER](docs/screenshots/themes/project-cyber.png) |
-
-## Standalone + MIDI
-
-GroovePuter is **standalone-first, but not standalone-only**.
+## Find your way around
 
 ```text
-                         GroovePuter
-                              |
-          +-------------------+-------------------+
-          |                   |                   |
-      STANDALONE          COMPANION           DAW / MIDI
-          |                   |                   |
- internal synths         external synths       editable material
- drums + Song/Phrase     SEQTRAK / MIDI        routing / recording
- live performance        external keyboard      downstream arrange
+Space     play or stop
+Fn+M      workspace launcher
+Alt+H     help for the current screen
+Alt+1/2   Synth A or B
+Alt+3     drums
+Alt+4     track overview
+Alt+5     song
+Alt+6     perform
+Alt+7     tempo and sync
+Alt+8     MIDI player
+Alt+9     genre
+Alt+0     project, settings and export
 ```
 
-The musical material remains independent of where sound is produced. A bass or melody idea can belong to GroovePuter even when an external device owns the actual synth voice.
+GENERATE has two workflow pages, **GENRE** and **FEEL**. GEN is the optional middle panel inside GENRE. Press `Tab` once to choose a generation target, then again for timing and velocity controls.
 
-## Hardware
+<details>
+<summary>Compare seven screens in CLEAN and CYBER · 0.9.58-dev</summary>
 
-Primary target:
+| Screen | Side by side | CLEAN | CYBER |
+| --- | --- | --- | --- |
+| GENRE | [Compare](docs/screenshots/themes/genre-themes.svg) | [CLEAN](docs/screenshots/themes/genre-clean.png) | [CYBER](docs/screenshots/themes/genre-cyber.png) |
+| OVERVIEW | [Compare](docs/screenshots/themes/overview-themes.svg) | [CLEAN](docs/screenshots/themes/overview-clean.png) | [CYBER](docs/screenshots/themes/overview-cyber.png) |
+| SYNTH | [Compare](docs/screenshots/themes/synth-themes.svg) | [CLEAN](docs/screenshots/themes/synth-clean.png) | [CYBER](docs/screenshots/themes/synth-cyber.png) |
+| DRUMS | [Compare](docs/screenshots/themes/drums-themes.svg) | [CLEAN](docs/screenshots/themes/drums-clean.png) | [CYBER](docs/screenshots/themes/drums-cyber.png) |
+| SONG | [Compare](docs/screenshots/themes/song-themes.svg) | [CLEAN](docs/screenshots/themes/song-clean.png) | [CYBER](docs/screenshots/themes/song-cyber.png) |
+| PERFORM | [Compare](docs/screenshots/themes/perform-themes.svg) | [CLEAN](docs/screenshots/themes/perform-clean.png) | [CYBER](docs/screenshots/themes/perform-cyber.png) |
+| PROJECT | [Compare](docs/screenshots/themes/project-themes.svg) | [CLEAN](docs/screenshots/themes/project-clean.png) | [CYBER](docs/screenshots/themes/project-cyber.png) |
 
-- **M5Stack Cardputer ADV** / ESP32-S3;
-- internal display and keyboard;
-- DRAM-only product configuration (no PSRAM dependency);
-- internal synth and drum engines;
-- SD-backed project/material storage;
-- USB Device / USB Host MIDI roles supported by the accepted foundation.
+</details>
 
-Yamaha SEQTRAK is the main external reference device but is optional.
+## Hardware and installation
 
-## Building
+- **M5Stack Cardputer ADV** with an ESP32-S3, built-in keyboard, display and speaker. GroovePuter runs without PSRAM.
+- **microSD** for projects, patterns and MIDI files. Back up the card before testing a development build.
+- **Optional MIDI** over USB or a Grove MIDI adapter for DIN. [Routing and troubleshooting](docs/user/TROUBLESHOOTING.md)
 
-For development builds:
+[Latest packaged GitHub release · v0.9.38](https://github.com/Ostrovsky42/GroovePuter/releases/tag/v0.9.38) · [Install and migrate your SD card](docs/releases/0_9_38_RELEASE.md#install) · [v0.9.38 quick start](https://github.com/Ostrovsky42/GroovePuter/blob/v0.9.38/docs/user/QUICKSTART.md)
+
+For M5Launcher, choose **`GroovePuter-0.9.38.bin`**. The full `.merged.bin` image overwrites the first 4 MB, including M5Launcher and your saved USB role. If upgrading from v0.9.24 or earlier, move `scenes`, `patterns`, `projects` and `midi` under `/grooveputer/` after making a backup.
+
+## Build and test 0.9.58-dev
+
+The local build uses the pinned Arduino dependencies and the FS1B build script. These commands leave the device untouched.
 
 ```bash
 bash scripts/install_arduino_deps.sh
+GROOVEPUTER_BUILD_VERSION=0.9.58-dev bash scripts/build_cardputer_dynbuffers.sh --warnings all
+```
+
+With SDL2, SDL2_gfx and Python 3 installed, run the host checks and the JAM, GRAB and SEQTRAK scenarios.
+
+```bash
 bash tests/run_host_tests.sh
-bash scripts/build.sh --warnings all
+bash tests/run_0_9_40_take_reroll_ui_tests.sh
+bash tests/run_hub_midi_grab_ui.sh
+bash tests/run_seqtrak.sh
 ```
 
-Release artifacts and exact acceptance evidence belong to the corresponding GitHub release and release documents; a green arbitrary development build is not automatically a hardware-release claim.
-
-The active GitHub Actions surface is intentionally small:
-
-```text
-core.yml
-cardputer-adv.yml
-midi-targets.yml
-memory.yml
-release.yml
-nightly.yml
-research-manual.yml
-```
-
-Many more test scripts and research contracts remain behind those entry points. CI surface was reduced; verification depth was not.
-
-## Documentation
-
-Start at [`docs/README.md`](docs/README.md).
-
-Useful direct links:
-
-- [`docs/user/QUICKSTART.md`](docs/user/QUICKSTART.md) — first session;
-- [`MANUAL.md`](MANUAL.md) — complete current user workflow manual;
-- [`src/ui/docs/keys.md`](src/ui/docs/keys.md) — canonical current key map;
-- [`docs/PRODUCT_POSITIONING.md`](docs/PRODUCT_POSITIONING.md) — product boundaries and long-term direction;
-- [`docs/releases/`](docs/releases/) — release and hardware-acceptance evidence;
-- [`docs/0.9.14/`](docs/0.9.14/) — musical-development research and contracts incorporated into the foundation;
-- [`docs/ci/CI_ORCHESTRATION.md`](docs/ci/CI_ORCHESTRATION.md) — CI ownership after productization.
-
-The repository contains a large historical research corpus. Historical stage/checkpoint documents are evidence and design history; they are not automatically descriptions of the current UI.
-
-## Engineering notes
-
-GroovePuter deliberately separates musical identity, realtime timing, persistence and routing. Some recurring architectural rules are:
-
-```text
-GENRE != FEEL != SOUND
-PREPARE != COMMIT != ACTIVATE
-MUSICAL ROLE != MIDI CHANNEL
-VERIFICATION DEPTH != CI SURFACE
-```
-
-The deeper architecture, semantic research, memory work and hardware acceptance remain public because they are useful engineering evidence — they are simply no longer the first thing a new user should have to understand.
+The [release workflow](.github/workflows/release.yml) sets the product USB role and TILT flags. The [candidate checklist](docs/releases/0_9_58_READINESS.md) records build settings, known test failures and remaining checks on hardware.
 
 ## Contributing
 
-Keep changes narrow, testable and ownership-aware.
+Keep sound design independent of composition. The project shorthand is `GENRE != FEEL != SOUND`. A musician should be able to change a synth patch without changing the notes. Keep edits reversible where possible and check memory use on the standalone device.
 
-- Preserve standalone operation.
-- Keep one owner per realtime responsibility.
-- Do not add duplicate transport, scheduling or active-note ownership.
-- Keep generated material editable.
-- Prefer bounded realtime structures and explicit failure behavior.
-- Separate research claims from release-accepted behavior.
+[Documentation index](docs/README.md) · [Product goals](docs/PRODUCT_POSITIONING.md) · [CI coverage](docs/ci/CI_ORCHESTRATION.md) · [v0.9.16 foundation](https://github.com/Ostrovsky42/GroovePuter/releases/tag/v0.9.16)
 
-## Credits
-
-- Original project lineage: [urtubia/miniacid](https://github.com/urtubia/miniacid)
-- Hardware: M5Stack Cardputer ADV
-- Reference external integration: Yamaha SEQTRAK
-
-## License
-
-MIT — see [`LICENSE`](LICENSE).
+GroovePuter grew out of [urtubia/miniacid](https://github.com/urtubia/miniacid). Distributed under the [MIT License](LICENSE).

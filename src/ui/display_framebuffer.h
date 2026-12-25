@@ -74,6 +74,20 @@ class CardputerFrame {
     if (small_) small_[i] = pack(color);
     else full_[i] = color;
   }
+  // The caller clips the rectangle to the frame before supplying its rows.
+  void fillRows(std::size_t offset, std::size_t stride, std::size_t width,
+                std::size_t height, uint16_t color) {
+    if (small_) {
+      const uint8_t packed = pack(color);
+      for (std::size_t row = 0; row < height; ++row) {
+        std::fill_n(small_.get() + offset + row * stride, width, packed);
+      }
+    } else {
+      for (std::size_t row = 0; row < height; ++row) {
+        std::fill_n(full_.data() + offset + row * stride, width, color);
+      }
+    }
+  }
   void expand(std::size_t offset, uint16_t* dest, int width) const {
     for (int i=0; i<width; ++i) {
       const unsigned c = small_[offset+i];

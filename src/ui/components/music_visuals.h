@@ -6,6 +6,7 @@
 #include <cstring>
 
 #include "../ui_theme.h"
+#include "../arrangement_style.h"
 #include "src/input/performance_keyboard.h"
 
 namespace MusicVisuals {
@@ -207,71 +208,34 @@ inline void drawPianoKeyRow(IGfx& gfx,
                             const char* physicalKeys,
                             int keyCount,
                             const PerformanceKeyboard& keyboard) {
-    if (!physicalKeys || keyCount <= 0 || w < keyCount || h < 18) return;
+    if (!physicalKeys || keyCount <= 0 || w < keyCount * 13 || h < 18) return;
 
-    constexpr int kGap = 1;
-    const int keyW = (w - kGap * (keyCount - 1)) / keyCount;
-    if (keyW < 12) return;
-
-    const int usedW = keyW * keyCount + kGap * (keyCount - 1);
-    const int startX = x + (w - usedW) / 2;
-    const UI::ThemePalette palette = UI::themePalette();
-
-    // First draw the long white-key bed. Accidental notes are overlaid as
-    // shorter black keys in a second pass, matching piano geometry while still
-    // preserving one independently-highlightable physical input per slot.
+    const auto p = UI::arrangementStyle();
+    const auto heldInk = UI::currentStyle == VisualStyle::RETRO_CLASSIC
+        ? p.track(keyboard.target() == MusicalEventTarget::SynthB ? 1 : 0) : p.live;
+    // Each mapped note owns its full slot. Centre the shorter accidental in
+    // that slot so a neighbouring natural's octave is never covered.
+    const int blackH = std::max(14, h * 2 / 3);
     for (int i = 0; i < keyCount; ++i) {
         const char physical = physicalKeys[i];
         uint8_t note = 0;
         if (!keyboard.noteForKey(physical, note)) continue;
-
+        const int keyX = x + i * w / keyCount;
+        const int keyW = x + (i + 1) * w / keyCount - keyX - 1;
+        const int blackW = std::max(12, keyW - 4);
         const bool black = isBlackPianoPitch(note);
         const bool held = keyboard.isPhysicalKeyHeld(physical);
-        const int keyX = startX + i * (keyW + kGap);
-        // BLACK keeps idle white keys in the secondary tone so the held key
-        // is the brightest thing on the keyboard.
-        const IGfxColor idleWhite = (UI::currentStyle == VisualStyle::MINIMAL)
-                                        ? palette.secondary
-                                        : palette.text;
-        const IGfxColor fill = (!black && held) ? palette.active : idleWhite;
-        const IGfxColor border = (!black && held) ? palette.focus : palette.inset;
-        const IGfxColor labelColor = (!black && held) ? palette.invert : palette.inset;
-
-        gfx.fillRect(keyX, y, keyW, h, fill);
-        gfx.drawRect(keyX, y, keyW, h, border);
-        if (!black && held && keyW > 6) {
-            gfx.fillRect(keyX + 2, y + 2, keyW - 4, 3, palette.accent2);
+        const int centre = keyX + keyW / 2;
+        gfx.fillRect(keyX, y, keyW, h, held && !black ? heldInk : p.secondary);
+        if (black) {
+            gfx.fillRect(centre - blackW / 2, y, blackW, blackH,
+                         held ? heldInk : p.background);
         }
-        if (!black) {
-            drawKeyNoteLabel(gfx, keyX + keyW / 2, y + h - 2, keyW, note,
-                             false, labelColor);
-        }
-    }
-
-    const int blackH = std::max(14, (h * 2) / 3);
-    const int blackW = std::max(12, keyW - 4);
-    for (int i = 0; i < keyCount; ++i) {
-        const char physical = physicalKeys[i];
-        uint8_t note = 0;
-        if (!keyboard.noteForKey(physical, note) || !isBlackPianoPitch(note)) {
-            continue;
-        }
-
-        const bool held = keyboard.isPhysicalKeyHeld(physical);
-        const int slotX = startX + i * (keyW + kGap);
-        int blackX = slotX - blackW / 2;
-        blackX = std::max(startX, std::min(blackX, startX + usedW - blackW));
-        const IGfxColor fill = held ? palette.accent2 : palette.inset;
-        const IGfxColor border = held ? palette.focus : palette.panel;
-        const IGfxColor labelColor = held ? palette.invert : palette.text;
-
-        gfx.fillRect(blackX, y, blackW, blackH, fill);
-        gfx.drawRect(blackX, y, blackW, blackH, border);
-        if (held && blackW > 6) {
-            gfx.fillRect(blackX + 2, y + 2, blackW - 4, 2, palette.active);
-        }
-        drawKeyNoteLabel(gfx, blackX + blackW / 2, y + blackH - 2, blackW, note,
-                         true, labelColor);
+        // A short bar keeps held keys legible even without colour.
+        if (held) gfx.drawLine(centre - 4, y + 1, centre + 4, y + 1, p.background);
+        drawKeyNoteLabel(gfx, centre, y + (black ? blackH : h) - 2,
+                         black ? blackW : keyW, note, black,
+                         black && !held ? p.text : p.background);
     }
 }
 
@@ -318,30 +282,24 @@ inline void drawDrumPads(IGfx& gfx,
     const int usedW = padSize * 7 + kGap * 6;
     const int startX = x + (w - usedW) / 2;
     const int startY = y + (h - padSize) / 2;
-    const UI::ThemePalette palette = UI::themePalette();
+    const auto p = UI::arrangementStyle();
 
     for (int i = 0; i < 7; ++i) {
         const int padX = startX + i * (padSize + kGap);
         const bool held = keyboard.isPhysicalKeyHeld(kKeys[i]);
-        const IGfxColor fill = held ? palette.active : palette.panel;
-        const IGfxColor border = held ? palette.focus : palette.dim;
-        const IGfxColor text = held ? palette.invert : palette.text;
-
-        gfx.fillRect(padX, startY, padSize, padSize, fill);
-        gfx.drawRect(padX, startY, padSize, padSize, border);
-        if (held && padSize > 8) {
-            gfx.drawRect(padX + 2, startY + 2, padSize - 4, padSize - 4,
-                         palette.focus);
-        }
+        if (held) gfx.fillRect(padX, startY, padSize, padSize,
+                              UI::currentStyle == VisualStyle::RETRO_CLASSIC ? p.drums : p.live);
+        else gfx.drawRect(padX, startY, padSize, padSize, p.rule);
 
         char keyLabel[2] = {
             static_cast<char>(kKeys[i] - ('a' - 'A')),
             '\0'
         };
-        gfx.setTextColor(text);
+        gfx.setTextColor(held ? p.background : p.ink);
         gfx.drawText(padX + (padSize - gfx.textWidth(keyLabel)) / 2,
                      startY + 3,
                      keyLabel);
+        gfx.setTextColor(held ? p.background : p.secondary);
         gfx.drawText(padX + (padSize - gfx.textWidth(kLabels[i])) / 2,
                      startY + padSize - 10,
                      kLabels[i]);

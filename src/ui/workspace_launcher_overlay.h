@@ -7,7 +7,7 @@
 #include "external_device_studio.h"
 #include "ui_core.h"
 #include "ui_input.h"
-#include "ui_theme.h"
+#include "arrangement_style.h"
 #include "workflow_mode.h"
 
 class WorkspaceLauncherOverlay {
@@ -137,7 +137,7 @@ public:
     void draw(IGfx& gfx) const {
         if (!visible_) return;
 
-        const UI::ThemePalette p = UI::themePalette();
+        const auto p = UI::arrangementStyle();
         const int w = gfx.width();
         const int h = gfx.height();
         const int headerH = 14;
@@ -151,9 +151,9 @@ public:
         const int rowsY = headerH + 4;
 
         gfx.fillRect(0, 0, w, h, p.background);
-        gfx.fillRect(0, 0, w, headerH, p.panel);
-        gfx.drawLine(0, headerH - 1, w - 1, headerH - 1, p.dim);
-        gfx.setTextColor(p.accent);
+        gfx.fillRect(0, 0, w, headerH, p.background);
+        gfx.drawLine(0, headerH - 1, w - 1, headerH - 1, p.divider);
+        gfx.setTextColor(p.text);
         gfx.drawText(4, 2, "GROOVEPUTER / NAV R3");
 
         char themeBuf[20];
@@ -165,18 +165,18 @@ public:
             const int y = rowsY + i * rowH;
             const bool selected = i == selected_;
             if (selected) {
-                gfx.fillRect(leftX, y - 1, leftW, rowH - 1, p.focus);
+                gfx.fillRect(leftX, y - 1, leftW, rowH - 1, p.cursor);
             }
-            gfx.setTextColor(selected ? p.invert : p.text);
+            gfx.setTextColor(selected ? p.background : p.text);
             gfx.drawText(leftX + 4, y + 1, entryLabel(i));
         }
 
         const int panelY = rowsY;
         const int panelH = h - panelY - footerH - 2;
-        gfx.fillRect(rightX, panelY - 1, rightW, panelH, p.inset);
-        gfx.drawRect(rightX, panelY - 1, rightW, panelH, p.dim);
+        gfx.fillRect(rightX, panelY - 1, rightW, panelH, p.background);
+        gfx.drawRect(rightX, panelY - 1, rightW, panelH, p.divider);
 
-        gfx.setTextColor(p.accent);
+        gfx.setTextColor(p.text);
         gfx.drawText(rightX + 5, panelY + 4, entryLabel(selected_));
 
         const int count = childCount(selected_);
@@ -194,10 +194,10 @@ public:
         if (selected_ < kWorkflowEntryCount) {
             char pos[24];
             std::snprintf(pos, sizeof(pos), "PAGE %d/%d", safeChild + 1, count);
-            gfx.setTextColor(p.accent2);
+            gfx.setTextColor(p.secondary);
             gfx.drawText(rightX + 5, panelY + 67, pos);
 
-            gfx.setTextColor(p.dim);
+            gfx.setTextColor(p.secondary);
             gfx.drawText(rightX + 5, panelY + 80,
                          count > 1 ? "[ ] PAGE  FN+[ ] FLOW" : "FN+[ ] WORKFLOW");
         }
@@ -209,11 +209,11 @@ public:
                       child_by_workflow_[2] + 1,
                       child_by_workflow_[3] + 1,
                       child_by_workflow_[4] + 1);
-        gfx.setTextColor(p.dim);
+        gfx.setTextColor(p.secondary);
         gfx.drawText(rightX + 5, panelY + 92, memory);
 
-        gfx.fillRect(0, h - footerH, w, footerH, p.panel);
-        gfx.drawLine(0, h - footerH, w - 1, h - footerH, p.dim);
+        gfx.fillRect(0, h - footerH, w, footerH, p.background);
+        gfx.drawLine(0, h - footerH, w - 1, h - footerH, p.divider);
         gfx.setTextColor(p.secondary);
         gfx.drawText(4, h - footerH + 2, "UP/DN ENT  L/R PAGE");
         gfx.setTextColor(p.text);

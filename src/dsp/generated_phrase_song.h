@@ -2532,7 +2532,8 @@ inline TakeRerollStatus takePlacementStatus(const Song& song, int row, int count
 
 template<class Guard>
 TakeRerollStatus placeTakeDraft(MiniAcid& engine, GroovePuterMaterial::TakeRerollSession& session,
-    uint16_t kept, int row, Guard&& guard, bool overwrite = false) {
+    uint16_t kept, int row, Guard&& guard, bool overwrite = false,
+    bool preserveProjectPlayback = false) {
   using Status = TakeRerollStatus;
   if (!session.draft || !session.onBars || session.onBars > 15) return Status::InactiveSession;
   const auto valid = validateTakeEdit(engine, session, 0xfff);
@@ -2610,7 +2611,14 @@ TakeRerollStatus placeTakeDraft(MiniAcid& engine, GroovePuterMaterial::TakeRerol
         }
       }
       song = placed;
-      scene.feel.patternBars = 1;
+      // JAM auditions mutes and uses a four-bar scratch loop. Placing it
+      // must not change the duration or mixer of the rest of the arrangement.
+      if (preserveProjectPlayback) {
+        for (int t = 0; t < 10; ++t)
+          engine.setTrackMuted(t, (session.priorMutes & (1u << t)) != 0);
+      } else {
+        scene.feel.patternBars = 1;
+      }
       scene.generatorParams.scaleRoot = r.materialization.rootPitchClass;
       scene.generatorParams.scale = static_cast<ScaleType>(r.materialization.scaleTypeValue);
       engine.setSavedTakeBars(session.onBars);

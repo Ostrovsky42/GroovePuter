@@ -1886,6 +1886,7 @@ void serviceCutoffAutomation() {
                 g_cutoffAttemptedMask[voice] |= attemptedBit;
             }
         }
+        channel.publishKnobs(state.control);
         channel.publish(state.control.value(), state.control.sweeping(),
                         state.control.barsElapsed(view.bar), state.control.known(),
                         state.control.selected(), state.returning, state.durationIndex,

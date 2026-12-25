@@ -3,7 +3,10 @@
 #include "src/midi/seqtrak/config.h"
 
 #ifdef GROOVEPUTER_SEQTRAK_DIAGNOSTIC
+#include "arrangement_style.h"
 #include "components/drum_grid_view.h"
+#include "components/editor_header.h"
+#include "editor_pattern_routes.h"
 #include "components/timing_window.h"
 #include "screen_geometry.h"
 #include "seqtrak_drum_import.h"
@@ -125,6 +128,18 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
     closeImport();
     lane_ = 0;
     grid_->pendingStep = -1;
+    grid_->sharedMask = 0;
+    {
+      const auto routes = GroovePuterUi::editorPatternRoutes();
+      uint8_t seen = 0;
+      for (int track = 2; track < 10; ++track) {
+        const int ch = routes.channel[track];
+        if (ch < 0 || ch >= int(kDrumLanes)) continue;
+        const uint8_t bit = static_cast<uint8_t>(1u << ch);
+        grid_->sharedMask |= seen & bit;
+        seen |= bit;
+      }
+    }
     grid_->wasPlaying = false;
     grid_->sawConnected = deviceReader().usbConnected();
     grid_->lastUsbGen = deviceReader().usbGeneration();
@@ -203,16 +218,18 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
     deviceReader().close();
   }
 
-  // STOP SEQTRAK: poll the status only while that notice shows, and read the
-  // selected lane again once the device reports stopped (as R does). Writes,
-  // pastes, windows and the Cardputer's own transport never poll.
+  // Pause lane reads during SEQTRAK playback. Poll the status until the queued
+  // lanes can be read again. Writes, pastes, windows and local playback never poll.
   void serviceDeviceStop(bool playing) {
+    if (!grid_) return;
     auto& reader = deviceReader();
-    const bool busy = playing || editing_ || scanning_ || paste_ != nullptr || timingOpen_ ||
+    const bool busy = playing || editing_ || (scanning_ && !grid_->scanPausedForPlay) ||
+                      paste_ != nullptr || timingOpen_ ||
                       import_ != nullptr || confirmLocked_;
     reader.setStatusWatch(!busy && reader.status() == SessionState::Stale && reader.devicePlaying());
     if (!busy && !reader.editUnknown() && !reader.wireLocked() && reader.takeDeviceStopped()) {
-      beginSingleLaneScan(lane_);
+      if (grid_->scanPausedForPlay) grid_->scanPausedForPlay = false;
+      else beginSingleLaneScan(lane_);
     }
   }
 
@@ -319,6 +336,7 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
         scanning_ = false;
         grid_->awaiting = false;
         grid_->retryWait = false;
+        grid_->scanPausedForPlay = false;
         grid_->scanMask = 0;
         reader.close();
       }
@@ -345,6 +363,7 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
       reader.close();
       return;
     }
+    if (grid_->scanPausedForPlay) return;
 
     const auto state = reader.status();
     if (!scanning_) {
@@ -437,9 +456,21 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
           DrumGridRow& row = grid_->rows[scanLane];
           const SessionState err = (state == SessionState::Idle)
               ? SessionState::Stale : state;
+          // A new slot or project can complete a retry successfully. Do not
+          // carry the previous slot's requested position into that snapshot.
+          if (err == SessionState::Stale) grid_->pendingStep = -1;
           row.lastError = err;
           row.stalePlaying = err == SessionState::Stale && reader.devicePlaying();
           row.lastErrorAddr = reader.lastRequest();
+          if (row.stalePlaying && !reader.editUnknown() && !reader.wireLocked()) {
+            // PLAY describes the whole device. Keep the scan mask and wait for
+            // the status probe instead of spending every lane's retry budget.
+            row.state = DrumRowState::Failed;
+            row.dirty = true;
+            grid_->changed = true;
+            grid_->scanPausedForPlay = true;
+            return;
+          }
           const bool transient = err == SessionState::Timeout ||
               err == SessionState::Stale || err == SessionState::TransportError;
           if (transient && !reader.editUnknown() && !reader.wireLocked() &&
@@ -810,22 +841,28 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
     const auto& b = Layout::CONTENT;
     char line[48];
     UI::publishShellFeelOverlay(false);
-    gfx.fillRect(b.x, b.y, b.w, b.h, IGfxColor::Black());
+    const auto palette = UI::arrangementStyle();
+    gfx.fillRect(b.x, b.y, b.w, b.h, palette.background);
 
     const DrumGridRow& sel = grid_->rows[lane_];
+    const bool scanPaused = grid_->scanPausedForPlay;
+    const bool reading = scanning_ && !scanPaused;
+    const bool stopNotice = deviceReader().devicePlaying() && !deviceReader().probeLost();
     const int totalPlaySteps = playing_ ? int(grid_->playElapsedTicks / 24u) : 0;
     const int selSteps = (sel.hasValid && sel.steps > 0) ? int(sel.steps) : 16;
     const int playStep = playing_ ? (totalPlaySteps % selSteps) : 0;
     const int first = pageFirstStep();
 
-    gfx.setTextColor(IGfxColor(0xff8a3d));
+    char address[20];
     if (sel.hasValid && sel.steps) {
-      std::snprintf(line, sizeof(line), "SEQTRAK DRUMS BAR %d/%u",
-                    first / 16 + 1, (unsigned(sel.steps) + 15) / 16);
+      std::snprintf(address, sizeof address, "SQ DR P%u", unsigned(sel.slot) + 1);
+      std::snprintf(line, sizeof line, "BAR %d/%u%s",
+                    first / 16 + 1, (unsigned(sel.steps) + 15) / 16,
+                    (grid_->sharedMask & (1u << lane_)) ? " SHARED" : "");
     } else {
-      std::snprintf(line, sizeof(line), "SEQTRAK DRUMS BAR -/-");
+      std::snprintf(address, sizeof address, "SQ DR P?");
+      std::snprintf(line, sizeof line, "BAR -/-");
     }
-    gfx.drawText(4, b.y, line);
 
     const char* badge = "READ ONLY";
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
@@ -834,13 +871,14 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
     else if (confirmLocked_) badge = "CONFIRM?";
     else if (playing_) badge = "READ ONLY";
     else if (editing_) badge = "VERIFY";
-    else if (scanning_) badge = "SCANNING";
+    else if (reading) badge = "SCANNING";
     else if (grid_->sawConnected && !deviceReader().usbConnected()) badge = "OFFLINE";
+    else if (scanPaused && stopNotice) badge = "READ ONLY";
+    else if (scanPaused) badge = "R REFRESH";
     else if (sel.state != DrumRowState::Ready || sel.dirty) badge = "R REFRESH";
-    else badge = "ENT EDIT";
+    else badge = timingOpen_ ? "ALT+E TIME" : "ENT EDIT";
 #endif
-    gfx.setTextColor(COLOR_WHITE);
-    gfx.drawText(174, b.y, badge);
+    EditorHeader::draw(gfx, {b.x, b.y, b.w, 8}, address, badge, UI::themePalette(), line);
 
     UI::publishShellInfo(grid_->changed ? "CHANGED  R REFRESH" : "1-7 TRACK  ALT+R IMP",
                          "ESC BACK");
@@ -870,12 +908,13 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
     cfg.playheadCol = (playing_ && playStep >= first && playStep < first + 16)
         ? (playStep - first) : -1;
     cfg.labels = labels;
+    cfg.keyedLabels = false;
 
     DrumGridView::LayoutMetrics metrics{};
     if (DrumGridView::computeMetrics(cfg.boundsX, cfg.boundsY, cfg.boundsW,
                                      cfg.boundsH, cfg.labelWidth, cfg.rowCount,
                                      metrics)) {
-      DrumGridView::draw(gfx, cfg, metrics, [&](int col, int rowIdx) {
+      DrumGridView::drawEditor(gfx, cfg, metrics, [&](int col, int rowIdx) {
         const DrumGridRow& r = grid_->rows[rowIdx];
         const int absStep = first + col;
         DrumGridView::CellState c{};
@@ -884,9 +923,12 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
           return c;
         }
         c.hit = r.hit(absStep);
+        c.velocityKnown = false;
         // Corner mark for an off-centre hit (left early, right late), as on the local grid.
         if (c.hit) {
           if (const SeqtrakDrumPaste::Cell* cells = grid_->cells[rowIdx].get()) {
+            c.velocity = cells[absStep].velocity;
+            c.velocityKnown = c.velocity > 0 && c.velocity <= 127;
             c.timing = static_cast<int8_t>(int(cells[absStep].micro) -
                                            int(SeqtrakDrumPaste::kNeutral));
           }
@@ -895,30 +937,27 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
             c.timing = 0;
           }
         }
-        const bool activeHit = playing_ && c.hit && r.steps > 0 &&
+        c.sounding = playing_ && c.hit && r.steps > 0 &&
             (totalPlaySteps % int(r.steps)) == absStep;
-        c.velocity = c.hit ? (activeHit ? 127 : 100) : 0;
-        c.accent = activeHit;
         c.customOrLocked = c.hit && r.isCustom(absStep);
         return c;
       });
     }
     if ((sel.hasValid && sel.steps > 16) || playing_) {
       const int sbX = b.x + 36, sbY = b.y + 81, sbW = b.w - 40;
-      gfx.fillRect(sbX, sbY, sbW, 2, IGfxColor(0x292f39));
+      gfx.fillRect(sbX, sbY, sbW, 1, palette.rule);
       const int total = std::max(1, selSteps);
       const int tx0 = sbX + (first * sbW) / total;
       const int visEnd = std::min(total, first + 16);
       const int tx1 = std::max(tx0 + 4, sbX + (visEnd * sbW) / total);
-      gfx.fillRect(tx0, sbY, std::min(sbW, tx1 - tx0), 2, IGfxColor(0xff8a3d));
+      gfx.fillRect(tx0, sbY, std::min(sbW, tx1 - tx0), 1, palette.cursor);
       if (playing_) {
         const int px = std::clamp(sbX + (playStep * (sbW - 2)) / total, sbX, sbX + sbW - 2);
-        gfx.fillRect(px, sbY - 1, 2, 3, COLOR_WHITE);
+        gfx.fillRect(px, sbY - 1, 2, 3, palette.live);
       }
     }
 
-    gfx.setTextColor(COLOR_WHITE);
-    const bool stopNotice = deviceReader().devicePlaying() && !deviceReader().probeLost();
+    gfx.setTextColor(palette.text);
     const auto errTag = [&](SessionState s) -> const char* {
       if (deviceReader().wireLocked()) return "USB LOCK";
       switch (s) {
@@ -942,7 +981,10 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
                     unsigned(deviceReader().unknownSlot()) + 1);
     } else
 #endif
-    if (sel.state == DrumRowState::Failed || sel.state == DrumRowState::Unsupported) {
+    if (scanPaused) {
+      std::snprintf(line, sizeof(line), "%s %s%s", kNames[lane_],
+                    stopNotice ? "STOP SEQTRAK" : "STALE", sel.hasValid ? " CACHE" : "");
+    } else if (sel.state == DrumRowState::Failed || sel.state == DrumRowState::Unsupported) {
       if (stopNotice && sel.stalePlaying && sel.lastError == SessionState::Stale) {
         // The lane is read again by itself when the SEQTRAK stops; CACHE still says
         // what is shown.
@@ -963,13 +1005,22 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
       std::snprintf(line, sizeof(line), "%s STEP %d/%u P%u%s%s",
                     kNames[lane_], step_ + 1, unsigned(sel.steps),
                     unsigned(sel.slot) + 1,
-                    editing_ ? " TX" : scanning_ ? " READ" : "",
+                    editing_ ? " TX" : reading ? " READ" : "",
                     sel.dirty ? " CACHE" : "");
     } else {
       std::snprintf(line, sizeof(line), "%s STEP %d/%u%s", kNames[lane_], step_ + 1,
-                    unsigned(sel.steps), scanning_ ? " READ" : " CACHE");
+                    unsigned(sel.steps), reading ? " READ" : " CACHE");
     }
     gfx.drawText(4, b.y + 84, line);
+#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+    if (!timingOpen_ && !playing_ && !reading && !editing_ && !confirmLocked_ &&
+        !deviceReader().wireLocked() && !deviceReader().editUnknown() &&
+        sel.state == DrumRowState::Ready && !sel.dirty && step_ < sel.steps &&
+        sel.hit(step_) && grid_->cells[lane_] && gfx.textWidth(line) < b.w - 80) {
+      gfx.setTextColor(palette.cursor);
+      gfx.drawText(b.x + b.w - 64, b.y + 84, "ALT+E TIME");
+    }
+#endif
   }
 
  private:
@@ -1019,6 +1070,7 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
     uint32_t playElapsedTicks{};
     uint8_t scanMask{};
     uint8_t positionMask{};
+    uint8_t sharedMask{};
     uint8_t pendingDirtyMask{};
     uint8_t currentScanLane{kDrumLanes};
     bool awaiting{};
@@ -1028,6 +1080,7 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
     bool sawConnected{};
     bool disconnected{};
     bool retryWait{};
+    bool scanPausedForPlay{};
   };
 
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
@@ -1087,6 +1140,7 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
     grid_->pendingDirtyMask = 0;
     grid_->awaiting = false;
     grid_->retryWait = false;
+    grid_->scanPausedForPlay = false;
     grid_->changed = true;
     scanning_ = false;
   }
@@ -1104,6 +1158,7 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
     grid_->contextKnown = false;
     grid_->changed = false;
     grid_->retryWait = false;
+    grid_->scanPausedForPlay = false;
     scanning_ = true;
   }
 
@@ -1115,6 +1170,7 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
     grid_->pendingDirtyMask &= static_cast<uint8_t>(~(1u << lane));
     grid_->changed = false;
     grid_->retryWait = false;
+    grid_->scanPausedForPlay = false;
     if (!grid_->awaiting) grid_->currentScanLane = kDrumLanes;
     scanning_ = true;
   }
@@ -1288,6 +1344,8 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
     UI::showToast(reader.wireLocked() ? "USB LOCKED: REPLUG" : "CHECK DEVICE / R", 1200);
   }
 
+#endif
+
   // The first step of the page draw() shows: the playhead's page while playing (unless
   // editing or the lock is held), else the cursor's page. Shared by draw() and drawTiming().
   int pageFirstStep() const {
@@ -1299,6 +1357,7 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
                                                       : (step_ / 16) * 16;
   }
 
+#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
   void drawTiming(IGfx& gfx) const {
     const auto& b = Layout::CONTENT;
     static constexpr const char* kNames[] = {
@@ -1306,11 +1365,12 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
     const int value = int(timingValue_) - int(SeqtrakDrumPaste::kNeutral);
     const int start = int(timingStart_) - int(SeqtrakDrumPaste::kNeutral);
     const bool changed = timingValue_ != timingStart_;
-    // Same grid geometry as draw(). The edited cell gets an orange outline; inside it the
+    // Same grid geometry as draw(). The edited cell gets a focus outline; inside it the
     // micro timing is a proportional tick (120 ticks span the cell), the original dim.
     DrumGridView::LayoutMetrics m{};
     DrumGridView::computeMetrics(b.x + 2, b.y + 10, b.w - 4, 72, 34, int(kDrumLanes), m);
-    const IGfxColor highlight(0xff8a3d), original(0x5a6470);
+    const auto palette = UI::arrangementStyle();
+    const IGfxColor highlight = palette.cursor, original = palette.secondary;
     const int cellW = std::max(1, m.cellW - 1);
     const int cellH = std::max(1, m.stripeH - 1);
     const int col = int(timingStep_) - pageFirstStep();
@@ -1319,7 +1379,7 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
     // The window keeps off the edited cell; with the cell off the shown page it sits centred.
     const TimingWindow::Rect area{b.x + 2, b.y + 10, b.w - 4, 73};
     const TimingWindow::Rect cell = onPage
-        ? TimingWindow::Rect{m.gridX + col * m.cellW, laneY, m.cellW, m.stripeH}
+        ? TimingWindow::Rect{m.gridX + DrumGridGeometry::editorColumnX(col), laneY, m.cellW, m.stripeH}
         : TimingWindow::Rect{area.x + area.w / 2, area.y + area.h / 2, 0, 0};
     if (onPage) {
       gfx.drawRect(cell.x, laneY, cellW, cellH, highlight);
@@ -1331,18 +1391,25 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
     }
     constexpr int winW = TimingWindow::kDrumW, winH = TimingWindow::kDrumH;
     const TimingWindow::Rect win = TimingWindow::place(area, winW, winH, cell);
-    TimingWindow::frame(gfx, win.x, win.y, win.w, win.h, highlight);
+    gfx.fillRect(win.x, win.y, win.w, win.h, palette.background);
+    TimingWindow::frame(gfx, win.x, win.y, win.w, win.h, palette.divider);
     char line[48];
     const int tx = win.x + 4;
     std::snprintf(line, sizeof(line), "HIT TIMING  %s S%u", kNames[timingLane_],
                   unsigned(timingStep_) + 1u);
-    TimingWindow::chipText(gfx, tx, win.y + 3, line, COLOR_WHITE);
+    TimingWindow::chipText(gfx, tx, win.y + 3, line, palette.text, palette.background);
     std::snprintf(line, sizeof(line), "TIMING %+d TICKS", value);
-    TimingWindow::chipText(gfx, tx, win.y + 12, line, COLOR_WHITE);
+    TimingWindow::chipText(gfx, tx, win.y + 12, line, highlight, palette.background);
     std::snprintf(line, sizeof(line), "WAS %+d TICKS", start);
-    TimingWindow::chipText(gfx, tx, win.y + 21, line, COLOR_WHITE);
+    TimingWindow::chipText(gfx, tx, win.y + 21, line, original, palette.background);
+    // Stack the two markers so even a one-tick change remains legible numerically.
+    const int mid = win.x + win.w - 29, axis = win.y + 20;
+    gfx.fillRect(mid - 24, axis, 49, 1, palette.rule);
+    gfx.fillRect(mid, axis - 3, 1, 7, palette.divider);
+    gfx.fillRect(mid + start * 23 / 60 - 1, axis + 1, 3, 5, original);
+    gfx.fillRect(mid + value * 23 / 60 - 1, axis - 5, 3, 5, highlight);
     const char* action = changed ? "ENT WRITE  ESC CANCEL" : "ESC CLOSE";
-    UI::publishShellInfo(action, "120 TICKS PER 1/16");
+    UI::publishShellInfo(action, "L/R 10 CTRL 1");
     UI::drawStandardFooter(gfx, "L/R 10 CTRL 1 BKSP 0", action);
   }
 #endif
@@ -1385,14 +1452,14 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
 
   void drawPaste(IGfx& gfx) const {
     const auto& b = Layout::CONTENT;
-    const IGfxColor orange(0xFF8A3D);
+    const auto palette = UI::arrangementStyle();
     UI::publishShellFeelOverlay(false);
     gfx.fillRect(b.x, b.y, b.w, b.h, IGfxColor::Black());
     char line[64];
     std::snprintf(line, sizeof(line), "PASTE BAR %u -> BAR %u",
                   unsigned(grid_->barClip.sourceBar) + 1u, unsigned(pasteBar_) + 1u);
     gfx.drawText(4, b.y, line);
-    gfx.setTextColor(COLOR_WHITE);
+    gfx.setTextColor(palette.text);
     if (paste_->phase() == SeqtrakDrumPaste::Phase::Summary) {
       const SeqtrakDrumPaste::Summary& s = paste_->summary();
       const char* title = s.stop != SeqtrakDrumPaste::Stop::None ? "PASTE STOPPED"
@@ -1409,9 +1476,9 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
         gfx.drawText(4, b.y + 54, line);
       }
       if (s.stop == SeqtrakDrumPaste::Stop::TimingNotAccepted) {
-        gfx.setTextColor(orange);
+        gfx.setTextColor(palette.warning);
         gfx.drawText(4, b.y + 66, "T OFF, PASTE AGAIN");
-        gfx.setTextColor(COLOR_WHITE);
+        gfx.setTextColor(palette.text);
       }
       UI::publishShellInfo("ENT/ESC CLOSE", "");
       UI::drawStandardFooter(gfx, "ENT/ESC CLOSE", "");

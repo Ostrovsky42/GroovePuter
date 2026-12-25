@@ -75,6 +75,12 @@ class Editor {
            GroovePuterMidi::MidiDeviceProfile::SeqtrakNative;
   }
   bool open() const { return open_; }
+  int ownerVoice() const { return ownerVoice_; }
+#ifdef SEQTRAK_EDIT_SIMULATOR
+  bool canSwitchToDrums() const {
+    return open_ && state_ && !delta_ && !apply_ && !state_->import_;
+  }
+#endif
   // Alt+Up/Down scrolls the pitch window (and key repeat follows it) only on the
   // plain Roll: no modal, draft, preview, confirmation or import is open.
   bool plainRollView() const {
@@ -83,6 +89,13 @@ class Editor {
 #else
     return rollVisible();
 #endif
+  }
+  // Preserve the local melody viewport across a source switch. Standalone
+  // Studio and edit controls use the compact grid with transport and fields.
+  bool linkedRollVisible() const {
+    if (!plainRollView()) return false;
+    const auto view = state_->link.view;
+    return view == GroovePuterUi::EditorView::Roll || view == GroovePuterUi::EditorView::List;
   }
   bool rollVisible() const {
     if (!open_ || list_ || !state_) return false;
@@ -1064,11 +1077,13 @@ class Editor {
     }
     if (e.alt) return true;
     notice_ = nullptr;
-    if ((e.key == 'v' || e.key == 'V') && calibrated_) {
+    using UIInput::MelodyNav;
+    const auto command = UIInput::melodyNav(e, list_);
+    if (command == MelodyNav::ToggleView && calibrated_) {
       list_ = !list_;
       if (list_ && (state_->focus_.index < 0 || state_->focus_.step != state_->focus_.stepFor(*s, state_->focus_.index)))
         state_->focus_.selectRow(*s, 0);
-    } else if (e.key == 'c' || e.key == 'C') {
+    } else if (command == MelodyNav::NextChordNote) {
       int position;
       const int count = state_->focus_.chord(*s, position);
       if (!list_ && count == 0) {
@@ -1080,10 +1095,10 @@ class Editor {
       } else {
         state_->focus_.chord(*s, position, true);
       }
-    } else if (list_ && (nav == GROOVEPUTER_UP || nav == GROOVEPUTER_DOWN)) {
-      state_->focus_.selectRow(*s, nav == GROOVEPUTER_UP ? -1 : 1);
-    } else if (!list_ && (nav == GROOVEPUTER_LEFT || nav == GROOVEPUTER_RIGHT)) {
-      state_->focus_.wrapStep(*s, nav == GROOVEPUTER_LEFT ? -1 : 1);
+    } else if (command == MelodyNav::Previous || command == MelodyNav::Next) {
+      const int delta = command == MelodyNav::Previous ? -1 : 1;
+      if (list_) state_->focus_.selectRow(*s, delta);
+      else state_->focus_.wrapStep(*s, delta);
     }
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
     if (state_->focus_.index >= 0 && state_->focus_.index < s->count) {
@@ -1136,7 +1151,10 @@ class Editor {
       }
     }
 #endif
-    return SeqtrakRollPitchMap::build(snapshot.count, snapshot.steps, zoomBars,
+    if (linkedRollVisible())
+      return MelodyRollPitchMap::build(snapshot.count, snapshot.steps, zoomBars,
+          activeStep, state_->focus_.step, anchor, pinAnchor, targetId, rollView_, mask, noteAt);
+    return SeqtrakRollPitchMap::build<SeqtrakRollPitchMap::kVisibleRows>(snapshot.count, snapshot.steps, zoomBars,
         activeStep, state_->focus_.step, anchor, pinAnchor, targetId, rollView_, mask, noteAt);
   }
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
@@ -1164,6 +1182,7 @@ class Editor {
   // the cell keep precedence, so inserting notes in empty cells still works.
   int sustainedNotes(const Snapshot& snapshot, bool cycle) {
     auto& focus = state_->focus_;
+    if (focus.unmatchedLink && !cycle) return 0;
     const int anchor = focus.index < 0 ? 60 : snapshot.raw[focus.index][3];
     auto noteAt = [&](unsigned i) { return PhraseNotesView::event(snapshot, i, origin_); };
     const auto map = makeRollPitchMap(snapshot, focus.step, anchor, focus.index >= 0, focus.index, noteAt).map;
@@ -1184,6 +1203,7 @@ class Editor {
     for (int i = 0; i < count; ++i)
       if (matches[i] == focus.index) selected = i;
     if (cycle && count) {
+      focus.unmatchedLink = false;
       focus.index = matches[(selected + 1) % count];
       focus.explicitChoice = true;
     } else if (!cycle && count == 1 && focus.index < 0) {
@@ -1284,6 +1304,7 @@ class Editor {
         }
       }
     }
+    focus.unmatchedLink = target.pitch >= 0 && focus.index < 0;
     list_ = target.view == GroovePuterUi::EditorView::List && focus.index >= 0;
     focus.top = PhraseNotesView::scroll(0, focus.row(s), s.count);
     rollView_.invalidate();

@@ -10,10 +10,7 @@
 #include "ui_common.h"
 #include "ui_input.h"
 #include "editor_origin.h"
-#include "../midi/pattern_route_view.h"
-#ifndef ARDUINO
-#include "../midi/midi_output_route_projection.h"
-#endif
+#include "editor_pattern_routes.h"
 #if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC)
 #include "seqtrak_drums.h"
 #include "seqtrak_editor.h"
@@ -138,9 +135,17 @@ inline bool melodyRollRepeatsAltVertical() {
 #endif
 }
 
+inline int ownerVoice() {
+#if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC)
+  return seqtrak::studio().ownerVoice();
+#else
+  return 0;
+#endif
+}
+
 inline bool fullScreenRollVisible() {
 #if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC)
-  return seqtrak::editor().rollVisible();
+  return seqtrak::editor().linkedRollVisible();
 #else
   return false;
 #endif
@@ -148,7 +153,7 @@ inline bool fullScreenRollVisible() {
 
 inline bool canSwitchView() {
 #if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC)
-#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+#if defined(GROOVEPUTER_SEQTRAK_DEVICE_EDIT) || defined(SEQTRAK_EDIT_SIMULATOR)
   if (seqtrak::editor().open() && !seqtrak::editor().canSwitchToDrums()) {
     return false;
   }
@@ -164,7 +169,7 @@ inline bool canSwitchView() {
 
 inline const char* busyEditMessage() {
 #if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC)
-#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+#if defined(GROOVEPUTER_SEQTRAK_DEVICE_EDIT) || defined(SEQTRAK_EDIT_SIMULATOR)
   if (seqtrak::editor().open() && !seqtrak::editor().canSwitchToDrums()) {
     return "FINISH MELODY EDIT";
   }
@@ -180,7 +185,7 @@ inline const char* busyEditMessage() {
 
 inline bool melodyBusy() {
 #if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC)
-#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+#if defined(GROOVEPUTER_SEQTRAK_DEVICE_EDIT) || defined(SEQTRAK_EDIT_SIMULATOR)
   return seqtrak::editor().open() && !seqtrak::editor().canSwitchToDrums();
 #endif
 #endif
@@ -210,6 +215,8 @@ inline bool openLinked(MiniAcid& engine, AudioGuard guard, const EditorOrigin& o
 #if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC)
   if (!offered()) return false;
   const int voice = origin.track == 1 ? 1 : 0;
+  // Feedback for the previous track (especially NO ROUTE) expires on a new request.
+  UI::showToast("", 0);
   auto& studio = seqtrak::studio();
   if (origin.track == EditorOrigin::Free) {
     studio.openView(studio.lastView(), engine, guard, voice);
@@ -221,21 +228,7 @@ inline bool openLinked(MiniAcid& engine, AudioGuard guard, const EditorOrigin& o
     return true;
   }
 #endif
-  GroovePuterMidi::PatternRouteView routes;
-  const bool published = GroovePuterMidi::readPatternRouteView(routes);
-#ifndef ARDUINO
-  // Desktop has no hardware dispatch task. Simulate the profile's Pattern lanes.
-  if (!published) {
-    const auto p = GroovePuterMidi::projectMidiOutputRoutes(
-        GroovePuterMidi::midiDeviceProfileRuntime().settings());
-    if (p.patternSynthA.enabled) routes.channel[0] = p.patternSynthA.channel;
-    if (p.patternSynthB.enabled) routes.channel[1] = p.patternSynthB.channel;
-    for (unsigned i = 0; i < p.patternDrums.size(); ++i)
-      if (p.patternDrums[i].enabled) routes.channel[2 + i] = p.patternDrums[i].channel;
-  }
-#else
-  (void)published;
-#endif
+  const auto routes = editorPatternRoutes();
   const int track = origin.track;
   const bool sampler = track == EditorOrigin::Sampler;
   const int ch = sampler ? 10 : track >= 0 && track < 10 ? routes.channel[track] : -1;

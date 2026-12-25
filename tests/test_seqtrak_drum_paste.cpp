@@ -527,6 +527,55 @@ int main() {
     assert(countWrites(peer, 0x10, 12) == 0);  // neutral clip, T OFF: no timing packet
   }
   {
+    // The grid invalidates lanes on notifications. Echoes of verified timing
+    // writes must leave the lane usable so the next hit can be written.
+    Peer peer;
+    Reader reader({true, true, true, true, 0}, 0x3ffffu);
+    uint32_t now = 500;
+    peer.pullLane(reader, 0, now);
+    TestHost h;
+    loadClip(h, 0, 16);
+    clipHit(h, 0, 2, hitCell(60, 100, 90, 120));
+    clipHit(h, 0, 5, hitCell(62, 90, 30, 130));
+    SP::DrumBarPaste p;
+    preparePaste(p, h, true);
+    assert(p.start(h));
+    for (int i = 0; i < 100 && p.busy(); ++i) {
+      p.tick(reader, h);
+      if (p.busy()) peer.run(reader, now);
+      if (reader.takeDrumDirtyMask() & 1u) h.usable[0] = false;
+    }
+    assert(!p.busy() && p.summary().stop == SP::Stop::None);
+    assert(p.summary().written == 2 && peer.timingWrites == 2 && peer.txWrites == 4);
+    assert(peer.lanes[0].hasHit[0][2] && peer.lanes[0].raw[0][2][3] == 90);
+    assert(peer.lanes[0].hasHit[0][5] && peer.lanes[0].raw[0][5][3] == 30);
+  }
+  {
+    // A different timing value arriving during verification is a conflicting
+    // notification. It keeps the lane dirty and prevents any further writes.
+    Peer peer;
+    Reader reader({true, true, true, true, 0}, 0x3ffffu);
+    uint32_t now = 500;
+    peer.pullLane(reader, 0, now);
+    TestHost h;
+    loadClip(h, 0, 16);
+    clipHit(h, 0, 2, hitCell(60, 100, 90, 120));
+    clipHit(h, 0, 5, hitCell(62, 90, 30, 130));
+    SP::DrumBarPaste p;
+    preparePaste(p, h, true);
+    assert(p.start(h));
+    p.tick(reader, h);
+    for (int i = 0; i < 500 && peer.timingWrites == 0; ++i) peer.run(reader, now, 1);
+    assert(peer.timingWrites == 1 && !reader.editFinished());
+    assert(reader.takeDrumDirtyMask() == 0);  // exact echo
+    peer.pushNotify({0x70, 0x10, 0x00, 0x02, 91});
+    peer.run(reader, now);
+    assert(reader.editUnknown() && reader.takeDrumDirtyMask() == 1);
+    p.tick(reader, h);
+    assert(!p.busy() && p.summary().stop == SP::Stop::CheckDevice);
+    assert(peer.txWrites == 2 && !peer.lanes[0].hasHit[0][5]);
+  }
+  {
     // timing refused by the device: code 5 stops at the first hit
     Peer peer;
     peer.timingIgnored = true;

@@ -1,4 +1,5 @@
 #include "ui_widgets.h"
+#include "arrangement_style.h"
 #include "ui_theme.h"
 #include <string.h>
 #include <stdio.h>
@@ -53,14 +54,31 @@ void drawClippedText(IGfx& gfx, int x, int y, int maxWidth, const char* text) {
     gfx.drawText(x, y, ellipsis);
 }
 
+// Keep version suffixes visible when selecting, playing and deleting files.
+void drawClippedFilename(IGfx& gfx, int x, int y, int width, const char* name) {
+    if (!name || width <= 0) return;
+    const int length = strlen(name);
+    const char* tail = name + (length > 8 ? length - 8 : 0);
+    const int prefixWidth = width - gfx.textWidth(tail);
+    if (gfx.textWidth(name) <= width || prefixWidth < gfx.textWidth("...")) {
+        drawClippedText(gfx, x, y, width, name);
+        return;
+    }
+    drawClippedText(gfx, x, y, prefixWidth, name);
+    gfx.drawText(x + prefixWidth, y, tail);
+}
+
 void drawListRow(IGfx& gfx, int x, int y, int width,
                  const char* label, bool selected, bool hasIcon) {
     const UI::ThemePalette p = UI::themePalette();
     gfx.fillRect(x, y, width, Layout::LIST_ITEM_H, p.background);
 
     if (selected) {
-        gfx.fillRect(x, y, width, Layout::LIST_ITEM_H, p.focus);
-        gfx.setTextColor(p.invert);
+        const bool product = UI::currentStyle == VisualStyle::MINIMAL ||
+                             UI::currentStyle == VisualStyle::RETRO_CLASSIC;
+        const auto style = UI::arrangementStyle();
+        gfx.fillRect(x, y, width, Layout::LIST_ITEM_H, product ? style.cursor : p.focus);
+        gfx.setTextColor(product ? style.background : p.invert);
     } else {
         gfx.setTextColor(p.text);
     }

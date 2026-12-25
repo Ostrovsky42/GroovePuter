@@ -1,4 +1,5 @@
 #pragma once
+#include "arrangement_style.h"
 
 #include "display.h"
 #include "ui_colors.h"
@@ -32,12 +33,13 @@ public:
         int h = gfx.height();
         
         // Fullscreen dark overlay
-        gfx.fillRect(0, 0, w, h, COLOR_BLACK);
+        const auto p = UI::arrangementStyle();
+        gfx.fillRect(0, 0, w, h, p.background);
         
         // Title bar
         int title_h = 14;
-        gfx.fillRect(0, 0, w, title_h, COLOR_DARKER);
-        gfx.setTextColor(COLOR_ACCENT);
+        gfx.drawLine(3, title_h - 1, w - 4, title_h - 1, p.divider);
+        gfx.setTextColor(p.text);
         char title[48];
         std::snprintf(title, sizeof(title), "HELP: %s  ESC/ALT+H",
                       seqtrak_mode_ ? "SEQTRAK" : HelpContent::pageTitle(page_index_));
@@ -72,9 +74,9 @@ public:
             
             // Section headers in accent color
             if (line[0] == '=') {
-                gfx.setTextColor(COLOR_ACCENT);
+                gfx.setTextColor(p.text);
             } else {
-                gfx.setTextColor(COLOR_WHITE);
+                gfx.setTextColor(p.text);
             }
             
             gfx.drawText(4, y, line);
@@ -89,11 +91,11 @@ public:
             if (thumb_h < 8) thumb_h = 8;
             int thumb_y = content_y + (scroll_line_ * (bar_h - thumb_h)) / max_scroll;
             
-            gfx.drawLine(bar_x, content_y, bar_x, content_y + bar_h - 1, COLOR_GRAY);
-            gfx.fillRect(bar_x - 1, thumb_y, 3, thumb_h, COLOR_LABEL);
+            gfx.drawLine(bar_x, content_y, bar_x, content_y + bar_h - 1, p.rule);
+            gfx.fillRect(bar_x - 1, thumb_y, 3, thumb_h, p.secondary);
         }
         
-        gfx.setTextColor(COLOR_WHITE);
+        gfx.setTextColor(p.text);
     }
     
     bool handleEvent(UIEvent& event) {

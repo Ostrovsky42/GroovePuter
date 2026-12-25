@@ -554,12 +554,14 @@ public:
 
   struct WaveformBuffer {
 #if GROOVEPUTER_ENABLE_WAVEFORM
-    int16_t data[AUDIO_BUFFER_SAMPLES];
+    static constexpr size_t kPoints = 128;
+    int16_t data[kPoints];
 #else
     int16_t data[1];  // empty compatibility view, never an audio history
 #endif
     size_t count;
   };
+  // One UI reader. Requests the next block and returns a view valid until the next call.
   const WaveformBuffer& getWaveformBuffer() const;
   uint16_t lastAudioPeak() const { return lastAudioPeak_.load(std::memory_order_relaxed); }
 #ifdef GROOVEPUTER_USB_ACCEPT_DIAG
@@ -637,6 +639,13 @@ public:
   void rehydrateAcceptedMaterialForPage();
   void barrierPatternRuntimeSourceTransition();
   bool rebuildPatternRuntimeEventBank();
+  bool preparePatternRuntimeEventBank(PhraseRuntime::RuntimePatternEventBank& candidate,
+                                      int page, const Scene& source) const;
+  void publishPatternRuntimeEventBank(const PhraseRuntime::RuntimePatternEventBank& candidate);
+  int nextSongRequiredPage() const;
+  int nextSongMelodySlot(int voice, int page, const Scene& staged) const;
+  void queuePreparedSongMelody(int voice, int slot,
+                               const PhraseRuntime::RuntimeSynthEventBuffer& melody);
   bool refreshPatternRuntimeEvents(int synthIndex, int bankIndex, int patternIndex);
   bool preparePatternRuntimeEvents(
       int synthIndex, const SynthPattern& pattern,
@@ -728,6 +737,8 @@ public:
   void setDeviceMasterVolume(float value);
   bool loadSceneByName(const std::string& name);
   bool saveSceneAs(const std::string& name);
+  enum class NewProjectResult : uint8_t { Created, NameTaken, SaveFailed };
+  NewProjectResult createBlankProject(const std::string& name);
   bool createNewSceneWithName(const std::string& name);
   bool renderProjectToWav(const std::string& filename, std::function<void(float)> progressCallback);
 
@@ -871,6 +882,7 @@ public:
   // Routing lives in the container: phrase[voice] selects the synth, so
   // RuntimeSynthEvent stays free of any target field.
   void setSequencedSource(int voiceIndex, SequencedSource source);
+  void selectStepsForEditing(int voiceIndex);
   SequencedSource currentSequencedSource(int voiceIndex) const;
   // U4B6: the explicit, one-way entry into the Phrase source. Projects the
   // voice's active Pattern into bounded Phrase material and moves the source,
@@ -1003,6 +1015,7 @@ private:
   void applySongPositionSelection();
   void syncModeToVoices();
   void advanceSongPlayhead();
+  int songRowRequiredPage_(int row) const;
   int clampSongPosition(int position) const;
 
   OutputOwnedSynthVoiceSlot synthVoices_[NUM_303_VOICES] = {
@@ -1136,6 +1149,7 @@ private:
   // Unified Song slots (see serviceSongMaterial()).
   enum class SongVoiceState : uint8_t {
     InSync,     // the voice plays what the current row names
+    ManualSteps, // synth Opt temporarily selects this row's steps
     Held,       // unsaved Working Melody: the voice keeps its slot
     Awaiting,   // the row's Melody is not loaded yet: the voice is silent
   };
@@ -1278,9 +1292,12 @@ private:
   float dcBlockOut_ = 0.0f;
 
 #if GROOVEPUTER_ENABLE_WAVEFORM
-  WaveformBuffer waveformBuffers_[2];
-  std::atomic<int> displayBufferIndex_{0};
-  int writeBufferIndex_ = 1;
+  // Requested publishes the reader's index to audio. Ready hands the opposite
+  // buffer back to the UI. Neither thread waits for the other.
+  enum class WaveState : uint32_t { Idle, Requested, Ready };
+  WaveformBuffer waveformBuffers_[2]{};
+  mutable std::atomic<WaveState> waveState_{WaveState::Idle};
+  mutable unsigned waveReadIndex_ = 0;
 
 #endif
   std::atomic<uint16_t> lastAudioPeak_{0};
@@ -1292,6 +1309,7 @@ private:
 
   void loadSceneFromStorage();
   void resetWorkingMaterialForProjectChange_();
+  void activateBlankProject_(SceneManager&& candidate);
   void hydrateAcceptedMaterialAtBoot_(
       const PhraseRuntime::RuntimeSynthEventBuffer* prepared = nullptr);
   bool saveSceneToStorage();

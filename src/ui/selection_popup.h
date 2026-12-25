@@ -5,7 +5,7 @@
 
 #include "screen_geometry.h"
 #include "ui_core.h"
-#include "ui_theme.h"
+#include "arrangement_style.h"
 #include "ui_widgets.h"
 
 namespace UI {
@@ -80,7 +80,7 @@ class SelectionPopup final {
   void draw(IGfx& gfx, const char* const* items) const {
     if (!open_ || items == nullptr) return;
 
-    const UI::ThemePalette palette = UI::themePalette();
+    const auto palette = UI::arrangementStyle();
     constexpr int kPanelX = 8;
     constexpr int kPanelY = Layout::CONTENT.y + 2;
     constexpr int kPanelW = Layout::CONTENT.w - 16;
@@ -88,9 +88,9 @@ class SelectionPopup final {
     constexpr int kFirstRowY = kPanelY + 14;
     constexpr int kVisibleRows = 5;
 
-    gfx.fillRect(kPanelX, kPanelY, kPanelW, kPanelH, palette.panel);
-    gfx.drawRect(kPanelX, kPanelY, kPanelW, kPanelH, palette.accent);
-    gfx.setTextColor(palette.accent);
+    gfx.fillRect(kPanelX, kPanelY, kPanelW, kPanelH, palette.background);
+    gfx.drawRect(kPanelX, kPanelY, kPanelW, kPanelH, palette.divider);
+    gfx.setTextColor(palette.text);
     gfx.drawText(kPanelX + 6, kPanelY + 2, title_ == nullptr ? "SELECT" : title_);
 
     const int first = selectedIndex_ >= kVisibleRows

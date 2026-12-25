@@ -1206,6 +1206,10 @@ python3 "${ROOT_DIR}/tests/parse_smf_export_file.py" \
 
 "${BUILD_DIR}/test_theme_cyber_palette"
 
+"${CXX}" -std=c++17 -Wall -Wextra -Werror -Wno-c++20-extensions -I"${ROOT_DIR}" \
+  "${ROOT_DIR}/tests/test_arrangement_style.cpp" -o "${BUILD_DIR}/test_arrangement_style"
+"${BUILD_DIR}/test_arrangement_style"
+
 "${BUILD_DIR}/test_ui_session_state"
 
 

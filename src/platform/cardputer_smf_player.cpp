@@ -11,6 +11,7 @@
 #include "src/audio/audio_config.h"
 #include "src/audio/midi_import_projection.h"
 #include "src/midi/midi_transport_capabilities.h"
+#include "src/midi/smf_session_generation.h"
 #include "src/midi/transport_clock_runtime.h"
 #include "src/platform/cardputer_usb_midi_service.h"
 
@@ -102,7 +103,10 @@ bool CardputerSmfPlayerService::requestLoad(const char* path) {
     Command command{};
     command.type = CommandType::Load;
     copyText(command.path, sizeof(command.path), path);
-    return enqueue(command);
+    if (!enqueue(command)) return false;
+    // Loading another file ends the UI's previous borrow, even on load failure.
+    cancelGrab();
+    return true;
 }
 
 bool CardputerSmfPlayerService::togglePlayPause() {
@@ -196,51 +200,62 @@ bool CardputerSmfPlayerService::markLoopEnd() {
 }
 
 bool CardputerSmfPlayerService::requestGrab(const SmfGrabRequest& request) {
-    uint8_t expected = static_cast<uint8_t>(SmfGrabState::Idle);
-    if (!grabState_.compare_exchange_strong(
-            expected, static_cast<uint8_t>(SmfGrabState::Working))) {
-        expected = static_cast<uint8_t>(SmfGrabState::Failed);
-        if (!grabState_.compare_exchange_strong(
-                expected, static_cast<uint8_t>(SmfGrabState::Working))) {
-            return false;  // a grab is running, or a Melody waits to be taken
-        }
-    }
+    const uint32_t generation = smfSessionGeneration();
+    if (!generation || (request.generation && request.generation != generation)) return false;
+    if (grabState_.load() == SmfGrabState::Failed) acknowledgeGrab();
+    SmfGrabState expected = SmfGrabState::Idle;
+    if (!grabState_.compare_exchange_strong(expected, SmfGrabState::Working)) return false;
+    grabRequest_ = request;
+    grabRequest_.generation = generation;
     Command command{};
     command.type = CommandType::Grab;
-    command.grab = request;
     if (!enqueue(command)) {
-        grabState_.store(static_cast<uint8_t>(SmfGrabState::Idle));
+        grabState_.store(SmfGrabState::Idle);
         return false;
     }
     return true;
 }
 
 SmfGrabResult CardputerSmfPlayerService::grabResult() const {
+    // Acquire the terminal state before reading the report. Its contents and
+    // the buffer are then immutable until this UI consumer releases them.
     SmfGrabResult result{};
-    portENTER_CRITICAL(&snapshotMux_);
-    result = grabInfo_;
-    portEXIT_CRITICAL(&snapshotMux_);
-    result.state = static_cast<SmfGrabState>(grabState_.load());
+    const SmfGrabState state = grabState_.load();
+    if (state == SmfGrabState::Ready || state == SmfGrabState::Failed) result = grabInfo_;
+    result.state = state;
     return result;
+}
+
+const PhraseRuntime::RuntimeSynthEventBuffer*
+CardputerSmfPlayerService::previewGrabbedMelody() const {
+    if (grabState_.load() != SmfGrabState::Ready ||
+        grabRequest_.generation != smfSessionGeneration()) return nullptr;
+    return grabBuffer_.get();
 }
 
 bool CardputerSmfPlayerService::takeGrabbedMelody(
         PhraseRuntime::RuntimeSynthEventBuffer& out) {
-    if (grabState_.load() != static_cast<uint8_t>(SmfGrabState::Ready) || !grabBuffer_) {
-        return false;
-    }
-    out = *grabBuffer_;
-    // ~1.3 KB of DRAM back to the heap until the next GRAB; the player task
-    // touches the buffer only while Working, so the UI may drop it here.
-    grabBuffer_.reset();
-    grabState_.store(static_cast<uint8_t>(SmfGrabState::Idle));
+    const auto* preview = previewGrabbedMelody();
+    if (!preview) return false;
+    out = *preview;
+    acknowledgeGrab();
     return true;
 }
 
 void CardputerSmfPlayerService::acknowledgeGrab() {
-    if (grabState_.load() != static_cast<uint8_t>(SmfGrabState::Failed)) return;
+    const SmfGrabState state = grabState_.load();
+    if (state != SmfGrabState::Ready && state != SmfGrabState::Failed) return;
     grabBuffer_.reset();
-    grabState_.store(static_cast<uint8_t>(SmfGrabState::Idle));
+    grabState_.store(SmfGrabState::Idle);
+}
+
+void CardputerSmfPlayerService::cancelGrab() {
+    // If publication won the race, the UI owns the finished result. Otherwise
+    // the worker must finish using the buffer before admitting another request.
+    SmfGrabState expected = SmfGrabState::Working;
+    if (!grabState_.compare_exchange_strong(expected, SmfGrabState::Cancelling)) {
+        acknowledgeGrab();
+    }
 }
 
 bool CardputerSmfPlayerService::persistTrackOutputRoutes(uint32_t generation) {
@@ -866,7 +881,7 @@ void CardputerSmfPlayerService::handleCommand(const Command& command) {
             applyLoopCommand(command.type);
             break;
         case CommandType::Grab:
-            runGrab(command.grab);
+            runGrab(grabRequest_);
             break;
     }
 }
@@ -1041,7 +1056,7 @@ bool CardputerSmfPlayerService::scanMetadata() {
     return loaded_ && timing_.valid();
 }
 
-bool CardputerSmfPlayerService::prepareStreamAt(uint32_t tick) {
+bool CardputerSmfPlayerService::prepareStreamAt(uint32_t tick, bool cancellableGrab) {
     if (!loaded_) return false;
     // Any reposition discards a held loop boundary with the pending event.
     loopBoundaryHeld_ = false;
@@ -1078,6 +1093,10 @@ bool CardputerSmfPlayerService::prepareStreamAt(uint32_t tick) {
         if (nowMs - lastYieldMs >= kRescanYieldMs) {
             lastYieldMs = nowMs;
             vTaskDelay(1);
+            if (cancellableGrab && grabState_.load() == SmfGrabState::Cancelling) {
+                streamPreparedValid_ = false;
+                return false;
+            }
         }
         if (event.event.tick < tick) continue;
         pendingEvent_ = event;
@@ -1829,10 +1848,13 @@ void CardputerSmfPlayerService::restartLoop() {
 }
 
 void CardputerSmfPlayerService::finishGrab(SmfGrabState state, const char* message) {
-    portENTER_CRITICAL(&snapshotMux_);
     copyText(grabInfo_.message, sizeof(grabInfo_.message), message);
-    portEXIT_CRITICAL(&snapshotMux_);
-    grabState_.store(static_cast<uint8_t>(state));
+    SmfGrabState expected = SmfGrabState::Working;
+    if (!grabState_.compare_exchange_strong(expected, state)) {
+        // The UI cancelled before publication. Never expose the discarded data.
+        grabBuffer_.reset();
+        grabState_.store(SmfGrabState::Idle);
+    }
 }
 
 // Player task. Reads the window like a seek (a backward reposition rescans the
@@ -1840,9 +1862,12 @@ void CardputerSmfPlayerService::finishGrab(SmfGrabState state, const char* messa
 // puts the stream back at the paused position. Nothing reaches the MIDI event
 // queue or the wire.
 void CardputerSmfPlayerService::runGrab(const SmfGrabRequest& request) {
-    portENTER_CRITICAL(&snapshotMux_);
     grabInfo_ = SmfGrabResult{};
-    portEXIT_CRITICAL(&snapshotMux_);
+    if (grabState_.load() == SmfGrabState::Cancelling ||
+        request.generation != smfSessionGeneration()) {
+        finishGrab(SmfGrabState::Failed, "MIDI FILE CHANGED");
+        return;
+    }
     if (!loaded_ || !timing_.valid()) {
         finishGrab(SmfGrabState::Failed, "LOAD MIDI FIRST");
         return;
@@ -1873,7 +1898,7 @@ void CardputerSmfPlayerService::runGrab(const SmfGrabRequest& request) {
     MidiImport::MelodyGrabBuilder builder;
     MidiImport::GrabStatus status = builder.begin(window, *grabBuffer_);
     if (status == MidiImport::GrabStatus::Ok) {
-        if (!prepareStreamAt(window.startTick)) {
+        if (!prepareStreamAt(window.startTick, true)) {
             status = MidiImport::GrabStatus::Invalid;
         } else {
             SmfStreamEvent event{};
@@ -1881,13 +1906,21 @@ void CardputerSmfPlayerService::runGrab(const SmfGrabRequest& request) {
             if (havePending) event = pendingEvent_;
             hasPendingEvent_ = false;
             streamPreparedValid_ = false;
-            while (true) {
+            uint32_t lastYieldMs = millis();
+            while (grabState_.load() == SmfGrabState::Working) {
+                const uint32_t nowMs = millis();
+                if (nowMs - lastYieldMs >= 20u) {
+                    lastYieldMs = nowMs;
+                    vTaskDelay(1);
+                }
                 if (!havePending && !stream_.next(event)) {
                     streamEnded_ = true;
                     break;
                 }
                 havePending = false;
-                if (event.event.tick >= window.endTick) {
+                // A release on the next downbeat ends cleanly. The builder
+                // already excludes note starts at that same tick.
+                if (event.event.tick > window.endTick) {
                     pendingEvent_ = event;  // stream head for the reposition below
                     hasPendingEvent_ = true;
                     break;
@@ -1907,11 +1940,9 @@ void CardputerSmfPlayerService::runGrab(const SmfGrabRequest& request) {
         return;
     }
     const MidiImport::GrabReport& report = builder.report();
-    portENTER_CRITICAL(&snapshotMux_);
     grabInfo_.notes = report.notes;
     grabInfo_.bars = report.bars;
     grabInfo_.cutAtEnd = report.cutAtEnd;
     grabInfo_.startedBefore = report.startedBefore;
-    portEXIT_CRITICAL(&snapshotMux_);
     finishGrab(SmfGrabState::Ready, "GRABBED");
 }

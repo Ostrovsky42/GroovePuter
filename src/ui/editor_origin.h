@@ -2,7 +2,7 @@
 #include "components/melody_roll_geometry.h"
 
 namespace GroovePuterUi {
-enum class EditorView : uint8_t { Hub, Drums, Roll, List };
+enum class EditorView : uint8_t { Hub, Drums, Roll, List, Steps };
 
 // The local page stays alive under Studio. Only musical coordinates cross over.
 struct EditorOrigin {

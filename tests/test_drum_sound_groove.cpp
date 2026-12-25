@@ -14,6 +14,7 @@
 #include "src/ui/pages/drum_sequencer_page.h"
 #include "src/ui/screen_geometry.h"
 #include "src/ui/ui_theme.h"
+#include "src/ui/arrangement_style.h"
 
 SerialMock Serial;
 SDMock SD;
@@ -99,9 +100,12 @@ bool press(DrumSequencerPage& page, UIEvent event) {
   return page.handleEvent(event);
 }
 
-bool drawsText(const SoundGfx& gfx, const char* text) {
-  for (const auto& entry : gfx.texts) {
-    if (entry.text == text) return true;
+bool drawsField(const SoundGfx& gfx, const char* name, const char* value) {
+  for (const auto& label : gfx.texts) {
+    if (label.text != name) continue;
+    for (const auto& field : gfx.texts) {
+      if (field.y == label.y && field.x == label.x + 36 && field.text == value) return true;
+    }
   }
   return false;
 }
@@ -170,7 +174,7 @@ void testGrooveRowsKeepAutoSemantics() {
   assert(press(page, navEvent(GROOVEPUTER_RIGHT)));
   assert(currentGroove(engine).swing == 0.66f);
   drawPage(page, gfx);
-  assert(drawsText(gfx, "SWING 66%"));
+  assert(drawsField(gfx, "SWING", "66%"));
 
   // Stepping left walks down to AUTO exactly, not to a small negative value.
   for (int i = 0; i < 200 && currentGroove(engine).swing != -1.0f; ++i) {
@@ -178,7 +182,7 @@ void testGrooveRowsKeepAutoSemantics() {
   }
   assert(currentGroove(engine).swing == -1.0f);
   drawPage(page, gfx);
-  assert(drawsText(gfx, "SWING AUTO"));
+  assert(drawsField(gfx, "SWING", "AUTO"));
 
   // Enter on the SWING row sets AUTO.
   assert(press(page, navEvent(GROOVEPUTER_RIGHT)));
@@ -195,13 +199,13 @@ void testGrooveRowsKeepAutoSemantics() {
   for (int i = 0; i < 80; ++i) press(page, navEvent(GROOVEPUTER_RIGHT));
   assert(currentGroove(engine).humanize == 1.0f);
   drawPage(page, gfx);
-  assert(drawsText(gfx, "HUMAN 100%"));
+  assert(drawsField(gfx, "HUMAN", "100%"));
   for (int i = 0; i < 200 && currentGroove(engine).humanize != -1.0f; ++i) {
     assert(press(page, navEvent(GROOVEPUTER_LEFT)));
   }
   assert(currentGroove(engine).humanize == -1.0f);
   drawPage(page, gfx);
-  assert(drawsText(gfx, "HUMAN AUTO"));
+  assert(drawsField(gfx, "HUMAN", "AUTO"));
   std::puts("SOUND GROOVE SWING/HUMANIZE AUTO<->0, clamps and dirty mark PASS");
 }
 
@@ -219,18 +223,17 @@ void testSoundPageFitsScreen() {
   drawPage(page, gfx);
 
   const int headerBottom = Layout::HEADER.y + Layout::HEADER.h;  // 16
-  bool sawCharacter = false;
+  bool sawKit = false;
   bool sawHumanize = false;
   for (const auto& entry : gfx.texts) {
     const int right = entry.x + static_cast<int>(entry.text.size()) * kGlyphAdvance;
     assert(right <= 240);  // no horizontal overflow
-    if (entry.text == "DRUM SOUND") continue;  // the title sits under the header band
-    if (entry.text == "Character") {
-      sawCharacter = true;
+    if (entry.text == "KIT") {
+      sawKit = true;
       // The first row must start below the header, not under it.
       assert(entry.y >= headerBottom);
     }
-    if (entry.text == "HUMAN AUTO") sawHumanize = true;
+    if (entry.text == "HUMAN") sawHumanize = drawsField(gfx, "HUMAN", "AUTO");
     // Every row is fully visible below the header and above the info line
     // (CONTENT bottom 108, inclusive), with the real screen bounds in use.
     if (entry.y < Layout::FOOTER.y) {
@@ -239,33 +242,22 @@ void testSoundPageFitsScreen() {
     }
     assert(entry.y + kFontHeight - 1 < 135);
   }
-  assert(sawCharacter && sawHumanize);
-  // The focus fill must cover only the focused field. Fields: SWING at x=0
-  // (highlight), text inset 2; HUMAN after a gap of 8 px.
-  const uint32_t focusRgb = UI::themePalette().focus.color24();
-  const int swingW = 10 * kGlyphAdvance + 4;   // "SWING AUTO" + padding
-  const int humanX = 0 + swingW + 8;
-  const int humanW = 10 * kGlyphAdvance + 4;   // "HUMAN AUTO" + padding
-  std::vector<SoundGfx::Rect4> focus;
-  for (const auto& fill : gfx.fills) {
-    if (fill.rgb == focusRgb && fill.h == Layout::LIST_ITEM_H) focus.push_back(fill);
-  }
-  // HUMAN is focused (row 7): exactly one focus fill, on the HUMAN field only.
-  assert(focus.size() == 1);
-  assert(focus[0].x == humanX && focus[0].w == humanW);
-  assert(focus[0].y >= 75 && focus[0].y + focus[0].h <= 135);
-  // Moving focus to SWING (row 6): the fill moves to SWING and HUMAN is free.
+  assert(sawKit && sawHumanize);
+  // Only the value, never the neighbouring label, can receive the fill.
+  const auto expectFocus = [&](int valueX) {
+    int found = 0;
+    for (const auto& fill : gfx.fills) {
+      if (fill.rgb != UI::arrangementStyle().cursor.color24()) continue;
+      assert(fill.x == valueX - 3 && fill.w == 4 * kGlyphAdvance + 5);
+      assert(fill.y == 94 && fill.h == 11);
+      ++found;
+    }
+    assert(found == 1);
+  };
+  expectFocus(208);  // HUMAN
   press(page, navEvent(GROOVEPUTER_UP));
   drawPage(page, gfx);
-  focus.clear();
-  for (const auto& fill : gfx.fills) {
-    if (fill.rgb == focusRgb && fill.h == Layout::LIST_ITEM_H) focus.push_back(fill);
-  }
-  assert(focus.size() == 1);
-  assert(focus[0].x == 0 && focus[0].w == swingW);
-  for (const auto& fill : focus) {
-    assert(fill.x + fill.w <= humanX);  // never over the other field
-  }
+  expectFocus(131);  // SWING
   std::puts("SOUND page fits the 240x135 screen below the header PASS");
 }
 
@@ -308,7 +300,10 @@ void testAutomationAndGrooveRoundTrip() {
 int main() {
   testTabCycleHasNoAutoStop();
   testGrooveRowsKeepAutoSemantics();
-  testSoundPageFitsScreen();
+  for (auto style : {VisualStyle::MINIMAL, VisualStyle::RETRO_CLASSIC}) {
+    UI::currentStyle = style;
+    testSoundPageFitsScreen();
+  }
   testAutomationAndGrooveRoundTrip();
   return 0;
 }

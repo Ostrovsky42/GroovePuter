@@ -16,6 +16,7 @@
   }
 #endif
 #include "fonts/Adafruit5x7.h"
+#include "src/ui/screen_geometry.h"
 #include <algorithm>
 #include <cstring>
 #include <cstdlib>
@@ -178,11 +179,13 @@ void CardputerDisplay::drawImage(int x, int y, const uint16_t* pixels, int w, in
 
 void CardputerDisplay::drawRect(int x, int y, int w, int h, IGfxColor color) {
   if (frame_.empty()) return;
-  uint16_t c = color.toCardputerColor();
-  int x0 = std::max(0, x);
-  int y0 = std::max(0, y);
-  int x1 = std::min(w_ - 1, x + w - 1);
-  int y1 = std::min(h_ - 1, y + h - 1);
+  const LayoutRect rect = Layout::clipRect({x, y, w, h}, w_, h_);
+  if (rect.w == 0) return;
+  const int x0 = rect.x;
+  const int y0 = rect.y;
+  const int x1 = x0 + rect.w - 1;
+  const int y1 = y0 + rect.h - 1;
+  const uint16_t c = color.toCardputerColor();
   for (int xx = x0; xx <= x1; ++xx) {
     frame_.set(y0 * w_ + xx, c);
     frame_.set(y1 * w_ + xx, c);
@@ -245,16 +248,10 @@ void CardputerDisplay::drawKnobFace(int cx, int cy, int radius, IGfxColor ringCo
 
 void CardputerDisplay::fillRect(int x, int y, int w, int h, IGfxColor color) {
   if (frame_.empty()) return;
-  uint16_t c = color.toCardputerColor();
-  int x0 = std::max(0, x);
-  int y0 = std::max(0, y);
-  int x1 = std::min(w_ - 1, x + w - 1);
-  int y1 = std::min(h_ - 1, y + h - 1);
-  for (int yy = y0; yy <= y1; ++yy) {
-    for (int xx = x0; xx <= x1; ++xx) {
-      frame_.set(yy * w_ + xx, c);
-    }
-  }
+  const LayoutRect rect = Layout::clipRect({x, y, w, h}, w_, h_);
+  if (rect.w == 0) return;
+  frame_.fillRows(rect.y * w_ + rect.x, w_, rect.w, rect.h,
+                  color.toCardputerColor());
 }
 
 void CardputerDisplay::fillCircle(int x, int y, int r, IGfxColor color) {
