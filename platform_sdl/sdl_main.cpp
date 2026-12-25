@@ -255,18 +255,6 @@ static void handleEvents(AppState& s) {
       } else if (sc == SDL_SCANCODE_RIGHTBRACKET) {
         if (s.ui) s.ui->nextPage((SDL_GetModState() & KMOD_GUI) != 0);
         if (s.ui) s.ui->update();
-      } else if (sc == SDL_SCANCODE_I) {
-        SDL_LockAudioDevice(s.audio.device);
-        s.audio.synth.randomize303Pattern(0);
-        SDL_UnlockAudioDevice(s.audio.device);
-      } else if (sc == SDL_SCANCODE_O) {
-        SDL_LockAudioDevice(s.audio.device);
-        s.audio.synth.randomize303Pattern(1);
-        SDL_UnlockAudioDevice(s.audio.device);
-      } else if (sc == SDL_SCANCODE_P) {
-        SDL_LockAudioDevice(s.audio.device);
-        s.audio.synth.randomizeDrumPattern();
-        SDL_UnlockAudioDevice(s.audio.device);
       } else if (sc == SDL_SCANCODE_1) {
         SDL_LockAudioDevice(s.audio.device);
         s.audio.synth.toggleMute303(0);

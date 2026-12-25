@@ -16,6 +16,7 @@ QUANTIZED = (
     ROOT / "src/generation/migration/quantized_generation_commit_impl.h"
 ).read_text(encoding="utf-8")
 SKETCH = (ROOT / "GroovePuter.ino").read_text(encoding="utf-8")
+SDL = (ROOT / "platform_sdl/sdl_main.cpp").read_text(encoding="utf-8")
 
 
 def require(text: str, needle: str, message: str) -> None:
@@ -135,16 +136,17 @@ require(
     "Alt+G chaos route disappeared",
 )
 
-# The sketch compatibility fallback still exists for non-release surfaces. Pin
-# it explicitly so nobody mistakes this PR for full legacy-generator deletion.
+# Pages own musical edits. Unclaimed I/O/P must never regenerate another track
+# or request a redraw through the host's fallback key handler.
 for needle in (
     "g_miniDisplay ? g_miniDisplay->handleEvent(evt) : false",
     "if (handled)",
-    "g_miniAcid->randomize303Pattern(0);",
-    "g_miniAcid->randomize303Pattern(1);",
-    "g_miniAcid->randomizeDrumPattern();",
 ):
-    require(SKETCH, needle, f"sketch fallback boundary changed: {needle}")
+    require(SKETCH, needle, f"sketch event dispatch changed: {needle}")
+for host, source in (("Cardputer", SKETCH), ("SDL", SDL)):
+    for call in ("randomize303Pattern(", "randomizeDrumPattern("):
+        if call in source:
+            raise AssertionError(f"{host} bypasses page generation with {call}")
 
 # The established live bridge and scratch playing path retain the current Stage15
 # tonal context/materializer. The generic bridge owns attempt allocation only for

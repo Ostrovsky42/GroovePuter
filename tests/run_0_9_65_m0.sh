@@ -11,6 +11,7 @@ export SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy
 bash tests/run_genre_development_tests.sh
 bash tests/run_gf2_0r_recipe_catalog_tests.sh
 python3 tests/test_global_help_source_regressions.py
+python3 tests/test_release_generation_routing_source_regressions.py
 for test in genre_action_text global_help_content arrangement_style; do
   "${CXX:-g++}" -std=c++17 -I. -Iplatform_sdl -Wno-c++20-extensions \
     -DUSE_RETRO_THEME -DUSE_AMBER_THEME "tests/test_$test.cpp" -o "$out/test_$test"
@@ -19,7 +20,7 @@ done
 
 # Share the UI and engine objects across tests. Keep their flags and dependencies
 # in the same Makefile as the normal SDL build.
-cases=(genre_page_usability performance_boundary_ui tempo_sync_ui ui_content_bounds
+cases=(genre_page_usability performance_boundary_ui tempo_sync_ui ui_content_bounds synth_step_shortcuts
        0_9_14_pml_e_ui 0_9_40_take_reroll_ui 0_9_40_take_reroll
        house_activation house_controls electro_take genre_take_protection)
 make -C platform_sdl -j"${JOBS:-4}" -f - OUT="$out" CASES="${cases[*]}" check-m0 <<'MAKE'

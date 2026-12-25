@@ -1539,15 +1539,6 @@ void loop() {
       } else if (c == ']') {
         if (g_miniDisplay) g_miniDisplay->nextPage();
         needsDraw = true;
-      } else if (c == 'i' || c == 'I') {
-        g_miniAcid->randomize303Pattern(0);
-        needsDraw = true;
-      } else if (c == 'o' || c == 'O') {
-        g_miniAcid->randomize303Pattern(1);
-        needsDraw = true;
-      } else if (c == 'p' || c == 'P') {
-        g_miniAcid->randomizeDrumPattern();
-        needsDraw = true;
       } else if (c == '1') {
         g_miniAcid->toggleMute303(0);
         needsDraw = true;
