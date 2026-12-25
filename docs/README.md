@@ -19,6 +19,7 @@ This branch contains an unpublished integration candidate. The screenshots show 
 
 ### Release and verification
 
+- [0.9.65-dev M2 · House and Electro melodic hooks](releases/0_9_65_M2.md)
 - [0.9.65-dev M1 · House and Electro levels](releases/0_9_65_M1.md)
 - [0.9.65-dev M0 integration checks](releases/0_9_65_M0.md)
 

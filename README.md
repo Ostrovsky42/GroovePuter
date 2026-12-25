@@ -4,7 +4,7 @@
 
 [First five minutes](docs/user/QUICKSTART.md) · [Быстрый старт](docs/user/QUICKSTART.ru.md) · [Manual](MANUAL.md) · [Key map](src/ui/docs/keys.md) · [MIDI setup](docs/user/MIDI_SETUP.md)
 
-The [0.9.65-dev M1 build](docs/releases/0_9_65_M1.md) gives House and Electro distinct P1, P2 and P3 responses. It keeps the [M0 interface and controls](docs/releases/0_9_65_M0.md).
+The [0.9.65-dev M2 build](docs/releases/0_9_65_M2.md) gives House and Electro new melodic hooks at P2 and P3. It keeps the [M1 depth controls](docs/releases/0_9_65_M1.md) and [M0 interface](docs/releases/0_9_65_M0.md).
 
 **[0.9.58-dev](docs/releases/0_9_58_RELEASE.md)** is the UI version shown in the screenshots. **[v0.9.38](https://github.com/Ostrovsky42/GroovePuter/releases/tag/v0.9.38)** is the latest published and packaged release.
 
@@ -127,7 +127,7 @@ For M5Launcher, choose **`GroovePuter-0.9.38.bin`**. The full `.merged.bin` imag
 
 ## Build and test 0.9.65-dev M0
 
-M1 uses the same board configuration. See the [M1 listening and comparison checks](docs/releases/0_9_65_M1.md).
+M1 and M2 use the same board configuration. See the [M2 listening and comparison checks](docs/releases/0_9_65_M2.md).
 
 The local build uses the pinned Arduino dependencies and the FS1B build script. These commands leave the device untouched.
 
