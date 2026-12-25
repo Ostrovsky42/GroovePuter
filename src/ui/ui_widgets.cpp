@@ -53,6 +53,20 @@ void drawClippedText(IGfx& gfx, int x, int y, int maxWidth, const char* text) {
     gfx.drawText(x, y, ellipsis);
 }
 
+// Keep version suffixes visible when selecting, playing and deleting files.
+void drawClippedFilename(IGfx& gfx, int x, int y, int width, const char* name) {
+    if (!name || width <= 0) return;
+    const int length = strlen(name);
+    const char* tail = name + (length > 8 ? length - 8 : 0);
+    const int prefixWidth = width - gfx.textWidth(tail);
+    if (gfx.textWidth(name) <= width || prefixWidth < gfx.textWidth("...")) {
+        drawClippedText(gfx, x, y, width, name);
+        return;
+    }
+    drawClippedText(gfx, x, y, prefixWidth, name);
+    gfx.drawText(x + prefixWidth, y, tail);
+}
+
 void drawListRow(IGfx& gfx, int x, int y, int width,
                  const char* label, bool selected, bool hasIcon) {
     const UI::ThemePalette p = UI::themePalette();

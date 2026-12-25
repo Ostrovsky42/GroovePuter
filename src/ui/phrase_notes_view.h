@@ -46,12 +46,15 @@ struct RemoteFocus {
   uint16_t top{};
   int index{-1}, step{};
   bool explicitChoice{};
+  // A missing pitch at a linked position is not permission to edit a different sustain.
+  bool unmatchedLink{};
   int origin{};
   int stepFor(const seqtrak::Snapshot& s, unsigned i) const {
     const auto start = event(s, i, origin).start;
     return start < 0 ? s.steps - 1 : std::min<int>(s.steps - 1, start / cell);
   }
   void load(const seqtrak::Snapshot& s, int offset) {
+    unmatchedLink = false;
     origin = offset;
     order(rows, s.count, [&](unsigned a, unsigned b) {
       const auto l = event(s, a, origin), r = event(s, b, origin);
@@ -69,6 +72,7 @@ struct RemoteFocus {
   }
   void selectRow(const seqtrak::Snapshot& s, int delta) {
     if (!s.count) return;
+    unmatchedLink = false;
     index = rows[std::clamp(row(s) + delta, 0, int(s.count) - 1)];
     step = stepFor(s, index);
     explicitChoice = true;
@@ -92,6 +96,7 @@ struct RemoteFocus {
     for (int i = 0; i < n; ++i)
       if (index == group[i]) position = i + 1;
     if (cycle && n) {
+      unmatchedLink = false;
       index = group[position % n];
       position = position % n + 1;
       explicitChoice = true;
@@ -132,6 +137,7 @@ struct RemoteFocus {
 
  private:
   void select(const seqtrak::Snapshot& s, int next) {
+    unmatchedLink = false;
     step = next;
     index = -1;
     int position = 0;

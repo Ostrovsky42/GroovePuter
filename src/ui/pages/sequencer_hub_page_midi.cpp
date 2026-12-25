@@ -5,8 +5,8 @@
 #include <cstddef>
 #include <cstdio>
 
-#include "../components/music_visuals.h"
-#include "../hub_midi_bar_strip.h"
+#include "../arrangement_style.h"
+#include "src/phrase/runtime_synth_events.h"
 #include "../player_hub_navigation.h"
 #include "../ui_common.h"
 #include "../ui_input.h"
@@ -26,51 +26,7 @@
 
 namespace {
 using namespace GroovePuterMidi;
-constexpr uint8_t kVisibleMidiRows = 7u;
-constexpr uint8_t kArrangementSegments = kSmfStructuralFormSegments;
-// Name (6 chars) and where the track sounds (5 chars): SYN1, DX, DRUM, OFF.
-constexpr int kLayerLabelWidth = 86;
-constexpr int kOverlayBandHeight = 11;
-constexpr int kCellGap = 1;
-
-constexpr IGfxColor kScreenBackground(0x020508);
-constexpr IGfxColor kRowBackground(0x061019);
-constexpr IGfxColor kSelectedRowBackground(0x111C26);
-constexpr IGfxColor kMutedRowBackground(0x04090D);
-constexpr IGfxColor kMutedSelectedRowBackground(0x091016);
-constexpr IGfxColor kOverlayScrim(0x020406);
-constexpr IGfxColor kBodyText(0xD2DAE2);
-constexpr IGfxColor kMutedText(0x56616B);
-constexpr IGfxColor kAccent(0xE6B85C);
-// Route label colours: a per-track choice, and a route that needs attention
-// (OFF: the track reaches nothing; two parts sharing SYN1/SYN2/DX).
-constexpr IGfxColor kRouteManual(0x7FC8F8);
-constexpr IGfxColor kRouteWarn(0xE07A5F);
-
-constexpr IGfxColor kActivityRamp[8] = {
-    IGfxColor(0x0A2632),
-    IGfxColor(0x0D3442),
-    IGfxColor(0x104252),
-    IGfxColor(0x155364),
-    IGfxColor(0x1C6677),
-    IGfxColor(0x267B8B),
-    IGfxColor(0x3494A3),
-    IGfxColor(0x51B4BF),
-};
-
-constexpr IGfxColor kMutedActivityRamp[8] = {
-    IGfxColor(0x071217),
-    IGfxColor(0x08181E),
-    IGfxColor(0x0A1E25),
-    IGfxColor(0x0C252D),
-    IGfxColor(0x0F2D36),
-    IGfxColor(0x123640),
-    IGfxColor(0x17414B),
-    IGfxColor(0x1D4C56),
-};
-
-static_assert(kArrangementSegments == 16u,
-              "HUB MIDI arrangement grid requires sixteen form segments");
+constexpr uint8_t kVisibleMidiRows = 5u;
 
 struct HubMidiProjection {
     SmfStructuralInspectorSnapshot layers{};
@@ -300,38 +256,6 @@ int8_t cycleRouteDestination(int8_t current, int delta) {
     return static_cast<int8_t>(choice - 1);
 }
 
-void formatMidiNote(uint8_t note, char* output, std::size_t outputSize) {
-    static constexpr const char* kPitchClasses[12] = {
-        "C", "C#", "D", "D#", "E", "F",
-        "F#", "G", "G#", "A", "A#", "B",
-    };
-    if (!output || outputSize == 0u) return;
-    const int octave = static_cast<int>(note / 12u) - 1;
-    std::snprintf(output, outputSize, "%s%d", kPitchClasses[note % 12u], octave);
-}
-
-void formatPitchRange(const SmfStructuralLayerSnapshot& layer,
-                      char* output,
-                      std::size_t outputSize) {
-    if (!output || outputSize == 0u) return;
-    if (!layer.hasNotes()) {
-        std::snprintf(output, outputSize, "---");
-        return;
-    }
-    char low[5]{};
-    char high[5]{};
-    formatMidiNote(layer.minNote, low, sizeof(low));
-    formatMidiNote(layer.maxNote, high, sizeof(high));
-    std::snprintf(output, outputSize, "%s-%s", low, high);
-}
-
-IGfxColor rowBackground(bool isMuted, bool isSelected) {
-    if (isMuted) {
-        return isSelected ? kMutedSelectedRowBackground : kMutedRowBackground;
-    }
-    return isSelected ? kSelectedRowBackground : kRowBackground;
-}
-
 // Unmuted tracks per SEQTRAK output, to flag two parts on one melodic voice.
 struct HubOutputLoad {
     uint8_t unmuted[kSmfSeqtrakOutputChannelCount]{};
@@ -375,9 +299,10 @@ bool hubRouteWarns(const SmfEffectiveRoute& route,
 IGfxColor hubRouteColor(const SmfEffectiveRoute& route,
                         const HubOutputLoad& load,
                         bool isMuted) {
-    if (isMuted) return kMutedText;
-    if (hubRouteWarns(route, load, false)) return kRouteWarn;
-    return route.overridden ? kRouteManual : kBodyText;
+    const auto p = UI::arrangementStyle();
+    if (isMuted) return p.secondary;
+    if (hubRouteWarns(route, load, false)) return p.warning;
+    return route.overridden ? p.ink : p.secondary;
 }
 
 void formatHubTrackName(const SmfTrackInfoSnapshot* info,
@@ -392,218 +317,171 @@ void formatHubTrackName(const SmfTrackInfoSnapshot* info,
     }
 }
 
-constexpr int kRulerHeight = 7;
-constexpr int kStripX = 12;
-constexpr int kStripRight = 3;
+struct GrabRange {
+    uint32_t first;
+    uint32_t last;
+    bool section;
 
-struct HubStripGeometry {
-    int x{0};
-    int width{0};
-    uint8_t cells{0};
-    uint8_t knownBars{0};
+    uint32_t bars() const { return last - first + 1u; }
 };
 
-HubStripGeometry hubStripGeometry(int screenWidth, uint32_t fileBars) {
-    HubStripGeometry g{};
-    g.x = std::min(kStripX, screenWidth);
-    g.width = std::max(0, screenWidth - g.x - kStripRight);
-    g.knownBars = HubMidiBarStrip::knownBars(fileBars);
-    g.cells = HubMidiBarStrip::cellCount(
-        fileBars, static_cast<uint8_t>(std::min(g.width, 32)));
-    return g;
+// Keep the on-screen brackets and the actual extraction on the same bars.
+GrabRange grabRange(const SmfPlayerSnapshot& player) {
+    const uint32_t total = std::max<uint32_t>(1u, player.totalBars);
+    if (player.loopMode == SmfLoopMode::Section && player.loopStartBar != 0u &&
+        player.loopEndBar >= player.loopStartBar) {
+        return {std::min(total, player.loopStartBar), std::min(total, player.loopEndBar), true};
+    }
+    const uint32_t first = std::min(total, std::max<uint32_t>(1u, player.bar));
+    const uint32_t bars = std::max<uint32_t>(1u, GroovePuterState::requestedPhraseBars());
+    return {first, first + std::min(total - first, bars - 1u), false};
 }
 
-// Ruler above the strips: bar numbers at a few cells, A/B over the loop.
-void drawBarRuler(IGfx& gfx,
-                  int y,
-                  const HubStripGeometry& g,
-                  const SmfPlayerSnapshot& player) {
-    if (g.cells == 0u) return;
-    gfx.setTextColor(kMutedText);
-    int lastEnd = -100;
-    const uint8_t step = g.cells >= 24u ? 8u : (g.cells >= 8u ? 4u : 2u);
-    for (uint8_t cell = 0u; cell < g.cells; cell += step) {
-        const int x = g.x + (cell * g.width) / g.cells;
-        const uint8_t bar = static_cast<uint8_t>(
-            HubMidiBarStrip::cellFirstBar(cell, g.cells, g.knownBars) + 1u);
-        char num[4]{};
-        std::snprintf(num, sizeof(num), "%u", static_cast<unsigned>(bar));
-        if (x < lastEnd + 3) continue;
-        gfx.drawText(x, y, num);
-        lastEnd = x + gfx.textWidth(num);
-    }
-    if (player.loopMode != SmfLoopMode::Section || player.loopStartBar == 0u ||
-        player.loopEndBar < player.loopStartBar) {
-        return;
-    }
-    auto cellOf = [&](uint32_t bar1) {
-        if (bar1 < 1u || bar1 > g.knownBars) return -1;
-        return static_cast<int>(((bar1 - 1u) * g.cells) / g.knownBars);
-    };
-    const int a = cellOf(player.loopStartBar);
-    const int b = cellOf(player.loopEndBar);
-    gfx.setTextColor(kAccent);
-    if (a >= 0) {
-        const int x = g.x + (a * g.width) / g.cells;
-        gfx.fillRect(x, y, 6, 7, kScreenBackground);
-        gfx.drawText(x, y, "A");
-    }
-    if (b >= 0) {
-        const int x = g.x + (b * g.width) / g.cells;
-        gfx.fillRect(x, y, 6, 7, kScreenBackground);
-        gfx.drawText(x, y, "B");
-    }
+bool canGrab(const SmfPlayerSnapshot& player) {
+    return player.state == SmfPlayerState::Paused || player.state == SmfPlayerState::Stopped;
 }
 
-void drawArrangementRow(IGfx& gfx,
-                        int screenWidth,
-                        int contentTop,
-                        int contentHeight,
-                        uint8_t row,
-                        uint8_t layerIndex,
-                        const SmfStructuralLayerSnapshot& layer,
-                        const SmfTrackInfoSnapshot* info,
-                        bool isMuted,
-                        bool isSelected,
-                        bool routeConflict,
-                        const HubStripGeometry& strip,
-                        uint32_t occupancy) {
-    const int y0 = contentTop +
-                   (static_cast<int>(row) * contentHeight) / kVisibleMidiRows;
-    const int y1 = contentTop +
-                   (static_cast<int>(row + 1u) * contentHeight) /
-                       kVisibleMidiRows;
-    const int rowHeight = std::max(1, y1 - y0);
-    const int textY = y0 + 1;
-    const IGfxColor background = rowBackground(isMuted, isSelected);
+void drawProjectionMessage(IGfx& gfx, const char* title, const char* hint) {
+    const auto p = UI::arrangementStyle();
+    gfx.setTextColor(p.text);
+    gfx.drawText(4, 48, title);
+    gfx.setTextColor(p.secondary);
+    gfx.drawText(4, 64, hint);
+}
 
-    gfx.fillRect(0, y0, screenWidth, rowHeight, background);
+constexpr int kStripX = 92;
+constexpr int kBarWidth = 9;
+constexpr int kWindowBars = 16;
 
-    const char hotkey = layerIndex < 9u
-        ? static_cast<char>('1' + layerIndex)
-        : '-';
-    char hotkeyText[2]{hotkey, '\0'};
-    gfx.setTextColor(isSelected ? kAccent : (isMuted ? kMutedText : kBodyText));
-    gfx.drawText(3, textY, hotkeyText);
+uint32_t windowFirstBar(uint32_t focus, uint32_t total) {
+    const uint32_t group = (focus - 1u) / 4u;
+    const uint32_t first = group > 0u ? (group - 1u) * 4u + 1u : 1u;
+    return total <= kWindowBars ? 1u : std::min(first, total - kWindowBars + 1u);
+}
 
-    const char* label = info && info->hasName() ? info->name : roleLabel(layer.role);
-    char clippedLabel[9]{};
-    std::snprintf(clippedLabel, sizeof(clippedLabel), "%.6s", label);
-    gfx.setTextColor(isMuted ? kMutedText : kBodyText);
-    gfx.drawText(12, textY, clippedLabel);
-
-    char channel[8]{};
-    formatTrackChannel(info, channel, sizeof(channel));
-    gfx.drawText(52, textY, channel);
-    char notes[8]{};
-    std::snprintf(notes, sizeof(notes), "N%u",
-                  static_cast<unsigned>(layer.noteCount));
-    gfx.drawText(88, textY, notes);
-    char range[12]{};
-    formatPitchRange(layer, range, sizeof(range));
-    gfx.drawText(124, textY, range);
-    if (routeConflict) {
-        gfx.fillRect(screenWidth - 8, textY + 1, 4, 4, kRouteWarn);
+void drawBarRuler(IGfx& gfx, const SmfPlayerSnapshot& player,
+                  const GrabRange& range, uint32_t first) {
+    const auto p = UI::arrangementStyle();
+    char label[12]{};
+    for (int i = 0; i < kWindowBars; i += 4) {
+        const uint32_t bar = first + i;
+        if (bar > player.totalBars) break;
+        std::snprintf(label, sizeof(label), "%lu", static_cast<unsigned long>(bar));
+        gfx.setTextColor(bar >= range.first && bar <= range.last ? p.cursor : p.secondary);
+        Widgets::drawClippedText(gfx, kStripX + i * kBarWidth - 1, 19, 35, label);
     }
-
-    uint8_t states[32]{};
-    const uint8_t cells = HubMidiBarStrip::fill(
-        occupancy, strip.knownBars, strip.cells, states, sizeof(states));
-    const int stripY = y0 + 9;
-    const int stripH = std::max(1, std::min(4, y1 - stripY - 1));
-    for (uint8_t cell = 0u; cell < cells; ++cell) {
-        const int x0 = strip.x + (cell * strip.width) / cells;
-        const int x1 = strip.x + ((cell + 1) * strip.width) / cells;
-        const int w = std::max(1, x1 - x0 - (x1 - x0 > 2 ? 1 : 0));
-        const uint8_t level = states[cell] == HubMidiBarStrip::kCellNotes ? 6u : 0u;
-        const IGfxColor* ramp = isMuted ? kMutedActivityRamp : kActivityRamp;
-        gfx.fillRect(x0, stripY, w, stripH, ramp[level]);
+    if (!range.section && player.loopStartBar >= first &&
+        player.loopStartBar - first < kWindowBars) {
+        const int x = kStripX + (player.loopStartBar - first) * kBarWidth;
+        gfx.drawLine(x, 27, x + 6, 27, p.ink);
+    }
+    if (player.bar >= first && player.bar - first < kWindowBars) {
+        const int x = kStripX + (player.bar - first) * kBarWidth + 3;
+        gfx.drawLine(x - 2, 27, x + 2, 27, p.cursor);
+        gfx.drawPixel(x, 28, p.cursor);
     }
 }
 
-int arrangementPlayheadX(const SmfPlayerSnapshot& player,
-                         int gridX,
-                         int gridWidth) {
-    if (gridWidth <= 1) return gridX;
-    if (player.endTick != 0u) {
-        const uint32_t tick = std::min(player.currentTick, player.endTick);
-        return gridX + static_cast<int>(
-            (static_cast<uint64_t>(tick) * (gridWidth - 1)) / player.endTick);
+// Use the displayed layer number throughout, including files with a separate
+// conductor track. Only the player request uses the physical track index.
+void formatLayerLabel(const HubMidiProjection& projection, uint8_t index,
+                      char* output, std::size_t size) {
+    const auto& layer = projection.layers.layers[index];
+    const auto* info = layer.trackIndex < projection.tracks.trackCount
+        ? &projection.tracks.tracks[layer.trackIndex] : nullptr;
+    const char* name = info && info->hasName() ? info->name : roleLabel(layer.role);
+    std::snprintf(output, size, "%02u %s", unsigned(index + 1u), name);
+    for (char* c = output; *c; ++c) {
+        if (*c >= 'a' && *c <= 'z') *c -= 'a' - 'A';
     }
-    const uint32_t totalBars = std::max<uint32_t>(player.totalBars, 1u);
-    const uint32_t bar = std::min(std::max<uint32_t>(player.bar, 1u), totalBars);
-    return gridX + static_cast<int>(
-        (static_cast<uint64_t>(bar - 1u) * (gridWidth - 1)) / totalBars);
 }
 
-void drawOverlayBands(IGfx& gfx,
-                      const SmfPlayerSnapshot& player,
-                      const SmfStructuralLayerSnapshot& /*selectedLayer*/,
-                      const SmfTrackInfoSnapshot* selectedInfo,
-                      const SmfEffectiveRoute& route,
-                      uint8_t trackLevel,
-                      IGfxColor routeColor,
-                      bool soloActive,
-                      bool partial) {
-    const int width = gfx.width();
-    const int height = gfx.height();
-    const int bottomY = std::max(0, height - kOverlayBandHeight);
-    gfx.fillRect(0, 0, width, kOverlayBandHeight, kOverlayScrim);
-    gfx.fillRect(0, bottomY, width, kOverlayBandHeight, kOverlayScrim);
+void drawArrangementRow(IGfx& gfx, const HubMidiProjection& projection,
+                        uint8_t index, int y, bool selected, bool conflict,
+                        uint32_t first, uint32_t total, const GrabRange& range) {
+    const auto p = UI::arrangementStyle();
+    const auto& layer = projection.layers.layers[index];
+    const bool silent = muted(projection.mute, layer.trackIndex);
+    const bool solo = selectedTrackIsSolo(projection.generation, layer.trackIndex);
+    char label[14]{};
+    formatLayerLabel(projection, index, label, sizeof(label));
+    if (selected) gfx.fillRect(3, y - 2, 79, 11, p.cursor);
+    gfx.setTextColor(selected ? p.background : silent ? p.secondary : p.text);
+    gfx.drawText(4, y, label);
+    if (silent || solo || conflict) {
+        gfx.setTextColor(silent ? p.secondary : solo ? p.ink : p.warning);
+        gfx.drawText(84, y, silent ? "M" : solo ? "S" : "!");
+    }
 
-    char line[64]{};
-    gfx.setTextColor(kBodyText);
-    std::snprintf(line, sizeof(line), "%.17s%s",
-                  player.filename[0] ? player.filename : "NO FILE",
-                  partial ? "*" : "");
-    gfx.drawText(3, 2, line);
-    gfx.setTextColor(kMutedText);
-    gfx.drawText(3 + 19 * 6, 2, "O:OUTS");
-    gfx.setTextColor(kBodyText);
-
-    std::snprintf(line, sizeof(line), "BAR %lu/%lu",
-                  static_cast<unsigned long>(player.bar),
-                  static_cast<unsigned long>(std::max<uint32_t>(player.totalBars, 1u)));
-    gfx.drawText(std::max(3, width - gfx.textWidth(line) - 3), 2, line);
-
-    // The route of the selected row only; rows no longer carry it.
-    char channel[8]{};
-    char destination[8]{};
-    formatTrackChannel(selectedInfo, channel, sizeof(channel));
-    formatEffectiveSmfRoute(route, destination, sizeof(destination));
-    if (player.rawRouting) {
-        std::snprintf(line, sizeof(line), "RAW %s V%u", channel,
-                      static_cast<unsigned>(trackLevel));
+    const auto& layers = smfStructuralInspectorState();
+    for (int i = 0; i < kWindowBars; ++i) {
+        const uint32_t bar = first + i;
+        if (bar > total) break;
+        const int x = kStripX + i * kBarWidth;
+        if (bar > projection.layers.analyzedBars || bar > kSmfStructuralBarLimit) {
+            gfx.drawPixel(x + 3, y + 3, p.rule);
+            continue;
+        }
+        const bool on = layers.layerHasNotesInBar(index, static_cast<uint16_t>(bar - 1u));
+        const bool inside = bar >= range.first && bar <= range.last;
+        const IGfxColor ink = selected ? (inside ? p.cursor : p.ink) : p.divider;
+        if (on) gfx.fillRect(x, y + 2, 7, silent ? 2 : 3, silent ? p.rule : ink);
+        else gfx.drawLine(x, y + 3, x + 6, y + 3, p.rule);
+    }
+    const int left = kStripX + static_cast<int>(range.first - first) * kBarWidth - 2;
+    const bool continues = range.last - first >= kWindowBars;
+    const int right = kStripX + static_cast<int>(
+        std::min<uint32_t>(range.last - first + 1u, kWindowBars)) * kBarWidth - 1;
+    if (selected) {
+        gfx.drawLine(left, y - 2, right, y - 2, p.cursor);
+        gfx.drawLine(left, y + 8, right, y + 8, p.cursor);
+        gfx.drawLine(left, y - 2, left, y + 8, p.cursor);
+        if (!continues) gfx.drawLine(right, y - 2, right, y + 8, p.cursor);
     } else {
-        std::snprintf(line, sizeof(line), "%s>%s V%u", channel, destination,
-                      static_cast<unsigned>(trackLevel));
+        for (int dy = 0; dy < 9; dy += 4) {
+            gfx.drawPixel(left, y + dy, p.rule);
+            if (!continues) gfx.drawPixel(right, y + dy, p.rule);
+        }
     }
-    const char* hints = soloActive ? "S:OFF <>RTE" : "S:SOLO <>RTE";
-    gfx.setTextColor(routeColor);
-    gfx.drawText(3, bottomY + 2, line);
-
-    gfx.setTextColor(kMutedText);
-    gfx.drawText(std::max(3, width - gfx.textWidth(hints) - 3),
-                 bottomY + 2,
-                 hints);
 }
 
-void drawProjectionMessage(IGfx& gfx,
-                           const char* title,
-                           const char* detail) {
-    gfx.fillRect(0, 0, gfx.width(), gfx.height(), kScreenBackground);
-    gfx.fillRect(0, 0, gfx.width(), kOverlayBandHeight, kOverlayScrim);
-    gfx.fillRect(0,
-                 std::max(0, gfx.height() - kOverlayBandHeight),
-                 gfx.width(),
-                 kOverlayBandHeight,
-                 kOverlayScrim);
-    gfx.setTextColor(kBodyText);
-    gfx.drawText(3, 2, "HUB MIDI");
-    gfx.drawText(8, std::max(18, gfx.height() / 2 - 8), title);
-    gfx.setTextColor(kMutedText);
-    gfx.drawText(8, std::max(29, gfx.height() / 2 + 3), detail);
-    gfx.drawText(3, std::max(0, gfx.height() - 9), "H/ESC PLAYER");
+void drawGrabRoll(IGfx& gfx, const PhraseRuntime::RuntimeSynthEventBuffer& melody,
+                  uint32_t first, uint32_t last) {
+    const auto p = UI::arrangementStyle();
+    constexpr int width = 232;
+    const int bars = std::max<int>(1, melody.lengthTicks / PhraseRuntime::kTicksPerBar);
+    for (int i = 0; i < bars; ++i) {
+        const int x = 4 + i * width / bars;
+        char label[12]{};
+        const bool padding = static_cast<uint32_t>(i) > last - first;
+        if (padding) std::snprintf(label, sizeof(label), "+");
+        else std::snprintf(label, sizeof(label), "%lu", static_cast<unsigned long>(first + i));
+        gfx.setTextColor(padding ? p.rule : p.secondary);
+        Widgets::drawClippedText(gfx, x, 34, width / bars - 1, label);
+        gfx.drawLine(x, 44, x, 84, p.rule);
+        for (int beat = 1; beat < 4; ++beat) {
+            for (int y = 44; y <= 84; y += 8) {
+                gfx.drawPixel(x + beat * width / (4 * bars), y, p.rule);
+            }
+        }
+    }
+    gfx.drawLine(235, 44, 235, 84, p.rule);
+    int low = 127;
+    int high = 0;
+    for (unsigned i = 0; i < melody.count; ++i) {
+        low = std::min<int>(low, melody.events[i].note);
+        high = std::max<int>(high, melody.events[i].note);
+    }
+    const int span = std::max(12, high - low);
+    const int length = melody.lengthTicks * PhraseRuntime::kSubticksPerTick;
+    if (length == 0) return;
+    for (unsigned i = 0; i < melody.count; ++i) {
+        const auto& note = melody.events[i];
+        const int x = 4 + note.startTick * width / melody.lengthTicks;
+        const int y = 63 - (2 * note.note - low - high) * 18 / span;
+        const int w = std::max(2, (note.durationSubticks * width + length / 2) / length - 1);
+        if (x < 236) gfx.fillRect(x, y, std::min(w, 236 - x), 3, p.ink);
+    }
 }
 
 bool selectProjectedLayer(const HubMidiProjection& projection,
@@ -622,15 +500,11 @@ bool selectProjectedLayer(const HubMidiProjection& projection,
 void drawHubMidiOutputs(IGfx& gfx,
                         const SmfPlayerSnapshot& player,
                         const HubMidiProjection& projection) {
-    const int width = gfx.width();
-    gfx.fillRect(0, 0, width, gfx.height(), kScreenBackground);
-    gfx.fillRect(0, 0, width, kOverlayBandHeight, kOverlayScrim);
-    gfx.setTextColor(kBodyText);
-    gfx.drawText(3, 2, "SEQTRAK OUTPUTS");
-    gfx.setTextColor(kMutedText);
-    gfx.drawText(std::max(3, width - gfx.textWidth("O:BACK") - 3), 2, "O:BACK");
+    UI::publishPanel(UI::Panel::MidiOutputs);
+    UI::publishShellInfo("O BACK", player.rawRouting ? "RAW" : "SEQTRAK");
+    const auto p = UI::arrangementStyle();
     if (player.rawRouting) {
-        gfx.setTextColor(kBodyText);
+        gfx.setTextColor(p.text);
         gfx.drawText(3, 24, "RAW ROUTING:");
         gfx.drawText(3, 36, "SOURCE CHANNELS PASS THROUGH");
         return;
@@ -640,8 +514,8 @@ void drawHubMidiOutputs(IGfx& gfx,
     const uint16_t count = std::min<uint16_t>(
         projection.tracks.trackCount,
         static_cast<uint16_t>(kSmfTrackInspectorMaxTracks));
-    constexpr int kLineHeight = 11;
-    constexpr int kTop = kOverlayBandHeight + 2;
+    constexpr int kLineHeight = 8;
+    constexpr int kTop = Layout::CONTENT.y + 2;
     char line[64]{};
     char name[8]{};
 
@@ -685,8 +559,8 @@ void drawHubMidiOutputs(IGfx& gfx,
             std::snprintf(line + used, sizeof(line) - used, "--");
         }
         const bool clash = smfOutputIsMelodic(output) && load.unmuted[output] > 1u;
-        gfx.setTextColor(clash ? kRouteWarn : (any ? kBodyText : kMutedText));
-        gfx.drawText(3, kTop + output * kLineHeight, line);
+        gfx.setTextColor(clash ? p.warning : (any ? p.text : p.secondary));
+        Widgets::drawClippedText(gfx, 4, kTop + output * kLineHeight, 232, line);
     }
 
     // Tracks that reach nothing, and GM drum tracks split over KICK..CYM.
@@ -708,8 +582,8 @@ void drawHubMidiOutputs(IGfx& gfx,
         }
     }
     if (!anyOff) std::snprintf(line + used, sizeof(line) - used, "--");
-    gfx.setTextColor(anyOff ? kRouteWarn : kMutedText);
-    gfx.drawText(3, kTop + static_cast<int>(kSmfSeqtrakOutputChannelCount) * kLineHeight, line);
+    gfx.setTextColor(anyOff ? p.warning : p.secondary);
+    Widgets::drawClippedText(gfx, 4, kTop + kSmfSeqtrakOutputChannelCount * kLineHeight, 232, line);
 }
 }  // namespace
 
@@ -729,18 +603,24 @@ void SequencerHubPage::onEnter(int context) {
 
 void SequencerHubPage::draw(IGfx& gfx) {
     if (midiOverview_) {
-        drawMidiOverview(gfx);
+        UI::publishShellFeelOverlay(false);
+        const auto p = UI::arrangementStyle();
+        gfx.fillRect(0, Layout::CONTENT.y, gfx.width(), Layout::FOOTER.y - Layout::CONTENT.y, p.background);
+        if (midiGrabGeneration_ != 0u) drawGrab(gfx);
+        else drawMidiOverview(gfx);
         return;
     }
     SequencerHubPageBase::draw(gfx);
 }
 
 bool SequencerHubPage::handleEvent(UIEvent& event) {
+    if (midiGrabGeneration_ != 0u) return handleGrabEvent(event);
     if (event.event_type == GROOVEPUTER_KEY_DOWN &&
         !event.alt && !event.ctrl && !event.meta &&
         (event.key == 'm' || event.key == 'M') &&
         mode_ == Mode::OVERVIEW) {
         midiOverview_ = !midiOverview_;
+        midiOutputsView_ = false;
         midiReturnToPlayer_ = false;
         midiRouteEdit_ = false;
         if (midiOverview_) {
@@ -833,6 +713,10 @@ bool SequencerHubPage::handleMidiOverviewEvent(UIEvent& event) {
 
     const bool hubShortcut =
         !event.alt && !event.ctrl && (event.key == 'h' || event.key == 'H');
+    if (midiOutputsView_ && (event.scancode == GROOVEPUTER_ESCAPE || UIInput::isBack(event))) {
+        midiOutputsView_ = false;
+        return true;
+    }
     if (hubShortcut) {
         returnFromMidiOverview();
         return true;
@@ -895,6 +779,7 @@ bool SequencerHubPage::handleMidiOverviewEvent(UIEvent& event) {
         return toggleHubMidiTransport(mini_acid_);
     }
 
+    if (midiOutputsView_) return true;
     ISmfPlayerService* service = smfPlayerService();
     const SmfPlayerSnapshot player = service ? service->snapshot() : SmfPlayerSnapshot{};
     const HubMidiProjection projection = captureHubMidiProjection();
@@ -1045,75 +930,39 @@ bool SequencerHubPage::handleMidiOverviewEvent(UIEvent& event) {
         }
         return true;
     }
-    // GRAB: Y shows what would be taken (layer, bars, target voice), Y again
-    // within kGrabConfirmMs takes it. Range = the player's A-B loop, else
-    // GEN LENGTH bars from the current bar. Only while paused or stopped.
+    // The first Y only asks the player to read. A fresh Y after the preview
+    // has actually been displayed is the only path that writes a melody.
     if (event.key == 'y' || event.key == 'Y') {
-        if (player.state != SmfPlayerState::Paused &&
-            player.state != SmfPlayerState::Stopped) {
-            midiGrabArmed_ = false;
-            UI::showToast("PAUSE TO GRAB (SPACE)", 1000);
+        if (event.repeat) return true;
+        if (!canGrab(player)) {
+            UI::showToast(externalClockOwnsTransport() ? "STOP MASTER TO GRAB"
+                                                      : "PAUSE TO GRAB (SPACE)", 1000);
             return true;
         }
-        if (midiGrabPending_) {
-            UI::showToast("GRAB BUSY", 700);
-            return true;
-        }
-        const int targetVoice = GroovePuterState::melodyTargetVoice() == 1 ? 1 : 0;
-        if (SynthSequencerPage::voiceHasUnsavedEdits(mini_acid_, targetVoice)) {
-            midiGrabArmed_ = false;
-            UI::showToast(targetVoice == 0 ? "SAVE OR DISCARD SYNTH A FIRST"
-                                           : "SAVE OR DISCARD SYNTH B FIRST",
-                          1400);
+        const GrabRange range = grabRange(player);
+        if (range.bars() > PhraseRuntime::kMaxPhraseBars) {
+            UI::showToast("SHORTEN LOOP TO 8 BARS", 1300);
             return true;
         }
         const auto& layer = projection.layers.layers[selected];
-        const uint32_t totalBars = std::max<uint32_t>(player.totalBars, 1u);
-        uint32_t startBar = std::max<uint32_t>(player.bar, 1u);
-        uint32_t endBar = startBar + GroovePuterState::requestedPhraseBars() - 1u;
-        if (player.loopMode == SmfLoopMode::Section && player.loopStartBar != 0u &&
-            player.loopEndBar >= player.loopStartBar) {
-            startBar = player.loopStartBar;
-            endBar = player.loopEndBar;
-        }
-        endBar = std::min(endBar, totalBars);
-        const int voice = GroovePuterState::melodyTargetVoice() == 1 ? 1 : 0;
-        const uint32_t now = millis();
-        const bool confirm = midiGrabArmed_ &&
-            now - midiGrabArmedMs_ <= kGrabConfirmMs &&
-            midiGrabTrack_ == layer.trackIndex &&
-            midiGrabChannels_ == layer.channelMask &&
-            midiGrabStartBar_ == startBar && midiGrabEndBar_ == endBar &&
-            midiGrabVoice_ == voice;
-        char toast[40]{};
-        if (!confirm) {
-            midiGrabArmed_ = true;
-            midiGrabArmedMs_ = now;
-            midiGrabTrack_ = layer.trackIndex;
-            midiGrabChannels_ = layer.channelMask;
-            midiGrabStartBar_ = startBar;
-            midiGrabEndBar_ = endBar;
-            midiGrabVoice_ = static_cast<int8_t>(voice);
-            std::snprintf(toast, sizeof(toast), "Y: T%02u B%lu-%lu > NEW %c SLOT",
-                          static_cast<unsigned>(layer.trackIndex + 1u),
-                          static_cast<unsigned long>(startBar),
-                          static_cast<unsigned long>(endBar),
-                          static_cast<char>('A' + voice));
-            UI::showToast(toast, kGrabConfirmMs);
-            return true;
-        }
-        midiGrabArmed_ = false;
         SmfGrabRequest request{};
+        request.generation = projection.generation;
         request.trackIndex = layer.trackIndex;
         request.channelMask = layer.channelMask != 0u ? layer.channelMask : 0xFFFFu;
-        request.startBar = startBar;
-        request.endBar = endBar;
+        request.startBar = range.first;
+        request.endBar = range.last;
         if (!service || !service->requestGrab(request)) {
             UI::showToast("GRAB BUSY", 800);
             return true;
         }
-        midiGrabPending_ = true;
-        UI::showToast("GRABBING...", 2000);
+        midiGrabGeneration_ = request.generation;
+        formatLayerLabel(projection, selected, midiGrabLabel_, sizeof(midiGrabLabel_));
+        midiGrabStartBar_ = request.startBar;
+        midiGrabEndBar_ = request.endBar;
+        midiGrabVoice_ = GroovePuterState::melodyTargetVoice() == 1 ? 1 : 0;
+        midiGrabSlot_ = SynthSequencerPage::freeGrabSlot(mini_acid_);
+        midiGrabPresented_ = false;
+        UI::showToast("", 0);
         return true;
     }
     if (event.key >= '1' && event.key <= '9') {
@@ -1161,6 +1010,8 @@ void SequencerHubPage::syncMidiScroll(uint8_t layerCount) {
 }
 
 void SequencerHubPage::drawMidiOverview(IGfx& gfx) {
+    UI::publishPanel(UI::Panel::MidiHub);
+    UI::publishShellInfo("ESC BACK", nullptr);
     ISmfPlayerService* service = smfPlayerService();
     const SmfPlayerSnapshot player = service ? service->snapshot() : SmfPlayerSnapshot{};
     const HubMidiProjection projection = captureHubMidiProjection();
@@ -1187,132 +1038,167 @@ void SequencerHubPage::drawMidiOverview(IGfx& gfx) {
 
     const uint8_t selected = std::min<uint8_t>(
         midiSelected_, projection.layers.layerCount - 1u);
-    const int screenWidth = gfx.width();
-    const int screenHeight = gfx.height();
-    const int rulerTop = std::min(kOverlayBandHeight, screenHeight);
-    const int rowsTop = std::min(rulerTop + kRulerHeight, screenHeight);
-    const int rowsBottom = std::max(rowsTop, screenHeight - kOverlayBandHeight);
-    const int rowsHeight = std::max(0, rowsBottom - rowsTop);
     if (midiOutputsView_) {
         drawHubMidiOutputs(gfx, player, projection);
         return;
     }
-    gfx.fillRect(0, 0, screenWidth, screenHeight, kScreenBackground);
+
+    const auto p = UI::arrangementStyle();
+    const GrabRange range = grabRange(player);
+    const uint32_t first = windowFirstBar(range.first, player.totalBars);
     const HubOutputLoad load = hubOutputLoad(projection, player.rawRouting);
-    const auto& layers = smfStructuralInspectorState();
-    const HubStripGeometry strip =
-        hubStripGeometry(screenWidth, projection.layers.analyzedBars);
-
+    const uint16_t track = projection.layers.layers[selected].trackIndex;
+    const auto* info = track < projection.tracks.trackCount ? &projection.tracks.tracks[track] : nullptr;
+    const SmfEffectiveRoute route = hubTrackRoute(projection, player.rawRouting, track);
+    char destination[8]{};
+    if (player.rawRouting) formatTrackChannel(info, destination, sizeof(destination));
+    else formatEffectiveSmfRoute(route, destination, sizeof(destination));
+    char line[48]{};
+    std::snprintf(line, sizeof(line), "%s V%u%s%s", destination,
+                  unsigned(smfTrackLevelState().levelFor(track)),
+                  route.overridden && !player.rawRouting ? " *" : "",
+                  projection.layers.partial ? " +" : "");
+    gfx.setTextColor(hubRouteColor(route, load, muted(projection.mute, track)));
+    Widgets::drawClippedText(gfx, 4, 19, 82, line);
+    drawBarRuler(gfx, player, range, first);
     for (uint8_t row = 0u; row < kVisibleMidiRows; ++row) {
-        const uint8_t index = static_cast<uint8_t>(midiScroll_ + row);
-        if (index >= projection.layers.layerCount) {
-            const int y0 = rowsTop +
-                           (static_cast<int>(row) * rowsHeight) /
-                               kVisibleMidiRows;
-            const int y1 = rowsTop +
-                           (static_cast<int>(row + 1u) * rowsHeight) /
-                               kVisibleMidiRows;
-            gfx.fillRect(0, y0, screenWidth, std::max(1, y1 - y0),
-                         kScreenBackground);
-            continue;
-        }
-        const auto& layer = projection.layers.layers[index];
-        const SmfTrackInfoSnapshot* info =
-            layer.trackIndex < projection.tracks.trackCount
-                ? &projection.tracks.tracks[layer.trackIndex]
-                : nullptr;
-        const bool rowMuted = muted(projection.mute, layer.trackIndex);
-        const SmfEffectiveRoute rowRoute =
-            hubTrackRoute(projection, player.rawRouting, layer.trackIndex);
-        uint32_t occupancy = 0u;
-        for (uint8_t bar = 0u; bar < strip.knownBars; ++bar) {
-            if (layers.layerHasNotesInBar(index, bar)) occupancy |= 1u << bar;
-        }
-        drawArrangementRow(
-            gfx,
-            screenWidth,
-            rowsTop,
-            rowsHeight,
-            row,
-            index,
-            layer,
-            info,
-            rowMuted,
-            index == selected,
-            hubRouteWarns(rowRoute, load, rowMuted),
-            strip,
-            occupancy);
+        const uint8_t index = midiScroll_ + row;
+        if (index >= projection.layers.layerCount) break;
+        const uint16_t rowTrack = projection.layers.layers[index].trackIndex;
+        const auto rowRoute = hubTrackRoute(projection, player.rawRouting, rowTrack);
+        drawArrangementRow(gfx, projection, index, 33 + row * 13, index == selected,
+                           hubRouteWarns(rowRoute, load, muted(projection.mute, rowTrack)),
+                           first, player.totalBars, range);
     }
-
-    drawBarRuler(gfx, rulerTop, strip, player);
-    const uint32_t totalBars = std::max<uint32_t>(player.totalBars, 1u);
-    int playheadX = arrangementPlayheadX(player, strip.x, strip.width);
-    if (strip.knownBars != 0u && totalBars > strip.knownBars) {
-        // The strip shows only the stored bars: scale and stop at its end.
-        playheadX = strip.x + static_cast<int>(
-            (static_cast<int64_t>(playheadX - strip.x) * totalBars) /
-            strip.knownBars);
-        playheadX = std::min(playheadX, strip.x + strip.width - 1);
-    }
-    gfx.fillRect(playheadX, rowsTop, 2, rowsHeight, kAccent);
-
-    const auto& selectedLayer = projection.layers.layers[selected];
-    const SmfTrackInfoSnapshot* selectedInfo =
-        selectedLayer.trackIndex < projection.tracks.trackCount
-            ? &projection.tracks.tracks[selectedLayer.trackIndex]
-            : nullptr;
-    const SmfEffectiveRoute selectedRoute =
-        hubTrackRoute(projection, player.rawRouting, selectedLayer.trackIndex);
-    const IGfxColor selectedRouteColor = hubRouteColor(
-        selectedRoute, load,
-        muted(projection.mute, selectedLayer.trackIndex));
-    drawOverlayBands(gfx,
-                     player,
-                     selectedLayer,
-                     selectedInfo,
-                     selectedRoute,
-                     smfTrackLevelState().levelFor(selectedLayer.trackIndex),
-                     selectedRouteColor,
-                     selectedTrackIsSolo(projection.generation,
-                                         selectedLayer.trackIndex),
-                     projection.layers.partial);
+    gfx.drawLine(4, 99, 235, 99, p.rule);
+    std::snprintf(line, sizeof(line), "%s %lu-%lu", range.section ? "A-B" : "BAR",
+                  static_cast<unsigned long>(range.first), static_cast<unsigned long>(range.last));
+    gfx.setTextColor(p.cursor);
+    Widgets::drawClippedText(gfx, 4, 105, 106, line);
+    const int lengthX = std::max(77, std::min(114, 14 + gfx.textWidth(line)));
+    const bool tooLong = range.bars() > PhraseRuntime::kMaxPhraseBars;
+    std::snprintf(line, sizeof(line), "%lu BAR%s", static_cast<unsigned long>(range.bars()),
+                  range.bars() == 1u ? "" : "S");
+    gfx.setTextColor(tooLong ? p.warning : p.text);
+    Widgets::drawClippedText(gfx, lengthX, 105, 174 - lengthX, line);
+    const char* target = GroovePuterState::melodyTargetVoice() == 1 ? "> SYNTH B" : "> SYNTH A";
+    gfx.setTextColor(p.ink);
+    gfx.drawText(236 - gfx.textWidth(target), 105, target);
+    const char* action = tooLong ? "MAX 8 BARS" : canGrab(player) ? "Y GRAB" :
+                         externalClockOwnsTransport() ? "STOP MASTER" : "SPC PAUSE";
+    UI::publishShellInfo(selectedTrackIsSolo(projection.generation, track)
+                             ? "S UNSOLO  A/E LOOP" : "S SOLO   A/E LOOP", action);
 }
 
+void SequencerHubPage::drawGrab(IGfx& gfx) {
+    UI::publishPanel(UI::Panel::MidiGrab);
+    UI::publishShellInfo("ESC CANCEL", nullptr);
+    ISmfPlayerService* service = smfPlayerService();
+    if (!service || midiGrabGeneration_ != smfSessionGeneration()) return;
+    const auto result = service->grabResult();
+    const auto* melody = service->previewGrabbedMelody();
+    const auto p = UI::arrangementStyle();
+    char line[48]{};
+    gfx.setTextColor(p.text);
+    gfx.drawText(4, 21, midiGrabLabel_);
+    const unsigned bars = melody ? melody->lengthTicks / PhraseRuntime::kTicksPerBar
+                                 : midiGrabEndBar_ - midiGrabStartBar_ + 1u;
+    std::snprintf(line, sizeof(line), "%lu-%lu  %s%u BAR%s",
+                  static_cast<unsigned long>(midiGrabStartBar_),
+                  static_cast<unsigned long>(midiGrabEndBar_),
+                  bars > midiGrabEndBar_ - midiGrabStartBar_ + 1u ? "> " : "",
+                  bars, bars == 1u ? "" : "S");
+    gfx.setTextColor(p.ink);
+    Widgets::drawClippedText(gfx, std::max(98, 236 - gfx.textWidth(line)), 20, 138, line);
+    if (!melody || result.state != SmfGrabState::Ready) {
+        gfx.setTextColor(p.secondary);
+        gfx.drawText(4, 61, "READING MIDI...");
+        return;
+    }
+    drawGrabRoll(gfx, *melody, midiGrabStartBar_, midiGrabEndBar_);
+    gfx.drawLine(4, 92, 235, 92, p.rule);
+    const bool dirty = SynthSequencerPage::voiceHasUnsavedEdits(mini_acid_, midiGrabVoice_);
+    const bool full = midiGrabSlot_ < 0;
+    const bool trimmed = result.cutAtEnd || result.startedBefore;
+    std::snprintf(line, sizeof(line), "%u NOTE%s%s", unsigned(melody->count),
+                  melody->count == 1u ? "" : "S", trimmed ? "*" : "");
+    gfx.setTextColor(trimmed ? p.warning : p.secondary);
+    gfx.drawText(4, 102, line);
+    if (full || dirty) {
+        std::snprintf(line, sizeof(line), "%s", full ? "PAGE FULL" : "UNSAVED");
+    } else {
+        constexpr int perBank = Bank<SynthPattern>::kPatterns;
+        std::snprintf(line, sizeof(line), "NEW SLOT %c%d",
+                      'A' + midiGrabSlot_ / perBank, midiGrabSlot_ % perBank + 1);
+    }
+    gfx.setTextColor(full || dirty ? p.warning : p.text);
+    gfx.drawText(80, 102, line);
+    gfx.fillRect(163, 99, 73, 13, p.cursor);
+    gfx.setTextColor(p.background);
+    const char* voice = midiGrabVoice_ == 1 ? "SYNTH B" : "SYNTH A";
+    gfx.drawText(163 + (73 - gfx.textWidth(voice)) / 2, 102, voice);
+    const char* action = full ? "NO SLOT" : !dirty ? "Y SAVE" :
+                         midiGrabVoice_ ? "TAB > A" : "TAB > B";
+    UI::publishShellInfo("TAB A/B   ESC BACK", action);
+    midiGrabPresented_ = true;
+}
 
-// Takes a finished GRAB from the player mailbox into the target voice's
-// Working Melody (one Undo step, on the synth page).
+void SequencerHubPage::cancelGrab() {
+    if (midiGrabGeneration_ == 0u) return;
+    if (auto* service = smfPlayerService()) service->cancelGrab();
+    midiGrabGeneration_ = 0u;
+    midiGrabPresented_ = false;
+}
+
+void SequencerHubPage::onExit() {
+    cancelGrab();
+    SequencerHubPageBase::onExit();
+}
+
+bool SequencerHubPage::handleGrabEvent(UIEvent& event) {
+    if (event.event_type != GROOVEPUTER_KEY_DOWN) return false;
+    if (event.scancode == GROOVEPUTER_ESCAPE || UIInput::isBack(event)) {
+        cancelGrab();
+        UI::showToast("", 0);
+        return true;
+    }
+    if (event.repeat || event.alt || event.meta || event.ctrl) return true;
+    if (UIInput::isTab(event)) {
+        midiGrabVoice_ ^= 1u;
+        midiGrabPresented_ = false;
+        UI::showToast("", 0);
+    } else if ((event.key == 'y' || event.key == 'Y') && midiGrabPresented_) {
+        saveGrab();
+    }
+    return true;
+}
+
 void SequencerHubPage::tick() {
     SequencerHubPageBase::tick();
-    if (!midiGrabPending_) return;
+    if (!midiGrabGeneration_) return;
     ISmfPlayerService* service = smfPlayerService();
-    if (!service) {
-        midiGrabPending_ = false;
+    if (!service || midiGrabGeneration_ != smfSessionGeneration() || !canGrab(service->snapshot())) {
+        cancelGrab();
+        UI::showToast("GRAB CANCELLED", 900);
         return;
     }
     const SmfGrabResult result = service->grabResult();
-    if (result.state == SmfGrabState::Working) return;
-    if (result.state == SmfGrabState::Failed) {
-        midiGrabPending_ = false;
-        UI::showToast(result.message[0] ? result.message : "GRAB FAILED", 1400);
-        service->acknowledgeGrab();
+    if (result.state == SmfGrabState::Working || result.state == SmfGrabState::Ready) return;
+    cancelGrab();
+    UI::showToast(result.message[0] ? result.message : "GRAB FAILED", 1400);
+}
+
+void SequencerHubPage::saveGrab() {
+    ISmfPlayerService* service = smfPlayerService();
+    if (!service || midiGrabGeneration_ != smfSessionGeneration() || !canGrab(service->snapshot())) {
+        cancelGrab();
+        UI::showToast("GRAB CANCELLED", 900);
         return;
     }
-    if (result.state != SmfGrabState::Ready) {
-        midiGrabPending_ = false;
-        return;
-    }
-    // Ready stays in the mailbox until it is copied out; without memory for
-    // the copy, try again on the next tick rather than lose or wedge it.
-    std::unique_ptr<PhraseRuntime::RuntimeSynthEventBuffer> melody(
-        new (std::nothrow) PhraseRuntime::RuntimeSynthEventBuffer());
+    const auto* melody = service->previewGrabbedMelody();
     if (!melody) return;
-    if (!service->takeGrabbedMelody(*melody)) {
-        midiGrabPending_ = false;
-        UI::showToast("GRAB FAILED", 1000);
-        return;
-    }
-    midiGrabPending_ = false;
-    const int voice = midiGrabVoice_ == 1 ? 1 : 0;
+    const int voice = midiGrabVoice_;
+    const unsigned notes = melody->count;
     char toast[40]{};
     int bank = 0;
     int pattern = 0;
@@ -1323,7 +1209,7 @@ void SequencerHubPage::tick() {
         case Result::Saved:
             // Slot named as on the synth page: bank letter + Q..I position.
             std::snprintf(toast, sizeof(toast), "GRAB %uN > SYN %c %c%d",
-                          static_cast<unsigned>(result.notes),
+                          notes,
                           static_cast<char>('A' + voice),
                           static_cast<char>('A' + bank), pattern + 1);
             break;
@@ -1343,6 +1229,15 @@ void SequencerHubPage::tick() {
         default:
             std::snprintf(toast, sizeof(toast), "GRAB: SLOT BUSY, RETRY");
             break;
+    }
+    if (saved == Result::Saved || saved == Result::AcceptFailed) {
+        service->acknowledgeGrab();
+        midiGrabGeneration_ = 0u;
+        midiGrabPresented_ = false;
+        requestPageTransition(voice == 1 ? WorkflowPages::kSynthB : WorkflowPages::kSynthA,
+                              PlayerHubNavigation::kOpenGrabbedMelodyContext);
+    } else {
+        midiGrabSlot_ = SynthSequencerPage::freeGrabSlot(mini_acid_);
     }
     UI::showToast(toast, 1800);
 }

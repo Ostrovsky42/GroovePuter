@@ -134,6 +134,18 @@ class RuntimePatternEventBank {
     return true;
   }
 
+  void clear() {
+    for (auto& synth : buffers_) {
+      for (auto& bank : synth) {
+        for (auto& pattern : bank) {
+          pattern.count = 0;
+          pattern.onsetMask = 0;
+        }
+      }
+    }
+    invalidatePageIdentity();
+  }
+
   void invalidatePageIdentity() {
     pageIdentity_ = kInvalidPatternRuntimePage;
   }

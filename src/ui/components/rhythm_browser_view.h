@@ -1,6 +1,7 @@
 #ifndef GROOVEPUTER_UI_RHYTHM_BROWSER_VIEW_H
 #define GROOVEPUTER_UI_RHYTHM_BROWSER_VIEW_H
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 
@@ -9,8 +10,7 @@
 
 // Drawing of the rhythm browser, shared by the local DRUMS page and the SEQTRAK
 // import. It knows a Selection, a palette and plain miniature rows; it knows
-// nothing about the engine, the scene or the device. Each owner draws its own
-// lines below y + kHintY (the hint is drawn here) and its own shell footer.
+// nothing about the engine, scene or device. Owners supply destination and action.
 namespace RhythmBrowserView {
 
 constexpr int kStateY = 51;  // audition state line, only while hearing
@@ -40,8 +40,11 @@ struct Miniature {
 
 struct Options {
   const char* title = "RHYTHMS";
+  const char* destination = nullptr;
+  const char* action = nullptr;
   int infoX = 125;              // where "VAR n/m bpm" starts on the title line
   const char* state = nullptr;  // PENDING NEXT BAR / SOLO / WITH SONG, null = none
+  bool highlightSelection = false;
 };
 
 inline void drawMiniature(IGfx& gfx, const Rect& b, const Palette& palette,
@@ -89,7 +92,13 @@ inline void draw(IGfx& gfx, const Rect& b, const RhythmBrowser::Selection& sel,
     gfx.drawText(b.x + 12, b.y + 21, "EMPTY");
   } else if (sel.descriptor(descriptor)) {
     gfx.setTextColor(palette.title);
-    gfx.drawText(b.x + 3, b.y + 21, ">");
+    if (options.highlightSelection) {
+      const int width = std::min(gfx.textWidth(descriptor.name) + 8, mini.x - 12);
+      gfx.fillRect(b.x + 8, b.y + 20, width, 9, palette.title);
+      gfx.setTextColor(palette.bg);
+    } else {
+      gfx.drawText(b.x + 3, b.y + 21, ">");
+    }
     gfx.drawText(b.x + 12, b.y + 21, descriptor.name);
     gfx.setTextColor(palette.muted);
     const uint8_t nextIndex = sel.neighbor(1);
@@ -122,6 +131,14 @@ inline void draw(IGfx& gfx, const Rect& b, const RhythmBrowser::Selection& sel,
   gfx.setTextColor(palette.muted);
   gfx.drawText(b.x + 3, b.y + kHintY, "UP/DN RHYTHM L/R VAR G/Alt+G GRP");
   drawMiniature(gfx, b, palette, mini);
+  if (options.destination) {
+    gfx.setTextColor(palette.text);
+    gfx.drawText(b.x + 3, b.y + kOwnerY, options.destination);
+  }
+  if (options.action) {
+    gfx.setTextColor(palette.title);
+    gfx.drawText(b.x + 3, b.y + kOwnerY + 10, options.action);
+  }
 }
 
 }  // namespace RhythmBrowserView

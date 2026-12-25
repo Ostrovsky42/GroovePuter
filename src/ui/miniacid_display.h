@@ -97,6 +97,10 @@ private:
   GlobalMidiSyncOverlay global_midi_sync_overlay_;
   WorkspaceLauncherOverlay workspace_launcher_;
 
+  bool defer_frame_ = false;
+  uint32_t resume_frame_at_ = 0;
+  int retry_page_ = -1;
+  uint32_t retry_page_at_ = 0;
   AudioGuard audio_guard_;
   IAudioRecorder* audio_recorder_ = nullptr;
   std::vector<std::unique_ptr<IPage>> pages_;

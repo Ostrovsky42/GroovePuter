@@ -76,18 +76,20 @@ def main() -> None:
     # leaving the screen and others moving. The window must hold still while
     # the selection is inside it and scroll only far enough to bring it back
     # when it leaves an edge -- which is what these pin instead.
-    require('phrase_pitch_lowest_' in CPP,
+    require('MelodyRollPitchMap::View roll_view_' in HDR and 'roll_view_.scroll' in CPP,
             "the pitch window must have explicit, inspectable position state")
-    require('phrase_pitch_lowest_' not in CONT,
+    require('roll_view_' not in CONT,
             "the pitch window is view state and must not be persisted")
     # Anchored to the handler rather than to a line of code: the first version
     # of this pinned a literal expression, which a refactor removed and broke
     # the gate for no product reason.
-    require('phrase_pitch_lowest_ = 0' not in handler,
+    require('roll_view_.invalidate()' not in handler and 'roll_view_ =' not in handler,
             "picking a sound must not reset the pitch window")
     require('U/D:GRID' not in CPP,
             "Up/Down is bound to pitch now; advertising it as GRID would lie")
-    require('selected' in CPP.lower() and 'drawRect' in CPP,
+    canvas = (ROOT / "src/ui/components/melody_roll_canvas.h").read_text(encoding="utf-8")
+    require('MelodyRollCanvas::draw(' in CPP and 'selected || m.group' in canvas
+            and 'MelodyRollNote::drawBody' in canvas,
             "U4B2 renderer must visibly distinguish the derived selected span")
 
 

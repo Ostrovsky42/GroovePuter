@@ -16,6 +16,7 @@ public:
   bool readSceneAuto(SceneManager& manager, const SceneSynthPreparation& prepare = {}, bool publishSelection = false) override;
   bool hasSceneAuto() const override;
   bool clearSceneAuto() override;
+  bool clearSceneFiles(ClearPhase phase) override;
   void initializeStorage() override;
   std::vector<std::string> getAvailableSceneNames() const override;
   bool sceneNameTaken(const std::string& name) const override;

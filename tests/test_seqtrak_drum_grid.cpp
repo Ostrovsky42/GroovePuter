@@ -107,6 +107,7 @@ int main() {
       unsigned readsPerLane[kDrumLanes]{};
       // SEQTRAK transport playing while the Cardputer is stopped; statusReads counts polls.
       bool devicePlays{};
+      bool statusSilent{};
       unsigned statusReads{};
       bool failNextWriteVerify{false};
       bool condLockUnsupported{false};  // cond-lock replies carry 2 payload bytes
@@ -157,6 +158,7 @@ int main() {
             rep.size = 9;
             if (a == statusAddress()) {
               ++statusReads;
+              if (statusSilent) return true;
               rep.bytes[rep.size++] = uint8_t(playing || devicePlays ? 1 : 0);
             }
             else if (a == projectAddress()) rep.bytes[rep.size++] = project;
@@ -403,14 +405,18 @@ int main() {
     assert(peer.readsPerLane[2] >= r2Before + 2);
     assert(gfx.text.find("KICK STEP 6/16") != std::string::npos);
 
-    // SEQTRAK playing while the Cardputer is stopped: the lane says STOP SEQTRAK,
-    // the status is polled about once a second once the scan has settled, and the
-    // lane is read again by itself when the SEQTRAK stops (R is not pressed).
+    // A PLAY reply pauses the entire scan. Keep showing the cache, poll only
+    // status, and resume every queued lane when the SEQTRAK stops.
     assert(grid.handle(keyEv('3')));  // CLAP (lane 2)
     peer.devicePlays = true;
+    const auto playingScanStart = t;
+    const unsigned playingStatusStart = peer.statusReads;
+    const unsigned writesBeforePlayingScan = peer.addFrames + peer.delFrames + peer.timingWrites;
+    std::array<unsigned, kDrumLanes> beforePlayingScan{};
+    for (unsigned lane = 0; lane < kDrumLanes; ++lane) {
+      beforePlayingScan[lane] = peer.readsPerLane[lane];
+    }
     assert(grid.handle(keyEv('r')));
-    // Each Stale attempt holds the link quiet for a timeout, so a PLAY scan takes
-    // several seconds to settle before the lane reports STOP SEQTRAK.
     bool sawNotice = false;
     for (int i = 0; i < 6000; ++i) {
       peer.pump(reader, grid, t);
@@ -422,21 +428,81 @@ int main() {
       }
     }
     assert(sawNotice && reader.devicePlaying());
+    std::printf("drum PLAY notice: %u status requests, %u simulated ms\n",
+                peer.statusReads - playingStatusStart, unsigned(t - playingScanStart));
+    std::fflush(stdout);
+    assert(peer.statusReads - playingStatusStart == 1);
+    assert(t - playingScanStart < 300);
     const unsigned polls0 = peer.statusReads;
     for (int i = 0; i < 300; ++i) { peer.pump(reader, grid, t); t += 10; }  // idle 3 s
     const unsigned polls = peer.statusReads - polls0;
     assert(polls >= 2 && polls <= 4);  // about one short status read per second
-    const unsigned r2Stopped = peer.readsPerLane[2];
+    for (unsigned lane = 0; lane < kDrumLanes; ++lane) {
+      assert(peer.readsPerLane[lane] == beforePlayingScan[lane]);
+    }
     peer.devicePlays = false;
-    for (int i = 0; i < 1500 && peer.readsPerLane[2] < r2Stopped + 1; ++i) {
+    for (int i = 0; i < 1500; ++i) {
       peer.pump(reader, grid, t);
       t += 10;
+      if (peer.readsPerLane[kDrumLanes - 1] == beforePlayingScan.back() + 2) {
+        gfx.text.clear(); grid.draw(gfx);
+        if (gfx.text.find("SCANNING") == std::string::npos) break;
+      }
     }
-    assert(peer.readsPerLane[2] >= r2Stopped + 1);
-    for (int i = 0; i < 300; ++i) { peer.pump(reader, grid, t); t += 10; }
+    for (unsigned lane = 0; lane < kDrumLanes; ++lane) {
+      assert(peer.readsPerLane[lane] == beforePlayingScan[lane] + 2);
+    }
+    assert(peer.addFrames + peer.delFrames + peer.timingWrites == writesBeforePlayingScan);
     gfx.text.clear(); grid.draw(gfx);
     assert(gfx.text.find("STOP SEQTRAK") == std::string::npos);
     assert(gfx.text.find("CLAP STEP") != std::string::npos);
+
+    // A lost stop probe leaves the cache visible as STALE. R and Ctrl+R
+    // recover once the status replies again.
+    for (bool singleLane : {true, false}) {
+      peer.devicePlays = true;
+      assert(grid.handle(keyEv('r', GROOVEPUTER_R, false, true)));
+      for (int i = 0; i < 100 && !reader.devicePlaying(); ++i) peer.pump(reader, grid, t);
+      assert(reader.devicePlaying());
+      peer.statusSilent = true;
+      for (int i = 0; i < 4; ++i) peer.pump(reader, grid, t);
+      assert(!reader.probeLost());
+      for (int i = 0; i < 1000 && !reader.probeLost(); ++i) peer.pump(reader, grid, t);
+      assert(reader.probeLost());
+      gfx.text.clear(); grid.draw(gfx);
+      assert(gfx.text.find("CLAP STALE CACHE") != std::string::npos);
+      assert(gfx.text.find("R REFRESH") != std::string::npos);
+      const unsigned clapBeforeManualRefresh = peer.readsPerLane[2];
+      const unsigned kickBeforeManualRefresh = peer.readsPerLane[0];
+      peer.devicePlays = peer.statusSilent = false;
+      assert(grid.handle(keyEv('r', GROOVEPUTER_R, false, singleLane)));
+      for (int i = 0; i < 6000; ++i) {
+        peer.pump(reader, grid, t);
+        gfx.text.clear(); grid.draw(gfx);
+        if (gfx.text.find("CLAP STEP") != std::string::npos &&
+            gfx.text.find("ENT EDIT") != std::string::npos) break;
+      }
+      assert(peer.readsPerLane[2] == clapBeforeManualRefresh + 2);
+      assert(peer.readsPerLane[0] == kickBeforeManualRefresh + (singleLane ? 0 : 2));
+      assert(gfx.text.find("ENT EDIT") != std::string::npos);
+    }
+
+    // Local playback takes over a paused scan. Local STOP then schedules the
+    // usual refresh even when no SEQTRAK STOP probe was received.
+    peer.devicePlays = true;
+    assert(grid.handle(keyEv('r')));
+    for (int i = 0; i < 100 && !reader.devicePlaying(); ++i) peer.pump(reader, grid, t);
+    assert(reader.devicePlaying());
+    const unsigned statusBeforeLocalPlay = peer.statusReads;
+    for (int i = 0; i < 100; ++i) peer.pump(reader, grid, t, true);
+    assert(peer.statusReads == statusBeforeLocalPlay);
+    peer.devicePlays = false;
+    for (int i = 0; i < 6000; ++i) {
+      peer.pump(reader, grid, t);
+      gfx.text.clear(); grid.draw(gfx);
+      if (i > 40 && gfx.text.find("ENT EDIT") != std::string::npos) break;
+    }
+    assert(gfx.text.find("ENT EDIT") != std::string::npos);
 
     // Timeout preserves last valid cache, stops retrying after bounded attempts, and shows TIMEOUT.
     assert(grid.handle(keyEv('3')));  // CLAP (lane 2), cached hit on step 1!
@@ -472,7 +538,11 @@ int main() {
     }
     assert(gfx.text.find("CLAP STEP") != std::string::npos);
 
-    // USB disconnect aborts SCANNING cleanly; reconnect (generation=2) auto-recovers.
+    // USB disconnect discards the paused scan and reconnect starts a new one.
+    peer.devicePlays = true;
+    assert(grid.handle(keyEv('r')));
+    for (int i = 0; i < 100 && !reader.devicePlaying(); ++i) peer.pump(reader, grid, t);
+    assert(reader.devicePlaying());
     peer.connected = false;
     peer.pump(reader, grid, t);
     assert(grid.handle(keyEv('r')));
@@ -484,6 +554,7 @@ int main() {
       peer.lanes[6].hit[3][step] = true;
       peer.lanes[6].raw[3][step] = {60, 100, 0, 60, 0, 120};
     }
+    peer.devicePlays = false;
     peer.connected = true;
     peer.generation = 2;
     peer.rxAsm.reset();
@@ -509,6 +580,9 @@ int main() {
     assert(gfx.text.find("LOCAL SCENE UNTOUCHED") != std::string::npos);
     const unsigned totalWritesBeforeImport = peer.addFrames + peer.delFrames;
     assert(grid.handle(keyEv('\n')));  // Start import, then cancel before the first TX.
+    gfx.text.clear(); grid.draw(gfx);
+    assert(gfx.text.find("WRITTEN 0") != std::string::npos);
+    assert(gfx.text.find("DO NOT DISCONNECT USB") != std::string::npos);
     grid.tick(false, t);              // Queue the first operation.
     assert(grid.handle(keyEv(27)));
     gfx.text.clear(); grid.draw(gfx);
@@ -519,7 +593,7 @@ int main() {
       if (gfx.text.find("IMPORT STOPPED") != std::string::npos) break;
     }
     assert(gfx.text.find("IMPORT STOPPED") != std::string::npos);
-    assert(gfx.text.find("UNK:0") != std::string::npos);
+    assert(gfx.text.find("UNVERIFIED 0") != std::string::npos);
     assert(peer.addFrames + peer.delFrames == totalWritesBeforeImport);
     assert(grid.handle(keyEv(27)));
     assert(grid.handle(keyEv('r', GROOVEPUTER_R, true, false)));
@@ -566,7 +640,7 @@ int main() {
     grid.handle(keyEv('1'));
     for (int n = 0; n < 8; ++n) grid.handle(left);
 
-    // Unseen param locks (not discovered by initial 0x40 scan, so KNOWN LCK:0 in preview)
+    // Unseen param locks (not discovered by initial 0x40 scan, so LOCKED 0 in preview)
     // on both an Add target and a Delete target must be safely skipped in preflight
     // without aborting the remaining import operations!
     {
@@ -590,8 +664,8 @@ int main() {
       assert(gfx.text.find("Dusty Chillhop") != std::string::npos);
       assert(grid.handle(keyEv('\n')));  // Preview
       gfx.text.clear(); grid.draw(gfx);
-      assert(gfx.text.find("KNOWN LCK:") != std::string::npos);
-      assert(gfx.text.find("UNSEEN P/C LOCKS SKIPPED ON TX") != std::string::npos);
+      assert(gfx.text.find("LOCKED ") != std::string::npos);
+      assert(gfx.text.find("SKIP NEW LOCKS") != std::string::npos);
       assert(grid.handle(keyEv('\n')));  // Apply
       for (int i = 0; i < 25000; ++i) {
         peer.pump(reader, grid, t);
@@ -600,8 +674,8 @@ int main() {
             gfx.text.find("IMPORT STOPPED") != std::string::npos) break;
       }
       assert(gfx.text.find("IMPORT COMPLETE") != std::string::npos);
-      assert(gfx.text.find("UNK:0 LEFT:0") != std::string::npos);
-      assert(gfx.text.find("PROBE:2") != std::string::npos);
+      assert(gfx.text.find("UNVERIFIED 0  LEFT 0") != std::string::npos);
+      assert(gfx.text.find("NEW LOCKS 2") != std::string::npos);
       assert(peer.lanes[0].hit[0][4]);
       assert(!peer.lanes[0].hit[0][7]);
       assert(!peer.lanes[0].hit[0][8]);
@@ -862,22 +936,22 @@ int main() {
       drawNow();
       assert(gfx.text.find("TIMING -10 TICKS") != std::string::npos);
       // The draft is drawn on the grid while the window is open: SNARE step 6 (index 5, lane 1)
-      // has an orange outline, the original micro tick (dim, at +0) and the draft tick (-10,
+      // has a CYBER focus outline, the original micro tick (dim, at +0) and the draft tick (-10,
       // one tick-width left of it). The window keeps off the edited cell.
       {
         const auto& cb = Layout::CONTENT;
         DrumGridView::LayoutMetrics m{};
         DrumGridView::computeMetrics(cb.x + 2, cb.y + 10, cb.w - 4, 72, 34, 7, m);
-        const int cellX = m.gridX + 5 * m.cellW;
+        const int cellX = m.gridX + 5 * m.cellW + 4;  // one gap between beats
         const int laneY = m.gridY + m.stripeH;
-        const uint32_t orange = 0xff8a3d;
+        const uint32_t focus = 0xff4894;
         const int cellW = m.cellW - 1, cellH = m.stripeH - 1;
         bool outlined = false, frameSeen = false, frameClear = true;
         for (const auto& o : gfx.outlines) {
-          if (o.rgb == orange && o.x == cellX && o.y == laneY && o.w == cellW && o.h == cellH) {
+          if (o.rgb == focus && o.x == cellX && o.y == laneY && o.w == cellW && o.h == cellH) {
             outlined = true;
           }
-          if (o.rgb == orange && o.w == 160 && o.h == 33) {
+          if (o.rgb == focus && o.w == 160 && o.h == 33) {
             frameSeen = true;
             const bool overlapsCell = o.x < cellX + m.cellW && cellX < o.x + o.w &&
                                       o.y < laneY + m.stripeH && laneY < o.y + o.h;
@@ -903,7 +977,7 @@ int main() {
         drawNow();
         bool cellOutline = false;
         for (const auto& o : gfx.outlines) {
-          if (o.rgb == 0xff8a3d && o.w == m.cellW - 1 && o.h == m.stripeH - 1) cellOutline = true;
+          if (o.rgb == 0xff4894 && o.w == m.cellW - 1 && o.h == m.stripeH - 1) cellOutline = true;
         }
         assert(!cellOutline);
         // Stopping rescans the lane; let it settle before the next step opens the window.
@@ -952,13 +1026,17 @@ int main() {
       assert(gfx.text.find("TIMING +30 TICKS") != std::string::npos);
 
       // (5) Enter writes once. The toast and the next window come from the readback.
+      const unsigned readsBeforeTiming = peer.readsPerLane[1];
       assert(grid.handle(keyEv('\n')));
       pumpUntil([&]() { return toastNow().find("TIMING +30 WRITTEN") != std::string::npos; });
       assert(toastNow().find("TIMING +30 WRITTEN") != std::string::npos);
       assert(peer.timingWrites == 1 && peer.lanes[1].raw[1][5][3] == 90);
       assert(peer.addFrames + peer.delFrames == writesBeforeTiming);
-      // The device echo starts a lane read; Alt+E waits for it (WAIT FOR SYNC) first.
-      pumpUntil([&]() { return settled(); });
+      // Only the preflight and verification read the lane type. The exact echo
+      // does not trigger a further scan of the lane.
+      for (int i = 0; i < 100; ++i) peer.pump(reader, grid, t);
+      assert(peer.readsPerLane[1] == readsBeforeTiming + 2);
+      assert(settled());
       assert(grid.handle(keyEv('e', GROOVEPUTER_E, true, false)));
       drawNow();
       assert(gfx.text.find("WAS +30 TICKS") != std::string::npos);
@@ -1109,7 +1187,7 @@ int main() {
       }
       assert(gfx.text.find("NOTHING WRITTEN") != std::string::npos);
       assert(gfx.text.find("IMPORT COMPLETE") == std::string::npos);
-      assert(gfx.text.find("OK:0") != std::string::npos);
+      assert(gfx.text.find("WRITTEN 0") != std::string::npos);
       assert(peer.addFrames + peer.delFrames == writesBeforeAllLocked);
       for (int i = 0; i < 100; ++i) peer.pump(reader, grid, t);
       assert(peer.addFrames + peer.delFrames == writesBeforeAllLocked);
@@ -1224,7 +1302,7 @@ int main() {
       assert(grid.handle(keyEv('1')));
     }
 
-    // Next import with fault after op 0: verify halts immediately showing OK:0/1 UNK:1 LEFT:>0!
+    // Next import with fault after op 0: verify halts immediately with one unconfirmed write.
     assert(grid.handle(keyEv('r', GROOVEPUTER_R, true, false)));
     assert(grid.handle(keyEv('g')));  // switch group/rhythm so ops exist against current cached grid
     assert(grid.handle(keyEv(0, GROOVEPUTER_DOWN)));
@@ -1238,7 +1316,7 @@ int main() {
       if (gfx.text.find("IMPORT STOPPED") != std::string::npos) break;
     }
     assert(gfx.text.find("IMPORT STOPPED") != std::string::npos);
-    assert(gfx.text.find("UNK:1") != std::string::npos);
+    assert(gfx.text.find("UNVERIFIED 1") != std::string::npos);
     assert(reader.editUnknown() && reader.unknownIsDrum());
     assert(grid.handle(keyEv(27)));  // Close import summary -> grid stays locked until R refresh
     // Ctrl+R on another lane must NOT hang in SCANNING while UNKNOWN locks affected lane.
@@ -1326,7 +1404,7 @@ int main() {
       if (gfx.text.find("IMPORT STOPPED") != std::string::npos) break;
     }
     assert(gfx.text.find("IMPORT STOPPED") != std::string::npos);
-    assert(gfx.text.find("UNK:1") != std::string::npos);
+    assert(gfx.text.find("UNVERIFIED 1") != std::string::npos);
     assert(reader.editUnknown());
     for (int i = 0; i < 100; ++i) peer.pump(reader, grid, t);
     assert(peer.addFrames + peer.delFrames == beforeCancel + 1);

@@ -1,62 +1,66 @@
-# Song Page Quick Start
+# SONG and JAM on Cardputer ADV
 
-Current behavior in `src/ui/pages/song_page.cpp`.
+**0.9.58-dev** · [First session](user/QUICKSTART.md) · [Song manual](../MANUAL.md#6-song) · [All keys](../src/ui/docs/keys.md)
 
-## Core Editing
-- `Left/Right`: move `Synth A -> Synth B -> Drums`; crossing the outer edge changes edit Song slot `A/B`
-- `Up/Down`: move Song row
-- `Enter`: **Quick Jump** to pattern editor for track at cursor
-- `Ctrl + Arrows`: rectangular selection inside the visible track grid; never crosses Song slot
-- `Q..I`: assign pattern `1..8` from the visible `PAT:A/B` context
-- `B`: toggle visible `PAT:A/B` assignment context (no Song mutation)
-- `Alt+B`: flip pattern bank `A<->B` in current stored cell or selected area
-- `Bksp` / `Tab`: clear current cell (or selected area)
-- `Esc` / `` ` `` / `~`: clear selection
+Press `Alt+5` to open SONG. Start with a saved project and a few rows of music. For a new take use `Fn+M`, select **SONG** with up/down, **MATERIAL** with left/right and press `Enter`.
 
-## Selection v2 (Lock + Paste Target)
-1. Create selection with `Ctrl + Arrows`
-2. `Ctrl+C` copies and locks the frame
-3. Move locked frame with `Arrows` (target only)
-4. `Ctrl+V` pastes at target
-5. Selection auto-clears after paste
+## Repeat a row or vary one part
 
-Notes:
-- Keyboard focus is limited to visible musical columns; there is no hidden `MODE` pseudo-column.
-- In grid cells, copy/cut/paste applies to the cell or selected area.
-- `B` changes only the visible `PAT:A/B` assignment context. `Alt+B` is the explicit stored-reference bank flip.
+Each cell points to a pattern slot. Two cells pointing to the same slot play the same edits.
 
-## Slots / Playback / Mix
-- Edit Song slot changes by crossing the Left/Right outer track boundary.
-- `Ctrl+B`: toggle **play slot** `A/B`
-- `Alt+X`: toggle `LiveMix` ON/OFF
-- `Ctrl+R`: toggle song reverse direction (queued on safe boundary while playing)
-- `Ctrl+N`: insert row at cursor
-- `Ctrl+M`: delete row at cursor
-- `V`: lane focus cycle `ALL -> AB -> DR`
-- `X`: split compare ON/OFF
+1. Use up/down to choose a row. Move left/right between **Synth A**, **Synth B** and **Drums**.
+2. Press `D` to insert a linked repeat after the row. To change only the drums in the repeat, stop playback, select the new drum cell and press `Ctrl+U`. The synths stay linked.
+3. Press `Enter` on the cell to open its editor. If you see `SAVE MELODY FIRST` or `SAVE STEPS FIRST`, save the working part before switching pages.
+4. For a fully independent row, use `Ctrl+D` on the source at stop. This needs free pattern slots on the loaded page. `Ctrl+Z` in SONG reverses the last supported copy. It can also restore the loop range.
 
-## Long Song Navigation
-- `Ctrl+W` / `Ctrl+S`: jump `-8 / +8` rows
-- `Ctrl+Alt+W` / `Ctrl+Alt+S`: jump `-32 / +32` rows
-- `Ctrl+1..8`: switch edit page `1..8`
-- `Alt+Q/E/R/T`: save row marker `1..4`
-- `Ctrl+Alt+Q/E/R/T`: jump to marker `1..4`
-- `Ctrl+Alt+Up`: jump to row `001`
-- `Ctrl+Alt+Down`: jump to song end
+For a longer phrase, hold `Ctrl` and use the arrows to select a rectangle. `Ctrl+C` locks the frame. Move the destination with the arrows and press `Ctrl+V` to paste linked cells. `Esc` cancels the selection. `Backspace` clears the selected references. **`Ctrl+Backspace` clears the whole Song.**
 
-## Generation
-- `G`: generate current cell
-- double-tap `G`: generate current row
-- `Alt+G`: generate selected area
-- `Ctrl+G`: cycle generator mode
+## Hear the join
 
-## Quick Checklist
-- [x] Selection expands with `Ctrl + Arrows`
-- [x] `Ctrl+C` locks frame and arrows move target
-- [x] `Ctrl+V` pastes and clears selection
-- [x] Outer Left/Right boundary changes edit Song slot; `Ctrl+B` changes play slot
-- [x] `Ctrl+R` changes song direction (not pattern step reverse)
-- [x] `X` split compare and `V` lane focus both work
-- [x] `Ctrl+1..8` switches edit page; `B` changes PAT assignment context and `Alt+B` flips a stored reference bank
-- [x] Plain Left/Right crosses edit Song Slot `A <-> B` at the track edge without entering a hidden column
-- [x] Scrolling grid handles 128-row songs
+Enable Song mode with `Alt+M` if needed. `L` loops the selected rows, or the four-row block at the cursor. The last block stops at the end of the Song. Press `L` on the same range again to release it. `Ctrl+L` with no selection also clears the loop.
+
+At stop, select the playing Song and put the cursor on the destination row. Press `K`. In forward playback, row 3 previews 2 → 3. In reverse, it previews 4 → 3. Both rows must be on the loaded page. `K`, `Esc` or `Space` restores the previous position and loop. Use local transport for this preview and JAM.
+
+## Play across pattern pages
+
+During automatic playback, SONG reads the next page and its required Melody files while the current row plays. It saves changed patterns before leaving the page. Keep the pattern cells of each row on one page. Forward, reverse and loop playback use the same preparation step.
+
+If the next page is late or an edit invalidates the prepared data, SONG stays on the current row for another bar. If you see **Page unavailable** or **Page save failed**, check that the project files are present and the card is writable. Loading retries automatically. Stop playback before removing the card. Manual page changes and the initial load can still take time.
+
+## Improvise four bars
+
+At stop, put the cursor where the new music should go. Check that four consecutive slots are free.
+
+1. Press `J` to start JAM. Use `Tab` for TAKE settings and digits for audition mutes.
+2. Protect a cell with `Enter`. Use `G` to reroll unprotected material and `O` to exclude an entire bar.
+3. Press `J` for the summary. **All enabled bars will be placed**, including unprotected parts. `Esc` returns to the draft and `X` discards it from the summary.
+4. Press `Enter` for placement. Check the row range before confirming an overwrite. Stop and save the project in **PROJECT → SCENES**.
+
+For a draft that includes only kept cells, use `Alt+J` at stop. This opens GENRE with TARGET TAKE. Press `G` to generate, choose the cells to keep and review placement from the summary.
+
+## Find the right slot and bank
+
+| Key | Effect |
+| --- | --- |
+| Left/right past the outer track | Switch the Song you are editing between A and B. |
+| `Ctrl+B` | Switch the playing Song at the next row. Press again before the boundary to cancel. |
+| `B` then `Q` through `I` | Choose the visible PAT bank and assign one of its eight slots. |
+| `Alt+B` | Flip the bank of stored references in the cell or selection. |
+| `Alt+[` / `Alt+]` | Move between pattern pages. Each page holds 16 slots per track. |
+| `P` | Move to the playhead. |
+| `Alt+Q/E/R/T` | Store row markers 1–4. **In SONG, `Alt+T` stores marker 4.** Use `Fn+M → SEQTRAK` for Studio. |
+| `Ctrl+Alt+Q/E/R/T` | Jump to the corresponding marker. |
+| `Ctrl+W/S` or `Ctrl+Alt+W/S` | Move by 8 or 32 rows. |
+| `Ctrl+1…8` | Switch edit page. |
+| `Ctrl+Alt+Up/Down` | Go to the start or end. |
+
+## More edits
+
+| Key | Effect |
+| --- | --- |
+| `G` / double `G` / `Alt+G` | Generate a cell, the whole row or a selection. `Ctrl+G` cycles generator modes. |
+| `F` | Open FORM. Select a source block first, review the energy curve, then press `G` to insert rows after it. [FORM controls](../MANUAL.md#form) |
+| `Ctrl+N` / `Ctrl+M` | Insert or delete a row. |
+| `Ctrl+R` | Reverse the playback order. |
+| `V` / `X` | Cycle visible lanes or toggle split comparison. |
+| `Alt+X` | Toggle LiveMix. |

@@ -91,6 +91,7 @@ enum class SmfGrabState : uint8_t {
     Working,
     Ready,
     Failed,
+    Cancelling,  // worker still owns the buffer until it has restored the stream
 };
 
 struct SmfGrabRequest {
@@ -98,6 +99,7 @@ struct SmfGrabRequest {
     uint16_t channelMask{0xFFFFu};
     uint32_t startBar{1};   // one-based
     uint32_t endBar{1};     // one-based, inclusive
+    uint32_t generation{0}; // source file session, or 0 to capture the current one
 };
 
 struct SmfGrabResult {
@@ -156,24 +158,29 @@ public:
     virtual bool adjustTempoBpm(int deltaBpm) = 0;
     virtual bool resetTempo() = 0;
     virtual bool cycleVelocityBoost() = 0;
-    // Loop: L cycles OFF -> SONG -> A-B, S marks A and E marks B at the
+    // Loop: L cycles OFF -> SONG -> A-B, A marks A and E marks B at the
     // current bar (B arms the section loop).
     virtual bool cycleLoopMode() { return false; }
     virtual bool markLoopStart() { return false; }
     virtual bool markLoopEnd() { return false; }
-    // GRAB mailbox: request (Idle/Failed -> Working), then poll grabResult();
-    // Ready -> takeGrabbedMelody() copies the Melody and returns to Idle,
-    // Failed -> acknowledgeGrab() returns to Idle.
+    // One UI consumer. Poll grabResult() after requestGrab(). While Ready,
+    // the caller may borrow the immutable melody until that same UI calls
+    // acknowledgeGrab(), cancelGrab(), takeGrabbedMelody() or loads another file.
     virtual bool requestGrab(const SmfGrabRequest& request) {
         (void)request;
         return false;
     }
     virtual SmfGrabResult grabResult() const { return SmfGrabResult{}; }
+    virtual const PhraseRuntime::RuntimeSynthEventBuffer* previewGrabbedMelody() const {
+        return nullptr;
+    }
     virtual bool takeGrabbedMelody(PhraseRuntime::RuntimeSynthEventBuffer& out) {
         (void)out;
         return false;
     }
     virtual void acknowledgeGrab() {}
+    // Safe during a scan as well as after publication. Never blocks the UI.
+    virtual void cancelGrab() { acknowledgeGrab(); }
     virtual bool persistTrackOutputRoutes(uint32_t generation) {
         (void)generation;
         return false;

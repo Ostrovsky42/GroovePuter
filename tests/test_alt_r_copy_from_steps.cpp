@@ -54,8 +54,15 @@ int main() {
     buf << in.rdbuf();
     const std::string src = buf.str();
     expect(!src.empty(), "page source unreadable");
-    expect(src.find("\"MELODY <- STEPS\"") != std::string::npos, "copy toast missing");
-    expect(src.find("MELODY EMPTY") == std::string::npos, "old refusal toast remains");
+    // Whole-melody clipboard copy legitimately reports MELODY EMPTY.
+    // Inspect only the Alt+R source-switch handler on each page.
+    const auto start = src.find("PhraseSourceToggle::switchSource(");
+    const auto end = src.find("\n}", start);
+    expect(start != std::string::npos && end != std::string::npos, "source switch missing");
+    if (start == std::string::npos || end == std::string::npos) continue;
+    const auto handler = src.substr(start, end - start);
+    expect(handler.find("\"MELODY <- STEPS\"") != std::string::npos, "copy toast missing");
+    expect(handler.find("MELODY EMPTY") == std::string::npos, "old refusal toast remains");
   }
 
   if (g_failures == 0) {

@@ -416,7 +416,7 @@ int main() {
   editor.close(); device.project=1; editor.enter(engine,guard,0);
   for (int i=0;i<500 && !reader.view();++i) step();
   assert(reader.view() && reader.view()->project==1);
-  gfx.text.clear(); page.draw(gfx); assert(gfx.text.find("F#9 1/1 G120 V100")!=std::string::npos);
+  gfx.text.clear(); page.draw(gfx); assert(gfx.text.find("F#9  STEP 01   GATE 120    VEL 100")!=std::string::npos);
   for (int i=0;i<3;++i) nav(GROOVEPUTER_RIGHT);
   // List selection is restored by note time and pitch, rather than dense index.
   nav(GROOVEPUTER_LEFT); nav(GROOVEPUTER_LEFT); key('v');
@@ -431,18 +431,18 @@ int main() {
   for (unsigned i=0;i<5000 && reader.status()!=SessionState::Timeout;++i) step();
   assert(reader.status()==SessionState::Timeout);
   gfx.text.clear(); page.draw(gfx);
-  assert(gfx.text.find("TIMEOUT")!=std::string::npos && gfx.text.find("F#4 1/1 G120 V90")!=std::string::npos);
+  assert(gfx.text.find("TIMEOUT")!=std::string::npos && gfx.text.find("F#4  STEP 02   GATE 120    VEL 90")!=std::string::npos);
   for (int i=0;i<10;++i) step();
   assert(reader.status()==SessionState::Timeout);
   editor.close(); device.dropReads=false; editor.enter(engine,guard,0);
   for (int i=0;i<2000 && !reader.view();++i) step();
   assert(reader.view());
-  gfx.text.clear(); page.draw(gfx); assert(gfx.text.find("F#4 1/1 G120 V90")!=std::string::npos);
+  gfx.text.clear(); page.draw(gfx); assert(gfx.text.find("F#4  STEP 02   GATE 120    VEL 90")!=std::string::npos);
   key('r');
   editor.close(); editor.enter(engine,guard,0);
   for (int i=0;i<2000 && !reader.view();++i) step();
   assert(reader.view());
-  gfx.text.clear(); page.draw(gfx); assert(gfx.text.find("F#4 1/1 G120 V90")!=std::string::npos);
+  gfx.text.clear(); page.draw(gfx); assert(gfx.text.find("F#4  STEP 02   GATE 120    VEL 90")!=std::string::npos);
   // Notifications mark the data changed, without automatic reads.
   auto revision=reader.view()->revision;
   device.response.bytes={0xf0,0x43,0x10,0x7f,0x1c,0x0c,0x74,0,1,0xf7};
@@ -614,7 +614,7 @@ int main() {
     const int prefilled = editor.insertDraftPitch();
     press('\n');
     gfx.text.clear(); page.draw(gfx);
-    assert(gfx.text.find("SAME NOTE OVERLAP")!=std::string::npos);
+    assert(std::string(UI::publishedShellInfoLeft()).find("SAME NOTE OVERLAP")!=std::string::npos);
     assert(gfx.text.find("NEW NOTE")!=std::string::npos && device.packets==0);
     press(27);
     gfx.text.clear(); page.draw(gfx);
@@ -956,54 +956,41 @@ int main() {
   assert(gfx.text.find("GATE") != std::string::npos);
   assert(gfx.text.find("VEL") != std::string::npos);
   assert(gfx.text.find("TIME") != std::string::npos);
-  assert(gfx.text.find("ENT WRITE  ESC CANCEL") != std::string::npos);
+  assert(std::string(UI::publishedShellInfoLeft()).find("ENT WRITE  ESC CANCEL") != std::string::npos);
 
   nav(GROOVEPUTER_DOWN); // GATE
   nav(GROOVEPUTER_RIGHT); // GATE +120
   nav(GROOVEPUTER_UP); // blocked while dirty
   gfx.text.clear(); gfx.outlines.clear(); page.draw(gfx);
-  assert(gfx.text.find("ENT WRITE / ESC CANCEL") != std::string::npos);
+  assert(std::string(UI::publishedShellInfoLeft()).find("ENT WRITE / ESC CANCEL") != std::string::npos);
   {
-    // The window is a frame (144x60, no panel fill) and the draft is live on the roll with
-    // the original note as a dim outline underneath it.
-    bool frame = false, originalOutline = false;
+    // Compact settings sit under the grid. The unedited gate remains outlined.
+    bool original = false;
     for (const auto& o : gfx.outlines) {
-      if (o.rgb == 0xff8a3d && o.w == 144 && o.h == 51) frame = true;
-      if (o.rgb == 0x5a6470) originalOutline = true;
+      if (o.rgb == 0x5a6470) original = true;
+      assert(o.y + o.h <= 90);
     }
-    assert(frame && originalOutline);
+    assert(original);
   }
-  press(27); // Esc cancels draft and closes modal
-  assert(editor.canSwitchToDrums());
-  assert(s2dev.editWrites == 0);
+  press(27);
+  assert(editor.canSwitchToDrums() && s2dev.editWrites == 0);
   gfx.outlines.clear(); page.draw(gfx);
-  for (const auto& o : gfx.outlines) assert(!(o.rgb == 0x5a6470 || (o.w == 144 && o.h == 51)));
+  for (const auto& o : gfx.outlines) assert(o.rgb != 0x5a6470);
 
-  // The frame never covers the ORIGINAL note's cell (its dim outline) while PITCH drafts
-  // move the note: the window is placed from the cell at open, not from the draft.
   {
-    struct R { int x, y, w, h; };
-    const auto overlaps = [](const R& a, const R& o) {
-      return a.x < o.x + o.w && o.x < a.x + a.w && a.y < o.y + o.h && o.y < a.y + a.h;
-    };
     UIEvent altE{};
     altE.event_type = GROOVEPUTER_KEY_DOWN; altE.alt = true; altE.key = 'e';
-    editor.handle(altE);  // opens on PITCH
-    R firstFrame{0, 0, 0, 0};
+    editor.handle(altE);
     for (int k = 0; k < 12; ++k) {
-      nav(GROOVEPUTER_RIGHT);  // PITCH draft, one semitone per step
-      gfx.text.clear(); gfx.outlines.clear(); page.draw(gfx);
-      bool frameSeen = false, ghostSeen = false;
-      R frame{0, 0, 0, 0}, ghost{0, 0, 0, 0};
-      for (const auto& o : gfx.outlines) {
-        if (o.rgb == 0xff8a3d && o.w == 144 && o.h == 51) { frameSeen = true; frame = {o.x, o.y, o.w, o.h}; }
-        if (o.rgb == 0x5a6470) { ghostSeen = true; ghost = {o.x, o.y, o.w, o.h}; }
+      nav(GROOVEPUTER_RIGHT);
+      gfx.text.clear(); gfx.outlines.clear(); gfx.fills.clear(); page.draw(gfx);
+      bool strip = false, live = false;
+      for (const auto& f : gfx.fills) {
+        if (f.x == 2 && f.y == 90 && f.w == 49 && f.h == 10) strip = true;
+        if (f.y >= 35 && f.y < 90 && f.h == 4 && f.rgb == UI::arrangementStyle().cursor.color24()) live = true;
       }
-      assert(frameSeen && ghostSeen);
-      assert(!overlaps(frame, ghost));
-      // The window does not jump while the PITCH draft moves the note.
-      if (k == 0) firstFrame = frame;
-      assert(frame.x == firstFrame.x && frame.y == firstFrame.y);
+      assert(strip && live);
+      for (const auto& o : gfx.outlines) assert(o.y + o.h <= 90);
     }
     // The same window in the List view is opaque on the panel colour.
     press(27);

@@ -88,6 +88,22 @@ int main() {
         assert(grab.report().startedBefore == 1u && grab.report().cutAtEnd == 1u);
     }
 
+    // Notes ending exactly at either boundary do not cross it. The next
+    // downbeat may have new notes too, but belongs to the following window.
+    {
+        Buffer melody{};
+        MelodyGrabBuilder grab;
+        assert(grab.begin(bars(2, 1), melody) == GrabStatus::Ok);
+        grab.feed(off(kBar, 50));
+        grab.feed(on(kBar, 60));
+        grab.feed(off(2u * kBar, 60));
+        grab.feed(on(2u * kBar, 62));
+        assert(grab.finish() == GrabStatus::Ok);
+        assert(melody.count == 1 && melody.events[0].note == 60);
+        assert(melody.events[0].durationSubticks == 4u * 1536u);
+        assert(grab.report().startedBefore == 0 && grab.report().cutAtEnd == 0);
+    }
+
     // A note with no Note Off before the window ends is closed at the end.
     {
         Buffer melody{};

@@ -32,12 +32,16 @@ def main() -> None:
 
     require("int SongPage::maxPatternTrackColumn() const" in song,
             "Song needs a data-only lane boundary separate from the mode button")
-    require(song.count("int maxCol = maxPatternTrackColumn();") >= 6,
+    require((song + song_owner).count("int maxCol = maxPatternTrackColumn();") >= 6,
             "Song area operations must clamp to real pattern lanes")
-    require("g_song_pattern_clipboard.pattern_index = mini_acid_.songPatternAt(row, track);" in song,
-            "single-cell copy must retain the exact composite pattern reference")
-    require("mini_acid_.setSongPattern(row, track, patternIndex);" in song,
-            "single-cell paste must restore the exact composite pattern reference")
+    require("SongCellLink::from(source, cursorRow(), focusedTrack)" in song_owner
+            and "static_cast<int16_t>(patternAt(song, row, track))" in song
+            and "stepsOverrideAt(song, row, track)" in song,
+            "single-cell copy must retain the exact composite pattern reference and source")
+    require("g_song_pattern_clipboard.cell.paste(song, cursorRow(), focusedTrack)" in song_owner
+            and "setPattern(song, row, track, pattern)" in song
+            and "setStepsOverride(song, row, track, pattern >= 0 && steps)" in song,
+            "single-cell paste must restore the exact composite pattern reference and source")
     require("ui_event.ctrl && ui_event.alt" in song
             and "nav == GROOVEPUTER_UP" in song
             and "nav == GROOVEPUTER_DOWN" in song

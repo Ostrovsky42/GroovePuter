@@ -6,9 +6,9 @@
 #include <vector>
 #include "src/ui/components/seqtrak_roll_layout.h"
 
-// Footer rows of the 240x135 frame (the status line at y 125 sits in 123..134).
+// Note details sit above the shared transport strip.
 static bool footerRowsDiffer(const std::vector<uint32_t>& a, const std::vector<uint32_t>& b) {
-  for (int y = 123; y < 135; ++y)
+  for (int y = 94; y < 109; ++y)
     for (int x = 0; x < 240; ++x)
       if (a[y * 240 + x] != b[y * 240 + x]) return true;
   return false;
@@ -155,7 +155,7 @@ int main() {
   assert(foldedFrame != baseRoll);
   assert(display.handleEvent(keyLock));
 
-  // Playhead draws in the ruler row (y=14..17) during PLAY without overwriting notes.
+  // Playhead draws in the ruler row (y=26..33) during PLAY without overwriting notes.
   gfx.text.clear();
   display.update();
   const auto stoppedFrame = readFrame();
@@ -165,8 +165,8 @@ int main() {
   const auto playFrame = readFrame();
   assert(playFrame != stoppedFrame);
   bool rulerChanged = false;
-  for (int y = 14; y < 18 && !rulerChanged; ++y) {
-    for (int x = SeqtrakRollLayout::kGridX; x < SeqtrakRollLayout::kScreenWidth; ++x) {
+  for (int y = 26; y < 34 && !rulerChanged; ++y) {
+    for (int x = 5; x < SeqtrakRollLayout::kScreenWidth; ++x) {
       if (playFrame[y * 240 + x] != stoppedFrame[y * 240 + x]) {
         rulerChanged = true;
         break;
@@ -175,9 +175,9 @@ int main() {
   }
   assert(rulerChanged);
   bool gridPlayheadChanged = false;
-  for (int y = SeqtrakRollLayout::kGridY; y < 120 && !gridPlayheadChanged; ++y) {
-    if (playFrame[y * 240 + SeqtrakRollLayout::kGridX] !=
-        stoppedFrame[y * 240 + SeqtrakRollLayout::kGridX]) {
+  for (int y = 35; y < 90 && !gridPlayheadChanged; ++y) {
+    if (playFrame[y * 240 + 5] !=
+        stoppedFrame[y * 240 + 5]) {
       gridPlayheadChanged = true;
     }
   }
@@ -259,7 +259,7 @@ int main() {
   assert(footerRowsDiffer(sixteenthFrame, eighthFrame));
   writePng(shots / "roll-empty-step-new-1-8.png", eighthFrame);
 
-  // NEW NOTE window (Alt+E on the empty step) draws over the Roll.
+  // Alt+E keeps the note and velocity visible above the field strip.
   UIEvent altE{};
   altE.event_type = GROOVEPUTER_KEY_DOWN;
   altE.alt = true;
@@ -272,6 +272,23 @@ int main() {
   assert(gfx.text.find("NEW NOTE  ") != std::string::npos);
   assert(gfx.text.find("ENT INSERT  ESC CANCEL") != std::string::npos);
   writePng(shots / "roll-new-note-window.png", windowFrame);
+  UIEvent down{};
+  down.event_type = GROOVEPUTER_KEY_DOWN;
+  down.scancode = GROOVEPUTER_DOWN;
+  auto velocityBars = [&] {
+    gfx.fills.clear();
+    display.update();
+    int count = 0;
+    for (const auto& f : gfx.fills)
+      if (f.w == 3 && f.y >= 80 && f.y + f.h == 89) ++count;
+    return count;
+  };
+  assert(!velocityBars());
+  assert(display.handleEvent(down));
+  assert(!velocityBars());
+  assert(display.handleEvent(down));
+  assert(velocityBars() > 0);
+  writePng(shots / "roll-insert-velocity.png", readFrame());
   UIEvent esc{};
   esc.event_type = GROOVEPUTER_KEY_DOWN;
   esc.key = 27;

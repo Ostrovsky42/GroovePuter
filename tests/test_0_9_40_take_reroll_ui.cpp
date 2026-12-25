@@ -19,15 +19,33 @@ class TextGfx : public IGfx {
  public:
   std::vector<std::string> text;
   void begin() override {} void clear(IGfxColor) override {} void drawPixel(int,int,IGfxColor) override {}
-  void drawText(int,int,const char* s) override { if(s) text.emplace_back(s); }
+  int loopRows[2]{};
+  std::string joinRows[2], joinFooter;
+  void drawText(int x,int y,const char* s) override {
+    if (!s) return;
+    text.emplace_back(s);
+    if (y < 32 && std::strncmp(s, "ROW ", 4) == 0) joinRows[x >= 120] = s;
+    if (y >= 119 && std::strstr(s, "JOIN ") && std::strchr(s, '>')) joinFooter = s;
+  }
   void drawImage(int,int,const uint16_t*,int,int) override {} void drawRect(int,int,int,int,IGfxColor) override {}
   void drawCircle(int,int,int,IGfxColor) override {} void drawKnobFace(int,int,int,IGfxColor,IGfxColor) override {}
-  int head = -1, underline = -1;
+  int head = -1, playX[3] = {-1, -1, -1};
+  int traceLeft = -1, traceRight = -1;
+  bool playingBar(int bar, int step) const {
+    const int left = 40 + 50 * (bar - 1);
+    const int marker = left + 9 + step * 2 + step / 4;
+    return head == left && playX[0] == marker && playX[1] == marker && playX[2] == marker;
+  }
   void fillRect(int x,int y,int w,int h,IGfxColor) override {
-    if (w == 34 && h == 12 && y == 31) head = x;
-    if (w == 34 && h == 2 && y == 99) underline = x;
+    // Full row bands in the two SONG panes, excluding cell and cursor fills.
+    if (y >= 37 && y < 109 && h == 9 && w >= 110 && w < 120) ++loopRows[x >= 120];
+    if (w == 46 && h == 9 && y == 39) head = x;
+    if (w == 1 && h == 12 && (y == 51 || y == 67 || y == 83)) playX[(y - 51) / 16] = x;
   } void fillCircle(int,int,int,IGfxColor) override {}
-  void drawLine(int32_t,int32_t,int32_t,int32_t,IGfxColor) override {} void setRotation(int) override {}
+  void drawLine(int32_t x0,int32_t y0,int32_t x1,int32_t y1,IGfxColor) override {
+    if (y0 == 26 && y1 == 26) { traceLeft = x0; traceRight = x1; }
+  }
+  void setRotation(int) override {}
   void setTextColor(IGfxColor) override {} void setTextColor(uint16_t) override {} void setFont(GfxFont) override {}
   void startWrite() override {} void endWrite() override {} void flush() override {}
   int textWidth(const char* s) const override { return s ? std::strlen(s)*6 : 0; }
@@ -105,16 +123,28 @@ int main() {
   const bool initialA = engine.is303Muted(), initialKick = engine.isKickMuted();
   checkMutes();
   assert(engine.draftFirstSlot() >= 0);
-  auto frame = [&](const char* fragment) {
-    gfx.text.clear();
-    gfx.head = gfx.underline = -1;
-    display.update();
+  auto hasText = [&](const char* fragment) {
     for (const auto& label : gfx.text)
       if (label.find(fragment) != std::string::npos) return true;
     return false;
   };
+  auto frame = [&](const char* fragment) {
+    gfx.text.clear();
+    gfx.loopRows[0] = gfx.loopRows[1] = 0;
+    gfx.joinRows[0].clear();
+    gfx.joinRows[1].clear();
+    gfx.joinFooter.clear();
+    gfx.traceLeft = gfx.traceRight = -1;
+    gfx.head = gfx.playX[0] = gfx.playX[1] = gfx.playX[2] = -1;
+    display.update();
+    return hasText(fragment);
+  };
   press(display,'x');
   assert(engine.draftFirstSlot() >= 0 && frame("KEEP 0/12"));
+#if GROOVEPUTER_ENABLE_WAVEFORM
+  // TECHNO and the widest KEEP counter leave room for all 128 points.
+  assert(gfx.traceLeft == 44 && gfx.traceRight == 171);
+#endif
   const int first = engine.draftFirstSlot();
   constexpr int n = Bank<SynthPattern>::kPatterns;
   const auto common = scene.genre;
@@ -165,18 +195,18 @@ int main() {
   assert(frame("OFF"));
   press(display,' ');
   assert(engine.isPlaying() && engine.draftBar() == 1);
-  assert(frame("BAR 2/4 >") && gfx.head == 118 && gfx.underline == gfx.head);
+  assert(frame("2 P1 C") && gfx.playingBar(2, engine.currentStep()));
   int16_t audio[512]{};
   for (int n = 0; n < 512 && engine.draftBar() == 1; ++n)
     engine.generateAudioBuffer(audio, 512);
-  assert(frame("BAR 3/4 >") && gfx.head == 158 && gfx.underline == gfx.head);
+  assert(frame("03") && gfx.playingBar(3, engine.currentStep()));
   press(display,'g');
   assert(engine.isPlaying() && engine.draftBar() == 1);
   press(display,' ');
   press(display,'o');
   assert(frame("KEEP 0/12"));
   press(display,0x1b);
-  assert(frame("SAVE 4 BARS"));
+  assert(frame("PLACE IN SONG") && frame("4 ROWS   1 BAR/ROW") && frame("OPEN = EMPTY"));
   press(display,0x1b);
   assert(frame("G ROLL"));
   press(display,'\n'); press(display,'g'); press(display,0x1b);
@@ -241,7 +271,7 @@ int main() {
   scan(display, GROOVEPUTER_RIGHT);
   press(display,'\n');
   press(display,0x1b);
-  assert(frame("SAVE 3 BARS"));
+  assert(frame("PLACE IN SONG") && frame("3 ROWS   1 BAR/ROW") && frame("OPEN = EMPTY"));
   press(display,'\n');
   assert(frame("PLACE TAKE  3 BARS"));
   assert(!memcmp(&scene.songs[0], &beforePaste, sizeof(Song)));
@@ -298,7 +328,7 @@ int main() {
   scan(display, GROOVEPUTER_RIGHT);
   press(display, 'o');
   scan(display, GROOVEPUTER_ESCAPE);
-  assert(frame("SAVE 2 BARS"));
+  assert(frame("PLACE IN SONG") && frame("2 ROWS   1 BAR/ROW") && frame("OPEN = EMPTY"));
   press(display, '\n');
   assert(frame("OVERWRITE ROWS 3-4? ENT YES  ESC NO"));
   scan(display, GROOVEPUTER_ESCAPE);
@@ -398,5 +428,153 @@ int main() {
   assert(scene.generatorParams.scale == static_cast<ScaleType>(GroovePuterRhythm::kScaleMinor));
   assert(!engine.songModeEnabled());
   checkMutes();
+
+  // JAM entry is a shortcut into the same TAKE grid. Unlike TAKE, it
+  // places enabled material even when KEEP was never pressed.
+  press(display, 'j');
+  assert(frame("SAVE SYNTH EDITS FIRST") && engine.draftFirstSlot() < 0);
+  for (int v : {0,1}) engine.discardCurrentMaterial(v);
+  scene.songs[0] = Song{};
+  scene.songs[0].length = 7;
+  scene.songs[0].positions[0].patterns[2] = 0;
+  scene.feel.patternBars = 2;
+  engine.setSongMode(true);
+  engine.setSongPosition(0);
+  press(display, 'p');
+  const auto beforeJam = scene.songs[0];
+  const bool kickBefore = engine.isKickMuted();
+  press(display, 'j');
+  assert(frame("JAM") && engine.draftFirstSlot() >= 0 && engine.isPlaying());
+#if GROOVEPUTER_ENABLE_WAVEFORM
+  UIEvent wave{};
+  wave.event_type = GROOVEPUTER_KEY_DOWN;
+  wave.alt = true;
+  wave.key = 'w';
+  assert(UI::waveformOverlay.enabled && frame("JAM TAKE"));
+  assert(display.handleEvent(wave) && !UI::waveformOverlay.enabled);
+  assert(frame("DRUM 01"));
+  assert(gfx.traceLeft == -1 && gfx.traceRight == -1);
+  wave.repeat = true;
+  assert(display.handleEvent(wave) && !UI::waveformOverlay.enabled);
+  wave.repeat = false;
+  assert(display.handleEvent(wave) && UI::waveformOverlay.enabled);
+  assert(!frame("DRUM 01") && engine.isPlaying());
+#endif
+  assert(keyboard.transportPlaying());
+  assert(!memcmp(&beforeJam, &scene.songs[0], sizeof(Song)));
+  press(display, '3');
+  assert(engine.isKickMuted() != kickBefore);
+  press(display, 'j');
+  assert(frame("PLACE IN SONG") && frame("4 ROWS   2 BAR/ROW") && frame("ALL ON PARTS") && frame("! ROW IN USE"));
+  press(display, ' ');
+  assert(!engine.isPlaying());
+  press(display, ' ');
+  assert(engine.isPlaying());
+  press(display, '\n');
+  assert(frame("OVERWRITE ROWS 1-4?") && !engine.isPlaying());
+  UIEvent heldEnter{};
+  heldEnter.event_type = GROOVEPUTER_KEY_DOWN;
+  heldEnter.key = '\n';
+  heldEnter.repeat = true;
+  assert(display.handleEvent(heldEnter));
+  assert(!memcmp(&beforeJam, &scene.songs[0], sizeof(Song)));
+  press(display, '\n');
+  assert(engine.draftFirstSlot() < 0 && engine.isKickMuted() == kickBefore);
+  assert(scene.feel.patternBars == 2 && engine.songModeEnabled());
+  for (int row=0; row<4; ++row)
+    for (int track=0; track<3; ++track)
+      assert(scene.songs[0].positions[row].patterns[track] >= 0);
+  ctrl(display, 'z');
+  assert(!memcmp(&beforeJam, &scene.songs[0], sizeof(Song)));
+
+  // Discard from the summary frees the draft without placing it.
+  press(display, 'j');
+  assert(frame("JAM"));
+  press(display, 'j');
+  press(display, 'x');
+  assert(!engine.isPlaying() && !keyboard.transportPlaying() && engine.draftFirstSlot() < 0);
+  assert(!memcmp(&beforeJam, &scene.songs[0], sizeof(Song)));
+  display.goToPage(WorkflowPages::kArrange);
+  engine.setSongPosition(0);
+  press(display, 'p');
+  engine.setLoopMode(false);
+  press(display, 'k'); // first row cannot have a predecessor
+  assert(!engine.isPlaying());
+  for (int i = 0; i < 5; ++i) scan(display, GROOVEPUTER_DOWN);
+  press(display, 'l');
+  assert(engine.loopModeEnabled() && engine.loopStartRow() == 4 && engine.loopEndRow() == 6);
+  assert(engine.currentSongPosition() == 4);
+  assert(frame("LOOP A") && hasText("05-07") && hasText("6 BARS"));
+  assert(gfx.loopRows[0] == 3 && gfx.loopRows[1] == 0);
+  // The range follows playback even when the editable pane stays on A.
+  const int oldLengthB = scene.songs[1].length;
+  scene.songs[1].length = 7;
+  engine.setSongPlaybackSlot(1);
+  assert(engine.activeSongSlot() == 0 && frame("LOOP B"));
+  assert(gfx.loopRows[0] == 0 && gfx.loopRows[1] == 3);
+  engine.setSongPlaybackSlot(0);
+  scene.songs[1].length = oldLengthB;
+  const auto revision = GroovePuterState::sceneRevisionSnapshot();
+  press(display, 'k');
+  assert(frame("JOIN 5>6") && engine.isPlaying() && keyboard.transportPlaying());
+  assert(gfx.joinRows[0] == "ROW 05" && gfx.joinRows[1] == "ROW 06");
+  assert(gfx.joinFooter.find("JOIN 5>6") != std::string::npos);
+  assert(!hasText("LOOP A") && !gfx.loopRows[0] && !gfx.loopRows[1]);
+  assert(engine.loopStartRow() == 4 && engine.loopEndRow() == 5);
+  press(display, 'd');
+  press(display, ' ');
+  assert(!keyboard.transportPlaying() && !engine.isPlaying());
+  assert(engine.currentSongPosition() == 4 && engine.loopStartRow() == 4 && engine.loopEndRow() == 6);
+  assert(frame("LOOP A") && hasText("05-07") && hasText("6 BARS"));
+  assert(gfx.joinRows[0].empty() && gfx.joinRows[1].empty() && gfx.joinFooter.empty());
+  assert(GroovePuterState::sceneRevisionSnapshot().currentRevision == revision.currentRevision);
+  assert(!memcmp(&beforeJam, &scene.songs[0], sizeof(Song)));
+  ctrl(display, 0, GROOVEPUTER_UP);
+  ctrl(display, 0, GROOVEPUTER_UP);
+  assert(engine.loopStartRow() == 4 && engine.loopEndRow() == 6);
+  press(display, 'l');
+  scan(display, GROOVEPUTER_ESCAPE);
+  assert(engine.loopModeEnabled() && engine.loopStartRow() == 3 && engine.loopEndRow() == 5);
+  engine.setSongReverse(true);
+  press(display, 'k');
+  assert(frame("JOIN 5>4") && engine.songPlayheadPosition() == 4);
+  assert(gfx.joinRows[0] == "ROW 05" && gfx.joinRows[1] == "ROW 04");
+  assert(gfx.joinFooter.find("JOIN 5>4") != std::string::npos);
+  engine.stop(); // external STOP before the next display frame
+  display.update();
+  assert(!keyboard.transportPlaying() && engine.loopStartRow() == 3 && engine.loopEndRow() == 5);
+  assert(frame("LOOP A") && gfx.joinRows[0].empty() && gfx.joinRows[1].empty());
+  press(display, 'k');
+  display.goToPage(WorkflowPages::kGenre);
+  assert(!engine.isPlaying() && !keyboard.transportPlaying());
+  assert(engine.loopStartRow() == 3 && engine.loopEndRow() == 5);
+  // FORM counts Song rows separately from the duration heard in transport.
+  engine.setLoopMode(false);
+  engine.setSongReverse(false);
+  scene.songs[0] = Song{};
+  scene.songs[0].length = 4;
+  scene.feel.patternBars = 2;
+  engine.setSongPosition(0);
+  display.goToPage(WorkflowPages::kArrange);
+  press(display, 'p');
+  press(display, 'f');
+  press(display, '3');  // WAVE has four sections of four rows each.
+  assert(frame("GENRE > TAKE") && !hasText("G INSERT"));
+  for (int i = 0; i < 4; ++i) scene.songs[0].positions[i].patterns[2] = i;
+  const auto beforeForm = scene.songs[0];
+  assert(frame("SRC 01-04   +32 BARS") && hasText("4 ROWS  8 BARS"));
+  assert(hasText("G INSERT 16 ROWS AT 05"));
+  press(display, '\n');
+  assert(frame("SRC 01-04   +40 BARS") && hasText("8 ROWS  16 BARS"));
+  assert(hasText("G INSERT 20 ROWS AT 05"));
+  assert(!memcmp(&beforeForm, &scene.songs[0], sizeof(Song)));
+  scene.songs[0].length = Song::kMaxPositions;
+  assert(frame("SONG FULL") && !hasText("G INSERT"));
+  scene.songs[0] = beforeForm;
+  press(display, 'g');
+  assert(scene.songs[0].length == 24);
+  ctrl(display, 'z');
+  assert(!memcmp(&beforeForm, &scene.songs[0], sizeof(Song)));
+  std::puts("JAM / section loop / transition preview / FORM: PASS");
   return 0;
 }

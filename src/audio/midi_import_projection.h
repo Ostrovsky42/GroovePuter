@@ -124,7 +124,7 @@ public:
             emit(note, cut ? window_.endTick : event.tick);
             return;
         }
-        if (event.tick >= window_.startTick && event.tick <= window_.endTick) {
+        if (event.tick > window_.startTick && event.tick <= window_.endTick) {
             ++report_.startedBefore;
         }
     }

@@ -24,6 +24,8 @@
 #include "../components/bank_selection_bar.h"
 #include "../components/label_option.h"
 #include "../components/pattern_selection_bar.h"
+#include "../components/track_selector.h"
+#include "../arrangement_style.h"
 #include "../components/drum_sequencer_grid.h"
 #include "../components/rhythm_browser_view.h"
 #include "../retro_widgets.h"
@@ -119,7 +121,7 @@ bool DrumSequencerPage::toggleBrowserMute_(char key) {
     UI::showToast("TAB HEAR, THEN 1-0 MUTE", 1000);
     return true;
   }
-  audition_.toggleMute(key);
+  audition_.toggleMute(key, true);
   return true;
 }
 
@@ -326,42 +328,78 @@ bool DrumSequencerPage::handleBrowserEvent_(UIEvent& event) {
 }
 
 void DrumSequencerPage::drawBrowser_(IGfx& gfx) {
-  const Rect b{Layout::CONTENT.x, Layout::CONTENT.y, Layout::CONTENT.w, Layout::CONTENT.h};
-  // The audition state line exists only in a session; browsing shows no line.
-  const char* hear = audition_.stateLine();
-  // Mutes are not drawn here; they show on the track screens.
+  UI::publishPanel(UI::Panel::Rhythms);
+  const auto p = UI::arrangementStyle();
+  gfx.fillRect(0, Layout::CONTENT.y, gfx.width(), Layout::FOOTER.y - Layout::CONTENT.y, p.background);
   refreshBrowserMiniature_();
-  RhythmBrowserView::Miniature mini;
-  if (browserBuffers_) {
-    mini.rows = NUM_DRUM_VOICES;
-    mini.hit = browserBuffers_->miniature.hit;
-    mini.soft = browserBuffers_->miniature.soft;
-  }
-  RhythmBrowserView::Options options;
-  options.title = "RHYTHMS";
-  options.state = hear;
-  RhythmBrowserView::draw(gfx, b, browser_,
-                          {COLOR_BG, COLOR_ACCENT, COLOR_TEXT, COLOR_MUTED, COLOR_LIGHT_GRAY,
-                           COLOR_MUTED},
-                          options, mini);
-  // The APPLY target is the slot the grid edits: the current drum pattern.
-  char apply[40];
+  const char* hear = audition_.stateLine();
+  const bool pending = hear && std::strstr(hear, "NEXT BAR");
+  int playhead = -1;
   int bank = 0;
   int slot = 0;
   if (auto main = getPagePtr(0)) {
     auto* page = static_cast<DrumSequencerMainPage*>(main.get());
     bank = page->mini_acid_.sceneManager().getCurrentBankIndex(0);
     slot = page->mini_acid_.sceneManager().getCurrentDrumPatternIndex();
+    if (hear && !pending && page->mini_acid_.isPlaying())
+      playhead = page->mini_acid_.currentStep();
   }
-  std::snprintf(apply, sizeof(apply), "ENTER: ALL 8 VOICES -> DRUMS %c%d",
+
+  gfx.setTextColor(p.ink);
+  gfx.drawText(5, 21, RhythmBrowser::Selection::groupLabel(browser_.group));
+  RhythmBrowser::Descriptor item{};
+  char line[40];
+  if (browser_.inGroup() && browser_.descriptor(item)) {
+    char tempo[20] = {};
+    if (item.bpmMin && item.bpmMax > item.bpmMin)
+      std::snprintf(tempo, sizeof(tempo), "  %u-%u BPM", unsigned(item.bpmMin), unsigned(item.bpmMax));
+    else if (item.bpmMin)
+      std::snprintf(tempo, sizeof(tempo), "  %u BPM", unsigned(item.bpmMin));
+    std::snprintf(line, sizeof(line), "VAR %u/%u%s", unsigned(browser_.variant + 1),
+                  unsigned(item.variantCount), tempo);
+    gfx.setTextColor(p.secondary);
+    gfx.drawText(235 - gfx.textWidth(line), 21, line);
+    const uint8_t next = browser_.neighbor(1);
+    const uint8_t rows[] = {browser_.neighbor(-1), browser_.index, next, browser_.neighbor(1, next)};
+    for (int i = 0; i < 4; ++i) {
+      if ((i != 1 && rows[i] == browser_.index) || (i == 3 && rows[i] == rows[0])) continue;
+      if (!RhythmBrowser::descriptorAt(rows[i], item)) continue;
+      const int y = 39 + i * 15;
+      if (i == 1) gfx.fillRect(4, y - 3, 113, 13, p.cursor);
+      gfx.setTextColor(i == 1 ? p.background : p.secondary);
+      Widgets::drawClippedText(gfx, 7, y, 108, item.name);
+    }
+    if (browserBuffers_) {
+      const auto& mini = browserBuffers_->miniature;
+      for (int step = 0; step < 16; ++step) {
+        const int x = 124 + step * 7;
+        const unsigned bit = 1u << step;
+        if (step == playhead) gfx.fillRect(x - 1, 36, 7, 57, p.cursor);
+        for (int row = 0; row < NUM_DRUM_VOICES; ++row) {
+          const int y = 38 + row * 7;
+          const bool soft = mini.soft[row] & bit;
+          if (mini.hit[row] & bit)
+            gfx.fillRect(x, y + (soft ? 1 : 0), 5, soft ? 2 : 4,
+                         step == playhead ? p.background : soft ? p.secondary : p.ink);
+          else if (step != playhead)
+            gfx.fillRect(x + 2, y + 2, 1, 1, step % 4 ? p.rule : p.secondary);
+        }
+      }
+    }
+  } else {
+    gfx.drawText(7, 54, "EMPTY");
+  }
+  gfx.fillRect(5, 33, 230, 1, p.rule);
+  gfx.fillRect(5, 97, 230, 1, p.rule);
+  std::snprintf(line, sizeof(line), pending ? "GP DR %c%d  ALL 8" : "GP DR %c%d  ALL 8 VOICES",
                 bank == 1 ? 'B' : 'A', slot + 1);
-  gfx.setTextColor(COLOR_ACCENT);
-  gfx.drawText(b.x + 3, b.y + 71, apply);   // no blank line above it
-  const char* info = audition_.active() ? "1-0 MUTE  M SOLO" : "TAB HEAR  G GROUP";
-  char infoText[24];
-  std::snprintf(infoText, sizeof(infoText), "%s%s",
-                GroovePuterState::sceneDirty() ? "* " : "", info);
-  UI::publishShellInfo(infoText, "Alt+H HELP");
+  gfx.setTextColor(p.text);
+  gfx.drawText(5, 104, line);
+  if (hear) {
+    gfx.setTextColor(pending ? p.warning : p.ink);
+    gfx.drawText(235 - gfx.textWidth(hear), 104, hear);
+  }
+  UI::publishShellInfo(hear ? "TAB STOP  M SOLO" : "TAB HEAR  G GROUP", "ENT APPLY  ESC CLOSE");
   UI::publishShellFooter("ENTER APPLY", "ESC CLOSE");
 }
 
@@ -391,11 +429,25 @@ void DrumSequencerPage::draw(IGfx& gfx) {
   DrumSequencerLegacyMultiPage::draw(gfx);
   g_suppressPatternLockedChildDraw = previous;
   if (activePageIndex() == 0) {
-    const char* hint = "Alt+H HELP";
+    const auto* page = static_cast<const DrumSequencerMainPage*>(activePage());
+    if (page->step_settings_open_) {
+      UI::publishPanel(UI::Panel::DrumStep);
+      UI::publishShellInfo("UP/DN FIELD  L/R VALUE", "ENT/ESC CLOSE");
+      return;
+    }
+    const char* hint = "ALT+H HELP";
+    char position[9];
+    if (!page->patternRowFocused() && !page->bankRowFocused()) {
+      const char* lane = drumVoiceKeyLabel(page->mini_acid_.currentDrumEngineName(),
+                                           page->activeDrumVoice());
+      const uint8_t step = page->activeDrumStep() + 1;
+      std::snprintf(position, sizeof(position), "%.3s  %02d", lane + 1, step);
+      hint = position;
+    }
 #ifdef GROOVEPUTER_SEQTRAK_DIAGNOSTIC
     if (seqtrak::DrumPatterns::offered()) hint = "Alt+T SEQTRAK";
 #endif
-    UI::publishShellInfo(GroovePuterState::sceneDirty() ? "* Alt+R RHYTHMS" : "Alt+R RHYTHMS", hint);
+    UI::publishShellInfo(GroovePuterState::sceneDirty() ? "* ALT+R RHYTHMS" : "ALT+R RHYTHMS", hint);
     UI::publishShellFooter("Alt+R RHYTHMS", "Alt+H HELP");
   }
 }

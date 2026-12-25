@@ -12,6 +12,7 @@
 #include "../genre_tempo_text.h"
 #include "../ui_common.h"
 #include "../ui_theme.h"
+#include "../arrangement_style.h"
 #include "../ui_input.h"
 #include "../workflow_mode.h"
 #include "src/dsp/generated_phrase_song.h"
@@ -80,57 +81,26 @@ void probeNow(const char* label) {
 
 namespace {
 
+// Room and replacement dialogs keep their existing warning colours.
 struct PhrasePalette {
-  IGfxColor background;
-  IGfxColor panel;
-  IGfxColor panelSelected;
-  IGfxColor border;
-  IGfxColor dim;
-  IGfxColor text;
-  IGfxColor gridOff;
-  IGfxColor beatOff;
-  IGfxColor synthA;
-  IGfxColor synthB;
-  IGfxColor drums;
-  IGfxColor accent;
+  IGfxColor background, border, dim, text, warning, accent;
 };
 
 PhrasePalette paletteForStyle(VisualStyle style) {
   switch (style) {
     case VisualStyle::RETRO_CLASSIC:
-      return {
-          IGfxColor(0x02040A), IGfxColor(0x0A1020), IGfxColor(0x12233A),
-          IGfxColor(0x35506C), IGfxColor(0x61798E), IGfxColor(0xE7F6FF),
-          IGfxColor(0x172331), IGfxColor(0x294258), IGfxColor(0x00E5FF),
-          IGfxColor(0xFF4FD8), IGfxColor(0xFFD166), IGfxColor(0x73E2A7)};
+      return {IGfxColor(0x02040A), IGfxColor(0x35506C), IGfxColor(0x61798E),
+              IGfxColor(0xE7F6FF), IGfxColor(0xFFD166), IGfxColor(0x73E2A7)};
     case VisualStyle::AMBER:
-      return {
-          IGfxColor(0x090603), IGfxColor(0x171006), IGfxColor(0x2A1B08),
-          IGfxColor(0x6E4A18), IGfxColor(0x9E7136), IGfxColor(0xFFE7B0),
-          IGfxColor(0x2C1E0C), IGfxColor(0x493114), IGfxColor(0xFFCA58),
-          IGfxColor(0xE6A93E), IGfxColor(0xFF8A3D), IGfxColor(0xFFD166)};
+      return {IGfxColor(0x090603), IGfxColor(0x6E4A18), IGfxColor(0x9E7136),
+              IGfxColor(0xFFE7B0), IGfxColor(0xFF8A3D), IGfxColor(0xFFD166)};
     case VisualStyle::MINIMAL:
     case VisualStyle::MINIMAL_DARK:
     default: {
-      // CLEAN: monochrome from the shared theme. Voices and drums are told
-      // apart by label and position; the accent stays on live state only.
       const UI::ThemePalette t = UI::themePalette(VisualStyle::MINIMAL);
-      return {
-          t.background, t.panel, t.selectBg, t.gridDim,
-          t.dim, t.text, t.gridDim, t.gridDim,
-          t.voiceA, t.voiceB, t.secondary, t.accent};
+      return {t.background, t.gridDim, t.dim, t.text, t.secondary, t.accent};
     }
   }
-}
-
-IGfxColor slotColor(PhraseCore::SlotId slot, const PhrasePalette& palette) {
-  switch (slot) {
-    case PhraseCore::SlotId::A: return palette.synthA;
-    case PhraseCore::SlotId::B: return palette.synthB;
-    case PhraseCore::SlotId::C: return palette.drums;
-    case PhraseCore::SlotId::D: return palette.accent;
-  }
-  return palette.text;
 }
 
 const char* roleShort(PhraseCore::Role role) {
@@ -234,139 +204,76 @@ int currentGeneratedBar(
   return row - accepted.songStart;
 }
 
-void drawGeneratedBarStrip(
-    IGfx& gfx,
-    int x,
-    int y,
-    int width,
-    uint8_t bars,
-    uint8_t selectedBar,
-    int playingBar,
-    int positionBar,
-    const PhrasePalette& palette) {
-  bars = std::max<uint8_t>(1, std::min<uint8_t>(8, bars));
-  constexpr int kGap = 3;
-  const int available = width - 34 - kGap * 7;
-  const int cellW = std::max(12, available / 8);
-  const int cellH = 10;
-  gfx.setTextColor(palette.dim);
-  gfx.drawText(x, y + 1, "BARS");
-  const int startX = x + 34;
-  for (int bar = 0; bar < 8; ++bar) {
-    const int bx = startX + bar * (cellW + kGap);
-    const bool active = bar < bars;
-    const bool current = bar == playingBar;
-    const bool position = bar == positionBar;
-    const bool selected = bar == selectedBar && active;
-    if (current) {
-      gfx.fillRect(bx, y, cellW, cellH, palette.accent);
-      gfx.setTextColor(palette.background);
-    } else {
-      gfx.setTextColor(active ? palette.text : palette.dim);
+// Each column represents one real bar. Draw from the occupancy masks directly
+// so the bank and the last take need neither a second cache nor a bitmap.
+struct PhraseShape {
+  const UI::ArrangementStyle& p;
+  int y;
+  int pitch;
+  int bars;
+  int start = Layout::COL_1 + 20;
+
+  int edge(int bar) const {
+    return start + (Layout::CONTENT.w - Layout::CONTENT_PAD_X - start) * bar / bars;
+  }
+
+  void drawPhraseShape(IGfx& gfx, int selected, int position, bool playing,
+                       bool focused, bool showTracks = true) const {
+    if (showTracks) {
+      gfx.setTextColor(p.text);
+      gfx.drawText(Layout::COL_1, y + pitch, "SA");
+      gfx.drawText(Layout::COL_1, y + pitch * 2, "SB");
+      gfx.drawText(Layout::COL_1, y + pitch * 3, "DR");
     }
-    gfx.drawRect(bx, y, cellW, cellH,
-                 selected ? palette.text :
-                 (position && active ? palette.accent :
-                 (active ? palette.border : palette.gridOff)));
-    if (position && active && !current && !selected && cellW > 4 && cellH > 4) {
-      gfx.drawRect(bx + 1, y + 1, cellW - 2, cellH - 2, palette.accent);
-    }
-    if (active) {
-      char label[4];
-      std::snprintf(label, sizeof(label), "%d", bar + 1);
-      gfx.drawText(bx + (cellW - gfx.textWidth(label)) / 2, y + 1, label);
+    for (int bar = 0; bar < bars; ++bar) {
+      const int center = (edge(bar) + edge(bar + 1)) / 2;
+      const bool sounding = bar == position && playing;
+      if (sounding)
+        gfx.fillRect(center - 6, y - 1, 12, 9, p.ink);
+      else if (bar == position)
+        gfx.drawRect(center - 6, y - 1, 12, 9, p.secondary);
+      const char number[] = {static_cast<char>('1' + bar), '\0'};
+      gfx.setTextColor(sounding ? p.background : p.text);
+      gfx.drawText(center - 3, y, number);
+      if (bar == selected)
+        gfx.fillRect(center - 5, y + 9, 10, 1, focused ? p.cursor : p.secondary);
     }
   }
-}
 
-void drawMask(IGfx& gfx,
-              int x,
-              int y,
-              uint16_t mask,
-              bool resolved,
-              IGfxColor color,
-              const PhrasePalette& palette) {
-  constexpr int kCellW = 5;
-  constexpr int kCellH = 6;
-  constexpr int kGap = 1;
-  for (int step = 0; step < 16; ++step) {
-    const int cellX = x + step * (kCellW + kGap);
-    const bool active = (mask & static_cast<uint16_t>(1u << step)) != 0;
-    const IGfxColor off = (step % 4 == 0) ? palette.beatOff : palette.gridOff;
-    if (resolved && active) {
-      gfx.fillRect(cellX, y, kCellW, kCellH, color);
-    } else {
-      gfx.drawRect(cellX, y, kCellW, kCellH, off);
+  void drawBar(IGfx& gfx, int bar, uint16_t synthA, uint16_t synthB,
+               uint16_t drums, uint8_t resolved, uint8_t energy = 0) const {
+    const int left = edge(bar);
+    const int width = edge(bar + 1) - left;
+    if (energy) {
+      const int height = 1 + energy * 6 / 255;
+      gfx.fillRect(left + width - 4, y + 7 - height, 1, height, p.secondary);
     }
-  }
-}
-
-void drawTrackRow(IGfx& gfx,
-                  int x,
-                  int y,
-                  const char* label,
-                  uint16_t mask,
-                  bool resolved,
-                  const char* reference,
-                  IGfxColor color,
-                  const PhrasePalette& palette) {
-  gfx.setTextColor(color);
-  gfx.drawText(x, y, label);
-  drawMask(gfx, x + 22, y + 1, mask, resolved, color, palette);
-  gfx.setTextColor(resolved ? palette.text : palette.dim);
-  gfx.drawText(x + 124, y, reference);
-}
-
-void drawPhraseShape(
-    IGfx& gfx,
-    int x,
-    int y,
-    int width,
-    const PhraseCore::SlotSummary& current,
-    uint8_t captureLength,
-    uint8_t previewBar,
-    const std::array<PhraseCore::BarPreview, PhraseCore::kMaxBars>& previews,
-    const std::array<bool, PhraseCore::kMaxBars>& previewValid,
-    IGfxColor activeColor,
-    const PhrasePalette& palette) {
-  constexpr int kBarW = 18;
-  constexpr int kBarH = 9;
-  constexpr int kGap = 3;
-  constexpr int kBarsX = 33;
-
-  const int bars = current.valid ? current.lengthBars : captureLength;
-  gfx.setTextColor(palette.dim);
-  gfx.drawText(x, y, "BARS");
-
-  for (int bar = 0; bar < PhraseCore::kMaxBars; ++bar) {
-    const int barX = x + kBarsX + bar * (kBarW + kGap);
-    const bool inRange = bar < bars;
-    const IGfxColor border = inRange ? palette.border : palette.gridOff;
-    gfx.drawRect(barX, y, kBarW, kBarH, border);
-
-    if (current.valid && inRange && previewValid[bar]) {
-      int fillHeight =
-          (static_cast<int>(previews[bar].energy) * (kBarH - 2)) / 255;
-      if (previews[bar].energy > 0 && fillHeight == 0) fillHeight = 1;
-      if (fillHeight > 0) {
-        gfx.fillRect(barX + 1, y + kBarH - 1 - fillHeight,
-                     kBarW - 2, fillHeight, activeColor);
+    for (int track = 0; track < PhraseCore::kTrackCount; ++track) {
+      const int middle = y + pitch * (track + 1) + 3;
+      if (bar) gfx.fillRect(left, middle - 4, 1, 9, p.rule);
+      if (!(resolved & PhraseCore::maskForTrackIndex(track))) {
+        gfx.setTextColor(p.rule);
+        gfx.drawText(left + width / 2 - 6, middle - 3, "--");
+        continue;
+      }
+      const uint16_t mask = track == 0 ? synthA : track == 1 ? synthB : drums;
+      for (int step = 0; step < 16; ++step) {
+        if (!(mask & (1u << step))) continue;
+        const int from = left + 3 + step * (width - 5) / 16;
+        const int to = left + 3 + (step + 1) * (width - 5) / 16;
+        if (track == 2) {
+          // At eight bars some steps are only one pixel apart. Alternate
+          // two equal-height ticks so consecutive hits stay distinct.
+          const bool dense = width - 5 < 32;
+          const int top = dense ? middle + ((step & 1) ? 1 : -3) : middle - 2;
+          gfx.fillRect((from + to - 1) / 2, top, 1, dense ? 3 : 5, p.ink);
+        } else {
+          gfx.fillRect(from, middle, std::max(1, to - from - 1), 1, p.ink);
+        }
       }
     }
-
-    if (inRange && bar == previewBar) {
-      gfx.drawRect(barX - 1, y - 1, kBarW + 2, kBarH + 2, activeColor);
-    }
   }
-
-  char counter[12];
-  std::snprintf(counter, sizeof(counter), "%u/%u",
-                static_cast<unsigned>(previewBar + 1),
-                static_cast<unsigned>(bars));
-  gfx.setTextColor(activeColor);
-  const int counterX = x + width - gfx.textWidth(counter);
-  gfx.drawText(counterX, y, counter);
-}
+};
 
 }  // namespace
 
@@ -624,7 +531,7 @@ PhrasePage::BarActivity PhrasePage::readAcceptedBarActivity(
 void PhrasePage::drawProductView(IGfx& gfx) {
   cycleProductFocus(0);
 
-  const PhrasePalette palette = paletteForStyle(UI::currentStyle);
+  const auto palette = UI::arrangementStyle();
   const auto& product = GroovePuterState::generatedPhraseProductState();
   const auto& accepted = product.accepted;
   const uint8_t requestedBars = GroovePuterState::requestedPhraseBars();
@@ -647,24 +554,25 @@ void PhrasePage::drawProductView(IGfx& gfx) {
   const int width = Layout::CONTENT.w - Layout::CONTENT_PAD_X * 2;
   char line[96];
 
-  const IGfxColor lengthColor =
-      product_focus_ == ProductFocus::Length ? palette.accent : palette.text;
-  const IGfxColor styleColor =
-      product_focus_ == ProductFocus::Depth ? palette.accent : palette.text;
-  const IGfxColor toColor =
-      product_focus_ == ProductFocus::To ? palette.accent : palette.text;
+  const int settingsY = LayoutManager::lineY(0) + 1;
+  const int toY = settingsY + 13;
+  const int summaryY = toY + 14;
+  const auto drawValue = [&](int tx, int ty, const char* value, ProductFocus focus) {
+    const bool selected = product_focus_ == focus;
+    if (selected)
+      gfx.fillRect(tx - 3, ty - 2, gfx.textWidth(value) + 6, 11, palette.cursor);
+    gfx.setTextColor(selected ? palette.background : palette.text);
+    gfx.drawText(tx, ty, value);
+  };
 
-  gfx.setTextColor(palette.dim);
-  gfx.drawText(x, LayoutManager::lineY(0), "LENGTH");
+  gfx.setTextColor(palette.secondary);
+  gfx.drawText(x, settingsY, "LENGTH");
+  gfx.drawText(x + 94, settingsY, "STYLE");
+  gfx.drawText(x, toY, "TO");
   std::snprintf(line, sizeof(line), "%uB", static_cast<unsigned>(requestedBars));
-  gfx.setTextColor(lengthColor);
-  gfx.drawText(x + 46, LayoutManager::lineY(0), line);
-
-  gfx.setTextColor(palette.dim);
-  gfx.drawText(x + 88, LayoutManager::lineY(0), "STYLE");
-  gfx.setTextColor(styleColor);
-  gfx.drawText(x + 128, LayoutManager::lineY(0),
-               GroovePuterState::generationStyleName(depth));
+  drawValue(x + 46, settingsY, line, ProductFocus::Length);
+  drawValue(x + 134, settingsY, GroovePuterState::generationStyleName(depth),
+            ProductFocus::Depth);
 
   const int toRow = resolvedToRow();
   const int songSlot = std::clamp(scene.activeSongSlot, 0, 1);
@@ -679,22 +587,13 @@ void PhrasePage::drawProductView(IGfx& gfx) {
       (admissibility == Admissibility::Replace ? "REPLACES ALLOWED" :
       (admissibility == Admissibility::Occupied ? "OCCUPIED" :
        (admissibility == Admissibility::NoSlots ? roomHint : "NO ROOM")));
-  const IGfxColor admissibilityColor =
-      (admissibility == Admissibility::Free ||
-       admissibility == Admissibility::Replace) ? palette.accent :
-      (admissibility == Admissibility::Occupied ||
-       admissibility == Admissibility::NoSlots ? palette.drums : palette.dim);
-
-  gfx.setTextColor(palette.dim);
-  gfx.drawText(x, LayoutManager::lineY(1), "TO");
   std::snprintf(line, sizeof(line), "%s %c%d",
                 placement_mode_ == PlacementMode::Append ? "APPEND" : "EXPLICIT",
                 static_cast<char>('A' + songSlot), toRow + 1);
-  gfx.setTextColor(toColor);
-  gfx.drawText(x + 24, LayoutManager::lineY(1), line);
-  gfx.setTextColor(admissibilityColor);
-  gfx.drawText(x + width - gfx.textWidth(admissibilityText),
-               LayoutManager::lineY(1), admissibilityText);
+  drawValue(x + 24, toY, line, ProductFocus::To);
+  gfx.setTextColor(admissibility == Admissibility::Free ? palette.ink : palette.warning);
+  gfx.drawText(x + width - gfx.textWidth(admissibilityText), toY, admissibilityText);
+  gfx.drawLine(x, toY + 10, x + width - 1, toY + 10, palette.divider);
 
   bool occA = false;
   bool occB = false;
@@ -707,82 +606,56 @@ void PhrasePage::drawProductView(IGfx& gfx) {
     if (pos.patterns[static_cast<int>(SongTrack::SynthB)] >= 0) occB = true;
     if (pos.patterns[static_cast<int>(SongTrack::Drums)] >= 0) occD = true;
   }
-  // Which tracks already hold something in the target Song rows.
-  std::snprintf(line, sizeof(line), "USED %c%c%c",
-                occA ? 'A' : '.', occB ? 'B' : '.', occD ? 'D' : '.');
-  gfx.setTextColor(palette.dim);
-  gfx.drawText(x, LayoutManager::lineY(2), line);
+  if (occA || occB || occD) {
+    std::snprintf(line, sizeof(line), "USED %c%c%c",
+                  occA ? 'A' : '.', occB ? 'B' : '.', occD ? 'D' : '.');
+    gfx.setTextColor(palette.secondary);
+    gfx.drawText(x + width - gfx.textWidth(line), settingsY, line);
+  }
 
-  const char* outcome = GroovePuterState::generatedPhraseOutcomeName(
-      product.lastOutcome);
-  const IGfxColor outcomeColor =
-      product.lastOutcome == GroovePuterState::GeneratedPhraseOutcome::Accepted
-          ? palette.accent
-          : (product.lastOutcome == GroovePuterState::GeneratedPhraseOutcome::TypedRejection
-                 ? palette.drums
-                 : palette.dim);
-  std::snprintf(line, sizeof(line), "LAST TRY: %s", outcome);
-  gfx.setTextColor(outcomeColor);
-  gfx.drawText(x + 70, LayoutManager::lineY(2), line);
-
-  const auto drawCycleSummary = [&]() {
-    if (cycleBars == 0) return false;
+  if (cycleBars > 0) {
     std::snprintf(line, sizeof(line), "%s %dB -> SONG %c%d-%d",
                   cycleBars == 4 ? "BREAK ONLY" : "GROW", cycleBars,
                   static_cast<char>('A' + recipe->songSlot),
                   recipe->cycleSongStart + 1,
                   recipe->cycleSongStart + cycleBars);
-    gfx.setTextColor(palette.accent);
-    gfx.drawText(x, LayoutManager::lineY(3), line);
-    return true;
-  };
+  } else if (live) {
+    std::snprintf(line, sizeof(line), "LAST %c%02d-%c%02d",
+                  'A' + accepted.songSlot, accepted.songStart + 1,
+                  'A' + accepted.songSlot, accepted.songStart + accepted.bars);
+  } else {
+    std::snprintf(line, sizeof(line), "LAST  --");
+  }
+  gfx.setTextColor(palette.text);
+  gfx.drawText(x, summaryY, line);
 
   if (!live) {
-    if (!drawCycleSummary()) {
-      gfx.setTextColor(palette.dim);
-      gfx.drawText(x, LayoutManager::lineY(3), "LAST  --");
-    }
-    gfx.drawText(x, LayoutManager::lineY(4), "G CREATES A NEW TAKE");
+    const char* prompt = "G CREATES A NEW TAKE";
+    gfx.setTextColor(palette.ink);
+    gfx.drawText(x + (width - gfx.textWidth(prompt)) / 2, LayoutManager::lineY(5), prompt);
   } else {
-    if (!drawCycleSummary()) {
-      std::snprintf(line, sizeof(line), "LAST %uB  SONG %c%d-%d",
-                    static_cast<unsigned>(accepted.bars),
-                    static_cast<char>('A' + accepted.songSlot),
-                    accepted.songStart + 1,
-                    accepted.songStart + accepted.bars);
-      gfx.setTextColor(palette.text);
-      gfx.drawText(x, LayoutManager::lineY(3), line);
-    }
-
     if (product_bar_cursor_ >= accepted.bars) product_bar_cursor_ = 0;
-    // Fill = playing bar (transport running). Outline = song position while
-    // stopped. The two are separate channels so STOP never reads as PLAY.
-    const int songBar = currentGeneratedBar(mini_acid_, accepted);
-    const bool transportRunning = mini_acid_.isPlaying();
-    drawGeneratedBarStrip(
-        gfx, x, LayoutManager::lineY(4), width, accepted.bars,
-        product_bar_cursor_,
-        transportRunning ? songBar : -1,
-        transportRunning ? -1 : songBar,
-        palette);
+    char ref[12];
+    formatPatternRef(generatedPatternForBar(accepted, product_bar_cursor_), ref, sizeof(ref));
+    gfx.setTextColor(palette.secondary);
+    gfx.drawText(x + width - gfx.textWidth(ref), summaryY, ref);
 
-    const BarActivity activity = readAcceptedBarActivity(product_bar_cursor_);
-    if (!activity.contentAvailable) {
-      std::snprintf(line, sizeof(line),
-                    "ACTIVITY: SWITCH TO PAGE %d TO VIEW",
+    const int bars = std::min<int>(accepted.bars, PhraseCore::kMaxBars);
+    const PhraseShape shape{palette, summaryY + 12, 13, bars};
+    const bool onPage = accepted.pageIndex == mini_acid_.currentPageIndex();
+    shape.drawPhraseShape(gfx, product_bar_cursor_, currentGeneratedBar(mini_acid_, accepted),
+                          mini_acid_.isPlaying(), product_focus_ == ProductFocus::Bar, onPage);
+    if (!onPage) {
+      std::snprintf(line, sizeof(line), "ACTIVITY: SWITCH TO PAGE %d TO VIEW",
                     accepted.pageIndex + 1);
-      gfx.setTextColor(palette.dim);
-      gfx.drawText(x, LayoutManager::lineY(5), line);
+      gfx.setTextColor(palette.secondary);
+      gfx.drawText(x, LayoutManager::lineY(6), line);
     } else {
-      char ref[12] = "---";
-      const int pattern = generatedPatternForBar(accepted, product_bar_cursor_);
-      formatPatternRef(static_cast<int16_t>(pattern), ref, sizeof(ref));
-      drawTrackRow(gfx, x, LayoutManager::lineY(5), "SA",
-                   activity.synthAMask, true, ref, palette.synthA, palette);
-      drawTrackRow(gfx, x, LayoutManager::lineY(6), "SB",
-                   activity.synthBMask, true, ref, palette.synthB, palette);
-      drawTrackRow(gfx, x, LayoutManager::lineY(7), "DR",
-                   activity.drumMask, true, ref, palette.drums, palette);
+      for (int bar = 0; bar < bars; ++bar) {
+        const BarActivity activity = readAcceptedBarActivity(bar);
+        shape.drawBar(gfx, bar, activity.synthAMask, activity.synthBMask,
+                      activity.drumMask, activity.contentAvailable ? PhraseCore::kAllTracks : 0);
+      }
     }
   }
 
@@ -793,7 +666,17 @@ void PhrasePage::drawProductView(IGfx& gfx) {
   GenreTempoText::formatStatus(
       scene.genre, GenreTempoText::infoFor(scene.genre, mini_acid_.bpm()),
       nullptr, genreLine, sizeof(genreLine));
-  UI::publishShellInfo(genreLine, nullptr);
+  using Outcome = GroovePuterState::GeneratedPhraseOutcome;
+  if (product.lastOutcome == Outcome::TypedRejection ||
+      product.lastOutcome == Outcome::ExecutionFailure) {
+    std::snprintf(line, sizeof(line), "LAST TRY: %s",
+                  GroovePuterState::generatedPhraseOutcomeName(product.lastOutcome));
+    UI::publishShellInfo(line, admissibility == Admissibility::NoSlots ? "R ROOM" : "G RETRY");
+  } else {
+    const char* actions = "G TAKE D GROW";
+    UI::publishShellInfo(genreLine, gfx.textWidth(genreLine) + gfx.textWidth(actions) + 8 <= width
+                                      ? actions : nullptr);
+  }
 
   UI::drawStandardFooter(gfx,
                          "[TAB]SONG [U/D]FOCUS [L/R]ADJ",
@@ -1001,7 +884,7 @@ void PhrasePage::drawReplaceView(IGfx& gfx) {
     gfx.setTextColor(palette.text);
     gfx.drawText(x, LayoutManager::lineY(2), "THE NEXT TAKE OR GROW MAY");
     gfx.drawText(x, LayoutManager::lineY(3), "REPLACE ITS CONTENT.");
-    gfx.setTextColor(palette.drums);
+    gfx.setTextColor(palette.warning);
     gfx.drawText(x, LayoutManager::lineY(4), "AFTER REPLACEMENT UNDO WILL NOT");
     gfx.drawText(x, LayoutManager::lineY(5), "RESTORE THE OLD CONTENT.");
     gfx.setTextColor(palette.dim);
@@ -1028,7 +911,7 @@ void PhrasePage::drawReplaceView(IGfx& gfx) {
       gfx.setTextColor(palette.background);
     } else {
       gfx.setTextColor(glyphs[slot] == '~' ? palette.text
-                     : (glyphs[slot] == '.' ? palette.dim : palette.drums));
+                     : (glyphs[slot] == '.' ? palette.dim : palette.warning));
     }
     gfx.drawRect(cx, gridY, cellW, cellH, cursor ? palette.text : palette.border);
     char label[2] = {glyphs[slot], 0};
@@ -1066,7 +949,7 @@ void PhrasePage::drawReplaceView(IGfx& gfx) {
   gfx.drawText(x, LayoutManager::lineY(3), "SLOT SPACE:  NOW / AFTER ALLOWED");
   const auto spaceColor = [&](int bars) {
     return preview.longestNow >= bars ? palette.accent
-           : (preview.longestAfter >= bars ? palette.text : palette.drums);
+           : (preview.longestAfter >= bars ? palette.text : palette.warning);
   };
   std::snprintf(line, sizeof(line), "TAKE %dB  %s / %s", takeBars,
                 yesNo(preview.longestNow >= takeBars), yesNo(preview.longestAfter >= takeBars));
@@ -1149,7 +1032,7 @@ void PhrasePage::drawRoomView(IGfx& gfx) {
     gfx.setTextColor(palette.text);
     gfx.drawText(x, LayoutManager::lineY(2), "NOT IN SONG, NOT EDITED BY YOU.");
     gfx.drawText(x, LayoutManager::lineY(3), "THEY MAKE ROOM FOR THE NEXT G.");
-    gfx.setTextColor(palette.drums);
+    gfx.setTextColor(palette.warning);
     gfx.drawText(x, LayoutManager::lineY(4), "AFTER THAT UNDO WILL NOT");
     gfx.drawText(x, LayoutManager::lineY(5), "RESTORE THEIR OLD CONTENT.");
     gfx.setTextColor(palette.dim);
@@ -1647,6 +1530,9 @@ bool PhrasePage::undoPreparedOwnedState() {
   }
 
   if (owner.kind() == UndoKind::Song) {
+    // A copy also restores runtime pattern slots and the loop in SONG.
+    SongUndoPayload retained{};
+    if (owner.read(UndoKind::Song, retained) && retained.copy.active()) return false;
     const bool redo = owner.nextIsRedo();
     const UndoResult result = owner.togglePrepared<SongUndoPayload>(
         UndoKind::Song,
@@ -1690,9 +1576,7 @@ void PhrasePage::draw(IGfx& gfx) {
       PhraseWorkspace::summary(scene, selected_slot_);
   refreshPreview();
 
-  const PhrasePalette palette = paletteForStyle(UI::currentStyle);
-  const IGfxColor activeColor = slotColor(selected_slot_, palette);
-
+  const auto palette = UI::arrangementStyle();
   UI::drawStandardHeader(gfx, mini_acid_, "MATERIAL BANK");
 
   const int x = Layout::COL_1;
@@ -1707,116 +1591,109 @@ void PhrasePage::draw(IGfx& gfx) {
         PhraseWorkspace::summary(scene, slot);
     const int slotX = x + i * (slotWidth + kGap);
     const bool selected = slot == selected_slot_;
-    const IGfxColor color = slotColor(slot, palette);
-
-    gfx.fillRect(slotX, slotY, slotWidth, 11,
-                 selected ? palette.panelSelected : palette.panel);
-    gfx.drawRect(slotX, slotY, slotWidth, 11,
-                 selected ? color : palette.border);
+    if (selected)
+      gfx.fillRect(slotX, slotY, slotWidth, 14, palette.cursor);
+    else
+      gfx.drawRect(slotX, slotY, slotWidth, 14, palette.rule);
 
     char label[16];
-    std::snprintf(label, sizeof(label), "%s %s",
-                  PhraseCore::slotName(slot),
-                  summary.valid ? roleShort(summary.role) : "---");
-    gfx.setTextColor(selected ? color :
-                     (summary.valid ? palette.text : palette.dim));
-    gfx.drawText(slotX + 3, slotY + 2, label);
-    if (summary.valid) {
-      gfx.fillRect(slotX + slotWidth - 5, slotY + 4, 2, 2, color);
-    }
+    std::snprintf(label, sizeof(label), "%s %s", PhraseCore::slotName(slot),
+                  summary.valid ? roleShort(summary.role) : "--");
+    const auto ink = selected ? palette.background :
+                     summary.valid ? palette.text : palette.secondary;
+    gfx.setTextColor(ink);
+    gfx.drawText(slotX + 11, slotY + 4, label);
+    if (summary.valid)
+      gfx.fillRect(slotX + 4, slotY + 5, 4, 4, ink);
+    else
+      gfx.drawRect(slotX + 4, slotY + 5, 4, 4, ink);
   }
 
   char line[96];
-  const int summaryY = LayoutManager::lineY(1);
-  if (current.valid) {
-    std::snprintf(line, sizeof(line), "%s  %uB  %s  %s",
-                  roleShort(current.role),
-                  static_cast<unsigned>(current.lengthBars),
-                  sourceShort(current.source),
-                  storageBadge(current));
-  } else {
-    std::snprintf(line, sizeof(line), "EMPTY SLOT  NEXT CAP %s %uB",
-                  roleShort(capture_role_),
-                  static_cast<unsigned>(capture_length_));
-  }
-  gfx.setTextColor(activeColor);
-  gfx.drawText(x, summaryY, line);
-
-  const int contextY = LayoutManager::lineY(2);
+  const int summaryY = slotY + 18;
+  const int contextY = summaryY + 11;
   const int songSlot = std::clamp(scene.activeSongSlot, 0, 1);
+  const int captureStart = std::clamp(mini_acid_.currentSongPosition(), 0,
+                                      Song::kMaxPositions - 1);
+  const char songName = static_cast<char>('A' + songSlot);
+  const int destination = static_cast<int>(destination_row_) + 1;
   if (current.valid) {
+    std::snprintf(line, sizeof(line), "%u %s",
+                  static_cast<unsigned>(current.lengthBars),
+                  current.lengthBars == 1 ? "BAR" : "BARS");
+    gfx.setTextColor(palette.text);
+    gfx.drawText(x, summaryY, line);
+    std::snprintf(line, sizeof(line), "TO %c%d", songName, destination);
+    gfx.drawText(x + 78, summaryY, line);
+    const char* ownership = current.mutableBacking ? "REF LINKED" : storageBadge(current);
+    gfx.setTextColor(palette.ink);
+    gfx.drawText(x + width - gfx.textWidth(ownership), summaryY, ownership);
+  } else {
+    std::snprintf(line, sizeof(line), "FROM:%c%d DERIVE:%s  TO:%c%d",
+                  songName, captureStart + 1, PhraseCore::slotName(parent_slot_),
+                  songName, destination);
+    gfx.setTextColor(palette.text);
+    gfx.drawText(x, summaryY, line);
+  }
+
+  // Keep operational settings visible. Holding H exposes the reference IDs
+  // and the track mask in the same space, without hiding the destination.
+  gfx.setTextColor(palette.secondary);
+  if (current.valid && UI::isHintOverlayActive()) {
     char tracks[20];
     formatTrackMask(current.trackMask, tracks, sizeof(tracks));
     std::snprintf(line, sizeof(line), "ID:%u P:%u %s  TO:%c%d",
                   static_cast<unsigned>(current.phraseId),
                   static_cast<unsigned>(current.parentId),
-                  tracks,
-                  static_cast<char>('A' + songSlot),
-                  static_cast<int>(destination_row_) + 1);
+                  tracks, songName, destination);
   } else {
-    std::snprintf(line, sizeof(line), "FROM:%c%d DERIVE:%s  TO:%c%d",
-                  static_cast<char>('A' + songSlot),
-                  mini_acid_.currentSongPosition() + 1,
-                  PhraseCore::slotName(parent_slot_),
-                  static_cast<char>('A' + songSlot),
-                  static_cast<int>(destination_row_) + 1);
+    std::snprintf(line, sizeof(line), "CAP %uB %s  NEW %uB  P:%s",
+                  static_cast<unsigned>(capture_length_),
+                  roleShort(capture_role_),
+                  static_cast<unsigned>(GroovePuterState::requestedPhraseBars()),
+                  PhraseCore::slotName(parent_slot_));
+    const char* source = current.valid ? sourceShort(current.source) : "EMPTY SLOT";
+    gfx.drawText(x + width - gfx.textWidth(source), contextY, source);
   }
-  gfx.setTextColor(palette.dim);
   gfx.drawText(x, contextY, line);
+  gfx.drawLine(x, contextY + 10, x + width - 1, contextY + 10, palette.divider);
 
-  const int shapeY = LayoutManager::lineY(3) + 1;
-  drawPhraseShape(gfx, x, shapeY, width, current, capture_length_,
-                  preview_bar_, bar_previews_, bar_preview_valid_,
-                  activeColor, palette);
-
-  char refA[12];
-  char refB[12];
-  char refD[12];
-  if (preview_valid_) {
-    formatPatternRef(preview_.patternRefs[0], refA, sizeof(refA));
-    formatPatternRef(preview_.patternRefs[1], refB, sizeof(refB));
-    formatPatternRef(preview_.patternRefs[2], refD, sizeof(refD));
+  const int bars = std::min<int>(current.valid ? current.lengthBars : capture_length_,
+                                 PhraseCore::kMaxBars);
+  const PhraseShape shape{palette, contextY + 14, 12, bars, x + 45};
+  shape.drawPhraseShape(gfx, preview_bar_, -1, false, true, current.valid);
+  if (current.valid) {
+    for (int bar = 0; bar < bars; ++bar) {
+      const auto& preview = bar_previews_[bar];
+      if (bar_preview_valid_[bar])
+        shape.drawBar(gfx, bar, preview.synthAMask, preview.synthBMask,
+                      preview.drumMask, preview.resolvedMask, preview.energy);
+      else
+        shape.drawBar(gfx, bar, 0, 0, 0, 0);
+    }
+    if (preview_valid_) {
+      gfx.setTextColor(palette.secondary);
+      for (int track = 0; track < PhraseCore::kTrackCount; ++track) {
+        char ref[12];
+        formatPatternRef(preview_.patternRefs[track], ref, sizeof(ref));
+        gfx.drawText(x + 17, shape.y + (track + 1) * shape.pitch, ref);
+      }
+    }
   } else {
-    std::snprintf(refA, sizeof(refA), "---");
-    std::snprintf(refB, sizeof(refB), "---");
-    std::snprintf(refD, sizeof(refD), "---");
+    gfx.setTextColor(palette.secondary);
+    gfx.drawText(x, shape.y, "BARS");
+    if (captureStart + bars <= scene.songs[songSlot].length) {
+      std::snprintf(line, sizeof(line), "CAPTURE %c%02d-%c%02d", songName,
+                    captureStart + 1, songName, captureStart + bars);
+      gfx.setTextColor(palette.ink);
+    } else {
+      std::snprintf(line, sizeof(line), "PAST SONG END  UP/DN LENGTH");
+      gfx.setTextColor(palette.warning);
+    }
+    gfx.drawText(x + (width - gfx.textWidth(line)) / 2, shape.y + 25, line);
   }
 
-  drawTrackRow(
-      gfx, x, LayoutManager::lineY(4), "SA",
-      preview_valid_ ? preview_.synthAMask : 0,
-      preview_valid_ &&
-          (preview_.resolvedMask & PhraseCore::kTrackSynthA) != 0,
-      refA, palette.synthA, palette);
-  drawTrackRow(
-      gfx, x, LayoutManager::lineY(5), "SB",
-      preview_valid_ ? preview_.synthBMask : 0,
-      preview_valid_ &&
-          (preview_.resolvedMask & PhraseCore::kTrackSynthB) != 0,
-      refB, palette.synthB, palette);
-  drawTrackRow(
-      gfx, x, LayoutManager::lineY(6), "DR",
-      preview_valid_ ? preview_.drumMask : 0,
-      preview_valid_ &&
-          (preview_.resolvedMask & PhraseCore::kTrackDrums) != 0,
-      refD, palette.drums, palette);
-
-  // Two pixels up: at lineY(7) the last pixel row ran under the shell bar.
-  const int actionY = LayoutManager::lineY(7) - 2;
-  std::snprintf(line, sizeof(line), "CAP %uB %s  NEW %uB  P:%s",
-                static_cast<unsigned>(capture_length_),
-                roleShort(capture_role_),
-                static_cast<unsigned>(GroovePuterState::requestedPhraseBars()),
-                PhraseCore::slotName(parent_slot_));
-  gfx.setTextColor(palette.dim);
-  gfx.drawText(x, actionY, line);
-
-  const char* ownership =
-      current.valid ? (current.mutableBacking ? "REF LINKED" : "REF")
-                    : "ENTER CAP";
-  gfx.setTextColor(current.valid ? activeColor : palette.text);
-  gfx.drawText(x + width - gfx.textWidth(ownership), actionY, ownership);
-
+  UI::publishShellInfo("ENT CAPTURE", current.valid ? "W INSERT" : "G NEW");
   UI::drawStandardFooter(gfx,
                          "1-4:SLOT [L/R]BAR [U/D]LEN",
                          "G:NEW ENT/D/W");

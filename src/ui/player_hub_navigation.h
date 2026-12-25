@@ -13,6 +13,8 @@ namespace PlayerHubNavigation {
 // not carry transport, scheduler, file or snapshot ownership.
 constexpr int kOpenMidiFromPlayerContext = 0x4D49;  // "MI"
 constexpr int kReturnToPlayerContext = 0x504C;      // "PL"
+// GRAB already selected the new slot on its destination voice. Only open the roll.
+constexpr int kOpenGrabbedMelodyContext = 0x4752;   // "GR"
 constexpr int kHubPage = WorkflowPages::kPattern;
 constexpr int kPlayerPage = WorkflowPages::kPlayer;
 

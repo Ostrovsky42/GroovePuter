@@ -16,7 +16,6 @@ namespace UI {
      */
     struct WaveformOverlayState {
         bool enabled = GROOVEPUTER_ENABLE_WAVEFORM != 0;
-        int colorIndex = 0;   // Current wave color index
     };
 
     // Global overlay state (extern, defined in ui_common.cpp)
@@ -29,18 +28,6 @@ namespace UI {
     bool updateHintOverlay(bool hHeld, uint32_t nowMs);
     bool dismissHintOverlay();
     
-    // Page count moved to ui_config.h
-
-    // Standard wave colors used by both page and overlay
-    constexpr int kNumWaveColors = 5;
-    constexpr IGfxColor kWaveColors[kNumWaveColors] = {
-        COLOR_INFO,
-        COLOR_ACCENT,
-        COLOR_WARN,
-        COLOR_DANGER,
-        COLOR_TEXT
-    };
-
     /**
      * Legacy page call-site retained during U1F migration. Global header pixels
      * are shell-owned, so this helper performs no drawing and no live reads.
@@ -60,6 +47,8 @@ namespace UI {
      */
     void beginShellFrameModel(UiShellFrameModel& model);
     void endShellFrameModel();
+    void publishPanel(Panel panel);
+    void publishKnobWave(UiFooterModel::WaveMark wave);
     void publishShellFooter(const char* left, const char* right = nullptr);
     void publishShellInfo(const char* left, const char* right = nullptr);
     // The info line last published (tests and diagnostics; empty when none).
@@ -89,10 +78,8 @@ namespace UI {
                               const char* const* labels, int labelsCount,
                               int selectedIndex, bool hasFocus);
 
-    /**
-     * Draws a compact waveform overlay at the bottom of the screen.
-     * Uses dimmed colors for pseudo-transparency.
-     */
+    // TAKE and JOIN draw their own trace. Other panels share the performance strip.
+    void drawTakeWaveform(IGfx& gfx, MiniAcid& mini_acid, LayoutRect bounds);
     void drawWaveformOverlay(IGfx& gfx, MiniAcid& mini_acid);
 
     /**

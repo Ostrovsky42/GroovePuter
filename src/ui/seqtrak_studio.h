@@ -8,6 +8,8 @@
 #include <cstdio>
 
 #include "screen_geometry.h"
+#include "arrangement_style.h"
+#include "components/track_row.h"
 #include "seqtrak_drums.h"
 #include "seqtrak_editor.h"
 #include "src/midi/seqtrak/quick_midi.h"
@@ -32,6 +34,7 @@ class Studio {
     return false;
   }
   StudioView lastView() const { return lastView_; }
+  int ownerVoice() const { return editor().open() ? editor().ownerVoice() : ownerVoice_; }
 
   void openView(StudioView view, MiniAcid& engine, AudioGuard guard, int voice,
                 int channel = -1, const GroovePuterUi::EditorOrigin* origin = nullptr) {
@@ -140,7 +143,7 @@ class Studio {
 #ifdef GROOVEPUTER_SEQTRAK_DIAGNOSTIC
     else if (drumPatterns().open()) cur = 2;
 #endif
-#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+#if defined(GROOVEPUTER_SEQTRAK_DEVICE_EDIT) || defined(SEQTRAK_EDIT_SIMULATOR)
     if (cur == 1 && !editor().canSwitchToDrums()) {
       UI::showToast("FINISH MELODY EDIT", 1000);
       return true;
@@ -244,22 +247,12 @@ class Studio {
         "CH09 SYNTH 2", "CH10 DX",   "CH11 SAMPLER",
     };
     const auto& b = Layout::CONTENT;
-    const IGfxColor orange(0xFF8A3D);
+    const auto skin = UI::arrangementStyle();
     UI::publishShellFeelOverlay(false);
-    gfx.fillRect(b.x, b.y, b.w, b.h, IGfxColor::Black());
-
-    gfx.setTextColor(orange);
-    gfx.drawText(4, b.y, "SEQTRAK HUB");
-
-    if (playing) {
-      constexpr int hbX = 86, hbY = 21, hbW = 64;
-      const int stepInBar = int((playElapsedTicks / 24u) % 16u);
-      gfx.fillRect(hbX, hbY, hbW, 3, IGfxColor(0x292f39));
-      const int fillW = ((stepInBar + 1) * hbW) / 16;
-      gfx.fillRect(hbX, hbY, fillW, 3, orange);
-      const int px = hbX + (stepInBar * (hbW - 2)) / 15;
-      gfx.fillRect(px, hbY - 1, 2, 5, COLOR_WHITE);
-    }
+    gfx.fillRect(b.x, b.y, b.w, b.h, skin.background);
+    gfx.setTextColor(skin.cursor);
+    gfx.drawText(5, b.y, "HUB");
+    gfx.drawLine(4, b.y + 9, b.w - 6, b.y + 9, skin.rule);
 
     const char* badge = notice_;
     if (!badge) {
@@ -271,28 +264,44 @@ class Studio {
       badge = "READ ONLY";
 #endif
     }
-    gfx.setTextColor(COLOR_WHITE);
-    gfx.drawText(b.w - 4 - gfx.textWidth(badge), b.y, badge);
+    // Long confirmation messages take precedence over the column headings.
+    const int badgeX = b.w - 4 - gfx.textWidth(badge);
+    if (badgeX >= 173) {
+      gfx.setTextColor(skin.secondary);
+      gfx.drawText(105, b.y, "MUTE");
+      gfx.drawText(150, b.y, "VOL");
+    }
+    if (playing && badgeX >= 98) {
+      constexpr int x = 35, width = 60;
+      const int step = int((playElapsedTicks / 24u) % 16u);
+      gfx.fillRect(x, b.y + 3, width, 2, skin.rule);
+      gfx.fillRect(x, b.y + 3, (step + 1) * width / 16, 2, skin.ink);
+      gfx.fillRect(x + step * (width - 2) / 15, b.y + 2, 2, 4, skin.cursor);
+    }
+    gfx.setTextColor(skin.text);
+    gfx.drawText(badgeX, b.y, badge);
 
     for (uint8_t row = 0; row < kVisibleRows; ++row) {
       const uint8_t ch = static_cast<uint8_t>(scroll_ + row);
       if (ch >= kChannelCount) break;
-      const int rowY = b.y + 12 + row * 10;
-      const bool selected = (ch == selectedTrack_);
-      if (selected) {
-        gfx.fillRect(2, rowY - 1, b.w - 7, 10, orange);
-      }
-      gfx.setTextColor(selected ? IGfxColor::Black() : COLOR_WHITE);
-      gfx.drawText(6, rowY, kChannelLabels[ch]);
+      const int y = b.y + 12 + row * 10;
+      const bool selected = ch == selectedTrack_;
 
-      char right[24];
       const uint16_t bit = uint16_t(1u << ch);
-      char volume[8];
-      if (volumeSetMask_ & bit) std::snprintf(volume, sizeof(volume), ">%u", unsigned(vol_[ch]));
-      else std::snprintf(volume, sizeof(volume), "?");
-      const char* mute = !(muteSetMask_ & bit) ? "M?" : muted_[ch] ? "M>" : "U>";
-      std::snprintf(right, sizeof(right), "%s V%s", mute, volume);
-      gfx.drawText(b.w - 7 - gfx.textWidth(right), rowY, right);
+      const bool muteKnown = muteSetMask_ & bit;
+      const bool volumeKnown = volumeSetMask_ & bit;
+      char value[5] = "--";
+      if (volumeKnown) std::snprintf(value, sizeof(value), "%u", unsigned(vol_[ch]));
+      const char* mute = muteKnown ? (muted_[ch] ? "ON" : "OFF") : selected ? "--" : nullptr;
+      TrackRow::Row data{kChannelLabels[ch], volumeKnown || selected ? value : nullptr, selected};
+      data.mute = mute;
+      data.muted = muteKnown && muted_[ch];
+      TrackRow::draw(gfx, {3, y, 165, 10}, data, skin);
+      if (volumeKnown) {
+        gfx.fillRect(176, y + 3, 55, 1, skin.rule);
+        if (vol_[ch]) gfx.fillRect(176, y + 3, (55 * vol_[ch] + 126) / 127, 1,
+                                   selected ? skin.cursor : skin.ink);
+      }
     }
 
     // Vertical channel scrollbar (8 visible of 11 channels).
@@ -305,10 +314,16 @@ class Studio {
       const int thumbH = (int(kVisibleRows) * vsbH) / int(kChannelCount);
       const int thumbY = vsbY + (int(scroll_) * (vsbH - thumbH)) / maxScroll;
       gfx.fillRect(vsbX, vsbY, vsbW, vsbH, IGfxColor(0x292f39));
-      gfx.fillRect(vsbX, thumbY, vsbW, thumbH, orange);
+      gfx.fillRect(vsbX, thumbY, vsbW, thumbH, skin.secondary);
     }
 
-    UI::publishShellInfo("?:NO DATA >:REQUESTED", "[ ] VIEW  ESC BACK");
+    const uint16_t selectedBit = uint16_t(1u << selectedTrack_);
+    // Only a requested value is known locally. Never imply device readback.
+    const bool hasVolume = volumeSetMask_ & selectedBit;
+    const bool hasMute = muteSetMask_ & selectedBit;
+    const char* status = hasVolume && hasMute ? "REQUESTED" :
+                         hasVolume ? "VOL REQUESTED" : hasMute ? "MUTE REQUESTED" : "NO CC DATA";
+    UI::publishShellInfo(status, selectedTrack_ == 10 ? "1-7 PADS M SQ MUTE" : "ENT OPEN M SQ MUTE");
     UI::drawStandardFooter(gfx, "U/D CH  L/R,-/= VOL",
                            selectedTrack_ == 10 ? "1-7 PADS  M MUTE" : "ENT OPEN  M MUTE");
   }
@@ -429,9 +444,10 @@ class Studio {
       }
       if (!(volumeSetMask_ & bit) && e.repeat) return true;
       armedControl_ = 0;
+      if (!quickMidi().requestCc(selectedTrack_, 7, static_cast<uint8_t>(value)))
+        return ccBusy();
       vol_[selectedTrack_] = static_cast<uint8_t>(value);
       volumeSetMask_ |= bit;
-      quickMidi().requestCc(selectedTrack_, 7, vol_[selectedTrack_]);
       recordCcStatus(selectedTrack_, 1);
       return true;
     }
@@ -453,10 +469,11 @@ class Studio {
       }
       if (!(muteSetMask_ & bit) && e.repeat) return true;
       armedControl_ = 0;
-      muted_[selectedTrack_] = (muteSetMask_ & bit) ? !muted_[selectedTrack_] : true;
+      const bool mute = !(muteSetMask_ & bit) || !muted_[selectedTrack_];
+      if (!quickMidi().requestCc(selectedTrack_, 23, mute ? 127 : 0))
+        return ccBusy();
+      muted_[selectedTrack_] = mute;
       muteSetMask_ |= bit;
-      quickMidi().requestCc(selectedTrack_, 23,
-                            muted_[selectedTrack_] ? 127 : 0);
       recordCcStatus(selectedTrack_, 2);
       return true;
     }
@@ -468,6 +485,12 @@ class Studio {
     selectedTrack_ = track;
     if (track < scroll_) scroll_ = track;
     if (track >= scroll_ + kVisibleRows) scroll_ = track - kVisibleRows + 1;
+  }
+
+  bool ccBusy() {
+    notice_ = "MIDI BUSY - RETRY";
+    UI::showToast(notice_, 1000);
+    return true;
   }
 
   void recordCcStatus(uint8_t track, uint8_t kind) {

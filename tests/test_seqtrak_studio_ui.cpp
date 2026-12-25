@@ -77,9 +77,9 @@ int main() {
   assert(seqtrak::studio().hubOpen() && seqtrak::studio().anyOpen());
   gfx.text.clear();
   display.update();
-  assert(gfx.text.find("SEQTRAK HUB") != std::string::npos);
+  assert(gfx.text.find("HUB\nMUTE\nVOL\n") != std::string::npos);
   assert(gfx.text.find("CH08 SYNTH 1") != std::string::npos);
-  assert(gfx.text.find("M? V?") != std::string::npos);
+  assert(gfx.text.find("--\n--\n") != std::string::npos);
 
   // QuickMidi drain helper.
   std::vector<std::array<uint8_t, 3>> sentCc;
@@ -140,7 +140,7 @@ int main() {
   assert(sentCc[1] == (std::array<uint8_t, 3>{7, 23, 127}));
   gfx.text.clear();
   display.update();
-  assert(gfx.text.find("M> V>104") != std::string::npos);
+  assert(gfx.text.find("ON\n104\n") != std::string::npos);
 
   // Move down to CH11 SAMPLER (7 -> 8 -> 9 -> 10) and press Enter -> "SAMPLER: 1-7 PADS".
   for (int i = 0; i < 3; ++i) assert(display.handleEvent(makeScan(GROOVEPUTER_DOWN)));

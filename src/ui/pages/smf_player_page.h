@@ -28,6 +28,10 @@ public:
     void drawFooter(IGfx& gfx) override;
 
 protected:
+    bool browserDialogOpen() const {
+        return browserVisible_ &&
+               GroovePuterUi::midiFileManager().mode() != GroovePuterUi::MidiFileManager::Mode::Browse;
+    }
     bool loadMidiPath(const char* path);
     bool togglePlayerTransport();
     void toggleGrooveTransport();

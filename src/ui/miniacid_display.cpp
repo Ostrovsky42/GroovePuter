@@ -1,6 +1,7 @@
 #include "src/platform/gp_breadcrumb.h"
 #include "src/ui/save_probe.h"
 #include "miniacid_display.h"
+#include "components/editor_header.h"
 #include "external_device_studio.h"
 #include "src/midi/transport_clock_runtime.h"
 #include "src/dsp/miniacid_engine.h"
@@ -36,6 +37,7 @@
 #include "ui_common.h"
 #include "ui_location.h"
 #include "ui_theme.h"
+#include "arrangement_style.h"
 #include "splash_palette.h"
 #include "screen_geometry.h"
 #if defined(ESP32) || defined(ESP_PLATFORM)
@@ -45,6 +47,7 @@
 #include "esp_heap_caps.h"
 #endif
 #include "../audio/pattern_paging.h"
+#include "../audio/song_page_transition.h"
 #include <cstdio>
 #include "../debug_log.h"
 
@@ -274,13 +277,53 @@ void MiniAcidDisplay::syncProjectKey_() {
 }
 
 void MiniAcidDisplay::update(void (*frameOverlay)()) {
+    // Leave the final 12 ticks before a page change free for the DSP.
+    // Bound this even when an external clock stalls.
+    if (mini_acid_.isPlaying() && mini_acid_.songModeEnabled() &&
+        SongPageTransition::imminent.load(std::memory_order_acquire)) {
+        if (!defer_frame_) {
+            defer_frame_ = true;
+            resume_frame_at_ = millis() + 90;
+        }
+        if (static_cast<int32_t>(millis() - resume_frame_at_) < 0) return;
+    } else {
+        defer_frame_ = false;
+    }
+    // Keep SD work and render reads exclusive with the short DSP bank swap.
+    SongPageTransition::Lease pageLease;
+    if (!pageLease) return;
     if (mini_acid_.rhythmAuditionCleanupDue()) {
         withAudioGuard([&]() { mini_acid_.serviceRhythmAuditionCleanup(); });
+    }
+    // Restore a preview stopped outside the page before autosave can see
+    // its temporary playhead and loop.
+    if (page_index_ == WorkflowPages::kArrange && !mini_acid_.isPlaying()) {
+        auto* song = static_cast<SongPage*>(pages_[page_index_].get());
+        if (song && song->previewingTransition()) {
+            song->endTransition();
+            performance_keyboard_.setTransportPlaying(false);
+        }
     }
     syncProjectKey_();
     servicePersistence_();
     syncVisualStyle_();
     handlePaging_();
+    if (!mini_acid_.isPlaying() || !mini_acid_.songModeEnabled()) {
+        SongPageTransition::cancel();
+        retry_page_ = -1;
+    } else if (retry_page_ < 0 || retry_page_ != mini_acid_.nextSongRequiredPage() ||
+               static_cast<int32_t>(millis() - retry_page_at_) >= 0) {
+        using SongPageTransition::Result;
+        const auto status = SongPageTransition::prepare(mini_acid_, audio_guard_);
+        if (status == Result::Idle || status == Result::Ready) {
+            retry_page_ = -1;
+        } else {
+            retry_page_ = mini_acid_.nextSongRequiredPage();
+            retry_page_at_ = millis() + 1500;
+            showToast(status == Result::SaveFailed ? "Page save failed" :
+                      "Page unavailable", 1000);
+        }
+    }
     // Song rows that name a Melody slot are prepared here, off the audio thread.
     if (mini_acid_.songMaterialServiceDue()) {
         withAudioGuard([&]() { mini_acid_.serviceSongMaterial(); });
@@ -327,25 +370,42 @@ void MiniAcidDisplay::update(void (*frameOverlay)()) {
         }
     }
 
-    // Draw background
-    if (skin_) {
-        skin_->drawBackground();
-        skin_->tick();
-    } else {
-        gfx_.clear(COLOR_BLACK);
-    }
-
     UI::UiStatusContext statusContext = UI::UiStatusContext::Unknown;
     UI::UiLocation statusLocation{};
     if (UI::tryUiLocationForPage(page_index_, statusLocation)) {
         statusContext = UI::uiStatusContextForLocation(statusLocation);
     }
+    // HUB shares a page with OVERVIEW. The paused file still owns the
+    // position and clock while choosing a layer or checking a GRAB.
+    if (page_index_ == WorkflowPages::kPattern) {
+        auto* hub = static_cast<SequencerHubPage*>(pages_[page_index_].get());
+        if (hub && hub->showsMidi()) statusContext = UI::UiStatusContext::Player;
+    }
+
+    // The one-pixel event marks need a solid field. Skip the cassette
+    // texture pass here instead of clearing the body a second time.
+    const bool trackPage = statusContext == UI::UiStatusContext::SynthA ||
+                           statusContext == UI::UiStatusContext::SynthB ||
+                           statusContext == UI::UiStatusContext::Drums;
+    const bool trackStyle = trackPage && (UI::currentStyle == VisualStyle::MINIMAL ||
+                                          UI::currentStyle == VisualStyle::RETRO_CLASSIC);
+    if ((UI::arrangementTitle(statusContext) || trackStyle) &&
+        !GroovePuterUi::ExternalDeviceStudio::anyOpen()) {
+        gfx_.clear(UI::arrangementStyle().background);
+    } else if (skin_) {
+        skin_->drawBackground();
+    } else {
+        gfx_.clear(COLOR_BLACK);
+    }
+    if (skin_) skin_->tick();
+
     if (g_firstSynthFrameTracePage == page_index_) traceSynthUiStage(page_index_, "frame-status-begin");
     const UI::UiStatusSnapshot frameStatus = UI::captureUiStatusSnapshot(mini_acid_, statusContext);
     if (g_firstSynthFrameTracePage == page_index_) traceSynthUiStage(page_index_, "frame-status-end");
     
     UI::UiShellFrameModel shellFrame{};
     UI::beginShellFrameModel(shellFrame);
+    bool localRoll = false;
     if (GroovePuterUi::ExternalDeviceStudio::anyOpen()) {
         GroovePuterUi::ExternalDeviceStudio::tickAndDraw(
             gfx_, mini_acid_, mini_acid_.isPlaying(), millis());
@@ -363,6 +423,7 @@ void MiniAcidDisplay::update(void (*frameOverlay)()) {
                 traceSynthUiStage(page_index_, "frame-tick-end");
                 traceSynthUiStage(page_index_, "frame-draw-begin");
             }
+            localRoll = currentPage->fullScreenRollVisible();
             currentPage->draw(gfx_);
             if (g_firstSynthFrameTracePage == page_index_) {
                 traceSynthUiStage(page_index_, "frame-draw-end");
@@ -379,10 +440,22 @@ void MiniAcidDisplay::update(void (*frameOverlay)()) {
         }
     }
     UI::endShellFrameModel();
-    const bool fullScreenRoll =
-        GroovePuterUi::ExternalDeviceStudio::fullScreenRollVisible();
+    const bool fullScreenRoll = localRoll || GroovePuterUi::ExternalDeviceStudio::fullScreenRollVisible();
     if (!fullScreenRoll) {
-        UI::drawStatusChrome(gfx_, frameStatus);
+        namespace Studio = GroovePuterUi::ExternalDeviceStudio;
+        if (Studio::anyOpen()) {
+            EditorHeader::transport(gfx_, Layout::HEADER, frameStatus,
+                Studio::drumsOpen() ? "SEQTRAK DRUMS" :
+                Studio::hubOpen() ? "SEQTRAK" : "SEQTRAK MELODY");
+        } else if (page_index_ == WorkflowPages::kDrums &&
+                   shellFrame.panel == UI::Panel::Steps && frameStatus.hasPatternAddress()) {
+            char address[20];
+            std::snprintf(address, sizeof address, "GP DR %c%u PG%u", 'A' + frameStatus.patternBank,
+                          frameStatus.patternSlot + 1u, frameStatus.patternPage + 1u);
+            EditorHeader::transport(gfx_, Layout::HEADER, frameStatus, address);
+        } else {
+            UI::drawStatusChrome(gfx_, frameStatus);
+        }
         UI::drawShellFooter(gfx_, shellFrame.footer);
     }
 
@@ -406,6 +479,7 @@ void MiniAcidDisplay::update(void (*frameOverlay)()) {
     }
     
     drawToast();
+    pageLease.release();
     if (frameOverlay) frameOverlay();
     gfx_.flush();
     gfx_.endWrite();
@@ -570,6 +644,8 @@ void MiniAcidDisplay::transitionToPage_(int index, int context) {
 
     IPage* oldPage = getPage_(page_index_);
     if (oldPage) oldPage->onExit();
+    if (oldPage && (page_index_ == WorkflowPages::kArrange || page_index_ == WorkflowPages::kGenre))
+        performance_keyboard_.setTransportPlaying(mini_acid_.isPlaying());
 
     previous_page_index_ = page_index_;
     page_index_ = index;
@@ -639,6 +715,21 @@ void MiniAcidDisplay::toggleGlobalMute_(char key, bool showToast) {
 }
 
 bool MiniAcidDisplay::handleEvent(UIEvent event) {
+    if (event.repeat && UIInput::seqtrakShortcut(event)) return true;
+    // A temporary join owns transport and may never be saved as the loop.
+    if (page_index_ == WorkflowPages::kArrange &&
+        (event.event_type == GROOVEPUTER_KEY_DOWN ||
+         event.event_type == GROOVEPUTER_APPLICATION_EVENT)) {
+        auto* song = static_cast<SongPage*>(pages_[page_index_].get());
+        if (song && song->previewingTransition()) {
+            const bool jump = (event.alt || event.meta) && !event.ctrl &&
+                event.key >= '0' && event.key <= '9';
+            if (jump) song->endTransition();
+            else song->handleEvent(event);
+            if (!song->previewingTransition()) performance_keyboard_.setTransportPlaying(false);
+            if (!jump) return true;
+        }
+    }
     // A modal page that owns [ and ] (NOTE SETTINGS) takes them before any
     // global view or page switch; the modal swallows them.
     // Not while a global overlay or a SEQTRAK screen is open: those own [ and ].
@@ -653,6 +744,16 @@ bool MiniAcidDisplay::handleEvent(UIEvent event) {
             }
         }
     }
+    const auto toggleWaveform = [&]() {
+        if (event.event_type != GROOVEPUTER_KEY_DOWN || event.ctrl || event.meta) return false;
+        if (event.alt && (event.key == 'w' || event.key == 'W') &&
+            page_index_ != WorkflowPages::kPhraseCore) {
+            if (event.repeat) return true;
+            UI::waveformOverlay.enabled = GROOVEPUTER_ENABLE_WAVEFORM && !UI::waveformOverlay.enabled;
+            return true;
+        }
+        return false;
+    };
     // Consume shortcuts before global save, reset and page navigation.
     if (GroovePuterUi::ExternalDeviceStudio::blocksGlobalNav()) {
         if (global_help_overlay_.isVisible()) {
@@ -670,6 +771,8 @@ bool MiniAcidDisplay::handleEvent(UIEvent event) {
             (event.key == 'h' || event.key == 'H')) {
             return true;
         }
+        if (!GroovePuterUi::ExternalDeviceStudio::fullScreenRollVisible() && toggleWaveform())
+            return true;
         // Fn+1..0 mutes on every SEQTRAK screen. While a rhythm is heard it is
         // the audition mute; otherwise the normal global mute. Key repeat is
         // swallowed; nothing is sent to the device and no draft is touched.
@@ -710,7 +813,7 @@ bool MiniAcidDisplay::handleEvent(UIEvent event) {
             showToast(mini_acid_.isPlaying() ? "Play" : "Stop", 500);
             return true;
         }
-        const int voice = page_index_ == WorkflowPages::kSynthB ? 1 : 0;
+        const int voice = GroovePuterUi::ExternalDeviceStudio::ownerVoice();
         if (GroovePuterUi::ExternalDeviceStudio::handleTransition(
                 event, mini_acid_, audio_guard_, voice)) return true;
         if (GroovePuterUi::ExternalDeviceStudio::hubOpen()) {
@@ -888,11 +991,7 @@ bool MiniAcidDisplay::handleEvent(UIEvent event) {
             return true;
         }
 
-        if (event.alt && (event.key == 'w' || event.key == 'W') &&
-            page_index_ != WorkflowPages::kPhraseCore) {
-            UI::waveformOverlay.enabled = GROOVEPUTER_ENABLE_WAVEFORM && !UI::waveformOverlay.enabled;
-            return true;
-        }
+        if (toggleWaveform()) return true;
 
         if (event.alt && (event.key == 'x' || event.key == 'X')) {
             bool enable = !mini_acid_.liveMixModeEnabled();
@@ -974,13 +1073,18 @@ bool MiniAcidDisplay::handleEvent(UIEvent event) {
 
     IPage* currentPage = getPage_(page_index_);
     if (currentPage) {
+        if (UIInput::seqtrakShortcut(event) && currentPage->capturesTextEntry()) return true;
         if (currentPage->handleEvent(event)) {
+            const bool arrangement = page_index_ == WorkflowPages::kArrange ||
+                                     page_index_ == WorkflowPages::kGenre;
             if (currentPage->hasPageRequest()) {
                 int nextIndex = currentPage->getRequestedPage();
                 int context = currentPage->getRequestedContext();
                 currentPage->clearPageRequest();
                 transitionToPage_(nextIndex, context);
             }
+            if (arrangement && performance_keyboard_.transportPlaying() != mini_acid_.isPlaying())
+                performance_keyboard_.setTransportPlaying(mini_acid_.isPlaying());
             return true;
         }
     }

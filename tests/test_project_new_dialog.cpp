@@ -6,6 +6,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -27,6 +28,22 @@ SerialMock Serial;
 SDMock SD;
 
 namespace {
+
+class NewProjectFaultStorage : public SceneStorageSdl {
+ public:
+  bool refuseWrite = false;
+  int writeAttempts = 0;
+
+  bool writeScene(const SceneManager& manager) override {
+    ++writeAttempts;
+    return !refuseWrite && SceneStorageSdl::writeScene(manager);
+  }
+};
+
+std::string readFile(const std::filesystem::path& path) {
+  std::ifstream input(path, std::ios::binary);
+  return {std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
+}
 
 class NewGfx : public IGfx {
  public:
@@ -105,7 +122,7 @@ int main() {
   std::filesystem::current_path(root);
   SD.setRoot(root);
 
-  SceneStorageSdl storage;
+  NewProjectFaultStorage storage;
   MiniAcid engine{44100.0f, &storage};
   CHECK(PatternPagingService::setProjectName("new-dialog-base"));
   CHECK(PatternPagingService::clearProjectPages());
@@ -135,6 +152,23 @@ int main() {
 
   const std::vector<std::string> before = engine.availableSceneNames();
 
+  // Save As over a different project must be deliberate, even with held Enter.
+  page->openSaveDialog();
+  page->save_name_ = "new-dialog-taken";
+  const auto attempts = storage.writeAttempts;
+  CHECK(ui.handleEvent(key('\n')));
+  CHECK(page->save_dialog_focus_ == ProjectPage::SaveDialogFocus::Replace);
+  auto held = key('\n');
+  held.repeat = true;
+  CHECK(ui.handleEvent(held));
+  CHECK(storage.writeAttempts == attempts);
+  auto esc = key(0);
+  esc.scancode = GROOVEPUTER_ESCAPE;
+  CHECK(ui.handleEvent(esc));
+  CHECK(engine.currentSceneName() == "new-dialog-base");
+  CHECK(page->dialog_type_ == ProjectPage::DialogType::None);
+  page->main_focus_ = ProjectPage::MainFocus::New;
+
   // 1. Enter on New opens the dialog and creates nothing.
   CHECK(ui.handleEvent(key('\n')));
   CHECK(page->dialog_type_ == ProjectPage::DialogType::NewProject);
@@ -142,6 +176,13 @@ int main() {
   CHECK(page->name_caret_ == page->save_name_.size());    // caret at the end
   CHECK(engine.currentSceneName() == "new-dialog-base");
   CHECK(engine.availableSceneNames() == before);
+
+  const auto nameBefore = page->save_name_;
+  auto altT = key('t');
+  altT.alt = true;
+  CHECK(ui.handleEvent(altT));
+  CHECK(page->save_name_ == nameBefore);
+  CHECK(page->dialog_type_ == ProjectPage::DialogType::NewProject);
 
   // 2. Typing replaces the prefill; Enter creates the blank project under it.
   for (std::size_t i = page->save_name_.size(); i > 0; --i) CHECK(ui.handleEvent(key('\b')));
@@ -207,12 +248,121 @@ int main() {
   CHECK(engine.currentSceneName() == "Zed-Lab");
   CHECK(!listed(engine, "bak-only"));
 
-  // 8. A free name still creates.
-  tryNew("Free-Name");
-  CHECK(page->dialog_type_ == ProjectPage::DialogType::None);
-  CHECK(engine.currentSceneName() == "Free-Name");
+  // 8. Recoverable artefacts claim a name even when the JSON is missing.
+  namespace fs = std::filesystem;
+  const fs::path patternRoot = "grooveputer/patterns";
+  const fs::path projectRoot = "grooveputer/projects";
+  const fs::path sourcePage = patternRoot / "Zed-Lab/page_00.gpp";
+  const fs::path legacyPage = patternRoot / "page_03.gpp";
+  const std::string sourcePageBytes = readFile(sourcePage);
+  CHECK(!sourcePageBytes.empty());
+  const struct { const char* name; fs::path path; } orphans[] = {
+      {"salvaged-page", patternRoot / "Salvaged-Page/page_03.gpp"},
+      {"salvaged-slot", patternRoot / "Salvaged-Slot/page_03_b.gpp"},
+      {"salvaged-melody", projectRoot / "Salvaged-Melody/melody/v0_g003.gpml"},
+  };
+  for (const auto& orphan : orphans) {
+    fs::create_directories(orphan.path.parent_path());
+    fs::copy_file(sourcePage, orphan.path);
+    const int writesBefore = storage.writeAttempts;
+    tryNew(orphan.name);
+    CHECK(page->dialog_type_ == ProjectPage::DialogType::NewProject);
+    CHECK(engine.currentSceneName() == "Zed-Lab");
+    CHECK(storage.writeAttempts == writesBefore);
+    CHECK(readFile(orphan.path) == sourcePageBytes);
+    CHECK(ui.handleEvent(scan(GROOVEPUTER_ESCAPE)));
+  }
 
-  // 9. Alt/Fn+digit while a name is typed: no page jump, no TEMPO, the digit is not
+  // 9. Failure preserves both the saved project and unsaved edits on an
+  // off-zero resident page. The next Save still belongs to that page.
+  auto& manager = engine.sceneManager();
+  manager.setPage(2);
+  engine.setCurrentPage(2);
+  CHECK(engine.rebuildPatternRuntimeEventBank());
+  auto& editedDrums = manager.editCurrentDrumPattern();
+  editedDrums.voices[0].steps[1].hit = true;
+  engine.setBpm(171.0f);
+  CHECK(engine.saveSceneToStorage());
+  editedDrums.voices[0].steps[2].hit = true;
+  editedDrums.groove.swing = 0.56f;
+  editedDrums.groove.humanize = 0.40f;
+  editedDrums.lanes[0].targetParam = DRUM_AUTOMATION_REVERB_MIX;
+  editedDrums.lanes[0].nodes[0].value = 0.88f;
+  editedDrums.lanes[0].nodeCount = 1;
+  engine.setBpm(166.0f);
+  const auto revisionBefore = GroovePuterState::sceneRevisionSnapshot();
+  const auto generationBefore = SceneManager::replaceGeneration();
+  const auto savedJson = readFile("Zed-Lab.json");
+  const auto savedPage = readFile(patternRoot / "Zed-Lab/page_02.gpp");
+  storage.refuseWrite = true;
+  tryNew("Retry-New");
+  CHECK(page->dialog_type_ == ProjectPage::DialogType::NewProject);
+  CHECK(engine.currentSceneName() == "Zed-Lab");
+  CHECK(PatternPagingService::currentProjectName() == "Zed-Lab");
+  CHECK(PatternPagingService::activePageIndex() == 2);
+  CHECK(engine.currentPageIndex() == 2);
+  CHECK(SceneManager::replaceGeneration() == generationBefore);
+  CHECK(GroovePuterState::sceneRevisionSnapshot().currentRevision ==
+        revisionBefore.currentRevision);
+  CHECK(engine.projectBpm() == 166.0f);
+  CHECK(manager.getCurrentDrumPattern().voices[0].steps[1].hit);
+  CHECK(manager.getCurrentDrumPattern().voices[0].steps[2].hit);
+  CHECK(manager.getCurrentDrumPattern().groove.swing == 0.56f);
+  CHECK(manager.getCurrentDrumPattern().lanes[0].nodeCount == 1);
+  CHECK(readFile("grooveputer_scene_name.txt") == "Zed-Lab");
+  CHECK(readFile("Zed-Lab.json") == savedJson);
+  CHECK(readFile(patternRoot / "Zed-Lab/page_02.gpp") == savedPage);
+  CHECK(!fs::exists(patternRoot / "Retry-New/page_00.gpp"));
+  CHECK(ui.handleEvent(scan(GROOVEPUTER_ESCAPE)));
+  storage.refuseWrite = false;
+
+  // Fail the real boot pointer update after the new JSON has been written.
+  const fs::path pointerTemp = "grooveputer_scene_name.txt.tmp";
+  fs::create_directory(pointerTemp);
+  std::ofstream(pointerTemp / "blocker").put('x');
+  tryNew("Retry-New");
+  CHECK(page->dialog_type_ == ProjectPage::DialogType::NewProject);
+  CHECK(engine.currentSceneName() == "Zed-Lab");
+  CHECK(engine.projectBpm() == 166.0f);
+  CHECK(readFile("grooveputer_scene_name.txt") == "Zed-Lab");
+  CHECK(readFile("Zed-Lab.json") == savedJson);
+  CHECK(!fs::exists("Retry-New.json"));
+  CHECK(!fs::exists(patternRoot / "Retry-New/page_00.gpp"));
+  CHECK(ui.handleEvent(scan(GROOVEPUTER_ESCAPE)));
+  CHECK(fs::remove(pointerTemp / "blocker"));
+  CHECK(fs::remove(pointerTemp));
+
+  CHECK(engine.saveSceneToStorage());
+  CHECK(readFile("Zed-Lab.json") != savedJson);
+  CHECK(readFile(patternRoot / "Zed-Lab/page_02.gpp") != savedPage);
+  Scene& savedScene = sceneTransactionScratch();
+  CHECK(PatternPagingService::loadPage(2, savedScene, false));
+  CHECK(savedScene.drumBanks[0].patterns[0].voices[0].steps[1].hit);
+  CHECK(savedScene.drumBanks[0].patterns[0].voices[0].steps[2].hit);
+
+  // 10. Retry the same name. A legacy unscoped page stays available for
+  // recovery, and old hits, groove and automation do not follow the project.
+  fs::copy_file(sourcePage, legacyPage);
+  tryNew("Retry-New");
+  CHECK(page->dialog_type_ == ProjectPage::DialogType::None);
+  CHECK(engine.currentSceneName() == "Retry-New");
+  CHECK(engine.currentPageIndex() == 0);
+  CHECK(readFile(legacyPage) == sourcePageBytes);
+  CHECK(!fs::exists(patternRoot / "Retry-New/page_03.gpp"));
+  const auto checkBlankDrums = [&]() {
+    const auto& blank = manager.getCurrentDrumPattern();
+    CHECK(!blank.voices[0].steps[1].hit);
+    CHECK(!blank.voices[0].steps[2].hit);
+    CHECK(blank.groove.swing == PatternGroove{}.swing);
+    CHECK(blank.groove.humanize == PatternGroove{}.humanize);
+    CHECK(blank.lanes[0].nodeCount == 0);
+  };
+  checkBlankDrums();
+  CHECK(engine.loadSceneByName("Retry-New"));
+  CHECK(readFile(legacyPage) == sourcePageBytes);
+  checkBlankDrums();
+
+  // 11. Alt/Fn+digit while a name is typed: no page jump, no TEMPO, the digit is not
   //    typed, the name and the dialog stay. (Save As and Rename share the hook.)
   CHECK(ui.handleEvent(key('\n')));
   CHECK(page->dialog_type_ == ProjectPage::DialogType::NewProject);

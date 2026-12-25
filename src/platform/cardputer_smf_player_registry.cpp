@@ -87,6 +87,11 @@ public:
         return p ? p->grabResult() : SmfGrabResult{};
     }
 
+    const PhraseRuntime::RuntimeSynthEventBuffer* previewGrabbedMelody() const override {
+        CardputerSmfPlayerService* p = started();
+        return p ? p->previewGrabbedMelody() : nullptr;
+    }
+
     bool takeGrabbedMelody(PhraseRuntime::RuntimeSynthEventBuffer& out) override {
         CardputerSmfPlayerService* p = started();
         return p && p->takeGrabbedMelody(out);
@@ -94,6 +99,10 @@ public:
 
     void acknowledgeGrab() override {
         if (CardputerSmfPlayerService* p = started()) p->acknowledgeGrab();
+    }
+
+    void cancelGrab() override {
+        if (CardputerSmfPlayerService* p = started()) p->cancelGrab();
     }
 
     // Every ISmfPlayerService method must be forwarded here: an unforwarded

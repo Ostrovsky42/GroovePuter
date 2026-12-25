@@ -335,6 +335,7 @@ class IPage : public Container {
   virtual std::unique_ptr<MultiPageHelpDialog> getHelpDialog();
 
   virtual ~IPage() = default;
+  virtual bool fullScreenRollVisible() const { return false; }
 
   virtual bool handleEvent(UIEvent& ui_event) = 0;
   void draw(IGfx& gfx) override {

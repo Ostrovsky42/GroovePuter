@@ -11,11 +11,14 @@ struct UiFooterModel {
 
   char left[64]{};
   char right[64]{};
+  enum class WaveMark : unsigned char { None, Saw, Square, Pulse };
+  WaveMark wave = WaveMark::None;
   bool valid = false;
 
   void clear() {
     left[0] = '\0';
     right[0] = '\0';
+    wave = WaveMark::None;
     valid = false;
   }
 
@@ -39,7 +42,15 @@ struct UiFooterModel {
   }
 };
 
+// A page may name its visible panel without changing transport ownership.
+enum class Panel : unsigned char {
+  Default, Steps, Knobs, More, DrumSound, Overview,
+  Genre, Gen, Feel, Perform, Tools, Project, Take, Jam, Join,
+  MidiPlayer, MidiFiles, MidiStats, MidiHub, MidiGrab, MidiOutputs, DrumStep, Rhythms
+};
+
 struct UiShellFrameModel {
+  Panel panel = Panel::Default;
   UiFooterModel footer{};
   // The performance HUD's feel chip reports the Pattern grid. On a screen that
   // is not editing a Pattern it is not merely noise, it is wrong, so a page can
@@ -48,6 +59,7 @@ struct UiShellFrameModel {
 
   void clear() {
     footer.clear();
+    panel = Panel::Default;
     feelOverlay = true;
   }
   void setFooter(const char* left, const char* right = nullptr) {

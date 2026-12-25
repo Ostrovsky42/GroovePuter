@@ -17,6 +17,7 @@
 #include "src/platform/cardputer_sd.h"
 #include "src/sampler/sample_scene_persistence.h"
 #include "src/storage/atomic_file_commit.h"
+#include "src/storage/clear_scene_files.h"
 #include "src/storage/data_root.h"
 
 namespace {
@@ -203,6 +204,11 @@ void SceneStorageCardputer::initializeStorage() {
   }
 
   loadStoredSceneName();
+  if (!PatternPagingService::recoverClear(*this)) {
+    Serial.println("Project clear recovery failed");
+    isInitialized_ = false;
+    return;
+  }
   if (!PatternPagingService::setProjectName(currentSceneName_)) {
     Serial.printf("Failed to select pattern namespace: %s\n",
                   currentSceneName_.c_str());
@@ -286,7 +292,8 @@ bool SceneStorageCardputer::writeScene(const SceneManager& manager) {
     return false;
   }
 
-  GroovePuterSampler::SamplerSceneWriteFilter<File> filtered(file);
+  GroovePuterSampler::SamplerSceneWriteFilter<File> filtered(
+      file, nullptr, !manager.isBlankSceneCandidate());
   const bool serialized = manager.writeSceneJson(filtered) && filtered.finish();
   file.flush();
   const size_t bytesWritten = file.size();
@@ -299,8 +306,10 @@ bool SceneStorageCardputer::writeScene(const SceneManager& manager) {
     return false;
   }
   if (!commitTempFile(path, tempPath)) return false;
-  if (!persistCurrentSceneName()) {
+  if (!clearingCurrent_ && !persistCurrentSceneName()) {
     Serial.println("Scene data saved, but current-scene pointer update failed");
+    // Only a staged New owns this path outright.
+    if (manager.isBlankSceneCandidate()) SD.remove(path.c_str());
     return false;
   }
 
@@ -363,6 +372,11 @@ bool SceneStorageCardputer::hasSceneAuto() const {
          SD.exists(siblingPath(path, kBackupSuffix).c_str());
 }
 
+bool SceneStorageCardputer::clearSceneFiles(ClearPhase phase) {
+  return isInitialized_ && GroovePuterStorage::clearSceneFiles(
+      SD, phase, currentScenePath(), currentAutoScenePath());
+}
+
 bool SceneStorageCardputer::clearSceneAuto() {
   if (!isInitialized_) return false;
   const std::string path = currentAutoScenePath();
@@ -380,9 +394,11 @@ bool SceneStorageCardputer::clearSceneAuto() {
 bool SceneStorageCardputer::sceneNameTaken(const std::string& name) const {
   if (!isInitialized_) return true;
   const std::string base = normalizeSceneName(name);
+  if (sameSceneName(base, currentSceneName_) ||
+      PatternPagingService::projectSidecarsExist(base)) return true;
   const char* directories[] = {kScenesDirectory, kLegacyScenesDirectory};
-  const char* suffixes[] = {kSceneExtension, ".json.bak", kAutoSceneExtension,
-                            ".auto.json.bak"};
+  const char* suffixes[] = {kSceneExtension, ".json.bak", ".json.tmp",
+                            kAutoSceneExtension, ".auto.json.bak", ".auto.json.tmp"};
   for (const char* directory : directories) {
     for (const char* suffix : suffixes) {
       const std::string path = std::string(directory) + "/" + base + suffix;
@@ -486,7 +502,8 @@ bool SceneStorageCardputer::beginSceneLoad(const std::string& name) {
   if (!isInitialized_) return false;
   const std::string previous = currentSceneName_;
   currentSceneName_ = normalizeSceneName(name);
-  if (!PatternPagingService::setProjectName(currentSceneName_)) {
+  if (!PatternPagingService::recoverClear(*this) ||
+      !PatternPagingService::setProjectName(currentSceneName_)) {
     currentSceneName_ = previous;
     PatternPagingService::restoreProjectNameInMemory(previous);
     return false;

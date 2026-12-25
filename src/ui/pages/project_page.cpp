@@ -1,4 +1,5 @@
 #include "project_page.h"
+#include "../arrangement_style.h"
 #include "../ui_common.h"
 #include "../ui_theme.h"
 #include "../led_manager.h"
@@ -26,6 +27,7 @@
 #include "../midi_device_profile_ui.h"
 #include "../midi_output_mode_ui.h"
 #include "../midi_input_ui.h"
+#include "src/audio/pattern_paging.h"
 #include "src/midi/midi_device_capabilities.h"
 #include "src/midi/midi_device_profile_descriptor.h"
 #include "src/midi/midi_out_destination.h"
@@ -222,6 +224,10 @@ bool ProjectPage::renameSelectedScene() {
     return true;
   }
   if (newName == oldName) { dialog_type_ = DialogType::Load; return true; }
+  if (SceneStorage::sameSceneName(oldName, newName)) {
+    UI::showToast("USE A DIFFERENT NAME", 1200);
+    return true;
+  }
 
   const std::string oldPath = GROOVEPUTER_DATA_ROOT "/scenes/" + oldName + ".json";
   const std::string oldAuto = GROOVEPUTER_DATA_ROOT "/scenes/" + oldName + ".auto.json";
@@ -1037,22 +1043,17 @@ void ProjectPage::openNewDialog() {
 bool ProjectPage::createNewSceneNamed() {
   if (save_name_.empty()) randomizeSaveName();
   save_name_ = ProjectUx::canonicalSceneName(save_name_);
-  // Storage decides (any letter case, backups included): FAT would overwrite "Zed-Lab"
-  // with "zed-lab". The current project is refused in any case too.
-  if (ProjectUx::sameNameIgnoringCase(save_name_, mini_acid_.currentSceneName()) ||
-      mini_acid_.sceneNameTaken(save_name_)) {
-    UI::showToast("NAME EXISTS: PICK ANOTHER", 1400);
-    return true;
-  }
-  bool created = false;
   const bool hadUserNext =
       mini_acid_.hasPendingMaterial(0) || mini_acid_.hasPendingMaterial(1) ||
       mini_acid_.isGoQueued(0) || mini_acid_.isGoQueued(1);
-  const std::string name = save_name_;
-  withAudioGuard([&]() {
-    created = mini_acid_.createNewSceneWithName(name);
+  MiniAcid::NewProjectResult result;
+  audio_guard_([&]() {
+    result = mini_acid_.createBlankProject(save_name_);
   });
-  if (created) {
+  if (result == MiniAcid::NewProjectResult::NameTaken) {
+    UI::showToast("NAME EXISTS: PICK ANOTHER", 1400);
+  } else if (result == MiniAcid::NewProjectResult::Created) {
+    GroovePuterState::markSceneMutated();
     GroovePuterState::markSceneSaveSucceeded();
     closeDialog();
     refreshScenes();
@@ -1375,7 +1376,8 @@ bool ProjectPage::handleEvent(UIEvent& ui_event) {
     if (ui_event.event_type != GROOVEPUTER_KEY_DOWN) return false;
 
     if (dialog_type_ == DialogType::ImportMidi) {
-        if (ui_event.key == '\t') {
+        if (ui_event.key == '\t' &&
+            GroovePuterUi::midiFileManager().mode() == GroovePuterUi::MidiFileManager::Mode::Browse) {
             openMidiAdvanceDialog();
             return true;
         }
@@ -1632,6 +1634,8 @@ bool ProjectPage::handleEvent(UIEvent& ui_event) {
     if (dialog_type_ == DialogType::SaveAs || dialog_type_ == DialogType::Rename ||
         dialog_type_ == DialogType::NewProject) {
         const bool renaming = dialog_type_ == DialogType::Rename;
+        if (save_dialog_focus_ == SaveDialogFocus::Replace &&
+            ui_event.key != '\r' && ui_event.key != '\n') save_dialog_focus_ = SaveDialogFocus::Save;
         const auto leaveDialog = [&]() {
             if (renaming) { dialog_type_ = DialogType::Load; save_dialog_focus_ = SaveDialogFocus::Input; }
             else closeDialog();
@@ -1677,10 +1681,27 @@ bool ProjectPage::handleEvent(UIEvent& ui_event) {
         }
         if (save_dialog_focus_ == SaveDialogFocus::Input && handleSaveDialogInput(key)) return true;
         if (key == '\n' || key == '\r') {
+            if (ui_event.repeat) return true;
+            if (dialog_type_ == DialogType::SaveAs && save_dialog_focus_ == SaveDialogFocus::Replace) {
+                save_dialog_focus_ = SaveDialogFocus::Save;
+                return saveCurrentScene();
+            }
             if (save_dialog_focus_ == SaveDialogFocus::Randomize) { randomizeSaveName(); name_caret_ = static_cast<uint8_t>(save_name_.size()); return true; }
             if (save_dialog_focus_ == SaveDialogFocus::Save || save_dialog_focus_ == SaveDialogFocus::Input) {
                 if (dialog_type_ == DialogType::NewProject) return createNewSceneNamed();
-                return renaming ? renameSelectedScene() : saveCurrentScene();
+                if (renaming) return renameSelectedScene();
+                save_name_ = ProjectUx::canonicalSceneName(save_name_);
+                const auto current = mini_acid_.currentSceneName();
+                if (save_name_ != current && ProjectUx::sameNameIgnoringCase(save_name_, current)) {
+                    UI::showToast("USE A DIFFERENT NAME", 1200);
+                    return true;
+                }
+                if (!save_name_.empty() && save_name_ != current && mini_acid_.sceneNameTaken(save_name_)) {
+                    save_dialog_focus_ = SaveDialogFocus::Replace;
+                    UI::showToast("NAME USED: ENTER REPLACES", 1600);
+                    return true;
+                }
+                return saveCurrentScene();
             }
             if (save_dialog_focus_ == SaveDialogFocus::Cancel) { leaveDialog(); return true; }
         }
@@ -2031,8 +2052,6 @@ void ProjectPage::draw(IGfx& gfx) {
     return;
   }
 
-  LayoutManager::clearContent(gfx);
-
   const int x = Layout::COL_1;
   const int line_h = gfx.fontHeight();
   int sectionIdx = static_cast<int>(section_);
@@ -2041,6 +2060,7 @@ void ProjectPage::draw(IGfx& gfx) {
   sectionRange(sectionIdx, firstFocus, lastFocus);
   auto& led = mini_acid_.sceneManager().currentScene().led;
 
+  if (dialog_type_ != DialogType::None) LayoutManager::clearContent(gfx);
   if (dialog_type_ == DialogType::ImportMidi) {
     const Rect midiBrowserBounds(Layout::CONTENT.x, Layout::CONTENT.y,
                                  Layout::CONTENT.w, Layout::CONTENT.h);
@@ -2152,7 +2172,9 @@ void ProjectPage::draw(IGfx& gfx) {
       gfx.fillRect(caretX, baseY, cellW, 2, COLOR_ACCENT);
     }
 
-    const char* buttons[] = {"RND", dialog_type_ == DialogType::NewProject ? "NEW" : "SAVE", "ESC"};
+    const bool replace = save_dialog_focus_ == SaveDialogFocus::Replace;
+    const char* buttons[] = {"RND", replace ? "REPLACE" :
+        dialog_type_ == DialogType::NewProject ? "NEW" : "SAVE", "ESC"};
     const SaveDialogFocus focuses[] = {
         SaveDialogFocus::Randomize,
         SaveDialogFocus::Save,
@@ -2162,7 +2184,7 @@ void ProjectPage::draw(IGfx& gfx) {
     for (int index = 0; index < 3; ++index) {
       const int buttonX = dialogX + 4 + index * (buttonWidth + 4);
       const int buttonY = inputY + inputH + 6;
-      const bool focused = save_dialog_focus_ == focuses[index];
+      const bool focused = save_dialog_focus_ == focuses[index] || (replace && index == 1);
       gfx.fillRect(buttonX, buttonY, buttonWidth, line_h + 8, COLOR_PANEL);
       gfx.drawRect(buttonX, buttonY, buttonWidth, line_h + 8,
                    focused ? COLOR_ACCENT : COLOR_LABEL);
@@ -2173,20 +2195,30 @@ void ProjectPage::draw(IGfx& gfx) {
     return;
   }
 
-  // A shared full-width settings surface keeps role/profile names readable.
-  const auto palette = UI::themePalette();
-  int tabX = Layout::COL_1;
+  UI::publishPanel(UI::Panel::Project);
+  const auto style = UI::arrangementStyle();
+  const auto& body = Layout::CONTENT;
+  gfx.fillRect(body.x, body.y, body.w, body.h, style.background);
+  constexpr int tabW = (Layout::CONTENT.w - 2 * Layout::CONTENT_PAD_X) / 4;
+  const int tabY = body.y + 3;
+  const int right = body.x + body.w - Layout::CONTENT_PAD_X - 1;
+  gfx.drawLine(x, tabY + 10, right, tabY + 10, style.rule);
   for (int i = 0; i < 4; ++i) {
-    char tab[16];
-    std::snprintf(tab, sizeof(tab), i == sectionIdx ? "[%s]" : " %s ", sectionName(i));
-    gfx.setTextColor(i == sectionIdx ? palette.invert : palette.secondary);
-    if (i == sectionIdx) gfx.fillRect(tabX - 1, LayoutManager::lineY(0) - 1,
-                                     gfx.measureText(tab) + 2, Layout::LINE_HEIGHT - 1, palette.focus);
-    gfx.drawText(tabX, LayoutManager::lineY(0), tab);
-    tabX += gfx.measureText(tab) + 6;
+    const int tabX = x + i * tabW;
+    const char* tab = sectionName(i);
+    gfx.setTextColor(i == sectionIdx ? style.ink : style.secondary);
+    gfx.drawText(tabX + (tabW - gfx.measureText(tab)) / 2, tabY, tab);
+    if (i == sectionIdx)
+      gfx.drawLine(tabX, tabY + 10, tabX + tabW - 1, tabY + 10, style.ink);
   }
-  const int rowBase = 1;
-  const int visibleRows = 6;
+
+  // Six settings and their context hint must end before the performance HUD.
+  constexpr int visibleRows = 6;
+  constexpr int labelX = Layout::COL_1 + 3;
+  constexpr int valueX = 98;
+  const bool device = section_ == ProjectSection::Device;
+  const int firstRowY = tabY + (device ? 19 : 14);
+  const int rowPitch = device ? 18 : 11;
   section_row_offset_ = ProjectUx::windowStart(
       static_cast<int>(main_focus_) - firstFocus, lastFocus - firstFocus + 1,
       visibleRows, section_row_offset_);
@@ -2220,26 +2252,29 @@ void ProjectPage::draw(IGfx& gfx) {
       case MainFocus::MidiOutDest: label = "MIDI OUT:"; break;
       case MainFocus::SeqtrakBoot: label = "SEQTRAK Boot"; break;
     }
-    char line[48];
+    char line[48]{};
+    int level = -1;
+    bool available = true;
     switch (focus) {
-      case MainFocus::Load: line[0] = '\0'; break;
-      case MainFocus::SaveAs: std::snprintf(line, sizeof(line), "A=SAVE AS"); break;
-      case MainFocus::New: line[0] = '\0'; break;
-      case MainFocus::ImportMidi: line[0] = '\0'; break;
-      case MainFocus::ExportMidi: line[0] = '\0'; break;
-      case MainFocus::ClearProject: line[0] = '\0'; break;
+      case MainFocus::Load:
+      case MainFocus::SaveAs:
+      case MainFocus::New:
+      case MainFocus::ImportMidi:
+      case MainFocus::ExportMidi:
+      case MainFocus::ClearProject:
+        break;
       case MainFocus::VisualStyle:
         std::snprintf(line, sizeof(line), "%s", UI::themeName(UI::currentStyle));
         break;
-      case MainFocus::Volume: {
-        int volPct = (int)(mini_acid_.miniParameter(MiniAcidParamId::MainVolume).normalized() * 100.0f + 0.5f);
-        std::snprintf(line, sizeof(line), "%d%%", volPct);
+      case MainFocus::Volume:
+        level = (int)(mini_acid_.miniParameter(MiniAcidParamId::MainVolume).normalized() * 100.0f + 0.5f);
+        std::snprintf(line, sizeof(line), "%d%%", level);
         break;
-      }
       case MainFocus::LedMode:
         std::snprintf(line, sizeof(line), "%s", LED_MODE_NAMES[static_cast<int>(led.mode)]);
         break;
       case MainFocus::LedSource:
+        available = led.mode == LedMode::StepTrig;
         std::snprintf(line, sizeof(line), "%s", VOICE_ID_NAMES[static_cast<int>(led.source)]);
         break;
       case MainFocus::LedColor: {
@@ -2256,14 +2291,17 @@ void ProjectPage::draw(IGfx& gfx) {
         break;
       }
       case MainFocus::LedBri:
-        std::snprintf(line, sizeof(line), "%u%%", (unsigned)((led.brightness * 100u + 127u) / 255u));
+        level = (led.brightness * 100u + 127u) / 255u;
+        std::snprintf(line, sizeof(line), "%d%%", level);
         break;
       case MainFocus::LedFlash:
+        available = led.mode == LedMode::StepTrig;
         std::snprintf(line, sizeof(line), "%ums", (unsigned)led.flashMs);
         break;
       case MainFocus::LedTest: std::snprintf(line, sizeof(line), "ENTER"); break;
       case MainFocus::UsbRole: {
         if (!CardputerUsbRoleRuntime::selectableInThisBuild()) {
+          available = false;
           std::snprintf(line, sizeof(line), "COMPUTER (fixed)");
         } else {
           const UsbBootRole pending = CardputerUsbRoleRuntime::pendingRole();
@@ -2274,6 +2312,7 @@ void ProjectPage::draw(IGfx& gfx) {
         break;
       }
       case MainFocus::MidiDevice: {
+        available = !mini_acid_.isPlaying();
         const auto pending = GroovePuterPlatform::pendingCardputerMidiDeviceProfile();
         const auto selected = ProfileUi::profileFromPreview(midi_profile_preview_, pending);
         std::snprintf(line, sizeof(line), "<%s>%s",
@@ -2281,6 +2320,7 @@ void ProjectPage::draw(IGfx& gfx) {
         break;
       }
       case MainFocus::MidiOutput: {
+        available = !mini_acid_.isPlaying();
         const bool pending =
             GroovePuterPlatform::pendingCardputerMidiOutputEnabled();
         const bool selectedOutput = midi_output_preview_ == 0xFF
@@ -2317,45 +2357,60 @@ void ProjectPage::draw(IGfx& gfx) {
           std::snprintf(line, sizeof(line), "%s",
                         seqtrakBootViewLabel(GroovePuterPlatform::loadCardputerSeqtrakBootView()));
         } else {
+          available = false;
           std::snprintf(line, sizeof(line), "SEQTRAK ONLY");
         }
         break;
     }
-    const int rowY = LayoutManager::lineY(rowBase + row);
-    const bool available = !((focus == MainFocus::LedSource || focus == MainFocus::LedFlash)
-                             && led.mode != LedMode::StepTrig);
-    if (selected) gfx.fillRect(Layout::COL_1 - 1, rowY - 1, Layout::CONTENT.w - 6,
-                               Layout::LINE_HEIGHT - 2, palette.focus);
-    gfx.setTextColor(selected ? palette.invert : (available ? palette.text : palette.dim));
-    gfx.drawText(Layout::COL_1 + 6, rowY, label);
-    const int valueX = Layout::CONTENT.w - Layout::CONTENT_PAD_X - gfx.measureText(line);
-    gfx.drawText(valueX, rowY, line);
+    const int rowY = firstRowY + row * rowPitch;
+    // Actions focus their label. A frame means this value cannot change now.
+    const bool action = section_ == ProjectSection::Scenes || focus == MainFocus::LedTest;
+    if (selected) {
+      const int focusX = (action ? labelX : valueX) - 3;
+      const int focusW = gfx.measureText(action ? label : line) + 5;
+      if (available) gfx.fillRect(focusX, rowY - 2, focusW, 11, style.cursor);
+      else gfx.drawRect(focusX, rowY - 2, focusW, 11, style.cursor);
+    }
+    gfx.setTextColor(action && selected ? style.background :
+                     (action || selected) ? style.text : style.secondary);
+    gfx.drawText(labelX, rowY, label);
+    if (*line) {
+      gfx.setTextColor(!available || action ? style.secondary :
+                       selected ? style.background : style.ink);
+      gfx.drawText(valueX, rowY, line);
+    }
+    if (level >= 0) {
+      // A compact level scale shares the numeric readout's rounding.
+      const int start = right - 99;
+      gfx.drawLine(start, rowY + 3, right, rowY + 3, style.rule);
+      if (level) gfx.fillRect(start, rowY + 2, std::min(level, 100), 3, style.ink);
+    }
   }
   // DEVICE: battery as an information row below the settings (not focusable).
   // The percent is an estimate from the voltage, so the voltage is shown too;
   // this board has no charging signal, so no charging icon is claimed.
-  if (sectionIdx == 1) {
-    const int infoRow = rowBase + (lastFocus - firstFocus + 1);
-    if (infoRow < rowBase + visibleRows) {
-      const auto battery = GroovePuterPlatform::batteryStatus();
-      char value[24];
-      if (battery.available) {
-        std::snprintf(value, sizeof(value), "%d%%  %u.%02uV",
-                      static_cast<int>(battery.percent),
-                      static_cast<unsigned>(battery.millivolts / 1000u),
-                      static_cast<unsigned>((battery.millivolts % 1000u) / 10u));
-      } else {
-        std::snprintf(value, sizeof(value), "N/A");
-      }
-      const int rowY = LayoutManager::lineY(infoRow);
-      gfx.setTextColor(battery.available && battery.percent <= 15 ? COLOR_DANGER : palette.dim);
-      gfx.drawText(Layout::COL_1 + 6, rowY, "Battery");
-      gfx.drawText(Layout::CONTENT.w - Layout::CONTENT_PAD_X - gfx.measureText(value), rowY, value);
+  if (device) {
+    const auto battery = GroovePuterPlatform::batteryStatus();
+    char value[24];
+    if (battery.available) {
+      std::snprintf(value, sizeof(value), "%d%%  %u.%02uV",
+                    static_cast<int>(battery.percent),
+                    static_cast<unsigned>(battery.millivolts / 1000u),
+                    static_cast<unsigned>((battery.millivolts % 1000u) / 10u));
+    } else {
+      std::snprintf(value, sizeof(value), "N/A");
     }
+    const int rowY = firstRowY + 2 * rowPitch + 5;
+    gfx.drawLine(x, rowY - 10, right, rowY - 10, style.rule);
+    gfx.setTextColor(battery.available && battery.percent <= 15 ? COLOR_DANGER : style.secondary);
+    gfx.drawText(labelX, rowY, "Battery");
+    gfx.drawText(valueX, rowY, value);
   }
-  char hint[64] = "[ENTER] SELECT";
-  if (section_ == ProjectSection::Scenes && main_focus_ == MainFocus::SaveAs) {
-    std::snprintf(hint, sizeof(hint), "ENT SAVE  A SAVE AS  TAB SECT");
+  char hint[64] = "ENT SELECT  TAB SECTION";
+  if (device) {
+    std::snprintf(hint, sizeof(hint), "L/R CHANGE  TAB SECTION");
+  } else if (section_ == ProjectSection::Scenes && main_focus_ == MainFocus::SaveAs) {
+    std::snprintf(hint, sizeof(hint), "ENT SAVE  A SAVE AS  TAB SECTION");
   } else if (section_ == ProjectSection::Scenes &&
              main_focus_ == MainFocus::ExportMidi) {
     std::snprintf(hint, sizeof(hint), "%s", mini_acid_.isPlaying()
@@ -2410,17 +2465,21 @@ void ProjectPage::draw(IGfx& gfx) {
         : ((main_focus_ == MainFocus::LedSource || main_focus_ == MainFocus::LedFlash) && led.mode != LedMode::StepTrig
            ? "N/A: SOURCE + FLASH REQUIRE STEP MODE" : "TEST: CURRENT COLOR + BRIGHTNESS"));
   }
-  gfx.setTextColor(palette.secondary);
-  Widgets::drawClippedText(gfx, Layout::COL_1, LayoutManager::lastLineY(gfx),
-                           Layout::CONTENT.w - 8, hint);
+  const int hintY = LayoutManager::lastLineY(gfx);
+  gfx.drawLine(x, hintY - 3, right, hintY - 3, style.rule);
+  gfx.setTextColor(style.secondary);
+  Widgets::drawClippedText(gfx, x, hintY, right - x + 1, hint);
 
   char projInfo[64];
-  std::snprintf(projInfo, sizeof(projInfo), "SCENE: %s",
+  std::snprintf(projInfo, sizeof(projInfo), "SCENE %s",
                 mini_acid_.currentSceneName().c_str());
   char projStatus[32];
   std::snprintf(projStatus, sizeof(projStatus), "THEME: %s",
                 UI::themeName(UI::currentStyle));
-  UI::publishShellInfo(projInfo, projStatus);
+  // Keep all 32 name characters visible before spending space on the theme.
+  const bool themeFits = gfx.measureText(projInfo) + gfx.measureText(projStatus) + 8
+                         <= Layout::FOOTER.w - 2 * Layout::CONTENT_PAD_X;
+  UI::publishShellInfo(projInfo, themeFits ? projStatus : nullptr);
 
   UI::drawStandardFooter(gfx, "[TAB]SECT [U/D]ITEM [L/R]VAL", "[ENT]SELECT [ESC]BACK");
 }

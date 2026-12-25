@@ -1,7 +1,10 @@
 #include "synth_sequencer_page.h"
 #include "../phrase_notes_view.h"
-#include "../components/melody_roll_note.h"
+#include "../components/melody_list_view.h"
+#include "../components/melody_roll_canvas.h"
+#include "../components/seqtrak_compact_roll.h"
 #include "../external_device_studio.h"
+#include "../player_hub_navigation.h"
 
 #if defined(ARDUINO)
 #include <Arduino.h>
@@ -19,7 +22,6 @@
 #include "pattern_edit_page.h"
 #include "tb303_params_page.h"
 #include "synth_midi_page.h"
-#include "../melody_playhead.h"
 #include "../components/timing_window.h"
 #include "../help_dialog_frames.h"
 #include "../key_normalize.h"
@@ -32,7 +34,6 @@
 #include "src/state/generation_shape_state.h"
 #include "src/state/phrase_generation_request_state.h"
 #include "src/state/scene_revision.h"
-#include "../phrase_notes_projection.h"
 #include "../phrase_notes_selection.h"
 #include "../phrase_notes_delete_edit.h"
 #include "../phrase_notes_duration_edit.h"
@@ -48,6 +49,7 @@
 #include "../phrase_instrument_controls.h"
 #include "../screen_geometry.h"
 #include "../ui_common.h"
+#include "../arrangement_style.h"
 #include "../ui_utils.h"
 #include "../ui_input.h"
 #include "../ui_theme.h"
@@ -215,15 +217,30 @@ const char* SynthSequencerPage::activeTabName() const {
 }
 
 void SynthSequencerPage::drawTabIndicator(IGfx& gfx) const {
-  const char* label = "[N]KMI";
-  switch (synth_tab_) {
-    case SynthTab::Notes: label = "[N]KMI"; break;
-    case SynthTab::Knobs: label = "N[K]MI"; break;
-    case SynthTab::More: label = "NK[M]I"; break;
-    case SynthTab::Midi: label = "NKM[I]"; break;
+  const bool notesTab = synth_tab_ == SynthTab::Notes;
+  const bool paramsTab = synth_tab_ == SynthTab::Knobs || synth_tab_ == SynthTab::More;
+  if (synth_tab_ == SynthTab::Knobs) UI::publishPanel(UI::Panel::Knobs);
+  if (paramsTab && params_page_ && params_page_->chooserOpen()) return;
+  if (synth_tab_ == SynthTab::Midi && midi_page_ && midi_page_->popupOpen()) return;
+  if (((notesTab && !repeatsAltVertical()) || paramsTab || synth_tab_ == SynthTab::Midi) &&
+      (UI::currentStyle == VisualStyle::MINIMAL || UI::currentStyle == VisualStyle::RETRO_CLASSIC)) {
+    const auto p = UI::arrangementStyle();
+    if (!notesTab) {
+      gfx.drawLine(182, 19, 182, 29, p.rule);
+    }
+    constexpr char tabs[] = "NKMI";
+    for (int i = 0; i < 4; ++i) {
+      const int cx = 193 + 13 * i;
+      const bool active = i == static_cast<int>(synth_tab_);
+      if (active) gfx.fillRect(cx - 6, 19, 11, 11, p.cursor);
+      gfx.setTextColor(active ? p.background : p.secondary);
+      const char tab[] = {tabs[i], 0};
+      gfx.drawText(cx - 3, 21, tab);
+    }
+    return;
   }
 
-  const bool notesTab = synth_tab_ == SynthTab::Notes;
+  const char* label = activeTabName();
   const int x = notesTab ? kNotesTabStripX : kParamsTabStripX;
   const int y = Layout::CONTENT.y;
   // On the Melody the line under the strip carries BAR n/m: clear only the
@@ -265,193 +282,6 @@ void formatPhraseLength(uint16_t ticks, char* buf, size_t bufSize, uint16_t beat
   }
 }
 
-// A ringing tail past the next note's start: one thin line at mid-height of
-// the note row, not a comb that reads as grey noise.
-void drawMutedTail(IGfx& gfx, int fromX, int toX, int y, int h, IGfxColor color) {
-  if (toX > fromX) gfx.fillRect(fromX, y + h / 2, toX - fromX, 1, color);
-}
-
-template<class Position>
-void drawMelodyGrid(IGfx& gfx, int lowestNote, int tonic, Position tickToX,
-                    uint32_t barStart, uint32_t beatTicks, uint32_t cursorTick) {
-  const auto& bounds = Layout::CONTENT;
-  const int planeX=bounds.x+24, planeW=bounds.w-28, planeTop=bounds.y+17;
-  constexpr int kVisibleNotes=10, kRowH=5, kPlaneH=50;
-  // Row names: the top and bottom rows, and every C in between when it does
-  // not crowd them (a label is taller than a row).
-  for (int row = 0; row < kVisibleNotes; ++row) {
-    const int note = lowestNote + kVisibleNotes - 1 - row;
-    const bool edge = row == 0 || row == kVisibleNotes - 1;
-    const bool octave = (note % 12) == 0 && row >= 2 && row <= kVisibleNotes - 3;
-    if (!edge && !octave) continue;
-    if (note < 0 || note > 127) continue;
-    char label[8];
-    formatNoteName(static_cast<uint8_t>(note), label, sizeof(label));
-    gfx.setTextColor(octave ? COLOR_WHITE : COLOR_LABEL);
-    gfx.drawText(bounds.x + 4, planeTop + row * kRowH - 1, label);
-  }
-
-  // Every pitch row gets a dim dotted guide (one step darker than the old
-  // separators); C rows and the project key's tonic row keep a stronger
-  // dotted line. Beat lines are thin and dim, bar lines solid and a little
-  // brighter, so a bar reads at a glance.
-  for (int row = 0; row < kVisibleNotes; ++row) {
-    const int note = lowestNote + kVisibleNotes - 1 - row;
-    const int lineY = planeTop + row * kRowH + kRowH - 1;
-    const int pitchClass = ((note % 12) + 12) % 12;
-    if (pitchClass == tonic) {
-      for (int x = planeX; x < planeX + planeW; x += 2) {
-        gfx.fillRect(x, lineY, 1, 1, COLOR_LABEL);
-      }
-    } else if (pitchClass == 0) {
-      gfx.fillRect(planeX, lineY, planeW, 1, COLOR_LIGHT_GRAY);
-    } else {
-      for (int x = planeX; x < planeX + planeW; x += 3) {
-        gfx.fillRect(x, lineY, 1, 1, COLOR_GRAY);
-      }
-    }
-  }
-
-  for (int beat = 0; beat < 4; ++beat) {
-    const int beatX =
-        tickToX(barStart + static_cast<uint32_t>(beat) * beatTicks);
-    const char label[2] = {static_cast<char>('1' + beat), '\0'};
-    gfx.setTextColor(COLOR_LABEL);
-    // Beat 1 is the left edge, where GRID already sits.
-    if (beat > 0) gfx.drawText(beatX + 2, bounds.y + 9, label);
-    gfx.fillRect(beatX, planeTop, 1, kPlaneH,
-                 beat == 0 ? COLOR_LIGHT_GRAY : COLOR_GRAY);
-  }
-  // Bar lines: the left edge and the right end of this bar's plane.
-  gfx.fillRect(planeX + planeW - 1, planeTop, 1, kPlaneH, COLOR_LIGHT_GRAY);
-
-  // The dotted cursor goes under the notes so it never cuts a note.
-  const int cursorX = tickToX(cursorTick);
-  for (int y = planeTop; y < planeTop + kPlaneH; y += 2) {
-    gfx.fillRect(cursorX, y, 1, 1, COLOR_LABEL);
-  }
-
-}
-
-void drawMelodyListHighlight(IGfx& gfx, int y, bool selected, bool inBarSelection) {
-    const auto& bounds = Layout::CONTENT;
-    constexpr int kRowH=11;
-    if (selected) {
-      gfx.fillRect(bounds.x + 2, y - 1, bounds.w - 4, kRowH - 1,
-                   IGfxColor(0x12233A));
-      gfx.drawRect(bounds.x + 2, y - 1, bounds.w - 4, kRowH - 1, COLOR_WHITE);
-    } else if (inBarSelection) {
-      gfx.drawRect(bounds.x + 2, y - 1, bounds.w - 4, kRowH - 1, COLOR_WHITE);
-    }
-
-}
-
-void drawMelodyBlock(IGfx& gfx, int x0, int audibleX, int y, int h, IGfxColor fill) {
-    if (audibleX > x0) {
-      MelodyRollNote::drawBody(gfx, x0, y,
-          audibleX - x0 - (audibleX - x0 > 3 ? 1 : 0), h,
-          fill, false, fill, false, fill);
-    }
-}
-
-template<class Index, class Top, class NoteAt, class Accent>
-void drawMelodyRows(IGfx& gfx, const Index* order, Top& top, int selectedRow,
-                    int selectedIndex, int count, int cycle, IGfxColor color,
-                    bool mono, bool barSelected, uint32_t focusBarStart,
-                    NoteAt noteAt, Accent accent) {
-  const uint32_t focusBarEnd = focusBarStart + PhraseNotesView::bar;
-  constexpr int kRows = 5;
-  constexpr int kRowH = 11;
-  top = PhraseNotesView::scroll(top, selectedRow, count);
-
-  const auto& bounds = Layout::CONTENT;
-  const int laneX = bounds.x + 62;
-  const int laneW = bounds.w - 62 - 4;
-  const int listTop = bounds.y + 12;
-
-  for (int beat = 0; beat < 4; ++beat) {
-    const int beatX = laneX + (laneW * beat) / 4;
-    gfx.fillRect(beatX, listTop - 2, 1, kRows * kRowH + 2, COLOR_LABEL);
-  }
-
-  for (int row = 0; row < kRows; ++row) {
-    const uint16_t index = static_cast<uint16_t>(top + row);
-    if (index >= count) break;
-    const uint16_t eventIndex = order[index];
-    auto event = noteAt(eventIndex);
-    if (event.start < 0) event.start += cycle;
-    const bool selected = eventIndex == selectedIndex;
-    const bool inBarSelection =
-        barSelected && uint32_t(event.start) >= focusBarStart && uint32_t(event.start) < focusBarEnd;
-    const int y = listTop + row * kRowH;
-
-    drawMelodyListHighlight(gfx, y, selected, inBarSelection);
-
-    char label[16];
-    char name[8];
-    formatNoteName(event.pitch, name, sizeof(name));
-    std::snprintf(label, sizeof(label), "%02u %s",
-                  static_cast<unsigned>(index) + 1u, name);
-    gfx.setTextColor(selected ? COLOR_WHITE : COLOR_LABEL);
-    gfx.drawText(bounds.x + 5, y + 1, label);
-
-    const uint32_t barTicks = PhraseNotesView::bar;
-    const uint32_t start = event.start % barTicks;
-    uint32_t audibleEnd = event.start +
-        event.length;
-    if (mono) for (uint16_t i = 0; i < count; ++i) {
-      const int other = noteAt(i).start;
-      if (other > event.start && uint32_t(other) < audibleEnd) audibleEnd = other;
-    }
-    const uint32_t storedEnd = event.start +
-        event.length;
-
-    const auto toX = [&](uint32_t tick) -> int {
-      const uint32_t clamped = tick > barTicks ? barTicks : tick;
-      return laneX + static_cast<int>(
-          (clamped * static_cast<uint32_t>(laneW)) / barTicks);
-    };
-    const int x0 = toX(start);
-    const int xAudible = toX(audibleEnd % barTicks == 0 && audibleEnd >= barTicks
-                                 ? barTicks
-                                 : audibleEnd - (event.start - start));
-    const int xEnd = toX(storedEnd - (event.start - start));
-    const bool accented = accent(eventIndex);
-    const IGfxColor fill = selected ? COLOR_WHITE : (accented ? COLOR_WARN : color);
-    if (xAudible > x0) gfx.fillRect(x0, y + 2, xAudible - x0, 5, fill);
-    drawMutedTail(gfx, xAudible, xEnd, y + 2, 5, fill);
-    if (accented && selected) {
-      gfx.fillRect(x0, y + 1, std::max(1, xEnd - x0), 1, COLOR_WARN);
-    }
-  }
-
-}
-void drawRollNote(IGfx& gfx, int x0, int audibleX, int endX, int y, int h,
-                  IGfxColor voiceColor, bool selected, bool carried,
-                  bool accented=false, bool slide=false, bool customSet=false,
-                  bool inBarSelection=false) {
-    const IGfxColor fill = selected ? COLOR_WHITE : (accented ? COLOR_WARN : voiceColor);
-    // One pixel short of the audible end so back-to-back notes stay apart.
-    drawMelodyBlock(gfx, x0, audibleX, y, h, fill);
-    drawMutedTail(gfx, audibleX, endX, y, h, fill);
-    if (accented && selected) {
-      gfx.fillRect(x0, y, std::max(1, endX - x0), 1, COLOR_WARN);
-    }
-    if (slide && endX > x0) {
-      gfx.fillRect(std::max(x0, endX - 3), y - 1, std::min(3, endX - x0), 1,
-                   COLOR_WHITE);
-    }
-    if (customSet && audibleX - x0 >= 3) {
-      gfx.fillRect(x0 + 1, y + 1, 2, 2,
-                   selected ? IGfxColor::Black() : COLOR_WHITE);
-    }
-    // A note carried in from the previous bar keeps a voice-coloured edge.
-    if (carried) gfx.fillRect(x0, y, 1, h, voiceColor);
-    if (selected || inBarSelection) {
-      gfx.drawRect(x0 - 1, y - 2, std::max(3, endX - x0 + 2), h + 4,
-                   COLOR_WHITE);
-    }
-}
 }  // namespace
 
 #if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC)
@@ -466,14 +296,26 @@ void SynthSequencerPage::drawPhraseNotes(IGfx& gfx) {
   }
   if (note_settings_open_) {
     UI::drawStandardFooter(gfx, "UP/DN:FIELD L/R:VALUE", "ENT/ESC:CLOSE");
-    drawNoteSettings(gfx);
+    if (phrase_view_ == PhraseView::List) drawNoteSettings(gfx, TimingWindow::kLocalTitleY);
   }
+}
+
+bool SynthSequencerPage::melodyRollVisible() const {
+  if (synth_tab_ != SynthTab::Notes || phrase_view_ != PhraseView::Roll ||
+      mini_acid_.currentSequencedSource(voice_index_) != MiniAcid::SequencedSource::Phrase)
+    return false;
+  const auto state = mini_acid_.songVoiceDisplayState(voice_index_);
+  if (state == MiniAcid::SongVoiceDisplayState::Awaiting ||
+      state == MiniAcid::SongVoiceDisplayState::LoadFailed) return false;
+  const auto* phrase = mini_acid_.readableWorkingMelody(voice_index_);
+  return phrase && phrase->count && phrase->lengthTicks;
 }
 
 void SynthSequencerPage::drawPhraseRoll(IGfx& gfx) {
   const auto& bounds = Layout::CONTENT;
   gfx.fillRect(bounds.x, bounds.y, bounds.w, bounds.h, IGfxColor::Black());
 
+  UI::publishPanel(UI::Panel::Steps);
   UI::publishShellFeelOverlay(false);
 
   const auto* melody = mini_acid_.readableWorkingMelody(voice_index_);
@@ -498,293 +340,132 @@ void SynthSequencerPage::drawPhraseRoll(IGfx& gfx) {
   if (!phrase_selection_.active) {
     phrase_selection_ = PhraseSelectionState::first(phrase);
   }
-  const PhraseNotesSelection::Selection selection =
-      phrase_selection_.active
-          ? PhraseNotesSelection::Selection{
-                true, phrase_selection_.eventIndex, {}}
-          : PhraseNotesSelection::Selection{};
-  const IGfxColor voiceColor = synthTabColor(voice_index_);
-  const bool hasPending = mini_acid_.hasPendingMaterial(voice_index_);
-  const bool isQueued = mini_acid_.isGoQueued(voice_index_);
-
-  gfx.setTextColor(hasPending ? COLOR_ACCENT : voiceColor);
-  // Which Melody this is, and whether it differs from what is saved in its
-  // slot ('*'): "MATERIAL" said neither.
-  char melodyLabel[12];
-  std::snprintf(melodyLabel, sizeof(melodyLabel), "MEL %c%d%s",
-                static_cast<char>('A' + mini_acid_.current303BankIndex(voice_index_)),
-                mini_acid_.display303LocalPatternIndex(voice_index_) + 1,
-                mini_acid_.hasUnsavedWorkingMelody(voice_index_) ? "*" : "");
-  const char* statusText = isQueued ? "GO QUEUED" : (hasPending ? "NEXT READY" : melodyLabel);
-  gfx.drawText(bounds.x + 4, bounds.y, statusText);
-  gfx.setTextColor(COLOR_LABEL);
-  const int keyX = bounds.x + 4 + textWidth(gfx, statusText) + 10;
-
-  // Melody slot map of the current bank, right next to the [N]KM tab strip
-  // (it used to run under it): the digit marks a slot holding an accepted
-  // Melody (reachable with Q..I), '.' an empty one, and the current slot is
-  // highlighted.
-  const int bank = mini_acid_.current303BankIndex(voice_index_);
-  const int currentPattern = mini_acid_.display303LocalPatternIndex(voice_index_);
-  const int glyphW = textWidth(gfx, "0");
-  const int mapW = glyphW * (1 + Bank<SynthPattern>::kPatterns);
-  const int mapX = kNotesTabStripX - 4 - mapW;
-  gfx.setTextColor(COLOR_LABEL);
-  char bankLabel[2] = {static_cast<char>('A' + (bank < 0 ? 0 : bank)), 0};
-  gfx.drawText(mapX, bounds.y, bankLabel);
-  for (int slot = 0; slot < Bank<SynthPattern>::kPatterns; ++slot) {
-    const bool melody = mini_acid_.isMelodySlot(voice_index_, bank, slot);
-    char glyph[2] = {melody ? static_cast<char>('1' + slot) : '.', 0};
-    gfx.setTextColor(slot == currentPattern ? voiceColor
-                                            : (melody ? COLOR_WHITE : COLOR_LABEL));
-    gfx.drawText(mapX + glyphW * (1 + slot), bounds.y, glyph);
-  }
-  gfx.setTextColor(COLOR_LABEL);
-  // The project key the notes move along (Up/Down, A/Z) and chords build in
-  // (H); without the "KEY " prefix when a long status leaves less room.
-  const auto& keyParams = mini_acid_.sceneManager().currentScene().generatorParams;
-  char keyLabel[16];
-  ProjectKey::format(ProjectKey::pitchClass(keyParams.scaleRoot),
-                     static_cast<ProjectKey::ScaleTypeValue>(keyParams.scale),
-                     keyLabel, sizeof(keyLabel));
-  const char* keyText = keyLabel;
-  if (keyX + textWidth(gfx, keyText) + 4 > mapX) keyText = keyLabel + 4;
-  if (keyX + textWidth(gfx, keyText) + 4 <= mapX) {
-    gfx.drawText(keyX, bounds.y, keyText);
-  }
-  char grid[16];
-  std::snprintf(grid, sizeof(grid), "SNAP %s",
-                PhraseNotesCursor::gridLabel(phrase_cursor_.grid));
-  gfx.drawText(bounds.x + 4, bounds.y + 9, grid);
-  // Which bar the roll shows, at the right end of the beat-number line.
-  const bool barSelected = melodyBarSelected();
-  char where[20];
-  std::snprintf(where, sizeof(where),
-                barSelected ? "BAR %u/%u ALL" : "BAR %u/%u",
-                static_cast<unsigned>(viewport.focusBar) + 1u,
-                static_cast<unsigned>(viewport.totalBars));
-  gfx.setTextColor(barSelected ? COLOR_WHITE : COLOR_LABEL);
-  gfx.drawText(bounds.x + bounds.w - 4 - textWidth(gfx, where), bounds.y + 9, where);
-  gfx.setTextColor(COLOR_LABEL);
-
-  // A narrow left column names the rows (top, bottom and every C).
-  constexpr int kPitchGutterW = 20;
-  const int planeX = bounds.x + 4 + kPitchGutterW;
-  const int planeW = std::max(32, bounds.w - 8 - kPitchGutterW);
-  const int planeTop = bounds.y + 17;
-  constexpr int kRowH = 5;
-  constexpr int kVisibleNotes = 10;
-  constexpr int kPlaneH = kRowH * kVisibleNotes;
-  // Timeline strip: a 1 px WHITE separator row under the plane, then 2 px of
-  // segments (half the 4 px note height).
-  constexpr int kStripGap = 1;
-  constexpr int kStripH = 2;
-  // The cursor marker keeps its old place (below the former 11-row plane).
-  constexpr int kCursorMarkerDy = kRowH * 11 + 1;
-
-  const uint32_t barStart =
-      static_cast<uint32_t>(viewport.focusBar) * PhraseRuntime::kTicksPerBar;
-  const uint32_t barEnd = barStart + PhraseRuntime::kTicksPerBar;
-
-  const auto tickToX = [&](uint32_t tick) -> int {
-    return PhraseNotesView::x(tick * 80, barStart * 80, planeX, planeW);
-  };
-
-  const uint8_t anchorNote = selection.active
-      ? phrase.events[selection.eventIndex].note
-      : 60;
-  const int halfWindow = kVisibleNotes / 2;
-  if (phrase_pitch_lowest_ == 0) {
-    phrase_pitch_lowest_ = static_cast<int>(anchorNote) - halfWindow;
-  }
-  // Follow the selected sound only when it changed; otherwise keep where
-  // Alt+Up/Down scrolled to.
-  const int followed = selection.active
-      ? static_cast<int>(selection.eventIndex) * 128 + anchorNote
-      : -1;
-  if (followed != phrase_pitch_followed_) {
-    phrase_pitch_followed_ = followed;
-    if (static_cast<int>(anchorNote) < phrase_pitch_lowest_) {
-      phrase_pitch_lowest_ = static_cast<int>(anchorNote);
-    } else if (static_cast<int>(anchorNote) >=
-               phrase_pitch_lowest_ + kVisibleNotes) {
-      phrase_pitch_lowest_ =
-          static_cast<int>(anchorNote) - (kVisibleNotes - 1);
-    }
-  }
-  const int lowestNote = phrase_pitch_lowest_;
-
-  const auto noteToY = [&](uint8_t note) -> int {
-    const int row = (lowestNote + kVisibleNotes - 1) - static_cast<int>(note);
-    return planeTop + row * kRowH;
-  };
-  const auto noteVisible = [&](uint8_t note) -> bool {
-    const int value = static_cast<int>(note);
-    return value >= lowestNote && value < lowestNote + kVisibleNotes;
-  };
-
+  const auto palette = UI::themePalette();
   const auto& key = mini_acid_.sceneManager().currentScene().generatorParams;
-  drawMelodyGrid(gfx, lowestNote, (key.scaleRoot % 12 + 12) % 12, tickToX,
-                 barStart, kBeatTicks, cursorTick);
-  const int cursorX = tickToX(cursorTick);
-
-  // Read once per frame; nothing is cached. -1 = nothing sounding to show.
-  const int stripTop = planeTop + kPlaneH + kStripGap;
-  const bool playing = mini_acid_.isPlaying();
-  const uint16_t playTick = playing ? mini_acid_.currentPhrasePlayTick(voice_index_) : 0;
-  const bool playInBar = playing && playTick >= barStart && playTick < barEnd;
-
-  bool selectionTruncated = false;
-  int aboveWindow = 0;
-  int belowWindow = 0;
-
-  for (uint16_t i = 0; i < phrase.count; ++i) {
-    PhraseNotesProjection::NoteSpan span{};
-    if (!PhraseNotesProjection::project(phrase, i, span)) continue;
-    if (span.endTick <= barStart || span.startTick >= barEnd) continue;
-
-    uint32_t audibleEnd = span.endTick;
-    for (uint16_t j = 0; j < phrase.count; ++j) {
-      const uint16_t otherStart = phrase.events[j].startTick;
-      if (otherStart > span.startTick && otherStart < audibleEnd) {
-        audibleEnd = otherStart;
-      }
-    }
-    const bool selected = selection.active && selection.eventIndex == i;
-    if (selected) selectionTruncated = audibleEnd < span.endTick;
-
-    {
-      // Strip segment: drawn for every note of the bar, in or out of the window.
-      const bool stripAccent =
-          (phrase.events[i].flags & PhraseRuntime::kEventAccent) != 0;
-      const bool sounding = playInBar && MelodyPlayhead::isSounding(
-          playTick, span.startTick, audibleEnd);
-      const int sx0 = tickToX(span.startTick);
-      const int sx1 = tickToX(audibleEnd);
-      gfx.fillRect(sx0, stripTop, std::max(1, sx1 - sx0), kStripH,
-                   sounding ? COLOR_WHITE
-                            : (stripAccent ? COLOR_WARN : voiceColor));
-    }
-
-    const uint8_t note = PhraseNotesView::event(phrase, i).pitch;
-    if (!noteVisible(note)) {
-      if (static_cast<int>(note) >= lowestNote + kVisibleNotes) ++aboveWindow;
-      else ++belowWindow;
-      continue;
-    }
-
-    const int x0 = tickToX(span.startTick);
-    const int audibleX = tickToX(audibleEnd);
-    const int endX = tickToX(span.endTick);
-    const int y = noteToY(note);
-    const int h = kRowH;
-    // Accented notes are amber as a whole: a 1 px stripe went unnoticed.
-    const bool accented = (phrase.events[i].flags & PhraseRuntime::kEventAccent) != 0;
-    const bool slide = (phrase.events[i].flags & PhraseRuntime::kEventSlide) != 0;
-    const bool customSet =
-        GroovePuterUndo::StepSettingMarks::melodyNoteHasCustomSettings(phrase.events[i]);
-    const bool inBarSelection =
-        barSelected && span.startTick >= barStart && span.startTick < barEnd;
-    drawRollNote(gfx,x0,audibleX,endX,y,h,voiceColor,selected,span.startTick < barStart,
-                 accented,slide,customSet,inBarSelection);
+  const auto root = ProjectKey::pitchClass(key.scaleRoot);
+  const bool pending = mini_acid_.hasPendingMaterial(voice_index_);
+  const bool queued = mini_acid_.isGoQueued(voice_index_);
+  const bool group = melodyBarSelected();
+  const int bank = mini_acid_.current303BankIndex(voice_index_);
+  const int slot = mini_acid_.display303LocalPatternIndex(voice_index_);
+  char address[28], snap[18], keyLabel[18], where[24];
+  std::snprintf(address, sizeof(address), "GP S-%c MEL %c%d%s", 'A' + voice_index_,
+                'A' + bank, slot + 1, mini_acid_.hasUnsavedWorkingMelody(voice_index_) ? "*" : "");
+  std::snprintf(snap, sizeof(snap), "SNAP %s", PhraseNotesCursor::gridLabel(phrase_cursor_.grid));
+  std::snprintf(where, sizeof(where), "BAR %u/%u%s", unsigned(viewport.focusBar) + 1,
+                unsigned(viewport.totalBars), group ? " ALL" : "");
+  ProjectKey::format(root, static_cast<ProjectKey::ScaleTypeValue>(key.scale), keyLabel, sizeof(keyLabel));
+  const char* state = queued ? "GO QUEUED" : pending ? "NEXT READY" :
+                      hold_active_ ? "REC" : mini_acid_.isPlaying() ? "PLAY" : "";
+  if (!phrase.count || !phrase.lengthTicks) {
+    gfx.setTextColor(palette.accent);
+    gfx.drawText(4, bounds.y + 1, address);
+    gfx.setTextColor(palette.text);
+    gfx.drawText(4, bounds.y + 14, snap);
+    gfx.drawText(82, bounds.y + 14, where);
+    gfx.drawText(4, bounds.y + 32, state);
+    gfx.drawText(4, bounds.y + 52, "EMPTY HERE   ENTER ADDS A NOTE");
+    UI::publishShellInfo("ENTER ADD  V LIST", "OPT STEPS");
+    UI::drawStandardFooter(gfx, "ENTER ADD", "V LIST");
+    return;
   }
 
-  // How many sounds of this bar lie above / below the window (Alt+Up/Down).
-  char more[8];
-  if (aboveWindow > 0) {
-    std::snprintf(more, sizeof(more), "^%d", aboveWindow);
-    gfx.setTextColor(voiceColor);
-    gfx.drawText(planeX + planeW - textWidth(gfx, more), planeTop - 1, more);
+  const int selected = editTargetNote();
+  const auto noteAt = [&](int i) { return PhraseNotesView::event(phrase, i); };
+  const int anchor = selected >= 0 ? noteAt(selected).pitch : 60;
+  constexpr MelodyRollCanvas::GridArea area{Layout::CONTENT.y + 19, 10, 5};
+  static_assert(area.bottom() + 1 <= TimingWindow::kLocalTitleY);
+  const int zoom = std::min<int>(roll_zoom_bars_, std::max<int>(1, viewport.totalBars));
+  const int step = cursorTick / 24;
+  const auto geometry = MelodyRollPitchMap::build<area.rows>(phrase.count, phrase.lengthTicks / 24,
+      zoom, step, step, anchor, selected >= 0, selected, roll_view_, nullptr, noteAt);
+  const MelodyRollGeometry::Window window{
+      geometry.firstStep * PhraseNotesView::cell, zoom * PhraseNotesView::bar,
+      phrase.lengthTicks * 80, PhraseNotesCursor::quantumTicks(phrase_cursor_.grid) * 80,
+      cursorTick * 80, mini_acid_.isPlaying() ? int(mini_acid_.currentPhrasePlayTick(voice_index_)) * 80 : -1};
+  const MelodyRollCanvas::Frame frame{window, geometry.map, selected, int(root),
+      {palette.text, palette.grid, palette.gridDim, palette.secondary, palette.panel},
+      synthTabColor(voice_index_), palette.text, palette.accent, palette.warning, area};
+  gfx.fillRect(bounds.x, bounds.y, bounds.w, bounds.h, palette.background);
+  gfx.setTextColor(palette.accent);
+  gfx.drawText(4, bounds.y + 1, address);
+  gfx.setTextColor(palette.text);
+  const int keyX = 10 + gfx.textWidth(address);
+  if (keyX + gfx.textWidth(keyLabel) < kNotesTabStripX)
+    gfx.drawText(keyX, bounds.y + 1, keyLabel);
+  else if (keyX + gfx.textWidth(keyLabel + 4) < kNotesTabStripX)
+    gfx.drawText(keyX, bounds.y + 1, keyLabel + 4);
+  gfx.setTextColor(palette.secondary);
+  constexpr int infoY = Layout::CONTENT.y + 10;
+  gfx.drawText(4, infoY, snap);
+  gfx.drawText(68, infoY, where);
+  char zoomText[8];
+  std::snprintf(zoomText, sizeof(zoomText), "Z%d", zoom);
+  gfx.drawText(148, infoY, zoomText);
+  for (int i = 0; i < Bank<SynthPattern>::kPatterns; ++i) {
+    const bool present = mini_acid_.isMelodySlot(voice_index_, bank, i);
+    const char digit[2] = {present || i == slot ? char('1' + i) : '.', 0};
+    gfx.setTextColor(i == slot ? palette.accent : present ? palette.text : palette.secondary);
+    gfx.drawText(184 + i * 6, infoY, digit);
   }
-  if (belowWindow > 0) {
-    std::snprintf(more, sizeof(more), "v%d", belowWindow);
-    gfx.setTextColor(voiceColor);
-    gfx.drawText(planeX + planeW - textWidth(gfx, more), planeTop + kPlaneH - 6, more);
-  }
 
-  // Separator: the former gap row, so the strip reads as its own element.
-  gfx.fillRect(planeX, planeTop + kPlaneH, planeW, 1, COLOR_LABEL);
-
-  gfx.fillRect(cursorX - 1, planeTop + kCursorMarkerDy, 3, 3, COLOR_WHITE);
-
-  if (playing) {
-    if (playInBar) {
-      // The same white strip, at the same place, as the Melody overview
-      // (MelodyPlayhead::x). It was in the voice colour, which the solid
-      // notes share, so it vanished over them.
-      const int playX = MelodyPlayhead::x(playTick, planeX, planeW);
-      gfx.fillRect(playX, planeTop, 1, kPlaneH, COLOR_WHITE);
-      gfx.fillRect(playX, stripTop, 1, kStripH, COLOR_WHITE);
+  MelodyRollCanvas::grid(gfx, frame);
+  bool truncated = false;
+  const auto marks = [&](int i, const PhraseNotesView::Note& n) {
+    int end = n.start + n.length;
+    for (int j = 0; j < phrase.count; ++j) {
+      const int next = phrase.events[j].startTick * 80;
+      if (next > n.start && next < end) end = next;
     }
-  }
+    if (i == selected && end < n.start + n.length) truncated = true;
+    const auto& e = phrase.events[i];
+    return MelodyRollCanvas::Marks{end - n.start, bool(e.flags & PhraseRuntime::kEventAccent),
+        bool(e.flags & PhraseRuntime::kEventSlide),
+        GroovePuterUndo::StepSettingMarks::melodyNoteHasCustomSettings(e),
+        group && n.start / PhraseNotesView::bar == focusBar};
+  };
+  const auto overflow = MelodyRollCanvas::draw(gfx, frame, phrase.count, noteAt, marks);
+  MelodyRollCanvas::indicators(gfx, frame, overflow);
 
-  const int statusY = bounds.y + 75;
-  char status[56];
-  if (barSelected) {
+  char status[64];
+  if (note_settings_open_) {
+    drawNoteSettings(gfx, TimingWindow::kLocalTitleY);
+    if (truncated) {
+      const char* notice = "STOPPED BY NEXT";
+      gfx.setTextColor(palette.warning);
+      gfx.drawText(bounds.w - 4 - gfx.textWidth(notice), TimingWindow::kLocalTitleY, notice);
+    }
+    return;
+  } else if (group) {
     std::snprintf(status, sizeof(status), "SELECTED BAR %u (%d NOTES)  ALT+E SET",
-                  static_cast<unsigned>(viewport.focusBar) + 1u,
-                  countEventsInFocusBar());
-    gfx.setTextColor(COLOR_WHITE);
-  } else if (selection.active) {
-    char name[8];
-    formatNoteName(phrase.events[selection.eventIndex].note, name, sizeof(name));
-    char length[24];
-    formatPhraseLength(
-        static_cast<uint16_t>(
-            phrase.events[selection.eventIndex].durationSubticks /
-            PhraseRuntime::kSubticksPerTick),
-        length, sizeof(length));
-    const bool accented =
-        (phrase.events[selection.eventIndex].flags & PhraseRuntime::kEventAccent) != 0;
-    const bool slide =
-        (phrase.events[selection.eventIndex].flags & PhraseRuntime::kEventSlide) != 0;
-    std::snprintf(status, sizeof(status), "SELECTED %s   %s%s%s", name, length,
-                  accented ? "  ACC" : "", slide ? "  SLD" : "");
-    gfx.setTextColor(COLOR_WHITE);
+                  unsigned(focusBar) + 1, countEventsInFocusBar());
+  } else if (selected >= 0) {
+    const auto& e = phrase.events[selected];
+    char name[8], length[24];
+    formatNoteName(e.note, name, sizeof(name));
+    formatPhraseLength(e.durationSubticks / PhraseRuntime::kSubticksPerTick, length, sizeof(length));
+    std::snprintf(status, sizeof(status), "SELECTED %s  %s V%u%s%s", name, length,
+                  unsigned(e.velocity), e.flags & PhraseRuntime::kEventAccent ? " ACC" : "",
+                  e.flags & PhraseRuntime::kEventSlide ? " SLD" : "");
+    if (truncated || gfx.textWidth(status) > 232)
+      std::snprintf(status, sizeof(status), "%s %s V%u%s", name, length, unsigned(e.velocity),
+                    truncated ? " STOPPED BY NEXT" : "");
   } else {
-    std::snprintf(status, sizeof(status), "EMPTY HERE   ENTER ADDS A NOTE");
-    gfx.setTextColor(COLOR_LABEL);
+    std::snprintf(status, sizeof(status), "EMPTY HERE  ENTER ADD");
   }
-  if (!note_settings_open_) gfx.drawText(bounds.x + 4, statusY, status);
-
-  if (selectionTruncated) {
-    const char* stopped = "STOPPED BY NEXT";
-    // While the note settings strip is open the status line is hidden: the notice goes on
-    // the strip's title line (the strip is 86..109), never on the rows below the title.
-    const int stoppedY = note_settings_open_ ? TimingWindow::kLocalTitleY : statusY;
-    gfx.setTextColor(voiceColor);
-    gfx.drawText(bounds.x + bounds.w - 4 - textWidth(gfx, stopped), stoppedY, stopped);
-  }
-
-  gfx.setTextColor(COLOR_LABEL);
-  if (isQueued) {
-    if (!note_settings_open_) gfx.drawText(bounds.x + 4, bounds.y + 84,
-                 "GO QUEUED: AT BOUNDARY  ESC: CANCEL");
-    UI::drawStandardFooter(gfx,
-                           "GO QUEUED: AT NEXT BAR",
-                           "ESC TO CANCEL QUEUED GO");
-  } else if (hasPending) {
-    if (!note_settings_open_) gfx.drawText(bounds.x + 4, bounds.y + 84,
-                 "ENTER: GO  ESC: CANCEL  ^Z: UNDO");
-    UI::drawStandardFooter(gfx,
-                           "NEXT READY: ENTER = GO AT BAR",
-                           "ESC TO CANCEL CANDIDATE");
-  } else {
-    if (!note_settings_open_) gfx.drawText(bounds.x + 4, bounds.y + 84,
-                 selection.active
-                     ? "D VARY  ALT+L/R LEN  BS DEL  V LIST"
-                     : "ENTER ADD  D VARY  V LIST  ^Z UNDO");
-    if (mini_acid_.hasUnsavedWorkingMelody(voice_index_)) {
-      UI::publishShellInfo("ALT+ENT SAVE  ALT+BS DISCARD");
-    }
-    else if (GroovePuterUi::ExternalDeviceStudio::offered()) {
-      UI::publishShellInfo(GroovePuterUi::ExternalDeviceStudio::shortcutHint(),
-                           "ALT+H HELP");
-    }
-    UI::drawStandardFooter(gfx,
-                           "SPACE LISTEN/STOP  U/D HIGHER LOWER",
-                           "L/R GRID  ALT+L/R SHORTER LONGER");
-  }
+  gfx.setTextColor(palette.text);
+  gfx.drawText(4, area.bottom() + 3, status);
+  gfx.setTextColor(palette.secondary);
+  const char* action = queued ? "GO QUEUED  ESC CANCEL" :
+                       pending ? "NEXT READY  ENTER GO  ESC CANCEL" :
+                       hold_active_ ? "REC" :
+                       selected >= 0 ? "D VARY  ALT+L/R LEN  BS DEL  V LIST" :
+                                       "ENTER ADD  D VARY  V LIST  ^Z UNDO";
+  gfx.drawText(4, area.bottom() + 13, action);
+  UI::publishShellInfo(mini_acid_.hasUnsavedWorkingMelody(voice_index_)
+                       ? "ALT+ENT SAVE  ALT+BS DISCARD" : "SHIFT+J ZOOM  ALT+H HELP",
+                       "OPT STEPS");
+  UI::drawStandardFooter(gfx, "L/R PICK  U/D PITCH", "SHIFT+J ZOOM");
 }
 
 void SynthSequencerPage::drawPhraseList(IGfx& gfx) {
@@ -809,13 +490,17 @@ void SynthSequencerPage::drawPhraseList(IGfx& gfx) {
   if (!phrase_selection_.active) {
     phrase_selection_ = PhraseSelectionState::first(phrase);
   }
-  const IGfxColor voiceColor = synthTabColor(voice_index_);
-
-  gfx.setTextColor(voiceColor);
-  gfx.drawText(bounds.x + 4, bounds.y, "NOTES");
+  const auto skin = UI::arrangementStyle();
+  gfx.setTextColor(skin.cursor);
+  char address[32];
+  std::snprintf(address, sizeof(address), "GP %c %c%d%s", 'A' + voice_index_,
+                'A' + mini_acid_.current303BankIndex(voice_index_),
+                mini_acid_.display303LocalPatternIndex(voice_index_) + 1,
+                mini_acid_.hasUnsavedWorkingMelody(voice_index_) ? "*" : "");
+  gfx.drawText(bounds.x + 4, bounds.y, address);
   gfx.setTextColor(COLOR_LABEL);
-  gfx.drawText(bounds.x + 4 + textWidth(gfx, "NOTES") + 10, bounds.y,
-               "V ROLL   ALT+R SRC");
+  gfx.drawText(bounds.x + 60, bounds.y, "NOTES");
+  gfx.drawText(bounds.x + 100, bounds.y, "V ROLL  ALT+R");
 
   uint16_t order[PhraseRuntime::kMaxSynthEvents];
   PhraseNotesView::order(order, phrase.count, [&](uint16_t a, uint16_t b) {
@@ -827,11 +512,15 @@ void SynthSequencerPage::drawPhraseList(IGfx& gfx) {
     if (order[row] == phrase_selection_.eventIndex) selectedRow = row;
   }
 
-  drawMelodyRows(gfx, order, phrase_list_top_, selectedRow, phrase_selection_.eventIndex,
-                 phrase.count, phrase.lengthTicks*80, COLOR_LABEL, true, melodyBarSelected(),
+  const auto layout = MelodyListView::layout(bounds);
+  phrase_list_top_ = PhraseNotesView::scroll(phrase_list_top_, selectedRow, phrase.count);
+  const int play = mini_acid_.isPlaying() && phrase.lengthTicks
+                       ? int(mini_acid_.currentPhrasePlayTick(voice_index_)) * 80 : -1;
+  MelodyListView::draw(gfx, layout, order, phrase_list_top_, phrase_selection_.eventIndex,
+                 phrase.count, phrase.lengthTicks*80, skin.ink, true, melodyBarSelected(),
                  PhraseNotesCursor::focusBar(phrase_cursor_)*PhraseNotesView::bar,
                  [&](int i){ return PhraseNotesView::event(phrase,i); },
-                 [&](int i){ return (phrase.events[i].flags & PhraseRuntime::kEventAccent)!=0; });
+                 [&](int i){ return (phrase.events[i].flags & PhraseRuntime::kEventAccent)!=0; }, play, &skin);
 
   char status[64];
   if (phrase_selection_.active) {
@@ -843,18 +532,18 @@ void SynthSequencerPage::drawPhraseList(IGfx& gfx) {
         static_cast<uint16_t>(event.durationSubticks /
                               PhraseRuntime::kSubticksPerTick),
         length, sizeof(length));
-    std::snprintf(status, sizeof(status), "NOTE %u OF %u   %s   %s",
-                  static_cast<unsigned>(selectedRow) + 1u,
-                  static_cast<unsigned>(phrase.count), name, length);
+    std::snprintf(status, sizeof(status), "%s  %s  V%u", name, length, unsigned(event.velocity));
     gfx.setTextColor(COLOR_WHITE);
   } else {
     std::snprintf(status, sizeof(status), "NO NOTES YET");
     gfx.setTextColor(COLOR_LABEL);
   }
-  gfx.drawText(bounds.x + 4, bounds.y + 72, status);
+  gfx.drawText(bounds.x + 4, layout.status, status);
 
   gfx.setTextColor(COLOR_LABEL);
-  gfx.drawText(bounds.x + 4, bounds.y + 82, "U/D NOTE  L/R PITCH  ENT ADD  V ROLL");
+  std::snprintf(status, sizeof(status), "NOTE %u/%u  U/D PICK  L/R PITCH",
+                phrase_selection_.active ? unsigned(selectedRow) + 1 : 0, unsigned(phrase.count));
+  gfx.drawText(bounds.x + 4, layout.detail, status);
 
   UI::drawStandardFooter(gfx,
                          "SPACE LISTEN/STOP  L/R HIGHER LOWER",
@@ -1853,9 +1542,7 @@ bool SynthSequencerPage::handlePhraseNotesEvent(UIEvent& ui_event) {
 
   if (ui_event.alt) {
     if (nav == GROOVEPUTER_UP || nav == GROOVEPUTER_DOWN) {
-      phrase_pitch_lowest_ += nav == GROOVEPUTER_UP ? 1 : -1;
-      if (phrase_pitch_lowest_ < 1) phrase_pitch_lowest_ = 1;
-      if (phrase_pitch_lowest_ > 116) phrase_pitch_lowest_ = 116;
+      roll_view_.scroll += nav == GROOVEPUTER_UP ? 1 : -1;
       return true;
     }
     if (nav != GROOVEPUTER_LEFT && nav != GROOVEPUTER_RIGHT) {
@@ -1929,7 +1616,10 @@ bool SynthSequencerPage::handlePhraseNotesEvent(UIEvent& ui_event) {
     return true;
   }
 
-  if (phrase_view_ != PhraseView::List && (nav == GROOVEPUTER_LEFT || nav == GROOVEPUTER_RIGHT)) {
+  using UIInput::MelodyNav;
+  const auto command = UIInput::melodyNav(ui_event, phrase_view_ == PhraseView::List);
+  const bool move = command == MelodyNav::Previous || command == MelodyNav::Next;
+  if (phrase_view_ != PhraseView::List && move) {
     melody_bar_selected_ = false;
     chord_focus_event_ = -1;
     phrase_cursor_ = PhraseNotesCursor::move(
@@ -1949,24 +1639,24 @@ bool SynthSequencerPage::handlePhraseNotesEvent(UIEvent& ui_event) {
     return true;
   }
 
-  if (!ui_event.alt && !ui_event.ctrl && !ui_event.meta &&
-      (ui_event.key == 'v' || ui_event.key == 'V')) {
-    phrase_view_ = phrase_view_ == PhraseView::Roll ? PhraseView::List
-                                                    : PhraseView::Roll;
-    UI::showToast(phrase_view_ == PhraseView::List ? "VIEW: LIST"
-                                                   : "VIEW: PIANO ROLL",
-                  1000);
+  if (command == MelodyNav::ToggleView && phrase_view_ == PhraseView::Roll) {
+    const int target = editTargetNote();
+    if (target >= 0) phrase_selection_ = PhraseSelectionState::at(phrase, target);
+    phrase_view_ = PhraseView::List;
     return true;
   }
 
-  if (phrase_view_ == PhraseView::List && !ui_event.alt &&
-      (nav == GROOVEPUTER_UP || nav == GROOVEPUTER_DOWN)) {
-    melody_bar_selected_ = false;
-    phrase_selection_ = PhraseSelectionState::step(
-        phrase, phrase_selection_, nav == GROOVEPUTER_DOWN ? 1 : -1);
-    // Link the roll cursor to the selected note's start cell, so Enter adds
-    // after it and switching to the roll (V) lands on it.
-    chord_focus_event_ = -1;
+  if (phrase_view_ == PhraseView::List && (move || command == MelodyNav::ToggleView)) {
+    if (move) {
+      melody_bar_selected_ = false;
+      phrase_selection_ = PhraseSelectionState::step(
+          phrase, phrase_selection_, command == MelodyNav::Next ? 1 : -1);
+    } else {
+      phrase_selection_ = PhraseSelectionState::resolve(phrase, phrase_selection_);
+      phrase_view_ = PhraseView::Roll;
+    }
+    // The onset alone is ambiguous for a chord. Keep the exact list row.
+    chord_focus_event_ = phrase_selection_.active ? int16_t(phrase_selection_.eventIndex) : -1;
     if (phrase_selection_.active && phrase_selection_.eventIndex < phrase.count) {
       const uint16_t cellTicks = PhraseNotesCursor::quantumTicks(phrase_cursor_.grid);
       if (cellTicks > 0) {
@@ -1980,6 +1670,13 @@ bool SynthSequencerPage::handlePhraseNotesEvent(UIEvent& ui_event) {
 
   if (!ui_event.alt && !ui_event.ctrl && !ui_event.meta &&
       (ui_event.key == 'j' || ui_event.key == 'J')) {
+    if (ui_event.shift && phrase_view_ == PhraseView::Roll) {
+      if (!ui_event.repeat) {
+        const int bars = PhraseNotesViewport::barsForLength(phrase.lengthTicks);
+        roll_zoom_bars_ = roll_zoom_bars_ < std::min(4, bars) ? roll_zoom_bars_ * 2 : 1;
+      }
+      return true;
+    }
     phrase_cursor_ = PhraseNotesCursor::clamp(
         phrase_cursor_, phrase.lengthTicks);
     PhraseNotesJoinEdit::Prepared prepared{};
@@ -2021,8 +1718,7 @@ bool SynthSequencerPage::handlePhraseNotesEvent(UIEvent& ui_event) {
   }
 
   // Chords: H (harmony) builds or grows the chord, C picks its next note.
-  if (!ui_event.alt && !ui_event.ctrl && !ui_event.meta &&
-      (lower == 'c' || ui_event.scancode == GROOVEPUTER_C)) {
+  if (command == MelodyNav::NextChordNote) {
     return cycleChordFocus();
   }
   if (!ui_event.alt && !ui_event.ctrl && !ui_event.meta &&
@@ -2058,10 +1754,7 @@ int SynthSequencerPage::editTargetNote() const {
   if (focus >= 0) return focus;
   const PhraseNotesCursor::State cursor =
       PhraseNotesCursor::clamp(phrase_cursor_, phrase.lengthTicks);
-  const PhraseNotesSelection::Selection selection = PhraseNotesSelection::derive(
-      phrase, PhraseNotesCursor::tick(cursor));
-  if (selection.active) return static_cast<int>(selection.eventIndex);
-  // A note moved off the 1/16 line starts inside the cell, not at its tick.
+  // An onset inside the cell takes precedence over a previous note's tail.
   const PhraseNotesSelection::Selection inCell = PhraseNotesSelection::deriveInCell(
       phrase, PhraseNotesCursor::tick(cursor),
       PhraseNotesCursor::quantumTicks(cursor.grid));
@@ -2204,11 +1897,6 @@ void SynthSequencerPage::draw(IGfx& gfx) {
     return;
   }
   MultiPage::draw(gfx);
-  if (synth_tab_ == SynthTab::Midi && midi_page_ && !midi_page_->popupOpen() &&
-      GroovePuterUi::ExternalDeviceStudio::offered()) {
-    UI::publishShellInfo(GroovePuterUi::ExternalDeviceStudio::shortcutHint(),
-                         "ALT+H HELP");
-  }
   drawTabIndicator(gfx);
 }
 
@@ -2311,6 +1999,16 @@ bool SynthSequencerPage::voiceHasUnsavedEdits(const MiniAcid& mini_acid, int voi
          mini_acid.hasModifiedWorking303Pattern(voice);
 }
 
+int SynthSequencerPage::freeGrabSlot(const MiniAcid& mini_acid) {
+  const Scene& scene = mini_acid.sceneManager().currentScene();
+  const int page = mini_acid.currentPageIndex();
+  for (int slot = 0; slot < kPatternsPerPage; ++slot) {
+    if (SlotReuse::slotIsFree(scene, page, slot) &&
+        SlotReuse::holders(mini_acid, scene, slot) == 0) return slot;
+  }
+  return -1;
+}
+
 SynthSequencerPage::GrabSlotResult SynthSequencerPage::grabIntoFreeSlot(
     MiniAcid& mini_acid, const AudioGuard& audio_guard, int voice,
     const PhraseRuntime::RuntimeSynthEventBuffer& melody,
@@ -2320,16 +2018,7 @@ SynthSequencerPage::GrabSlotResult SynthSequencerPage::grabIntoFreeSlot(
   }
   if (voiceHasUnsavedEdits(mini_acid, voice)) return GrabSlotResult::Unsaved;
 
-  const Scene& scene = mini_acid.sceneManager().currentScene();
-  const int page = mini_acid.currentPageIndex();
-  int slot = -1;
-  for (int candidate = 0; candidate < kPatternsPerPage; ++candidate) {
-    if (SlotReuse::slotIsFree(scene, page, candidate) &&
-        SlotReuse::holders(mini_acid, scene, candidate) == 0) {
-      slot = candidate;
-      break;
-    }
-  }
+  const int slot = freeGrabSlot(mini_acid);
   if (slot < 0) return GrabSlotResult::NoFreeSlot;
   const int bank = slot / Bank<SynthPattern>::kPatterns;
   const int pattern = slot % Bank<SynthPattern>::kPatterns;
@@ -2844,7 +2533,7 @@ bool SynthSequencerPage::handleNoteSettingsKey(const UIEvent& ui_event) {
   return true;
 }
 
-void SynthSequencerPage::drawNoteSettings(IGfx& gfx) const {
+void SynthSequencerPage::drawNoteSettings(IGfx& gfx, int top) const {
   if (!note_settings_open_) return;
   const auto* melody = mini_acid_.readableWorkingMelody(voice_index_);
   if (!melody) return;
@@ -2854,16 +2543,10 @@ void SynthSequencerPage::drawNoteSettings(IGfx& gfx) const {
   if (first < 0 || first >= static_cast<int>(phrase.count)) return;
 
   const UI::ThemePalette p = UI::themePalette();
-  // A strip in the space under the plane (the two hidden info lines): it never covers
-  // the note plane or the timeline strip, and it does not follow the note.
   const int x0 = TimingWindow::kLocalX;
-  const int top = TimingWindow::kLocalTitleY;
-  const bool listView = phrase_view_ == PhraseView::List;
-  if (listView) {
-    gfx.fillRect(x0, top, TimingWindow::kLocalW,
-                 TimingWindow::kLocalRowY0 + TimingWindow::kLocalRows * TimingWindow::kLocalRowH - top,
-                 p.panel);
-  }
+  const int rowY = top + TimingWindow::kLocalRowY0 - TimingWindow::kLocalTitleY;
+  gfx.fillRect(x0, top, TimingWindow::kLocalW,
+               rowY + TimingWindow::kLocalRows * TimingWindow::kLocalRowH - top, p.panel);
 
   const PhraseRuntime::RuntimeSynthEvent& anchor = phrase.events[first];
   const uint8_t bar = PhraseNotesCursor::focusBar(phrase_cursor_);
@@ -2946,7 +2629,7 @@ void SynthSequencerPage::drawNoteSettings(IGfx& gfx) const {
     const int col = i % TimingWindow::kLocalCols;
     const int row = i / TimingWindow::kLocalCols;
     const int cx = x0 + col * TimingWindow::kLocalCellW;
-    const int ry = TimingWindow::kLocalRowY0 + row * TimingWindow::kLocalRowH;
+    const int ry = rowY + row * TimingWindow::kLocalRowH;
     const int cw = TimingWindow::kLocalCellW - 1;
     const bool sel = i == note_settings_field_;
     const int valueW = textWidth(gfx, values[i]);
@@ -3030,7 +2713,7 @@ bool SynthSequencerPage::handleEvent(UIEvent& ui_event) {
     using namespace GroovePuterUi;
     if (ui_event.repeat || note_settings_open_ ||
         (pattern_page_ && pattern_page_->stepSettingsOpen())) return true;
-    auto origin = EditorOrigin::atStep(voice_index_, -1, EditorView::Roll);
+    auto origin = EditorOrigin::atStep(voice_index_, -1, EditorView::Steps);
     if (synth_tab_ == SynthTab::Notes) {
       if (mini_acid_.currentSequencedSource(voice_index_) == MiniAcid::SequencedSource::Phrase) {
         origin.view = phrase_view_ == PhraseView::List ? EditorView::List : EditorView::Roll;
@@ -3044,7 +2727,7 @@ bool SynthSequencerPage::handleEvent(UIEvent& ui_event) {
         }
       } else if (pattern_page_) {
         origin = EditorOrigin::atStep(voice_index_, pattern_page_->activePatternStep(),
-                                      EditorView::Roll);
+                                      EditorView::Steps);
       }
     }
     return ExternalDeviceStudio::openLinked(mini_acid_, audio_guard_, origin);
@@ -3456,6 +3139,27 @@ void SynthSequencerPage::onEnter(int context) {
   MultiPage::onEnter(context);
   // The pair view follows the engine: on when this synth's pair plays.
   if (pattern_page_) pattern_page_->syncPairViewFromEngine();
+  if (context != PlayerHubNavigation::kOpenGrabbedMelodyContext) return;
+
+  // GRAB has already saved and activated this slot. A cached page can still
+  // be on the MIDI tab or editing a note from the previous melody.
+  setSynthTab(SynthTab::Notes);
+  phrase_view_ = PhraseView::Roll;
+  roll_view_.invalidate();
+  phrase_list_top_ = 0;
+  note_settings_open_ = melody_bar_selected_ = hold_active_ = false;
+  last_recorded_note_ = -1;
+  vary_original_.reset();
+
+  // Focus the first onset even when the captured window starts with rests.
+  // Only the cursor is on the edit grid. Leave the note's timing untouched.
+  const auto& phrase = mini_acid_.currentPhraseBuffer(voice_index_);
+  phrase_selection_ = PhraseSelectionState::first(phrase);
+  chord_focus_event_ = phrase_selection_.active ? int16_t(phrase_selection_.eventIndex) : -1;
+  const uint16_t quantum = PhraseNotesCursor::quantumTicks(phrase_cursor_.grid);
+  phrase_cursor_.cell = quantum ? static_cast<uint8_t>(phrase_selection_.startTick / quantum) : 0;
+  phrase_cursor_ = PhraseNotesCursor::clamp(phrase_cursor_, phrase.lengthTicks);
+  phrase_selection_.insertTick = PhraseNotesCursor::tick(phrase_cursor_);
 }
 
 void SynthSequencerPage::tick() {

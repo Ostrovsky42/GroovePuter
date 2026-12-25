@@ -49,7 +49,8 @@ void drawLocalGridWithView(IGfx& gfx,
                            const DrumGridView::LayoutMetrics& metrics,
                            const Rect& bounds,
                            GrooveboxStyle style,
-                           int highlightCol) {
+                           int highlightCol,
+                           bool editor = false) {
   const DrumPatternSet& patternSet = miniAcid.sceneManager().getCurrentDrumPattern();
   const std::string engine = miniAcid.currentDrumEngineName();
   const char* labels[NUM_DRUM_VOICES]{};
@@ -71,7 +72,7 @@ void drawLocalGridWithView(IGfx& gfx,
   cfg.playheadCol = highlightCol;
   cfg.labels = labels;
 
-  DrumGridView::draw(gfx, cfg, metrics, [&](int col, int row) {
+  const auto cellAt = [&](int col, int row) {
     const DrumStep& stepData = patternSet.voices[row].steps[col];
     DrumGridView::CellState c{};
     c.hit = stepData.hit != 0;
@@ -81,7 +82,9 @@ void drawLocalGridWithView(IGfx& gfx,
     c.settingsDot = c.hit && hasStepSettingsDot(stepData);
     c.selected = callbacks.isSelected ? callbacks.isSelected(col, row) : false;
     return c;
-  });
+  };
+  if (editor) DrumGridView::drawEditor(gfx, cfg, metrics, cellAt);
+  else DrumGridView::draw(gfx, cfg, metrics, cellAt);
 }
 }  // namespace
 
@@ -96,7 +99,9 @@ bool DrumSequencerGridComponent::handleEvent(UIEvent& ui_event) {
   GridLayout layout{};
   if (!computeLayout(layout)) return false;
   if (ui_event.x < layout.grid_x || ui_event.x >= layout.grid_right) return false;
-  int step = (ui_event.x - layout.grid_x) / layout.cell_w;
+  const int relX = ui_event.x - layout.grid_x;
+  const int step = view_ == View::Editor ? DrumGridGeometry::editorStepAt(relX)
+                                         : relX / layout.cell_w;
   if (step < 0 || step >= SEQ_STEPS) {
     return false;
   }
@@ -112,13 +117,12 @@ void DrumSequencerGridComponent::draw(IGfx& gfx) {
   GridLayout layout{};
   if (!computeLayout(layout)) return;
 
-  switch (style_) {
-    case GrooveboxStyle::AMBER:
+  switch (view_) {
+    case View::Amber:
       drawAmberStyle(gfx, layout);
       break;
-    case GrooveboxStyle::RETRO_CLASSIC:
-    case GrooveboxStyle::MINIMAL:
-    default:
+    case View::Uniform:
+    case View::Editor:
       drawRetroClassicStyle(gfx, layout);
       break;
   }
@@ -154,7 +158,7 @@ void DrumSequencerGridComponent::drawRetroClassicStyle(IGfx& gfx, const GridLayo
                                      layout.grid_bottom};
   drawLocalGridWithView(gfx, mini_acid_, callbacks_, m,
                         {layout.bounds_x, layout.bounds_y, layout.bounds_w, layout.bounds_h},
-                        GrooveboxStyle::RETRO_CLASSIC, highlight);
+                        GrooveboxStyle::RETRO_CLASSIC, highlight, view_ == View::Editor);
 }
 
 void DrumSequencerGridComponent::drawAmberStyle(IGfx& gfx, const GridLayout& layout) {
@@ -198,6 +202,13 @@ bool DrumSequencerGridComponent::computeLayout(GridLayout& layout) const {
   layout.grid_y = bounds.y + kStepHeaderHeight;
 
   layout.grid_w = layout.cell_w * SEQ_STEPS;
+  if (view_ == View::Editor) {
+    using namespace DrumGridGeometry;
+    if (bounds.w < kEditorLabelWidth + kEditorWidth || layout.stripe_h < 8) return false;
+    layout.grid_x = bounds.x + kEditorLabelWidth;
+    layout.cell_w = kEditorStepWidth;
+    layout.grid_w = kEditorWidth;
+  }
   layout.grid_h = layout.stripe_h * NUM_DRUM_VOICES;
 
   layout.grid_right = layout.grid_x + layout.grid_w;

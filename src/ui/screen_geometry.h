@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <stdint.h>
 
 struct LayoutRect {
@@ -6,6 +7,16 @@ struct LayoutRect {
 };
 
 namespace Layout {
+    inline LayoutRect clipRect(LayoutRect rect, int width, int height) {
+        if (rect.w <= 0 || rect.h <= 0) return {};
+        const int left = std::max(0, rect.x);
+        const int top = std::max(0, rect.y);
+        const int right = std::min<int64_t>(width, static_cast<int64_t>(rect.x) + rect.w);
+        const int bottom = std::min<int64_t>(height, static_cast<int64_t>(rect.y) + rect.h);
+        if (left >= right || top >= bottom) return {};
+        return {left, top, right - left, bottom - top};
+    }
+
     // Screen: 240x135, coords: x=0..239, y=0..134
     constexpr int SCREEN_W = 240;
     constexpr int SCREEN_H = 135;

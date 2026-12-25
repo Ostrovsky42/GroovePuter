@@ -11,10 +11,11 @@ void seqtrak::Editor::draw(IGfx& gfx) {
     UI::drawStandardFooter(gfx, left, right);
   };
   const auto& b = Layout::CONTENT;
-  const auto orange = IGfxColor(0xFF8A3D);
+  const auto skin = UI::arrangementStyle();
+  const auto orange = list_ ? skin.cursor : IGfxColor(0xFF8A3D);
   const int y = b.y;
   UI::publishShellFeelOverlay(false);
-  gfx.fillRect(b.x, y, b.w, b.h, IGfxColor::Black());
+  gfx.fillRect(b.x, y, b.w, b.h, list_ ? skin.background : IGfxColor::Black());
   const auto* s = current();
   char text[64]{};
   gfx.setTextColor(orange);
@@ -135,16 +136,18 @@ void seqtrak::Editor::draw(IGfx& gfx) {
   }
   if (hardwareConfirm_) { left = "ENTER WRITE"; right = "ESC BACK"; }
 #endif
-  std::snprintf(text, sizeof(text), "SEQTRAK %s P%u %uB+%u",
-                part_ == 3 ? "SAMPLER" : part_ == 2 ? "DX"
-                : part_    ? "S2"
-                           : "S1",
-                unsigned(s->slot) + 1, unsigned(s->steps / 16),
-                unsigned(s->steps % 16));
+  const char* partLabel = part_ == 3 ? "SAMPLER" : part_ == 2 ? "DX" : part_ ? "S2" : "S1";
+  if (list_) {
+    std::snprintf(text, sizeof(text), "SQ %s P%u   %u STEPS",
+                  partLabel, unsigned(s->slot) + 1, unsigned(s->steps));
+  } else {
+    std::snprintf(text, sizeof(text), "SEQTRAK %s P%u %uB+%u", partLabel,
+                  unsigned(s->slot) + 1, unsigned(s->steps / 16), unsigned(s->steps % 16));
+  }
   gfx.drawText(4, y, text);
 #ifdef SEQTRAK_EDIT_SIMULATOR
   gfx.setTextColor(COLOR_WHITE);
-  gfx.drawText(166, y, state);
+  gfx.drawText(list_ ? 236 - gfx.textWidth(state) : 166, y, state);
 #else
   gfx.setTextColor(COLOR_WHITE);
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
@@ -209,25 +212,11 @@ void seqtrak::Editor::draw(IGfx& gfx) {
 #endif
     return n;
   };
-  // The cell the Alt+E windows keep clear of: the focused note as it was when the window
-  // opened (so a PITCH or TIME draft does not move the window), or the insert column.
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
-  TimingWindow::Rect noteCell{0, 13, 1, 1};
-  // Where an Alt+E window may go: the roll's area (below the header) and the focused note's
-  // cell. In the List the area starts right of the row markers and the cell is the focused
-  // row, so the row markers stay visible. Tradeoff: the window is placed on the far vertical
-  // edge of that area, so with focus on the lowest visible row (the 5th) the far edge is the
-  // top, which covers the RAW/DRAFT/VERIFY tag in the header. Keeping the tag visible there
-  // would need the window to cover the focused row instead; the row stays clear.
+  // Only the list uses a floating window. Keep its row labels unobstructed.
   auto windowPlace = [&](int w, int h) {
-    TimingWindow::Rect area{2, 13, 236, 108};
-    TimingWindow::Rect cellRect = noteCell;
-    if (list_ && s) {
-      area = TimingWindow::Rect{64, 13, 172, 108};
-      const int visibleRow = std::clamp(focus.row(*s) - int(focus.top), 0, 4);
-      cellRect = TimingWindow::Rect{62, y + 12 + visibleRow * 11, 174, 11};
-    }
-    return TimingWindow::place(area, w, h, cellRect);
+    const int row = std::clamp(focus.row(*s) - int(focus.top), 0, 4);
+    return TimingWindow::place({64, 13, 172, 108}, w, h, {62, y + 12 + row * 11, 174, 11});
   };
 #endif
   auto drawNoteSettingsModal = [&]() {
@@ -235,8 +224,6 @@ void seqtrak::Editor::draw(IGfx& gfx) {
     if (!noteSettingsOpen_ || !s || focus.index < 0 || focus.index >= s->count) return;
     const auto& raw = (hardwareDelta_ && hardwareField_ < DeviceField::Add)
         ? state_->hardwareAfter_ : s->raw[focus.index];
-    // See-through: frame only, text on black chips, so the roll behind stays visible.
-    // In the SEQTRAK List the window is opaque (the list text is not for seeing through).
     constexpr int mw = TimingWindow::kDeviceW, mh = TimingWindow::kDeviceH;
     const IGfxColor panelColor(0x10141a);
     const IGfxColor chipBg = list_ ? panelColor : IGfxColor::Black();
@@ -314,45 +301,15 @@ void seqtrak::Editor::draw(IGfx& gfx) {
   const int playPosTicks =
       playing ? int((uint64_t(elapsedTicks) * 80u) % uint64_t(playCycle)) : 0;
   if (list_) {
-    drawMelodyRows(gfx,focus.rows,focus.top,focus.row(*s),focus.index,
-                   s->count,playCycle,orange,false,0,0,noteAt,[](int){return false;});
-    // List vertical scrollbar + horizontal full-pattern overview/playhead track.
-    if (s->count > 5) {
-      constexpr int sbX = 237, sbH = 54;
-      const int sbY = y + 12;
-      const int thumbH = std::max(6, (5 * sbH) / int(s->count));
-      const int maxTop = std::max(1, int(s->count) - 5);
-      const int thumbY = sbY + (std::min<int>(focus.top, maxTop) * (sbH - thumbH)) / maxTop;
-      gfx.fillRect(sbX, sbY, 2, sbH, IGfxColor(0x292f39));
-      gfx.fillRect(sbX, thumbY, 2, thumbH, orange);
-    }
-    {
-      constexpr int ovX = 4, ovW = 232;
-      const int ovY = y + 74;
-      gfx.fillRect(ovX, ovY, ovW, 2, IGfxColor(0x192432));
-      for (int bStep = 16; bStep < int(s->steps); bStep += 16) {
-        const int bx = ovX + (bStep * ovW) / int(s->steps);
-        gfx.drawLine(bx, ovY - 1, bx, ovY + 2, IGfxColor(0x394552));
-      }
-      for (unsigned i = 0; i < s->count; ++i) {
-        const auto n = noteAt(i);
-        const int ns = std::clamp(int(n.start), 0, playCycle - 1);
-        const int ne = std::clamp(int(n.start) + std::max(1, int(n.length)), ns + 1, playCycle);
-        const int nx = ovX + int((int64_t(ns) * ovW) / playCycle);
-        const int nx1 = ovX + int((int64_t(ne) * ovW) / playCycle);
-        const bool sounding = playing && n.start <= playPosTicks && playPosTicks < n.start + n.length;
-        gfx.fillRect(nx, ovY, std::max(1, nx1 - nx), 2,
-                     sounding ? COLOR_WHITE : (int(i) == focus.index ? orange : IGfxColor(0x00d4ff)));
-      }
-      if (playing) {
-        const int px = std::clamp(ovX + int((int64_t(playPosTicks) * (ovW - 1)) / playCycle),
-                                  ovX, ovX + ovW - 2);
-        gfx.fillRect(px, ovY - 2, 2, 6, COLOR_WHITE);
-      }
-    }
+    const auto layout = MelodyListView::layout(b);
+    focus.top = PhraseNotesView::scroll(focus.top, focus.row(*s), s->count);
+    MelodyListView::draw(gfx, layout, focus.rows, focus.top, focus.index,
+                         s->count, playCycle, skin.ink, false, false, 0, noteAt,
+                         [](int){return false;}, playing ? playPosTicks : -1, &skin);
+    gfx.setTextColor(skin.secondary);
     if (!notice_ && focus.index>=0
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
-        && !hardwareDelta_
+        && !hardwareDelta_ && !hardwareConfirm_ && !insertDraft_
 #endif
         ) {
       const auto n=event(*s,focus.index,0);
@@ -363,12 +320,10 @@ void seqtrak::Editor::draw(IGfx& gfx) {
       } else {
         std::snprintf(text,sizeof(text),"NOTE %d/%u  T%05d",focus.row(*s)+1,unsigned(s->count),int(n.start/16));
       }
-      gfx.drawText(4,y+82,text);
+      gfx.drawText(4, layout.detail, text);
     }
   } else {
-    using namespace SeqtrakRollLayout;
-    constexpr int gridX = kGridX, gridY = kGridY, gridW = kGridWidth;
-    constexpr int rowH = kRowHeight, rows = kRows;
+    using SeqtrakCompactRoll::Canvas;
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
     const int zoomBars = rollZoomBars();
     const bool editingDraft = hardwareDelta_ || insertDraft_ || noteSettingsOpen_;
@@ -379,11 +334,15 @@ void seqtrak::Editor::draw(IGfx& gfx) {
     constexpr int zoomBars = 1;
     constexpr bool editingDraft = false;
 #endif
-    const int visibleSteps = 16 * zoomBars;
     const int activeStep = (playing && !editingDraft) ? playStep : focus.step;
-    const IGfxColor panel(0x10141a), border(0x292f39), beat(0x192432);
-    const IGfxColor barline(0x394552), root(0x081018), note(0x00d4ff);
-    const IGfxColor attack(0xb8f4ff), selected(0xffb800), white(0xffffff);
+    const auto white = skin.text;
+    const auto panel = skin.background;
+#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+    const bool settings = newNoteWindowOpen() || (noteSettingsOpen_ && focus.index >= 0 && focus.index < s->count);
+    const bool velocity = settings && noteSettingsField_ == 2;
+#else
+    constexpr bool settings = false, velocity = false;
+#endif
     const int anchor =
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
         insertDraft_ ? int(state_->insertDraftData_.pitch) :
@@ -399,34 +358,16 @@ void seqtrak::Editor::draw(IGfx& gfx) {
 #else
     const int targetId = focus.index;
 #endif
+    // A manually scrolled view may have hidden the focused pitch before Alt+E.
+    if (settings) rollView_.targetId = -1;
     const auto geometry = makeRollPitchMap(*s, activeStep, anchor, pinAnchor, targetId, noteAt);
     const auto& pitchMap = geometry.map;
-    const auto* rowPitch = pitchMap.pitch;
     const int firstStep = geometry.firstStep;
     const int start = firstStep * cell;
     const int cycle = playCycle;
-    const int vertPos = pitchMap.first, vertSpan = pitchMap.total;
-    auto rowForPitch = [&](int pitch) { return pitchMap.rowFor(pitch); };
-    const auto screenX = [&](int pos) {
-      return SeqtrakRollLayout::positionX(pos, firstStep, zoomBars);
-    };
-    gfx.fillRect(0, 0, 240, 135, IGfxColor::Black());
-    gfx.fillRect(0, 0, 240, 12, panel);
-    gfx.fillRect(0, 122, 240, 13, panel);
-    gfx.drawLine(0, 11, 239, 11, border);
-    gfx.drawLine(0, 122, 239, 122, border);
-    gfx.setTextColor(white);
-    std::snprintf(text, sizeof(text), "%s P%u", part_ == 3 ? "SAMPLER" : part_ == 2 ? "DX" : part_ ? "S2" : "S1", unsigned(s->slot) + 1);
-    gfx.drawText(4, 2, text);
-    std::snprintf(text, sizeof(text), "Z%d B%d/%d", zoomBars, activeStep / 16 + 1,
-                  (s->steps + 15) / 16);
-    gfx.drawText(82, 2, text);
+    const MelodyRollGeometry::Window window{start, bar * zoomBars, cycle, cell,
+                                            focus.step * cell, playing ? playPosTicks : -1};
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
-    if (keyLock_) {
-      gfx.setTextColor(selected);
-      gfx.drawText(154, 2, "KEY");
-      gfx.setTextColor(white);
-    }
     const char* rollStatus = localBarPreview ? (state_ && state_->pasteReplace_ ? "MELODY PREV" : "LOCAL PREV") : insertDraft_ ? "NEW" : hardwareDelta_ ? "DRAFT" : refreshPending_ ? "CHANGED" :
         originKnown_ ? "GRID" : estimated_ ? "AUTO?" : "RAW";
     if (retained) {
@@ -438,220 +379,142 @@ void seqtrak::Editor::draw(IGfx& gfx) {
         rollStatus = deviceReader().devicePlaying() && !deviceReader().probeLost() ? "STOP SEQ" : "STALE";
       else rollStatus = "OFFLINE";
     }
-    // "MELODY PREV" is wider than the 60 px slot: it ends at the right edge instead.
-    const int statusW = gfx.textWidth(rollStatus);
-    gfx.drawText(statusW > 60 ? 240 - statusW : 180, 2, rollStatus);
 #elif defined(SEQTRAK_EDIT_SIMULATOR)
-    gfx.drawText(180, 2, state);
+    const char* rollStatus = state;
 #else
-    gfx.drawText(180, 2, "READ ONLY");
+    const char* rollStatus = "READ ONLY";
 #endif
-    gfx.setTextColor(COLOR_LABEL);
-    for (int n = 0; n < zoomBars; ++n) {
-      const int rulerStep = firstStep + n * 16;
-      if (rulerStep >= s->steps) break;
-      std::snprintf(text, sizeof(text), "%d", rulerStep / 16 + 1);
-      gfx.drawText(SeqtrakRollLayout::stepX(rulerStep, firstStep, zoomBars) + 2, 12, text);
-    }
-    const int tonic = engine_
-        ? ((int(engine_->sceneManager().currentScene().generatorParams.scaleRoot) % 12) + 12) % 12
-        : -1;
-    MelodyRollCanvas::drawGrid(gfx, rowPitch, firstStep, visibleSteps, zoomBars,
-        tonic, {white, border, beat, barline, root});
-    const auto& digits = MelodyRollCanvas::digits;
-    auto tinyGlyph = [&](int x, int y, uint16_t bits) {
-      MelodyRollCanvas::tinyGlyph(gfx, x, y, bits, white);
-    };
-    const int cursorX = SeqtrakRollLayout::stepX(focus.step, firstStep, zoomBars);
-    gfx.drawLine(cursorX, gridY, cursorX, 121, IGfxColor(0x78602a));
+    const bool linked = linkedRollVisible();
+    if (linked) {
+      const auto theme = UI::themePalette();
+      const int tonic = engine_ ? ProjectKey::pitchClass(
+          engine_->sceneManager().currentScene().generatorParams.scaleRoot) : -1;
+      const MelodyRollCanvas::Frame frame{window, pitchMap, focus.index, tonic,
+          {theme.text, theme.grid, theme.gridDim, theme.secondary, theme.panel},
+          synthTabColor(ownerVoice_), theme.text, theme.accent, theme.warning};
+      gfx.fillRect(0, 0, 240, 135, theme.background);
+      gfx.fillRect(0, 0, 240, 12, theme.panel);
+      gfx.fillRect(0, 123, 240, 12, theme.panel);
+      gfx.setTextColor(theme.accent);
+      std::snprintf(text, sizeof(text), "SQ %s P%u", part_ == 3 ? "SMP" : partLabel, unsigned(s->slot) + 1);
+      gfx.drawText(4, 2, text);
+      gfx.setTextColor(theme.text);
+      std::snprintf(text, sizeof(text), "Z%d B%d/%d", zoomBars, activeStep / 16 + 1, (s->steps + 15) / 16);
+      gfx.drawText(72, 2, text);
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
-    // The Alt+E windows keep clear of this cell (see noteCell): the focused note as it was
-    // when the window opened, or the insert column while a NEW NOTE draft is open.
-    if (insertDraft_) {
-      noteCell = {cursorX, gridY, 1, 121 - gridY};
-    } else if (focus.index >= 0 && focus.index < int(s->count)) {
-      const auto original = event(*s, focus.index, origin_);
-      const int originalRow = rowForPitch(original.pitch);
-      const int begin = int(original.start);
-      const int barEnd = start + bar * zoomBars;
-      if (originalRow >= 0 && begin >= start && begin < barEnd) {
-        const int gx0 = std::clamp(screenX(begin), gridX, 239);
-        const int gx1 = std::clamp(screenX(std::min(begin + int(original.length), barEnd)),
-                                   gx0 + 1, 240);
-        noteCell = {gx0, gridY + originalRow * rowH, gx1 - gx0, rowH};
+      if (keyLock_) gfx.drawText(138, 2, "KEY");
+      else {
+        std::snprintf(text, sizeof(text), "+%u", unsigned(gateStepTicks()));
+        gfx.drawText(138, 2, text);
+      }
+#endif
+      gfx.drawText(236 - gfx.textWidth(rollStatus), 2, rollStatus);
+      gfx.setTextColor(theme.secondary);
+      for (int i = 0; i < zoomBars && firstStep + i * 16 < s->steps; ++i) {
+        std::snprintf(text, sizeof(text), "%d", firstStep / 16 + i + 1);
+        gfx.drawText(window.x(start + i * bar) + 2, 12, text);
+      }
+      MelodyRollCanvas::grid(gfx, frame);
+      const auto overflow = MelodyRollCanvas::draw(gfx, frame, s->count, noteAt);
+      MelodyRollCanvas::indicators(gfx, frame, overflow);
+    } else {
+      gfx.fillRect(b.x, b.y, b.w, b.h, panel);
+      const Canvas canvas{gfx, skin, window, pitchMap, velocity};
+      gfx.setTextColor(skin.cursor);
+      std::snprintf(text, sizeof(text), "SQ %s P%u", part_ == 3 ? "SMP" : partLabel, unsigned(s->slot) + 1);
+      gfx.drawText(4, 17, text);
+      gfx.setTextColor(white);
+      std::snprintf(text, sizeof(text), "Z%d B%d/%d", zoomBars, activeStep / 16 + 1, (s->steps + 15) / 16);
+      gfx.drawText(66, 17, text);
+#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+      if (!keyLock_) {
+        std::snprintf(text, sizeof(text), "+%u", unsigned(gateStepTicks()));
+        gfx.setTextColor(skin.secondary);
+        gfx.drawText(137, 17, text);
       } else {
-        noteCell = {cursorX, gridY, 1, 1};
+        gfx.setTextColor(skin.cursor);
+        gfx.drawText(140, 17, "KEY");
+        gfx.setTextColor(white);
       }
-    }
-    // While a draft is open (TIME, LENGTH, PITCH) the original stays as a dim outline
-    // under the draft note, which is drawn live at its draft place below.
-    if (noteSettingsOpen_ && hardwareDelta_ && hardwareField_ < DeviceField::Add &&
-        focus.index >= 0 && focus.index < int(s->count)) {
-      const auto original = event(*s, focus.index, origin_);
-      const int originalRow = rowForPitch(original.pitch);
-      const int begin = int(original.start);
-      const int barEnd = start + bar * zoomBars;
-      if (originalRow >= 0 && begin >= start && begin < barEnd) {
-        const int gx0 = std::clamp(screenX(begin), gridX, 239);
-        const int gx1 = std::clamp(screenX(std::min(begin + int(original.length), barEnd)),
-                                   gx0 + 1, 240);
-        gfx.drawRect(gx0, gridY + originalRow * rowH, gx1 - gx0, 5, IGfxColor(0x5a6470));
-      }
-    }
 #endif
-    int aboveWindow = 0;
-    int belowWindow = 0;
-    for (int pass = 0; pass < 2; ++pass) {
-      for (int i = 0; i < s->count; ++i) {
-        const bool chosen = i == focus.index;
-        if (pass != int(chosen)) continue;
-        const auto n = noteAt(i);
-        const int rowIdx = rowForPitch(n.pitch);
-        const bool visiblePitch = rowIdx >= 0;
-        const int rowY = gridY + rowIdx * rowH;
-        bool intersectsBar = false;
-        for (int offset : {0, cycle, -cycle}) {
-          const int begin = n.start + offset;
-          const int end = std::min<int32_t>(begin + n.length, cycle);
-          if (end <= start || begin >= start + bar * zoomBars || end <= 0 || begin >= cycle) continue;
-          intersectsBar = true;
-          if (!visiblePitch) break;
-          const int x0 = std::clamp(screenX(std::max(begin, start)), gridX, 239);
-          const int x1 = std::clamp(screenX(std::min<int32_t>(end, start + bar * zoomBars)), x0 + 1, 240);
-          const bool sounding = playing && begin <= playPosTicks && playPosTicks < end;
-          MelodyRollNote::drawBody(gfx, x0, rowY, x1 - x0, 5,
-              sounding ? white : (chosen ? selected : note), begin >= start,
-              sounding ? selected : attack, chosen, sounding ? orange : white);
-        }
-        if (intersectsBar && !visiblePitch) {
-          if (n.pitch > rowPitch[0]) ++aboveWindow;
-          else ++belowWindow;
-        }
-      }
-    }
+      gfx.setTextColor(skin.secondary);
+      gfx.drawText(236 - gfx.textWidth(rollStatus), 17, rollStatus);
+      canvas.grid(zoomBars, !settings);
+      bool above = false, below = false;
+      for (int i = 0; i < s->count; ++i)
+        if (i != focus.index) canvas.note(noteAt(i), Canvas::Layer::Note, above, below);
+      if (focus.index >= 0 && focus.index < s->count) {
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
-    bool showBadge = false;
-    int badgePitch = 60;
-    int badgeStart = 0;
-    if (hardwareDelta_ &&
-        (hardwareField_ == DeviceField::Move || hardwareField_ == DeviceField::Pitch) &&
-        focus.index >= 0 && focus.index < s->count) {
-      const auto edited = noteAt(focus.index);
-      showBadge = true;
-      badgePitch = edited.pitch;
-      badgeStart = edited.start;
-    } else if (insertDraft_) {
-      showBadge = true;
-      badgePitch = state_->insertDraftData_.pitch;
-      badgeStart = insertDraftStep_ * cell;
-    }
-    const int badgeRow = showBadge ? rowForPitch(badgePitch) : -1;
-    if (badgeRow >= 0) {
-      const int rowY = gridY + badgeRow * rowH;
-      const int badgeY = rowY < gridY + 2 * rowH ? rowY + 7 : rowY - 9;
-      const int badgeX = std::clamp(screenX(badgeStart), gridX, 222);
-      char name[8];
-      formatNoteName(badgePitch, name, sizeof(name));
-      gfx.fillRect(badgeX, badgeY, 18, 7, panel);
-      for (int i = 0; name[i] && i < 4; ++i) {
-        uint16_t glyph = 0;
-        const char c = name[i];
-        if (c >= '0' && c <= '9') glyph = digits[c - '0'];
-        else switch (c) {
-          case 'A': glyph = 0x2bed; break;
-          case 'B': glyph = 0x6bae; break;
-          case 'C': glyph = 0x7927; break;
-          case 'D': glyph = 0x6b6e; break;
-          case 'E': glyph = 0x79e7; break;
-          case 'F': glyph = 0x79e4; break;
-          case 'G': glyph = 0x79af; break;
-          case '#': glyph = 0x5f7a; break;
-          case '-': glyph = 0x01c0; break;
-          default: break;
-        }
-        tinyGlyph(badgeX + 1 + i * 4, badgeY + 1, glyph);
-      }
-    }
+        if (hardwareDelta_ && hardwareField_ < DeviceField::Add)
+          canvas.note(event(*s, focus.index, origin_), Canvas::Layer::Original, above, below);
 #endif
-    if (aboveWindow > 0 || belowWindow > 0) {
-      char more[16];
-      gfx.setTextColor(note);
-      if (aboveWindow > 0) {
-        std::snprintf(more, sizeof(more), "^%d", aboveWindow);
-        gfx.drawText(235 - gfx.textWidth(more), gridY + 1, more);
+        canvas.note(noteAt(focus.index), Canvas::Layer::Focus, above, below);
       }
-      if (belowWindow > 0) {
-        std::snprintf(more, sizeof(more), "v%d", belowWindow);
-        gfx.drawText(235 - gfx.textWidth(more), 114, more);
-      }
-    }
-    // Vertical pitch scrollbar (2px) on right edge of Roll.
-    {
-      constexpr int vsbX = 238, vsbY = gridY, vsbH = 100;
-      const int maxLowest = std::max(1, vertSpan - rows);
-      const int thumbH = std::max(8, (rows * vsbH) / std::max(rows, vertSpan));
-      // Highest pitches are at top rows, so invert vertPos for scrollbar Y.
-      const int invPos = std::clamp(maxLowest - vertPos, 0, maxLowest);
-      const int thumbY = vsbY + (invPos * (vsbH - thumbH)) / maxLowest;
-      gfx.fillRect(vsbX, vsbY, 2, vsbH, border);
-      gfx.fillRect(vsbX, thumbY, 2, thumbH, note);
-    }
-    // Horizontal bar scrollbar / overview strip at y=121..122 across pattern length.
-    {
-      constexpr int hsbY = 121;
-      gfx.fillRect(gridX, hsbY, gridW, 2, border);
-      const int totalSteps = std::max(1, int(s->steps));
-      const int visEnd = std::min(totalSteps, firstStep + visibleSteps);
-      const int tx0 = gridX + (firstStep * gridW) / totalSteps;
-      const int tx1 = std::max(tx0 + 4, gridX + (visEnd * gridW) / totalSteps);
-      gfx.fillRect(tx0, hsbY, std::min(gridW, tx1 - tx0), 2, orange);
-      if (playing) {
-        const int px = std::clamp(
-            gridX + int((int64_t(playPosTicks) * (gridW - 2)) / playCycle),
-            gridX, 238);
-        gfx.fillRect(px, hsbY - 1, 2, 3, white);
-      }
-    }
-    if (playing) {
-      if (playStep >= firstStep && playStep < firstStep + visibleSteps) {
-        const int playX = std::clamp(screenX(playPosTicks), gridX, 237);
-        // Draw ruler playhead triangle AND full-height vertical sweep across notes.
-        for (int dy = 0; dy < 4; ++dy) {
-          const int halfWidth = (3 - dy) * 2 / 3;
-          for (int dx = -halfWidth; dx <= halfWidth; ++dx)
-            if (playX + dx >= gridX && playX + dx < 240)
-              gfx.drawPixel(playX + dx, 14 + dy, white);
-        }
-        gfx.drawLine(playX, gridY, playX, 120, white);
-      }
-    }
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
-    if (insertDraft_) {
-      const int draftRow = rowForPitch(state_->insertDraftData_.pitch);
-      if (draftRow >= 0) {
-        const int rowY = gridY + draftRow * rowH;
-        const int beginBase = insertDraftStep_ * cell;
-        const int gateTicks = int(state_->insertDraftData_.gate) * 16;
-        for (int offset : {0, cycle, -cycle}) {
-          const int begin = beginBase + offset;
-          const int end = std::min<int32_t>(begin + gateTicks, cycle);
-          if (end <= start || begin >= start + bar * zoomBars || end <= 0 || begin >= cycle) continue;
-          const int x0 = std::clamp(screenX(std::max(begin, start)), gridX, 239);
-          const int x1 = std::clamp(screenX(std::min<int32_t>(end, start + bar * zoomBars)), x0 + 1, 240);
-          gfx.fillRect(x0, rowY, x1 - x0, 5, IGfxColor(0x1e3a4a));
-          gfx.drawRect(x0, rowY, x1 - x0, 5, white);
-        }
+      if (insertDraft_) {
+        const auto& d = state_->insertDraftData_;
+        canvas.note({insertDraftStep_ * cell, int(d.gate) * 16, d.pitch, d.velocity},
+                    Canvas::Layer::Insert, above, below);
       }
-    }
 #endif
+      gfx.setTextColor(skin.secondary);
+      if (above && !settings) gfx.drawText(230, 26, "^");
+      if (below && !settings) gfx.drawText(223, 26, "v");
+    }
+    const int detailY = linked ? 125 : 96;
+    const auto clearDetail = [&] {
+      gfx.fillRect(0, detailY - 2, 240, linked ? 12 : 15, panel);
+    };
+    showKeys(left, right);
     gfx.setTextColor(white);
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+    if (settings) {
+      const bool adding = newNoteWindowOpen();
+      const auto& d = state_->insertDraftData_;
+      const auto n = adding ? PhraseNotesView::Note{insertDraftStep_ * cell, int(d.gate) * 16, d.pitch, d.velocity}
+                            : noteAt(focus.index);
+      char pitch[8], gate[12], vel[8], timing[16];
+      formatNoteName(n.pitch, pitch, sizeof(pitch));
+      std::snprintf(gate, sizeof(gate), "%d", int(n.length / 16));
+      std::snprintf(vel, sizeof(vel), "%u", unsigned(n.velocity));
+      formatTimeTicks(n.start / 16, timing, sizeof(timing));
+      std::snprintf(text, sizeof(text), "%s  %s", adding ? "NEW NOTE" : "NOTE SETTINGS", pitch);
+      gfx.setTextColor(skin.cursor);
+      gfx.drawText(4, 26, text);
+      const char* labels[] = {"PITCH", "GATE", "VEL", "TIME"};
+      const char* values[] = {pitch, gate, vel, timing};
+      for (int i = 0; i < (adding ? 3 : 4); ++i) {
+        const int x = 4 + i * 55;
+        const bool hot = i == noteSettingsField_;
+        if (hot) gfx.fillRect(x - 2, 90, 49, 10, skin.cursor);
+        gfx.setTextColor(hot ? skin.background : skin.secondary);
+        gfx.drawText(x, 91, labels[i]);
+        gfx.setTextColor(hot ? skin.cursor : skin.text);
+        gfx.drawText(x, 101, values[i]);
+      }
+      if (!adding && hardwareDelta_) {
+        const auto old = event(*s, focus.index, origin_);
+        char original[16];
+        if (noteSettingsField_ == 3) formatTimeTicks(old.start / 16, original, sizeof(original));
+        else std::snprintf(original, sizeof(original), "%d",
+                           noteSettingsField_ == 0 ? old.pitch : noteSettingsField_ == 1 ? old.length / 16 : old.velocity);
+        char midiPitch[5];
+        std::snprintf(midiPitch, sizeof(midiPitch), "%u", unsigned(n.pitch));
+        std::snprintf(text, sizeof(text), "%s %s>%s", labels[noteSettingsField_], original,
+                      noteSettingsField_ == 0 ? midiPitch : values[noteSettingsField_]);
+        gfx.setTextColor(skin.secondary);
+        if (gfx.textWidth(text) <= 120) gfx.drawText(234 - gfx.textWidth(text), 26, text);
+      }
+      const char* action = adding ? "ENT INSERT  ESC CANCEL" : "ENT WRITE  ESC CANCEL";
+      showKeys(notice_ ? notice_ : action, "");
+      return;
+    }
     if (insertDraft_) {
       char name[8];
       formatNoteName(state_->insertDraftData_.pitch, name, sizeof(name));
       std::snprintf(text, sizeof(text), "NEW %s G%u V%u ENT", name,
                     unsigned(state_->insertDraftData_.gate), unsigned(state_->insertDraftData_.velocity));
-      gfx.drawText(4, 125, text);
+      gfx.drawText(4, detailY, text);
     } else
 #endif
     if (focus.index >= 0) {
@@ -660,16 +523,12 @@ void seqtrak::Editor::draw(IGfx& gfx) {
       formatNoteName(n.pitch, name, sizeof(name));
       int chordPosition = 0;
       const int chordCount = focus.chord(*s, chordPosition);
-      if (chordCount)
-        std::snprintf(text, sizeof(text), "%s %d/%d G%d V%d",
-                      name, chordPosition, chordCount, int(n.length / 16), int(n.velocity));
+      if (chordCount > 1)
+        std::snprintf(text, sizeof(text), "%s %d/%d  STEP %02d  G%d V%d",
+                      name, chordPosition, chordCount, focus.step % 16 + 1, int(n.length / 16), int(n.velocity));
       else
-        std::snprintf(text, sizeof(text), "%s B%d.%02d G%d V%d", name,
-                      focus.step / 16 + 1, focus.step % 16 + 1, int(n.length / 16), int(n.velocity));
-#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
-      std::snprintf(text + std::strlen(text), sizeof(text) - std::strlen(text),
-                    " +%u", unsigned(gateStepTicks()));
-#endif
+        std::snprintf(text, sizeof(text), "%-4s STEP %02d   GATE %-5d  VEL %d",
+                      name, focus.step % 16 + 1, int(n.length / 16), int(n.velocity));
 #ifdef SEQTRAK_EDIT_SIMULATOR
       if (delta_) {
         const auto value = [&](const auto& data) {
@@ -702,7 +561,7 @@ void seqtrak::Editor::draw(IGfx& gfx) {
         }
       }
 #endif
-      gfx.drawText(4, 125, text);
+      gfx.drawText(4, detailY, text);
     } else {
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
       // Empty step: show the length the next Enter, N or Alt+E inserts.
@@ -718,22 +577,22 @@ void seqtrak::Editor::draw(IGfx& gfx) {
 #else
       std::snprintf(text, sizeof(text), "B%d.%02d  ENTER ADD", focus.step / 16 + 1, focus.step % 16 + 1);
 #endif
-      gfx.drawText(4, 125, text);
+      gfx.drawText(4, detailY, text);
     }
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
     if (localBarPreview) {
-      gfx.fillRect(0, 123, 240, 12, panel);
+      clearDetail();
       if (state_->pasteReplace_) {
         // Melody replace: OLD/NEW (or DEL/ADD progress) with S/D on the left, the key on the right.
         char left[32]{}, right[16]{};
         melodyPasteFooter(left, sizeof(left), right, sizeof(right));
-        gfx.drawText(4, 125, left);
-        gfx.drawText(236 - gfx.textWidth(right), 125, right);
+        gfx.drawText(4, detailY, left);
+        gfx.drawText(236 - gfx.textWidth(right), detailY, right);
       } else {
-        gfx.drawText(4, 125, state_->pasteWriting_ ? "WRITING... ESC STOP" : "ENTER WRITE  ESC CANCEL");
+        gfx.drawText(4, detailY, state_->pasteWriting_ ? "WRITING... ESC STOP" : "ENTER WRITE  ESC CANCEL");
       }
     } else if (hardwareConfirm_) {
-      gfx.fillRect(0, 123, 240, 12, panel);
+      clearDetail();
       char target[8];
       formatNoteName(state_->hardwareAfter_[3], target, sizeof(target));
       const int targetStep = hardwareField_ == DeviceField::Delete ?
@@ -741,48 +600,34 @@ void seqtrak::Editor::draw(IGfx& gfx) {
       std::snprintf(text, sizeof(text), "%s %s S%d T%d ENT",
                     hardwareField_ == DeviceField::Delete ? "DELETE" : "DUPLICATE",
                     target, targetStep + 1, state_->hardwareAfter_[0] * 128 + state_->hardwareAfter_[1]);
-      gfx.drawText(4, 125, text);
+      gfx.drawText(4, detailY, text);
     } else if (retained && !(state_ && notice_ && notice_ == state_->problem_)) {
       // The melody summary stays on this line only while it is the notice; any later
       // notice replaces it and the read-only hint returns.
-      gfx.fillRect(0, 123, 240, 12, panel);
-      gfx.drawText(4, 125, "READ ONLY  R READ");
-    } else if (noteSettingsOpen_ || newNoteWindowOpen()) {
-      // The Alt+E window's keys: the window is only a frame, so they go on this line.
-      gfx.fillRect(0, 123, 240, 12, panel);
-      gfx.drawText(4, 125, notice_ ? notice_
-          : newNoteWindowOpen() ? "ENT INSERT  ESC CANCEL" : "ENT WRITE  ESC CANCEL");
+      clearDetail();
+      gfx.drawText(4, detailY, "READ ONLY  R READ");
     } else if (notice_) {
-      gfx.fillRect(0, 123, 240, 12, panel);
-      gfx.drawText(4, 125, notice_);
+      clearDetail();
+      gfx.drawText(4, detailY, notice_);
     } else if (lengthProposalSteps()) {
-      gfx.fillRect(0, 123, 240, 12, panel);
+      clearDetail();
       const char* proposal = lengthProposalError() == LengthPreviewError::Ok
           ? "ENTER TO APPLY" : lengthProposalError() == LengthPreviewError::NoteOutsidePattern
           ? "NOTE OUTSIDE" : "INVALID PATTERN";
       std::snprintf(text, sizeof(text), "%u STEPS  %s", unsigned(lengthProposalSteps()), proposal);
-      gfx.drawText(4, 125, text);
-    }
-    if (UI::isHintOverlayActive() && !noteSettingsOpen_) {
-      gfx.fillRect(0, 110, 240, 25, panel);
-      gfx.drawLine(0, 110, 239, 110, border);
-      gfx.setTextColor(COLOR_LABEL);
-      gfx.drawText(4, 113, "C-C/V BAR J ZOOM G GATE L LEN M KEY");
-      gfx.drawText(4, 124, "N NEW  A-E EDIT  A-L/R GATE  Q HEAR");
-    }
-    drawNoteSettingsModal();
-    drawNewNoteModal();
-#else
-    if (notice_) {
-      gfx.fillRect(0, 123, 240, 12, panel);
-      gfx.drawText(4, 125, notice_);
+      gfx.drawText(4, detailY, text);
     }
     if (UI::isHintOverlayActive()) {
-      gfx.fillRect(0, 110, 240, 25, panel);
-      gfx.drawLine(0, 110, 239, 110, border);
-      gfx.setTextColor(COLOR_LABEL);
-      gfx.drawText(4, 113, "1-3 PART  V LIST  C NOTE  R READ");
-      gfx.drawText(4, 124, "L/R STEP  A-U/D SCROLL  ESC BACK");
+      gfx.fillRect(0, linked ? 110 : 93, 240, linked ? 25 : 16, panel);
+      gfx.setTextColor(skin.secondary);
+      gfx.drawText(4, linked ? 113 : 94, "C-C/V BAR J ZOOM G GATE L LEN M KEY");
+      if (linked) gfx.drawText(4, 124, "N NEW  A-E EDIT  A-L/R GATE  Q HEAR");
+      else UI::drawStandardFooter(gfx, "N NEW  A-E EDIT", "A-L/R GATE  Q HEAR");
+    }
+#else
+    if (notice_) {
+      clearDetail();
+      gfx.drawText(4, detailY, notice_);
     }
 #endif
     return;
@@ -839,9 +684,6 @@ void seqtrak::Editor::draw(IGfx& gfx) {
       std::snprintf(text + std::strlen(text), sizeof(text) - std::strlen(text), "  [%s]", field);
 #endif
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
-    if (!hardwareDelta_) {
-      gfx.drawText(222, y + 72, "G");
-    }
     if (hardwareDelta_ && hardwareField_<DeviceField::Add) {
       std::snprintf(text,sizeof(text),"PROJECT %u  STEP %d  KEEP STOPPED",unsigned(s->project)+1,focus.step+1);
       gfx.drawText(4,y+82,text);
@@ -865,24 +707,30 @@ void seqtrak::Editor::draw(IGfx& gfx) {
       }
     }
 #endif
-    gfx.drawText(4, y + 72, text);
 #ifndef SEQTRAK_EDIT_SIMULATOR
-    const unsigned gate = unsigned(n.length / 16);
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
-    if (!hardwareDelta_) {
+    if (!hardwareDelta_)
 #endif
-      formatPhraseLength(gate,text,sizeof(text),480);
-      gfx.drawText(126, y + 72, text);
-#ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+    {
+      char length[22];
+      formatPhraseLength(unsigned(n.length / 16), length, sizeof(length), 480);
+      std::snprintf(text, sizeof(text), "%s  %s  V%u G%d", name, length,
+                    unsigned(n.velocity), int(n.length / 16));
+      if (count > 1) {
+        char chord[16];
+        std::snprintf(chord, sizeof(chord), "%d/%d", position, count);
+        if (gfx.textWidth(text) + gfx.textWidth(chord) <= 226)
+          gfx.drawText(236 - gfx.textWidth(chord), y + 72, chord);
+      }
     }
 #endif
-#endif
+    gfx.drawText(4, y + 72, text);
   }
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
   drawNoteSettingsModal();
   if (!hardwareDelta_ && !noteSettingsOpen_ && !retained && !refreshPending_) {
     UI::publishShellInfo(left, right);
-    UI::drawStandardFooter(gfx, "ALT L/R LEN  C NOTE", "V VIEW  I IMPORT");
+    UI::drawStandardFooter(gfx, "ALT L/R LEN  C NOTE", calibrated_ ? "V VIEW  I IMPORT" : "I IMPORT");
     return;
   }
   // The window's keys go to the footer, so the window itself is only a frame and labels.

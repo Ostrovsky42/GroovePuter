@@ -16,6 +16,20 @@ using SceneSynthPreparation = std::function<bool(const Scene&, uint8_t, uint8_t)
 // Abstract interface for loading and saving scene JSON blobs.
 class SceneStorage {
 public:
+  // A Clear is a single transaction across the scene, recovery snapshot
+  // and pattern pages. The paging journal owns the order of these phases.
+  enum class ClearPhase { Stage, DiscardNew, Restore, Retire, RetireSave };
+  virtual bool clearSceneFiles(ClearPhase) { return false; }
+  // Clearing in place must not rotate the boot pointer or its backup.
+  bool writeClearedScene(const SceneManager& blank) {
+    struct Scope {
+      bool& flag;
+      ~Scope() { flag = false; }
+    } reset{clearingCurrent_};
+    clearingCurrent_ = true;
+    return writeScene(blank);
+  }
+
   virtual ~SceneStorage() = default;
   virtual void initializeStorage() = 0;
 
@@ -44,13 +58,7 @@ public:
   // at the files themselves (FAT names are case-insensitive, the listing is capped).
   virtual bool sceneNameTaken(const std::string& name) const {
     for (const std::string& existing : getAvailableSceneNames()) {
-      if (existing.size() != name.size()) continue;
-      bool same = true;
-      for (std::size_t i = 0; i < name.size() && same; ++i) {
-        same = std::tolower(static_cast<unsigned char>(existing[i])) ==
-               std::tolower(static_cast<unsigned char>(name[i]));
-      }
-      if (same) return true;
+      if (sameSceneName(existing, name)) return true;
     }
     return false;
   }
@@ -60,8 +68,20 @@ public:
   virtual bool setCurrentSceneName(const std::string& name) = 0;
   // Load selection admits/migrates a namespace but defers the durable boot pointer.
   virtual bool beginSceneLoad(const std::string& name) = 0;
-  // Failure rollback is RAM-only and must remain usable when storage has failed.
+  // Select a namespace in RAM only, for failure rollback or a staged New.
   virtual void restoreSceneSelection(const std::string& name) = 0;
+
+  static bool sameSceneName(const std::string& a, const std::string& b) {
+    if (a.size() != b.size()) return false;
+    for (std::size_t i = 0; i < a.size(); ++i) {
+      if (std::tolower(static_cast<unsigned char>(a[i])) !=
+          std::tolower(static_cast<unsigned char>(b[i]))) return false;
+    }
+    return true;
+  }
+
+protected:
+  bool clearingCurrent_ = false;
 };
 
 #endif // SCENE_STORAGE_H

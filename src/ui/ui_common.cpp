@@ -2,6 +2,7 @@
 #include "ui_utils.h"
 #include "ui_widgets.h"
 #include "ui_theme.h"
+#include "arrangement_style.h"
 #include "imu_probe.h"
 #ifdef GROOVEPUTER_TILT
 #include "src/input/tilt_axis.h"
@@ -22,18 +23,11 @@ namespace UI {
 
     // Global overlay state
     WaveformOverlayState waveformOverlay;
-    // CLEAN is the only product theme (see sanitizeVisualStyle).
+    // CLEAN is the default theme.
     VisualStyle currentStyle = VisualStyle::MINIMAL;
     bool hintOverlayActive = false;
 
-    // Internal state for the compact global audio waveform.
     namespace {
-#if GROOVEPUTER_ENABLE_WAVEFORM
-        constexpr int kOverlayMaxPoints = 256;
-        int16_t overlayWave[kOverlayMaxPoints];
-        int overlayLength = 0;
-
-#endif
         bool g_hintOverlayHeld = false;
         uint32_t g_hPressStartMs = 0;
         bool g_hintOverlayTimedActive = false;
@@ -48,8 +42,8 @@ namespace UI {
 
         UiStatusSnapshot gStatusSnapshot{};
         char gStatusLine[48] = {0};
-        bool gStatusInitialized = false;
         UiShellFrameModel* gShellFrameModel = nullptr;
+        Panel gPanel = Panel::Default;
 
         uint16_t statusCount(uint32_t value) {
             if (value == 0) return 1;
@@ -191,6 +185,10 @@ namespace UI {
                     if (smf.tempoMode == GroovePuterMidi::SmfTempoMode::Original) {
                         status.clock = UiStatusClock::File;
                     }
+                    if (playerPageSelected && smf.bpmX10 > 0) {
+                        status.bpm = smf.bpmX10 / 10u;
+                        status.bpmTenths = smf.bpmX10 % 10u;
+                    }
                     return status;
                 }
             }
@@ -201,7 +199,11 @@ namespace UI {
             status.output = UiStatusOutput::InternalAudio;
             populatePatternAddress(status, miniAcid);
 
-            if (defaultTransportOwner == UiTransportOwner::Song) {
+            if (context == UiStatusContext::Genre && miniAcid.draftFirstSlot() >= 0) {
+                // Disabled columns keep their numbers. The FEEL cycle is independent.
+                status.bar = statusOneBasedIndex(miniAcid.draftBar());
+                status.totalBars = 4;
+            } else if (defaultTransportOwner == UiTransportOwner::Song) {
                 status.bar = statusOneBasedIndex(miniAcid.songPlayheadPosition());
                 status.totalBars = statusCount(
                     static_cast<uint32_t>(miniAcid.songLength() > 0
@@ -223,6 +225,67 @@ namespace UI {
         return buildUiStatusSnapshot(mini_acid, context);
     }
 
+    static const char* panelTitle(UiStatusContext context) {
+#if defined(GROOVEPUTER_IMU_PROBE) || defined(GROOVEPUTER_TILT)
+        // The probe and tilt builds reserve the PERFORM header for live readings.
+        if (context == UiStatusContext::Perform) return nullptr;
+#endif
+        switch (gPanel) {
+            case Panel::Steps:
+                if (context == UiStatusContext::Drums) return "DRUMS";
+                return context == UiStatusContext::SynthB ? "SYNTH B" : "SYNTH A";
+            case Panel::Knobs: return context == UiStatusContext::SynthB ? "KNOBS B" : "KNOBS A";
+            case Panel::More: return context == UiStatusContext::SynthB ? "MORE B" : "MORE A";
+            case Panel::DrumSound: return "SOUND";
+            case Panel::DrumStep: return "STEP EDIT";
+            case Panel::Rhythms: return "RHYTHMS";
+            case Panel::Overview: return "OVERVIEW";
+            case Panel::Genre:
+            case Panel::Gen:
+            case Panel::Feel: return "GENERATE";
+            case Panel::Take: return "TAKE";
+            case Panel::Jam: return "JAM TAKE";
+            case Panel::Join: return "SONG";
+            case Panel::MidiPlayer: return "MIDI PLAYER";
+            case Panel::MidiFiles: return "MIDI FILES";
+            case Panel::MidiStats: return "MIDI STATS";
+            case Panel::MidiHub: return "HUB MIDI";
+            case Panel::MidiGrab: return "GRAB";
+            case Panel::MidiOutputs: return "MIDI OUTS";
+            case Panel::Perform: return "PERFORM";
+            case Panel::Tools: return "TOOLS";
+            case Panel::Project: return "PROJECT";
+            default: return arrangementTitle(context);
+        }
+    }
+
+    static void drawArrangementHeader(IGfx& gfx, const UiStatusSnapshot& status,
+                                      const char* title) {
+        const auto p = arrangementStyle();
+        const auto& r = Layout::HEADER;
+        gfx.fillRect(r.x, r.y, r.w, r.h, p.background);
+        gfx.drawLine(3, r.h - 1, r.w - 4, r.h - 1, p.divider);
+
+        // Long file counters and Live Mix still need room for the clock.
+        const int right = r.w - 3 - gfx.textWidth(gStatusLine);
+        if (right < 8 + gfx.textWidth(title)) title = uiStatusContextToken(status.context);
+        const int start = right >= 28 + gfx.textWidth(title) ? 24 : 3;
+        if (start == 24) {
+            for (int i = 0; i < 3; ++i) {
+                const int x = 4 + 5 * i;
+                const auto color = i == 2 && currentStyle == VisualStyle::RETRO_CLASSIC
+                                     ? p.ink : p.cursor;
+                gfx.drawLine(x, 10, x + 5, 4, color);
+                gfx.drawLine(x + 1, 10, x + 6, 4, color);
+            }
+        }
+        gfx.setTextColor(p.text);
+        gfx.drawText(start, 4, title);
+        if (right - start - gfx.textWidth(title) > 9)
+            gfx.drawLine(right - 6, 4, right - 6, 10, p.divider);
+        gfx.drawText(right, 4, gStatusLine);
+    }
+
     void drawStandardHeader(IGfx& gfx, MiniAcid& mini_acid, const char* title) {
         // U1F: pages no longer own global header pixels or re-read live
         // status truth while composing their body.
@@ -231,11 +294,62 @@ namespace UI {
         (void)title;
     }
 
+    static bool isMidiPanel() {
+        return gPanel == Panel::MidiPlayer || gPanel == Panel::MidiFiles ||
+               gPanel == Panel::MidiStats || gPanel == Panel::MidiHub ||
+               gPanel == Panel::MidiGrab || gPanel == Panel::MidiOutputs;
+    }
+
     void drawStatusChrome(IGfx& gfx, const UiStatusSnapshot& status) {
-        if (!gStatusInitialized || status != gStatusSnapshot) {
+        if (!gStatusLine[0] || status != gStatusSnapshot) {
             gStatusSnapshot = status;
-            formatUiStatusLine(status, gStatusLine, sizeof(gStatusLine));
-            gStatusInitialized = true;
+            if (isMidiPanel() &&
+                (status.state == UiStatusState::Error || status.state == UiStatusState::Loading)) {
+                std::snprintf(gStatusLine, sizeof(gStatusLine), "%s", uiStatusStateToken(status.state));
+            } else if (isMidiPanel()) {
+                char tempo[12];
+                if (status.bpmTenths)
+                    std::snprintf(tempo, sizeof(tempo), "%u.%u", status.bpm, status.bpmTenths);
+                else
+                    std::snprintf(tempo, sizeof(tempo), "%u", status.bpm);
+                char owner[16]{};
+                if (status.routing.transportOwner() != UiTransportOwner::Smf)
+                    std::snprintf(owner, sizeof(owner), "GP ");
+                else if (gPanel == Panel::MidiHub)
+                    std::snprintf(owner, sizeof(owner), "%u/%u ", status.bar, status.totalBars);
+                std::snprintf(gStatusLine, sizeof(gStatusLine), "%s%s %s BPM %s%s%s", owner,
+                              uiStatusStateToken(status.state), tempo,
+                              uiStatusClockToken(status.clock),
+                              status.liveMixLocked ? " LM" : "", status.dirty ? "*" : "");
+            } else if (const char* title = panelTitle(status.context)) {
+                // The HUD has space for the transport owner and audio output.
+                // The header can therefore keep the full page name at 240 px.
+                char source[8]{};
+                if (status.hasPatternAddress()) {
+                    formatPatternAddressParts(source, sizeof(source),
+                                              status.patternPage, status.patternBank, status.patternSlot);
+                } else {
+                    std::snprintf(source, sizeof(source), "%s",
+                                  uiSequencedSourceToken(status.routing.sequencedSource()));
+                }
+                auto format = [&](const char* units) {
+                    std::snprintf(gStatusLine, sizeof(gStatusLine), "%s%s%u/%u %s %u%s %s%s%s",
+                                  source, *source ? "  " : "", status.bar, status.totalBars,
+                                  uiStatusStateToken(status.state),
+                                  status.bpm, units, uiStatusClockToken(status.clock),
+                                  status.liveMixLocked ? " LM" : "", status.dirty ? "*" : "");
+                };
+                format(" BPM");
+                if (gfx.textWidth(gStatusLine) + gfx.textWidth(title) + 31 > Layout::HEADER.w)
+                    format("");
+            } else {
+                formatUiStatusLine(status, gStatusLine, sizeof(gStatusLine));
+            }
+        }
+
+        if (const char* title = panelTitle(status.context)) {
+            drawArrangementHeader(gfx, status, title);
+            return;
         }
 
         IGfxColor background = COLOR_BLACK;
@@ -325,7 +439,23 @@ namespace UI {
         gInfoRight[0] = '\0';
     }
 
+    void publishKnobWave(UiFooterModel::WaveMark wave) {
+        if (gShellFrameModel) gShellFrameModel->footer.wave = wave;
+    }
+
+    void publishPanel(Panel panel) {
+        if (gShellFrameModel && (panel == Panel::MidiHub || panel == Panel::MidiGrab ||
+                                 panel == Panel::MidiOutputs || panel == Panel::Take || panel == Panel::Jam || panel == Panel::Join ||
+                                 currentStyle == VisualStyle::MINIMAL ||
+                                 currentStyle == VisualStyle::RETRO_CLASSIC))
+            gShellFrameModel->panel = panel;
+    }
+
     void endShellFrameModel() {
+        if (gShellFrameModel && gPanel != gShellFrameModel->panel) {
+            gPanel = gShellFrameModel->panel;
+            gStatusLine[0] = '\0';
+        }
         gShellFrameModel = nullptr;
     }
 
@@ -360,7 +490,13 @@ namespace UI {
 
     void drawShellFooter(IGfx& gfx, const UiFooterModel& footer) {
         if (!hintOverlayActive) {
-            const ThemePalette p = themePalette();
+            ThemePalette p = themePalette();
+            if (panelTitle(gStatusSnapshot.context)) {
+                const auto style = arrangementStyle();
+                p.background = style.background;
+                p.panel = style.divider;
+                p.secondary = style.ink;
+            }
             gfx.fillRect(Layout::FOOTER.x, Layout::FOOTER.y, Layout::FOOTER.w, Layout::FOOTER.h, p.background);
             gfx.drawLine(Layout::FOOTER.x, Layout::FOOTER.y,
                          Layout::FOOTER.x + Layout::FOOTER.w - 1, Layout::FOOTER.y,
@@ -368,6 +504,22 @@ namespace UI {
 
             const int y = Layout::FOOTER.y + 3;
             if (gInfoValid) {
+                // Oscillator shape, not a simulated audio trace. Leave other engines blank.
+                using WaveMark = UiFooterModel::WaveMark;
+                if (gPanel == Panel::Knobs && footer.wave != WaveMark::None) {
+                    for (int x = 101; x < 141; x += 10) {
+                        if (footer.wave == WaveMark::Saw) {
+                            gfx.drawLine(x, y + 6, x + 8, y, p.secondary);
+                            gfx.drawLine(x + 8, y, x + 8, y + 6, p.secondary);
+                        } else {
+                            const int edge = x + (footer.wave == WaveMark::Pulse ? 2 : 5);
+                            gfx.drawLine(x, y + 6, x, y, p.secondary);
+                            gfx.drawLine(x, y, edge, y, p.secondary);
+                            gfx.drawLine(edge, y, edge, y + 6, p.secondary);
+                            gfx.drawLine(edge, y + 6, x + 9, y + 6, p.secondary);
+                        }
+                    }
+                }
                 if (gInfoLeft[0] != '\0') {
                     gfx.setTextColor(p.text);
                     int maxW = Layout::FOOTER.w - 8;
@@ -377,7 +529,8 @@ namespace UI {
                     Widgets::drawClippedText(gfx, Layout::FOOTER.x + 4, y, maxW, gInfoLeft);
                 }
                 if (gInfoRight[0] != '\0') {
-                    gfx.setTextColor(p.secondary);
+                    gfx.setTextColor(gPanel == Panel::MidiHub || gPanel == Panel::MidiGrab
+                                         ? arrangementStyle().cursor : p.secondary);
                     int tw = gfx.textWidth(gInfoRight);
                     gfx.drawText(Layout::FOOTER.x + Layout::FOOTER.w - 4 - tw, y, gInfoRight);
                 }
@@ -447,74 +600,59 @@ namespace UI {
         );
     }
 
-    void drawWaveformOverlay(IGfx& gfx, MiniAcid& mini_acid) {
 #if GROOVEPUTER_ENABLE_WAVEFORM
-        if (!waveformOverlay.enabled) return;
-
-        // The waveform shares the reserved performance strip without entering
-        // either the FEEL label on the left or mute/activity digits on the right.
-        const int h = Layout::PERFORMANCE_WAVEFORM.h;
-        const int y = Layout::PERFORMANCE_WAVEFORM.y;
-        const int x = Layout::PERFORMANCE_WAVEFORM.x;
-        const int w = Layout::PERFORMANCE_WAVEFORM.w;
-
-        if (w < 10 || h < 4) return;
-
-        // Get waveform buffer (thread-safe)
-        const auto& waveBuffer = mini_acid.getWaveformBuffer();
-        
+    // One reader-owned PCM block per frame, drawn directly without a UI history.
+    static void drawTrace(IGfx& gfx, MiniAcid& mini_acid, int x, int y, int w, int h, bool inTake) {
+        if (!waveformOverlay.enabled || w < 2 || h < 4) return;
         const int midY = y + h / 2;
         const int amplitudeUp = midY - y;
         const int amplitudeDown = y + h - 1 - midY;
-        int points = w < kOverlayMaxPoints ? w : kOverlayMaxPoints;
-
-        // 1) Reference center line (matches page)
-        gfx.drawLine(x, midY, x + w - 1, midY, COLOR_WAVE);
-
-        // 2) Snapshot one real audio trace. Do not add synthetic phase motion:
-        // it dirties the entire wide HUD every UI frame and can starve the
-        // physical display/audio schedule. At volume zero a flat trace is the
-        // correct representation of the post-volume output buffer.
-        if (waveBuffer.count > 1 && points > 1) {
-            overlayLength = points;
-            for (int px = 0; px < points; ++px) {
-                const size_t idx = static_cast<size_t>(
-                    (static_cast<uint64_t>(px) * (waveBuffer.count - 1)) /
-                    (points - 1));
-                overlayWave[px] = waveBuffer.data[idx];
-            }
+        const auto palette = arrangementStyle();
+        gfx.drawLine(x, midY, x + w - 1, midY, palette.rule);
+        if (GroovePuterMidi::followOutputSilenced()) return;
+        const auto& waveBuffer = mini_acid.getWaveformBuffer();
+        if (waveBuffer.count < 2 || mini_acid.lastAudioPeak() == 0) return;
+        int32_t peak = 0;
+        for (size_t i = 0; i < waveBuffer.count; ++i) {
+            const int32_t s = waveBuffer.data[i];
+            peak = std::max(peak, s < 0 ? -s : s);
         }
-
-        // 3) Draw helper
-        auto drawWave = [&](const int16_t* wave, int len, IGfxColor color) {
-            if (len < 2) return;
-            int drawLen = len < w ? len : w;
-            int32_t peak = 0;
-            for (int px = 0; px < drawLen; ++px) {
-                int32_t sample = wave[px];
-                if (sample < 0) sample = -sample;
-                if (sample > peak) peak = sample;
-            }
-            // A small noise gate keeps silence flat. Above it, bounded visual
-            // auto-gain lets quiet but intentional material use the compact
-            // four-pixel half-height without changing the audio signal.
-            if (peak < 128) return;
-            const int32_t visualPeak = peak < 2048 ? 2048 : peak;
-            for (int px = 0; px < drawLen - 1; ++px) {
-                const int32_t sample0 = wave[px];
-                const int32_t sample1 = wave[px + 1];
-                const int scale0 = sample0 >= 0 ? amplitudeUp : amplitudeDown;
-                const int scale1 = sample1 >= 0 ? amplitudeUp : amplitudeDown;
-                const int y0 = midY - static_cast<int>((sample0 * scale0) / visualPeak);
-                const int y1 = midY - static_cast<int>((sample1 * scale1) / visualPeak);
-                drawLineColored(gfx, x + px, y0, x + px + 1, y1, color);
-            }
+        if (peak < 128) return;
+        const int32_t visualPeak = std::max<int32_t>(peak, 2048);
+        const int points = w;
+        const auto sampleY = [&](int px) {
+            const size_t idx = px * (waveBuffer.count - 1) / (points - 1);
+            const int32_t sample = waveBuffer.data[idx];
+            const int scale = sample >= 0 ? amplitudeUp : amplitudeDown;
+            return midY - (sample * scale) / visualPeak;
         };
+        int prev = sampleY(0);
+        for (int px = 1; px < points; ++px) {
+            const int next = sampleY(px);
+            drawLineColored(gfx, x + px - 1, prev, x + px, next, inTake ? palette.ink : palette.divider);
+            prev = next;
+        }
+    }
+#endif
 
-        // 4) Draw one crisp current trace. The HUD owner clears the previous
-        // frame, so a ghost layer only masks motion on the physical display.
-        IGfxColor waveColor = WAVE_COLORS[waveformOverlay.colorIndex % NUM_WAVE_COLORS];
-        drawWave(overlayWave, overlayLength, waveColor);
+    void drawTakeWaveform(IGfx& gfx, MiniAcid& mini_acid, LayoutRect bounds) {
+#if GROOVEPUTER_ENABLE_WAVEFORM
+        drawTrace(gfx, mini_acid, bounds.x, bounds.y, bounds.w, bounds.h, true);
+#else
+        (void)gfx;
+        (void)mini_acid;
+        (void)bounds;
+#endif
+    }
+
+    void drawWaveformOverlay(IGfx& gfx, MiniAcid& mini_acid) {
+#if GROOVEPUTER_ENABLE_WAVEFORM
+        if (gPanel == Panel::Jam || gPanel == Panel::Take || gPanel == Panel::Join) return;
+        // Leave room for the route. Mute digits are composited last.
+        const int routeWidth = panelTitle(gStatusSnapshot.context) ? 54 : 0;
+        drawTrace(gfx, mini_acid, Layout::PERFORMANCE_WAVEFORM.x + routeWidth,
+                  Layout::PERFORMANCE_WAVEFORM.y, Layout::PERFORMANCE_WAVEFORM.w - routeWidth,
+                  Layout::PERFORMANCE_WAVEFORM.h, false);
 #else
         (void)gfx;
         (void)mini_acid;
@@ -672,8 +810,49 @@ namespace UI {
         gfx.drawText(x, y, buf);
     }
 
+    static void drawArrangementRouting(IGfx& gfx, const ThemePalette& palette) {
+        // Even the longest feel label ends at x=82. The mute digits start at 138.
+        const char* owner = uiTransportOwnerToken(gStatusSnapshot.routing.transportOwner());
+        const char* output = uiStatusOutputToken(uiStatusCanonicalTrackOutput(gStatusSnapshot));
+        gfx.setTextColor(palette.secondary);
+        gfx.drawText(Layout::PERFORMANCE_WAVEFORM.x, Layout::PERFORMANCE_HUD.y, owner);
+        gfx.drawText(Layout::PERFORMANCE_WAVEFORM.x + 28, Layout::PERFORMANCE_HUD.y, output);
+    }
+
     void drawPerformanceHud(IGfx& gfx, MiniAcid& mini_acid, bool feelPulse,
                             bool showFeelOverlay) {
+        // HUB and GRAB use this row for the selected range and destination.
+        if (gPanel == Panel::MidiHub || gPanel == Panel::MidiGrab) return;
+        if (gPanel == Panel::DrumStep || gPanel == Panel::Rhythms) return;
+        if (isMidiPanel()) {
+            // A pattern's local mutes and audio trace are unrelated to the file.
+            const auto style = arrangementStyle();
+            const auto& r = Layout::PERFORMANCE_HUD;
+            gfx.fillRect(r.x, r.y, r.w, r.h, style.background);
+            gfx.setTextColor(style.secondary);
+            if (gStatusSnapshot.state == UiStatusState::Error ||
+                gStatusSnapshot.state == UiStatusState::Loading ||
+                gStatusSnapshot.routing.transportOwner() != UiTransportOwner::Smf) return;
+            if (gPanel == Panel::MidiPlayer) {
+                gfx.drawText(4, r.y + 1, "1-9 MUTE");
+                const char* tools = "I CHANNELS  D STATS";
+                gfx.drawText(r.w - 4 - gfx.textWidth(tools), r.y + 1, tools);
+            } else {
+                // The cursor browses a new file while the loaded one keeps playing.
+                if (auto* player = GroovePuterMidi::smfPlayerService()) {
+                    const auto smf = player->snapshot();
+                    if (smf.filename[0] && (smf.state == GroovePuterMidi::SmfPlayerState::Stopped ||
+                        smf.state == GroovePuterMidi::SmfPlayerState::Playing ||
+                        smf.state == GroovePuterMidi::SmfPlayerState::Paused ||
+                        smf.state == GroovePuterMidi::SmfPlayerState::Armed)) {
+                        gfx.drawText(4, r.y + 1, "LOADED");
+                        gfx.setTextColor(style.ink);
+                        Widgets::drawClippedFilename(gfx, 50, r.y + 1, r.w - 54, smf.filename);
+                    }
+                }
+            }
+            return;
+        }
         const ThemePalette palette = themePalette();
         gfx.fillRect(Layout::PERFORMANCE_HUD.x,
                      Layout::PERFORMANCE_HUD.y,
@@ -682,6 +861,7 @@ namespace UI {
                      palette.background);
         drawWaveformOverlay(gfx, mini_acid);
         if (showFeelOverlay) drawFeelOverlay(gfx, mini_acid, feelPulse);
+        if (panelTitle(gStatusSnapshot.context)) drawArrangementRouting(gfx, palette);
         // Mutes are intentionally last so their digits remain the topmost,
         // readable layer even while the waveform is moving.
         drawMutesOverlay(gfx, mini_acid);
@@ -726,7 +906,13 @@ namespace UI {
             int w = gfx.width();
             int tw = gfx.textWidth(gToastMsg);
             int x = (w - tw) / 2;
-            int y = gfx.height() - 25;
+            const bool synth = gStatusSnapshot.context == UiStatusContext::SynthA ||
+                               gStatusSnapshot.context == UiStatusContext::SynthB;
+            // Reserve the mute strip and all 16 steps even while a source
+            // change or a note edit is being confirmed.
+            const int y = synth ? Layout::FOOTER.y + 4 : gfx.height() - 25;
+            if (synth)
+                gfx.fillRect(0, Layout::FOOTER.y + 1, w, Layout::FOOTER.h - 1, p.background);
             gfx.fillRect(x - 4, y - 2, tw + 8, 11, p.background);
             gfx.drawRect(x - 4, y - 2, tw + 8, 11, p.accent);
             gfx.setTextColor(COLOR_WHITE);

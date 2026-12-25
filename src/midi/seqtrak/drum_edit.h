@@ -4,6 +4,7 @@
 #include "codec.h"
 #include "edit.h"
 #include "session.h"
+#include <algorithm>
 #include <array>
 #include <cstdint>
 
@@ -148,6 +149,14 @@ class DrumStepEdit {
   // The target step as the device read it in the last verify (Timing and Add/Delete
   // reads). The grid updates its cell from this, not from the request.
   const std::array<uint8_t, 8>& readback() const { return targetRaw_; }
+  bool isOwnTimingEcho(const Frame& frame) const {
+    if (phase_ != Phase::Verifying || (!timingStage_ && req_.op != DrumEditOp::Timing)) {
+      return false;
+    }
+    const Frame& own = req_.op == DrumEditOp::Timing ? txFrame_ : timingFrame_;
+    return frame.size == own.size &&
+           std::equal(frame.bytes.begin(), frame.bytes.begin() + frame.size, own.bytes.begin());
+  }
 
   bool active() const {
     return phase_ == Phase::Checking || phase_ == Phase::Sending ||
@@ -601,18 +610,7 @@ class DrumStepEdit {
           if (req_.op == DrumEditOp::Delete && grp == 0x20 && frame.size == 11) {
             return false;
           }
-          // Accept the exact echo of our own micro timing write.
-          if ((timingStage_ || req_.op == DrumEditOp::Timing) && grp == 0x10 && frame.size == 12) {
-            const Frame& own = req_.op == DrumEditOp::Timing ? txFrame_ : timingFrame_;
-            bool exact = true;
-            for (std::size_t i = 0; i < 12; ++i) {
-              if (frame.bytes[i] != own.bytes[i]) {
-                exact = false;
-                break;
-              }
-            }
-            if (exact) return false;
-          }
+          if (grp == 0x10 && isOwnTimingEcho(frame)) return false;
         }
         if (targetStep == req_.step ||
             (hasWitness_ && targetStep == witnessStep_)) {

@@ -4,7 +4,7 @@
 #include <cctype>
 #include <cstdio>
 
-#include "../axis_page_palette.h"
+#include "generation_rows.h"
 #include "../layout_manager.h"
 #include "../ui_common.h"
 #include "../workflow_mode.h"
@@ -201,69 +201,44 @@ void FeelPage::applyPreset(int index) {
 }
 
 void FeelPage::draw(IGfx& gfx) {
-  const AxisUI::Palette palette = AxisUI::paletteFor(style_);
-  const IGfxColor axisColor = palette.feel;
+  UI::publishPanel(UI::Panel::Feel);
+  const auto palette = UI::arrangementStyle();
   const Scene& scene = mini_acid_.sceneManager().currentScene();
   const GeneratorParams& params = scene.generatorParams;
+  GenerationRows::strip(gfx, palette, UI::Panel::Feel, "FEEL 3/3", "TIMING / VELOCITY");
 
-  UI::drawStandardHeader(gfx, mini_acid_, "FEEL");
-  LayoutManager::clearContent(gfx);
+  const auto field = [&](FocusRow row, const char* label, const char* value,
+                         const char* detail) {
+    GenerationRows::field(gfx, palette, static_cast<int>(row), label, value,
+                          focus_ == row, true, detail);
+  };
+  field(FocusRow::Profile, "PROFILE", GroovePuterRhythm::feelProfileName(
+      static_cast<GroovePuterRhythm::FeelProfileId>(scene.feel.timingProfile)), "NEXT GEN");
 
-  const int x = Layout::COL_1;
-  const int width = Layout::CONTENT.w - Layout::CONTENT_PAD_X * 2;
-  AxisUI::drawAxisTag(gfx, x, LayoutManager::lineY(0),
-                      "FEEL 3/3", "TIMING / VELOCITY",
-                      axisColor, palette);
+  const auto meter = [&](FocusRow row, const char* label, int value,
+                         int low, int high, const char* detail) {
+    char text[12];
+    std::snprintf(text, sizeof(text), "%d%%", value);
+    field(row, label, text, detail);
+    const int y = GenerationRows::rowY(static_cast<int>(row)) + 3;
+    constexpr int start = 132;
+    constexpr int span = 44;
+    const int position = (std::clamp(value, low, high) - low) * span / (high - low);
+    gfx.drawLine(start, y, start + span, y, palette.rule);
+    if (position) gfx.drawLine(start, y, start + position, y, palette.ink);
+    gfx.drawLine(start + position, y - 2, start + position, y + 2, palette.ink);
+  };
+  meter(FocusRow::Swing, "SWING OFFBEAT", scene.feel.swingPct, 50, 75, "LIVE");
+  meter(FocusRow::TimingHumanize, "FEEL AMOUNT", percent(params.microTimingAmount),
+        0, 100, "NEXT GEN");
+  meter(FocusRow::VelocityHumanize, "VELOCITY VAR", percent(params.velocityRange),
+        0, 100, "NEXT GEN");
 
-  char value[48];
-  AxisUI::drawValueRow(
-      gfx, x, LayoutManager::lineY(1), width, "PROFILE",
-      GroovePuterRhythm::feelProfileName(
-          static_cast<GroovePuterRhythm::FeelProfileId>(
-              scene.feel.timingProfile)),
-      focus_ == FocusRow::Profile, axisColor, palette);
-
-  std::snprintf(value, sizeof(value), "%u%%",
-                static_cast<unsigned>(scene.feel.swingPct));
-  AxisUI::drawValueRow(gfx, x, LayoutManager::lineY(2), width,
-                       "SWING OFFBEAT", value,
-                       focus_ == FocusRow::Swing,
-                       axisColor, palette);
-  AxisUI::drawMeter(gfx, x + 142, LayoutManager::lineY(2) + 2,
-                    84, static_cast<int>(scene.feel.swingPct) - 50,
-                    25, axisColor, palette);
-
-  std::snprintf(value, sizeof(value), "%d%%",
-                percent(params.microTimingAmount));
-  AxisUI::drawValueRow(gfx, x, LayoutManager::lineY(3), width,
-                       "FEEL AMOUNT", value,
-                       focus_ == FocusRow::TimingHumanize,
-                       axisColor, palette);
-  AxisUI::drawMeter(gfx, x + 142, LayoutManager::lineY(3) + 2,
-                    84, percent(params.microTimingAmount),
-                    100, axisColor, palette);
-
-  std::snprintf(value, sizeof(value), "%d%%",
-                percent(params.velocityRange));
-  AxisUI::drawValueRow(gfx, x, LayoutManager::lineY(4), width,
-                       "VELOCITY VAR", value,
-                       focus_ == FocusRow::VelocityHumanize,
-                       axisColor, palette);
-  AxisUI::drawMeter(gfx, x + 142, LayoutManager::lineY(4) + 2,
-                    84, percent(params.velocityRange),
-                    100, axisColor, palette);
-
-  std::snprintf(value, sizeof(value), "%u BAR%s",
-                static_cast<unsigned>(normalizedRepeatBars(scene.feel.patternBars)),
-                normalizedRepeatBars(scene.feel.patternBars) == 1 ? "" : "S");
-  AxisUI::drawValueRow(gfx, x, LayoutManager::lineY(5), width,
-                       "FEEL CYCLE", value,
-                       focus_ == FocusRow::Repeats,
-                       axisColor, palette);
-
-  AxisUI::drawValueRow(gfx, x, LayoutManager::lineY(6), width,
-                       "PRESET", kPresetNames[preset_index_],
-                       focus_ == FocusRow::Preset, axisColor, palette);
+  const unsigned bars = normalizedRepeatBars(scene.feel.patternBars);
+  char cycle[12];
+  std::snprintf(cycle, sizeof(cycle), "%u BAR%s", bars, bars == 1 ? "" : "S");
+  field(FocusRow::Repeats, "FEEL CYCLE", cycle, nullptr);
+  field(FocusRow::Preset, "PRESET", kPresetNames[preset_index_], "ENT LOAD");
 
   const char* explanation = "LIVE: offbeat playback delay";
   switch (focus_) {
@@ -283,10 +258,10 @@ void FeelPage::draw(IGfx& gfx) {
       explanation = "LOCAL CYCLE: repeat 1/2/4/8 bars";
       break;
     case FocusRow::Preset:
-      explanation = "ENTER: load all FEEL values";
+      explanation = "ENTER LOADS PRESET, KEEPS CYCLE";
       break;
   }
-  UI::publishShellInfo(explanation, "FEEL");
+  UI::publishShellInfo(explanation);
 
   UI::drawStandardFooter(gfx,
                          "[TAB]GENRE U/D:FIELD L/R:CHANGE",

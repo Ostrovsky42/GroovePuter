@@ -150,13 +150,13 @@ def main() -> None:
         "HUB MIDI H/Escape return must precede the Cardputer meta guard",
     )
     require(
-        "constexpr uint8_t kVisibleMidiRows = 7u;" in hub_cpp
-        and "kSmfStructuralFormSegments" in hub_cpp
+        "constexpr uint8_t kVisibleMidiRows = 5u;" in hub_cpp
+        and "kWindowBars = 16" in hub_cpp
         and "drawArrangementRow(" in hub_cpp
-        and "layers.layerHasNotesInBar(index, bar)" in hub_cpp
-        and "arrangementPlayheadX(" in hub_cpp
-        and "drawOverlayBands(" in hub_cpp,
-        "HUB MIDI must render a full-bleed sixteen-segment arrangement overview",
+        and "layers.layerHasNotesInBar(index," in hub_cpp
+        and "drawBarRuler(" in hub_cpp
+        and "UI::Panel::MidiHub" in hub_cpp and "UI::Panel::MidiGrab" in hub_cpp,
+        "HUB MIDI must show a 16-bar window and use the shared shell for both panels",
     )
     require(
         "kSmfStructuralFormSegments = 16" in structural
@@ -175,10 +175,10 @@ def main() -> None:
     require(
         "smfTrackMuteState().selectTrack(" in hub_cpp
         and "formatTrackChannel(" in hub_cpp
-        and "formatPitchRange(" in hub_cpp
-        and '"RAW %s V%u"' in hub_cpp
-        and '"%s>%s V%u"' in hub_cpp,
-        "HUB MIDI selection and readable level/route footer must remain projected from existing state",
+        and "formatEffectiveSmfRoute(route, destination" in hub_cpp
+        and "smfTrackLevelState().levelFor(track)" in hub_cpp
+        and "hubRouteWarns(" in hub_cpp,
+        "HUB MIDI must preserve selected track, level, route and conflict indications",
     )
     require(
         "isSelected ? '>'" not in hub_cpp

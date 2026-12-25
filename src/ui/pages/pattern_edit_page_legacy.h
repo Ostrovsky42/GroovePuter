@@ -1,5 +1,7 @@
 #include "pattern_edit_page.h"
 #include "../components/step_timing_mark.h"
+#include "../components/track_selector.h"
+#include "../arrangement_style.h"
 
 #include <cctype>
 #include <string>
@@ -1073,9 +1075,8 @@ void PatternEditPage::draw(IGfx& gfx) {
     case VisualStyle::RETRO_CLASSIC:
     case VisualStyle::MINIMAL:
     default:
-      // CLEAN shares the CYBER structure; its palette and state forms come from
-      // the shared draw (see `clean` in drawRetroClassicStyle).
-      drawRetroClassicStyle(gfx);
+      // Both public themes share the same note and pair grid.
+      drawMinimalStyle(gfx);
       break;
     case VisualStyle::AMBER:
       drawAmberStyle(gfx);
@@ -1197,257 +1198,99 @@ void PatternEditPage::drawStepSettings(IGfx& gfx) const {
                GroovePuterUndo::StepSettingMarks::kStepSettingsHint);
 }
 
-void PatternEditPage::drawMinimalStyle(IGfx& gfx) {
-  const UI::ThemePalette p = UI::themePalette();
-  bank_index_ = mini_acid_.current303BankIndex(voice_index_);
-  const Rect& bounds = getBoundaries();
-  if (drawActiveMaterialRollIfNeeded(gfx, mini_acid_, voice_index_, bounds)) return;
-  int x = bounds.x;
-  int y = bounds.y;
-  int w = bounds.w;
-  int h = bounds.h;
+namespace {
 
-  int body_y = y + 2;
-  int body_h = h - 2;
-  if (body_h <= 0) return;
-
-  const SynthPattern& pattern = slotNPattern();
-  int stepCursor = pattern_edit_cursor_;
-  int playing = mini_acid_.isPlaying() ? mini_acid_.currentStep() : -1;
-  int selectedPattern = mini_acid_.display303LocalPatternIndex(voice_index_);
-  bool songMode = mini_acid_.songModeEnabled();
-  bool patternFocus = !songMode && patternRowFocused();
-  bool bankFocus = !songMode && focus_ == Focus::BankRow;
-  bool stepFocus = !patternFocus && !bankFocus;
-  // currentStep() reports 0 while stopped, so the playhead is shown only while
-  // transport runs and only on the pattern that is actually playing (as CYBER does).
-  const bool playingHere = mini_acid_.isPlaying() &&
-                           mini_acid_.current303PatternIndex(voice_index_) == activePatternCursor();
-  int patternCursor = songMode && selectedPattern >= 0 ? selectedPattern : activePatternCursor();
-  int bankCursor = activeBankCursor();
-
-  PatternSelectionBarComponent::State pattern_state;
-  pattern_state.pattern_count = Bank<SynthPattern>::kPatterns;
-  pattern_state.selected_index = selectedPattern;
-  pattern_state.cursor_index = patternCursor;
-  pattern_state.show_cursor = patternFocus;
-  pattern_state.song_mode = songMode;
-  pattern_bar_->setState(pattern_state);
-  pattern_bar_->setBoundaries(Rect{x, body_y, w, 0});
-  int pattern_bar_h = pattern_bar_->barHeight(gfx);
-  pattern_bar_->setBoundaries(Rect{x, body_y, w, pattern_bar_h});
-  pattern_bar_->draw(gfx);
-
-  BankSelectionBarComponent::State bank_state;
-  bank_state.bank_count = kBankCount;
-  bank_state.selected_index = bank_index_;
-  bank_state.cursor_index = bankCursor;
-  bank_state.show_cursor = bankFocus;
-  bank_state.song_mode = songMode;
-  bank_bar_->setState(bank_state);
-  bank_bar_->setBoundaries(Rect{x, body_y - 1, w, 0});
-  int bank_bar_h = bank_bar_->barHeight(gfx);
-  bank_bar_->setBoundaries(Rect{x, body_y - 1, w, bank_bar_h});
-  bank_bar_->draw(gfx);
-
-  const std::string engineName = currentEngineName(mini_acid_, voice_index_);
-  char pageBuf[24];
-  formatPatternMode(pageBuf, sizeof(pageBuf),
-                    mini_acid_.currentPageIndex(), bank_index_, selectedPattern,
-                    engineName);
-  gfx.setTextColor(p.text);
-  gfx.drawText(x + w - textWidth(gfx, pageBuf) - 2, y + 2, pageBuf);
-
-  const int column_spacing = 4;
-  const int row_spacing = 2;
-  const int grid_top = body_y + pattern_bar_h + 6;
-  int cell_w = (w - column_spacing * (kPatternStepColumns - 1) - 2) /
-               kPatternStepColumns;
-  if (cell_w < 12) cell_w = 12;
-  const int grid_bottom = std::min(y + h - 2, Layout::PERFORMANCE_HUD.y);
-  int row_height =
-      (grid_bottom - grid_top - row_spacing * (kPatternStepRows - 1)) /
-      kPatternStepRows;
-  if (row_height < 12) row_height = 12;
-  const int indicator_h = kPatternStepRows > 2 ? 2 : 5;
-  const int indicator_gap = 1;
-  int note_box_h = row_height - indicator_h - indicator_gap;
-  if (note_box_h < 8) note_box_h = 8;
-
-  for (int i = 0; i < SEQ_STEPS; ++i) {
-    int row = i / kPatternStepColumns;
-    int col = i % kPatternStepColumns;
-    int cell_x = x + col * (cell_w + column_spacing);
-    int cell_y = grid_top + row * (row_height + row_spacing);
-    const int8_t note = pattern.steps[i].note;
-    const bool isAccent = pattern.steps[i].accent;
-    const bool isSlide = pattern.steps[i].slide;
-
-    int indicator_w = (cell_w - 2) / 2;
-    if (indicator_w < 4) indicator_w = 4;
-    int slide_x = cell_x + cell_w - indicator_w;
-    int indicator_y = cell_y;
-
-    // Flags as small rules: a set flag is filled, an unset one is an outline.
-    gfx.drawRect(cell_x, indicator_y, indicator_w, indicator_h, p.dim);
-    if (isSlide) gfx.fillRect(cell_x, indicator_y, indicator_w, indicator_h, p.text);
-    gfx.drawRect(slide_x, indicator_y, indicator_w, indicator_h, p.dim);
-    if (isAccent) gfx.fillRect(slide_x, indicator_y, indicator_w, indicator_h, p.accent);
-
-    const int note_box_y = indicator_y + indicator_h + indicator_gap;
-    const bool isCursor = stepFocus && stepCursor == i;
-    const bool isSelectedStep = stepFocus && isStepSelected(i);
-    const bool isPlayingStep = playingHere && playing == i;
-
-    // Focus is the only solid area: an inverted cell. Notes are glyphs, not blocks.
-    if (isCursor) {
-      gfx.fillRect(cell_x, note_box_y, cell_w, note_box_h, p.focus);
-    } else {
-      gfx.drawRect(cell_x, note_box_y, cell_w, note_box_h, p.dim);
-    }
-    // Playhead: accent bar in the gap above the cell, never over the flags.
-    if (isPlayingStep) {
-      gfx.fillRect(cell_x, cell_y - 2, cell_w, 2, p.accent);
-      const float prog = mini_acid_.getStepProgress();
-      const int scanX = cell_x + static_cast<int>(prog * static_cast<float>(cell_w - 1));
-      if (!isCursor) gfx.drawLine(scanX, note_box_y, scanX, note_box_y + note_box_h - 1, p.accent);
-    }
-    // Selected (not focused): 1 px rule in the gap below the cell.
-    if (isSelectedStep) {
-      gfx.fillRect(cell_x, note_box_y + note_box_h, cell_w, 1, p.text);
-    }
-
-    // Micro-timing: 2x2 in the top corner of the note box (the flag rules own the cell top).
-    if (note >= 0) {
-      StepTimingMark::draw(gfx, cell_x, note_box_y, cell_w, 2, pattern.steps[i].timing,
-                           isCursor ? p.invert : p.accent);
-      // PROB / VEL / CHANCE set: one dot in the bottom-right corner.
-      if (GroovePuterUndo::StepSettingMarks::synthStepHasNonTimingSettings(pattern.steps[i]) &&
-          cell_w >= 8) {
-        gfx.fillRect(cell_x + cell_w - 4, note_box_y + note_box_h - 4, 2, 2,
-                     isCursor ? p.invert : p.accent);
-      }
-    }
-
-    char note_label[8];
-    formatNoteName(note, note_label, sizeof(note_label));
-    const int tw = textWidth(gfx, note_label);
-    const int tx = cell_x + (cell_w - tw) / 2;
-    const int ty = note_box_y + note_box_h / 2 - gfx.fontHeight() / 2;
-    IGfxColor labelColor = note >= 0 ? p.text : p.dim;
-    if (isCursor) labelColor = p.invert;
-    gfx.setTextColor(labelColor);
-    gfx.drawText(tx, ty, note_label);
+void drawSynthStepCell(IGfx& gfx, const UI::ArrangementStyle& p,
+                       const Rect& cell, const SynthStep* step,
+                       bool focused, bool selected, bool playing) {
+  const int x = cell.x;
+  const int y = cell.y;
+  const bool compact = cell.h <= 16;
+  const bool cyber = UI::currentStyle == VisualStyle::RETRO_CLASSIC;
+  const IGfxColor ink = focused ? p.background : p.ink;
+  const bool pitched = step && (step->note >= 0 || step->note == -2);
+  if (focused) {
+    gfx.fillRect(x, y, cell.w, cell.h, p.cursor);
+  } else if (pitched) {
+    gfx.fillRect(x, y, cell.w, cell.h, IGfxColor(cyber ? 0x0B1A2D : 0x14191B));
+    if (!compact)
+      gfx.drawRect(x, y, cell.w, cell.h, IGfxColor(cyber ? 0x20415F : 0x343C3E));
+  } else {
+    gfx.drawRect(x, y, cell.w, cell.h, IGfxColor(cyber ? 0x16324D : 0x222A2D));
   }
-  UI::drawStandardFooter(gfx, "ARROWS Q-I:PAT F:RTG", "C1/2:BANK Alt[]:PAGE");
+  // Slot 8 has no successor. Leave the last two rows hollow, without rests.
+  if (!step) return;
+
+  if (pitched) {
+    char label[8];
+    formatNoteName(step->note, label, sizeof(label));
+    gfx.setTextColor(ink);
+    const int labelY = compact ? 4 : (cell.h - gfx.fontHeight()) / 2;
+    gfx.drawText(x + (cell.w + 1 - gfx.textWidth(label)) / 2, y + labelY, label);
+  } else {
+    const int dash = compact ? 3 : 5;
+    gfx.fillRect(x + (cell.w - dash) / 2, y + (cell.h - 1) / 2, dash, 1,
+                 focused ? p.background : p.rule);
+  }
+
+  // Keep the timing corners clear even on a step with both flags set.
+  if (step->slide) {
+    const int sx = x + (step->timing < 0 ? 4 : 0);
+    if (compact) {
+      gfx.fillRect(sx + 2, y + 2, 3, 1, ink);
+    } else {
+      gfx.drawLine(sx + 3, y + 5, sx + 7, y + 3, ink);
+      gfx.drawLine(sx + 7, y + 3, sx + 7, y + 5, ink);
+    }
+  }
+  if (step->accent) {
+    const int ax = x + 22 - (step->timing > 0 ? 4 : 0);
+    const int ay = y + (compact ? 2 : 4);
+    const int r = compact ? 1 : 2;
+    gfx.fillRect(ax - r, ay, 2 * r + 1, 1, ink);
+    gfx.fillRect(ax, ay - r, 1, 2 * r + 1, ink);
+  }
+  if (step->note >= 0) {
+    const IGfxColor mark = focused ? p.background : p.cursor;
+    StepTimingMark::draw(gfx, x, y, cell.w, 2, step->timing, mark);
+    if (GroovePuterUndo::StepSettingMarks::synthStepHasNonTimingSettings(*step))
+      gfx.fillRect(x + cell.w - 4, y + cell.h - 4, 2, 2, mark);
+  }
+  const uint8_t retrig = GroovePuterUndo::PatternEdit::effectiveRetrigCount(*step);
+  if (retrig && !compact) {
+    const char label[] = {'R', static_cast<char>('0' + retrig), 0};
+    gfx.setTextColor(focused ? p.background : p.warning);
+    gfx.drawText(x + 14 - gfx.textWidth(label) / 2, y + 25, label);
+  }
+  if (focused && !compact)
+    gfx.fillRect(x + 5, y + (retrig ? 8 : 28), 17, 1, p.background);
+  if (selected)
+    gfx.fillRect(x, y + cell.h - 1, cell.w, 1, focused ? p.background : p.cursor);
+  // The playhead remains distinct when playback crosses the edit cursor.
+  if (playing) {
+    gfx.fillRect(x, y - 2, cell.w, 1, p.ink);
+    gfx.fillRect(x, y, 1, cell.h, p.ink);
+  }
 }
 
-void PatternEditPage::drawRetroClassicStyle(IGfx& gfx) {
-#ifdef USE_RETRO_THEME
-  const UI::ThemePalette p = UI::themePalette();
+}  // namespace
+
+void PatternEditPage::drawMinimalStyle(IGfx& gfx) {
   bank_index_ = mini_acid_.current303BankIndex(voice_index_);
   const Rect& bounds = getBoundaries();
   if (drawActiveMaterialRollIfNeeded(gfx, mini_acid_, voice_index_, bounds)) return;
-  int x = bounds.x;
-  int y = bounds.y;
-  int w = bounds.w;
-  int h = bounds.h;
 
+  const UI::ArrangementStyle p = UI::arrangementStyle();
   const SynthPattern& pattern = slotNPattern();
-  int stepCursor = pattern_edit_cursor_;
-  int playing = mini_acid_.isPlaying() ? mini_acid_.currentStep() : -1;
-  int selectedPattern = mini_acid_.display303LocalPatternIndex(voice_index_);
-  bool songMode = mini_acid_.songModeEnabled();
-  bool patternFocus = !songMode && patternRowFocused();
-  bool bankFocus = !songMode && focus_ == Focus::BankRow;
-  bool stepFocus = !patternFocus && !bankFocus;
-  int patternCursor = songMode && selectedPattern >= 0 ? selectedPattern : activePatternCursor();
-  int bankCursor = activeBankCursor();
+  const int selectedPattern = mini_acid_.display303LocalPatternIndex(voice_index_);
+  const bool songMode = mini_acid_.songModeEnabled();
+  const bool patternFocus = !songMode && patternRowFocused();
+  const bool bankFocus = !songMode && focus_ == Focus::BankRow;
+  const bool stepFocus = !patternFocus && !bankFocus;
+  UI::drawTrackSelector(gfx, *bank_bar_, *pattern_bar_, bank_index_, selectedPattern,
+                        bankFocus ? activeBankCursor() : -1,
+                        patternFocus ? activePatternCursor() : -1, songMode);
 
-  char modeBuf[16];
-  const std::string engineName = currentEngineName(mini_acid_, voice_index_);
-  formatPatternMode(modeBuf, sizeof(modeBuf),
-                    mini_acid_.currentPageIndex(), bank_index_, selectedPattern,
-                    engineName);
-  char titleBuf[32];
-  formatPatternTitle(titleBuf, sizeof(titleBuf), voice_index_, chaining_mode_,
-                     pair_view_,
-                     mini_acid_.current303PatternIndex(voice_index_) + 1,
-                     nextSlotAvailable());
-
-  drawHeaderBar(gfx, x, y, w, 14,
-                titleBuf,
-                modeBuf,
-                mini_acid_.isPlaying(),
-                (int)(mini_acid_.bpm() + 0.5f),
-                playing);
-
-  int contentY = y + 15;
-  int contentH =
-      std::min(y + h - 12, Layout::PERFORMANCE_HUD.y) - contentY;
-  gfx.fillRect(x, contentY, w, contentH, p.background);
-
-  gfx.setTextColor(p.secondary);
-  gfx.drawText(x + 4, contentY + 2, "BK");
-  for (int i = 0; i < kBankCount; i++) {
-    int slotX = x + 22 + i * 18;
-    bool sel = (i == bank_index_);
-    bool cur = (i == bankCursor);
-    bool focused = bankFocus && cur;
-
-    IGfxColor bankColor = p.voice(voice_index_);
-    IGfxColor bgColor = sel ? bankColor : p.panel;
-    gfx.fillRect(slotX, contentY + 1, 16, 10, bgColor);
-
-    if (focused) {
-      drawGlowBorder(gfx, slotX, contentY + 1, 16, 10, bankColor, 1);
-    } else if (cur) {
-      gfx.drawRect(slotX, contentY + 1, 16, 10, p.grid);
-    }
-
-    char c[2] = {static_cast<char>('A' + i), 0};
-    gfx.setTextColor(sel ? p.background : p.secondary);
-    gfx.drawText(slotX + 4, contentY + 2, c);
-  }
-
-  gfx.setTextColor(p.secondary);
-  gfx.drawText(x + 72, contentY + 2, "PTRN");
-  for (int i = 0; i < 8; i++) {
-    int slotX = x + 106 + i * 10;
-    bool sel = (i == selectedPattern);
-    bool cur = (i == patternCursor);
-    bool focused = patternFocus && cur;
-
-    IGfxColor selColor = p.voice(voice_index_);
-    IGfxColor bgColor = sel ? selColor : p.panel;
-    gfx.fillRect(slotX, contentY + 1, 9, 10, bgColor);
-
-    if (focused) {
-      drawGlowBorder(gfx, slotX, contentY + 1, 9, 10, selColor, 1);
-    } else if (cur) {
-      gfx.drawRect(slotX, contentY + 1, 9, 10, p.grid);
-    }
-
-    char c1[2] = {static_cast<char>('1' + i), 0};
-    gfx.setTextColor(sel ? p.background : p.secondary);
-    gfx.drawText(slotX + 2, contentY + 2, c1);
-  }
-
-  // PAIR VIEW: rows 3-4 are slot N+1, so the four rows are lower and tighter.
-  const int gridRows = pair_view_ ? 2 * kPatternStepRows : kPatternStepRows;
-  int gridY = contentY + (pair_view_ ? 13 : 16);
-  const int spacing = pair_view_ ? 1 : 2;
-  int cellW = (w - 10 - spacing * (kPatternStepColumns - 1)) /
-              kPatternStepColumns;
-  // Leftover width (7 px in the pair view) becomes extra 1 px gaps so the last
-  // column ends at the same 5 px side margin the first one starts at.
-  const int gridW = w - 10;
-  const int cellRem = gridW - cellW * kPatternStepColumns -
-                      spacing * (kPatternStepColumns - 1);
-  int cellH = (contentH - (pair_view_ ? 15 : 20) - spacing * (gridRows - 1)) /
-              gridRows;
-  const int minCellH = pair_view_ ? 10 : 12;
-  if (cellH < minCellH) cellH = minCellH;
   const SynthPattern* nextPattern = nullptr;
   if (pair_view_ && nextSlotAvailable()) {
     nextPattern = &mini_acid_.sceneManager().getSynthPattern(
@@ -1455,138 +1298,65 @@ void PatternEditPage::drawRetroClassicStyle(IGfx& gfx) {
         gridSourceSlot(1, true, mini_acid_.pairPlayPhase(voice_index_),
                        mini_acid_.current303PatternIndex(voice_index_)));
   }
-  const bool cursorNext = cursorOnNextSlot();
-  const int shownSteps = (pair_view_ ? 2 : 1) * SEQ_STEPS;
-  const int textDy = pair_view_ ? 2 : 3;
 
-  const bool isPlayingPattern = mini_acid_.isPlaying() && selectedPattern >= 0;
-  // CLEAN uses the same cells and logic as CYBER; only the state forms differ.
-  const bool clean = UI::currentStyle == VisualStyle::MINIMAL;
-
-  for (int vi = 0; vi < shownSteps; ++vi) {
-    const int slot = vi / SEQ_STEPS;
-    const int i = vi % SEQ_STEPS;
+  const int gridTop = Layout::CONTENT.y + (pair_view_ ? 18 : 19);
+  constexpr int gridBottom = Layout::PERFORMANCE_HUD.y - 3;
+  const int row_spacing = pair_view_ ? 2 : 3;
+  const int slotH = pair_view_ ? (gridBottom - gridTop - 4) / 2 : gridBottom - gridTop;
+  const int cellH = (slotH - row_spacing * (kPatternStepRows - 1)) / kPatternStepRows;
+  const int cursorSlot = cursorOnNextSlot() ? 1 : 0;
+  const int playSlot = playheadPair();
+  const int playing = mini_acid_.isPlaying() && selectedPattern >= 0
+                          ? mini_acid_.currentStep() : -1;
+  if (pair_view_) {
+    const int dividerY = gridTop + slotH + 1;
+    gfx.drawLine(3, dividerY, 235, dividerY, p.divider);
+  }
+  for (int slot = 0; slot < (pair_view_ ? 2 : 1); ++slot) {
     const SynthPattern* shown = slot == 0 ? &pattern : nextPattern;
-    int row = i / kPatternStepColumns + slot * kPatternStepRows;
-    int col = i % kPatternStepColumns;
-    int cellX = x + 5 + col * (cellW + spacing) +
-                (col < cellRem ? col : cellRem);
-    int cellRowY = gridY + row * (cellH + spacing);
-
-    // Slot 8 has no N+1: its rows are empty and never take the cursor.
-    if (!shown) {
-      gfx.drawRect(cellX, cellRowY, cellW, cellH, p.dim);
-      continue;
-    }
-    // The playhead sits in slot N, or in N+1 while pair play sounds it.
-    const bool slotCursor = stepFocus && (cursorNext == (slot == 1));
-    bool isCurrent = (slot == playheadPair() && isPlayingPattern && playing == i);
-    bool isCursor = (slotCursor && stepCursor == i);
-    bool isSelected = slotCursor && isStepSelected(i);
-
-    int8_t note = shown->steps[i].note;
-    bool acc = shown->steps[i].accent;
-    bool sld = shown->steps[i].slide;
-    bool hasNote = (note >= 0);
-
-    IGfxColor bgColor = clean ? p.background : ((col % 4 == 0) ? p.inset : p.panel);
-    if (!clean && isSelected) bgColor = p.selectBg;
-    gfx.fillRect(cellX, cellRowY, cellW, cellH, bgColor);
-
-    if (clean) {
-      // Focus: inverted cell. Selected: 1 px rule in the gap below. Grid: rule.
-      if (isCursor) {
-        gfx.fillRect(cellX, cellRowY, cellW, cellH, p.focus);
-      } else {
-        gfx.drawRect(cellX, cellRowY, cellW, cellH, p.grid);
-      }
-      if (isSelected) gfx.fillRect(cellX, cellRowY + cellH, cellW, 1, p.text);
-    } else {
-      if (!isCursor && !isSelected) {
-        gfx.drawRect(cellX, cellRowY, cellW, cellH, p.grid);
-      }
-    }
-
-    if (isCurrent && clean) {
-      // Playhead: accent bar in the gap above the cell, scan line in accent.
-      gfx.fillRect(cellX, cellRowY - 2, cellW, 2, p.accent);
-      float prog = mini_acid_.getStepProgress();
-      int scanX = cellX + (int)(prog * (float)(cellW - 1));
-      if (!isCursor) gfx.drawLine(scanX, cellRowY + 1, scanX, cellRowY + cellH - 2, p.accent);
-    } else if (isCurrent) {
-      drawGlowBorder(gfx, cellX, cellRowY, cellW, cellH, p.active, 2);
-      float prog = mini_acid_.getStepProgress();
-      int scanX = cellX + (int)(prog * (float)(cellW - 1));
-      gfx.drawLine(scanX, cellRowY + 1, scanX, cellRowY + cellH - 2, p.text);
-    }
-    // Focus is drawn last so it stays visible on the playing step.
-    if (!clean && isCursor) {
-      drawGlowBorder(gfx, cellX, cellRowY, cellW, cellH, p.voice(voice_index_), 1);
-    }
-
-    if (hasNote || note == -2) {
-      char note_label[8];
-      formatNoteName(note, note_label, sizeof(note_label));
-      IGfxColor baseColor = p.voice(voice_index_);
-      IGfxColor noteColor = acc ? p.noteAccent : baseColor;
-
-      int tw = textWidth(gfx, note_label);
-      int tx = cellX + (cellW - tw) / 2;
-      int ty = cellRowY + textDy;
-
-      if (clean) {
-        gfx.setTextColor(isCursor ? p.invert : (acc ? p.noteAccent : p.text));
-        gfx.drawText(tx, ty, note_label);
-      } else if (isCursor) {
-        drawGlowText(gfx, tx, ty, note_label, noteColor, p.text);
-      } else {
-        gfx.setTextColor(noteColor);
-        gfx.drawText(tx, ty, note_label);
-      }
-    } else {
-      gfx.setTextColor(p.dim);
-      gfx.drawText(cellX + cellW/2 - 2, cellRowY + textDy, ".");
-    }
-
-    // Micro-timing: 2x2 in the top corner, left = early, right = late.
-    if (hasNote) {
-      StepTimingMark::draw(gfx, cellX, cellRowY, cellW, 2, shown->steps[i].timing,
-                           (clean && isCursor) ? p.invert : p.accent);
-      // PROB / VEL / CHANCE set: one dot at the bottom centre, between the LEDs.
-      if (GroovePuterUndo::StepSettingMarks::synthStepHasNonTimingSettings(shown->steps[i]) &&
-          cellW >= 10) {
-        gfx.fillRect(cellX + cellW / 2 - 1, cellRowY + cellH - 3, 2, 2,
-                     (clean && isCursor) ? p.invert : p.accent);
-      }
-    }
-
-    // PAIR VIEW cells are too low for a LED row: the LEDs sit at the sides.
-    const int dotY = pair_view_ ? cellRowY + cellH / 2 : cellRowY + cellH - 4;
-    const int ledInset = pair_view_ ? 2 : 4;
-    RetroWidgets::drawLED(gfx, cellX + ledInset, dotY, 1, sld, p.accent2);
-    RetroWidgets::drawLED(gfx, cellX + cellW - ledInset, dotY, 1, acc, p.noteAccent);
-
-    const uint8_t retrigCount =
-        GroovePuterUndo::PatternEdit::effectiveRetrigCount(shown->steps[i]);
-    if (retrigCount != 0 && !pair_view_) {
-        gfx.setTextColor(p.warning);
-        char buf[8];
-        snprintf(buf, sizeof(buf), "R%u", static_cast<unsigned>(retrigCount));
-        gfx.drawText(cellX + cellW/2 - textWidth(gfx,buf)/2, dotY - 8, buf);
+    const bool editing = stepFocus && slot == cursorSlot;
+    for (int i = 0; i < SEQ_STEPS; ++i) {
+      const int col = i % kPatternStepColumns;
+      const int row = i / kPatternStepColumns;
+      const int x = 3 + col * 29 + (col >= 4 ? 3 : 0);
+      const int y = gridTop + slot * (slotH + 4) + row * (cellH + row_spacing);
+      drawSynthStepCell(gfx, p, Rect{x, y, 27, cellH}, shown ? &shown->steps[i] : nullptr,
+                        editing && i == pattern_edit_cursor_, editing && isStepSelected(i),
+                        slot == playSlot && i == playing);
     }
   }
 
-  // Scanlines disabled: caused flicker on small TFT
-
-  // 5. Footer (consistent with header)
-  UI::drawStandardFooter(gfx,
-                     "A/Z:Nt F:RTG AltUD:#",
-                     "Q-I:PAT B:Bank Alt[]:PG");
-
-  // NO scanlines - clean and readable
-#else
-  drawMinimalStyle(gfx);
-#endif
+  char left[40], right[24];
+  if (pair_view_) {
+    const int base = mini_acid_.current303PatternIndex(voice_index_);
+    char first[8], second[8];
+    formatPatternAddressParts(first, sizeof(first), mini_acid_.currentPageIndex(), bank_index_, base);
+    formatPatternAddressParts(second, sizeof(second), mini_acid_.currentPageIndex(), bank_index_, base + 1);
+    std::snprintf(left, sizeof(left), "%s  %s + %s",
+                  mini_acid_.pairPlayArmed(voice_index_) ? "WAIT" : "PAIR", first, second);
+    std::snprintf(right, sizeof(right), "EDIT %s  STEP %02d",
+                  cursorSlot ? second : first, activePatternStep() + 1);
+  } else {
+    const std::string engine = currentEngineName(mini_acid_, voice_index_);
+    if (engine == "TB303") {
+      const char* osc = mini_acid_.parameter303(TB303ParamId::Oscillator, voice_index_).optionLabel();
+      const char* filter = mini_acid_.parameter303(TB303ParamId::FilterType, voice_index_).optionLabel();
+      std::snprintf(left, sizeof(left), "%s  %s  %s", engine.c_str(),
+                    osc ? osc : "--", filter ? filter : "--");
+      for (char* c = left; *c; ++c)
+        *c = static_cast<char>(std::toupper(static_cast<unsigned char>(*c)));
+    } else {
+      std::snprintf(left, sizeof(left), "%s", engine.c_str());
+    }
+    if (note_entry_mode_ || chaining_mode_) {
+      std::snprintf(right, sizeof(right), "%s%sSTEP %02d",
+                    note_entry_mode_ ? "ENTRY  " : "", chaining_mode_ ? "CHAIN  " : "",
+                    activePatternStep() + 1);
+    } else {
+      std::snprintf(right, sizeof(right), "STEP %02d  OPT MELODY", activePatternStep() + 1);
+    }
+  }
+  UI::publishShellInfo(left, right);
 }
 
 void PatternEditPage::drawAmberStyle(IGfx& gfx) {

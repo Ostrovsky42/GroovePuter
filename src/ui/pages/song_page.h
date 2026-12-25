@@ -36,6 +36,8 @@ class SongPage : public IPage, public IMultiHelpFramesProvider {
   bool handlePlacement(UIEvent& event);
   void drawPlacement(IGfx& gfx);
   void onExit() override;
+  bool previewingTransition() const { return preview_.active; }
+  void endTransition();
   bool handleEvent(UIEvent& ui_event) override;
   // Context row+1 from MATERIAL (Tab on a live bar): the cursor lands on that row.
   void onEnter(int context) override;
@@ -51,10 +53,17 @@ class SongPage : public IPage, public IMultiHelpFramesProvider {
  private:
   bool handleEventLegacyUnowned(UIEvent& ui_event);
   bool undoPreparedSongState();
+  bool copySongRow(bool unique, bool detach);
 
   // slot < 0 edits the active Song slot; a playing slot can be named explicitly.
   template <typename PrepareFn>
   bool commitSongMutation(PrepareFn&& prepare, int slot = -1) {
+    return commitSongWithMaterial(std::forward<PrepareFn>(prepare), slot, []() {});
+  }
+
+  template <typename PrepareFn, typename PublishFn>
+  bool commitSongWithMaterial(PrepareFn&& prepare, int slot, PublishFn&& publish,
+                              GroovePuterUndo::SongCopyUndo copy = {}) {
     using GroovePuterUndo::SongUndoPayload;
     using GroovePuterUndo::UndoKind;
     SceneManager& manager = mini_acid_.sceneManager();
@@ -63,6 +72,7 @@ class SongPage : public IPage, public IMultiHelpFramesProvider {
         ? GroovePuterUndo::captureCurrentSongUndo(manager, before)
         : GroovePuterUndo::captureSongUndoForSlot(manager, slot, before);
     if (!captured) return false;
+    before.copy = copy;
     Song after = before.before;
     std::forward<PrepareFn>(prepare)(after);
     if (GroovePuterUndo::sameSong(before.before, after)) return false;
@@ -92,6 +102,7 @@ class SongPage : public IPage, public IMultiHelpFramesProvider {
         UndoKind::Song, before, [&]() {
           const auto apply = [&]() {
             manager.currentScene().songs[before.songSlot] = after;
+            publish();
           };
           if (audio_guard_) audio_guard_(apply);
           else apply();
@@ -114,6 +125,7 @@ class SongPage : public IPage, public IMultiHelpFramesProvider {
 
   void drawMinimalStyle(IGfx& gfx);
   void drawRetroClassicStyle(IGfx& gfx);
+  void drawJoin(IGfx& gfx);
   void drawAmberStyle(IGfx& gfx);
   void drawTEGridStyle(IGfx& gfx);
   void initModeButton(int x, int y, int w, int h);
@@ -143,7 +155,6 @@ class SongPage : public IPage, public IMultiHelpFramesProvider {
   void updateSelection();
   void clearSelection();
   bool moveSelectionFrameBy(int deltaRow, int deltaTrack);
-  void updateLoopRangeFromSelection();
   void getSelectionBounds(int& min_row, int& max_row, int& min_track, int& max_track) const;
   int visibleTrackCount() const;
   int logicalTrackCount() const;
@@ -169,7 +180,14 @@ class SongPage : public IPage, public IMultiHelpFramesProvider {
   bool assignPattern(int patternIdx);
   bool clearPattern();
   bool toggleSongMode();
-  bool toggleLoopMode();
+  bool toggleLoopMode(bool section = false);
+  bool startTransition();
+  bool canRehearse();
+  struct {
+    bool active = false;
+    bool loop = false;
+    uint8_t start = 0, end = 0, position = 0;
+  } preview_;
   bool insertRowAtCursor();
   bool deleteRowAtCursor();
 
