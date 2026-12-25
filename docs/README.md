@@ -4,20 +4,22 @@ The latest packaged GitHub Release is **v0.9.38**. For that version use the [ins
 
 ## Start here
 
-### Playing 0.9.58-dev
+### Playing 0.9.65-dev M0
 
 This branch contains an unpublished integration candidate. The screenshots show the SDL simulator.
 
 | I want to… | Open |
 | --- | --- |
 | Write and export a first Song | [First five minutes](user/QUICKSTART.md) · [Быстрый старт](user/QUICKSTART.ru.md) |
-| Learn the whole instrument | [Manual](../MANUAL.md) — user workflow manual for the 0.9.58-dev candidate |
-| Look up a shortcut | [Keys](../src/ui/docs/keys.md) — Cardputer ADV key map for the 0.9.58-dev candidate |
+| Learn the whole instrument | [Manual](../MANUAL.md) — user workflow manual for the 0.9.65-dev M0 candidate |
+| Look up a shortcut | [Keys](../src/ui/docs/keys.md) — Cardputer ADV key map for the 0.9.65-dev M0 candidate |
 | Repeat a section, make a variation or try JAM | [SONG and JAM](SONG_PAGE_QUICKSTART.md) |
 | Connect a keyboard or SEQTRAK | [MIDI setup and first read](user/MIDI_SETUP.md) · [Studio keys](../keys_sheet.md) |
 | Recover from an error | [Troubleshooting](user/TROUBLESHOOTING.md) |
 
 ### Release and verification
+
+- [0.9.65-dev M0 integration checks](releases/0_9_65_M0.md)
 
 - [Changes since v0.9.38](releases/0_9_58_RELEASE.md) and [release checklist](releases/0_9_58_READINESS.md)
 - [Local and linked editors in CLEAN and CYBER](tests/LOCAL_SEQTRAK_EDITORS.md) — simulated device data

@@ -4,6 +4,17 @@
 #include "graph_harmony_pattern_projector.h"
 #include "../idiom/genre_idiom.h"
 #include "step_chord_builder.h"
+#include "response_variation.h"
+#include "glide_development.h"
+#include "skank_development.h"
+#include "sub_development.h"
+#include "broken_beat_development.h"
+#include "chop_development.h"
+#include "pocket_development.h"
+#include "neon_development.h"
+#include "pulse_development.h"
+#include "machine_development.h"
+#include "stab_development.h"
 #include "../../state/generation_shape_state.h"
 #include "../roles/bar_function_roles.h"
 
@@ -1421,14 +1432,19 @@ StrongRhythmMigrationResult migrateStrongRhythmMaterial(
 
   bool idiomApplied = false;
   bool stepChordSynths = false;
+  bool subChanged = false;
+  uint16_t glideBlocked = 0;
+  GenreIdiom::Request idiom{};
   StepMask bassApproach = 0;
   // 0.9.18 genre idioms: for the genres that have one, bass and lead come from
   // a paired template instead of the role vocabulary (drums, harmony and feel
   // above are kept).
   {
-    GenreIdiom::Request idiom{};
     idiom.generativeMode = settings.generativeMode;
     idiom.recipe = settings.recipe;
+    idiom.draftReroll = context.draftVariation != DraftVariation::None;
+    idiom.realizationDepth = static_cast<uint8_t>(context.level);
+    idiom.barFunction = result.phraseBarFunction;
     if (context.tonalMaterializationEnabled) {
       idiom.rootPitchClass = context.rootPitchClass;
       idiom.scale = context.scaleTypeValue;
@@ -1475,7 +1491,9 @@ StrongRhythmMigrationResult migrateStrongRhythmMaterial(
     // Genre-lab "Corpus+": the harmony of each step and, under DRUMS: KEEP, the kick of the
     // drums this G keeps.
     GenreIdiom::StepChords stepChords{};
-    if (GenreIdiom::writesStepChordSynths(idiom.generativeMode, idiom.recipe)) {
+    const bool ostinato = idiom.realizationDepth != 0 &&
+        GenreIdiom::writesOstinato(idiom.generativeMode, idiom.recipe);
+    if (ostinato || GenreIdiom::writesStepChordSynths(idiom.generativeMode, idiom.recipe)) {
       stepChordSynths = true;
       if (buildStepChords(context, harmonicStrategy, harmonic.plan, progression.plan,
                           idiom.rootPitchClass, idiom.scale, stepChords))
@@ -1494,18 +1512,76 @@ StrongRhythmMigrationResult migrateStrongRhythmMaterial(
       }
       idiom.keptKickMask = GenreIdiom::genre_lab::cells::kickMaskOf(
           context.idiomKickSource != nullptr ? *context.idiomKickSource : drums);
-      idiom.kickFromKept = context.idiomKickSource != nullptr;
+      idiom.kickFromKept = context.idiomKickSource != nullptr ||
+          (!replaceDrums && (ostinato || GenreIdiom::writesPairedGroove(idiom.generativeMode, idiom.recipe)));
       if (context.idiomBassMask != nullptr) {
         idiom.hasKeptBass = true;
         idiom.keptBassMask = *context.idiomBassMask;
       }
     }
+    const bool retainedReply = idiom.generativeMode == 13 &&
+        (idiom.recipe == 0 || idiom.recipe == 36) && idiom.realizationDepth &&
+        context.idiomBassMask != nullptr;
+    if (retainedReply) {
+      idiom.hasKeptBass = true;
+      idiom.keptBassMask = *context.idiomBassMask;
+    }
     // DnB writes its drum grammar too, but only when this G replaces drums.
     // Drafts can also play the profile's realized role. Dedicated
     // step-chord recipes always own their pitched lines.
-    if (context.draftVariation != DraftVariation::Profile || stepChordSynths)
-      idiomApplied = GenreIdiom::apply(idiom, nextSynthA, nextSynthB, nullptr,
+    GenreIdiom::IdeaPlan responsePlan{};
+    if (context.draftVariation != DraftVariation::Profile || stepChordSynths || retainedReply)
+      idiomApplied = GenreIdiom::apply(idiom, nextSynthA, nextSynthB, &responsePlan,
                                      replaceDrums ? &nextDrums : nullptr);
+    const uint16_t occupied = context.idiomBassMask ? *context.idiomBassMask :
+        GenreIdiom::genre_lab::cells::onsetMask(nextSynthA);
+    const uint16_t rest = idiom.barOrdinal == GenreIdiom::kNoBarOrdinal ? 0 :
+        responsePlan.protectedLeadSilence[GenreIdiom::genre_lab::cells::roleOf(idiom)];
+    response_variation::apply(idiom, harmonic.plan.onsets, rest, occupied, nextSynthB);
+    if (idiom.generativeMode == 5)
+      skank_development::apply(idiom, harmonic.plan.onsets, rest | occupied, nextSynthB);
+    const auto& kit = context.idiomKickSource ? *context.idiomKickSource :
+        (replaceDrums ? nextDrums : drums);
+    if (idiom.generativeMode == 1 || idiom.generativeMode == 4 || idiom.generativeMode == 11) {
+      idiom.keptKickMask = GenreIdiom::genre_lab::cells::kickMaskOf(kit);
+      const uint16_t blocked = rest | occupied;
+      if (idiom.generativeMode == 1)
+        neon_development::apply(idiom, harmonic.plan.onsets, blocked, nextSynthB);
+      else if (idiom.generativeMode == 4)
+        stab_development::apply(idiom, harmonic.plan.onsets, blocked, nextSynthB);
+      else
+        chop_development::apply(idiom, harmonic.plan.onsets, blocked, nextSynthB);
+    }
+    if (!context.idiomBassMask && (idiom.generativeMode == 0 || idiom.generativeMode == 2 ||
+                                    idiom.generativeMode == 3 || idiom.generativeMode == 5 ||
+                                    idiom.generativeMode == 7 || idiom.generativeMode == 12 ||
+                                    idiom.generativeMode == 14)) {
+      const uint16_t protectedLow = idiom.barOrdinal == GenreIdiom::kNoBarOrdinal ? 0 :
+          responsePlan.protectedBassSilence[GenreIdiom::genre_lab::cells::roleOf(idiom)];
+      const auto upper = GenreIdiom::genre_lab::cells::onsetMask(nextSynthB);
+      idiom.keptKickMask = GenreIdiom::genre_lab::cells::kickMaskOf(kit);
+      const uint16_t blocked = protectedLow | idiom.keptKickMask | upper;
+      subChanged = (!upper && response_variation::delayAnswer(
+          idiom, harmonic.plan.onsets, blocked, nextSynthA)) ||
+          response_variation::subPickup(idiom, harmonic.plan.onsets, blocked, nextSynthA);
+      if (idiom.generativeMode == 0)
+        glideBlocked = blocked;
+      if (idiom.generativeMode == 2)
+        subChanged |= pulse_development::apply(idiom, harmonic.plan.onsets, blocked, nextSynthA);
+      if (idiom.generativeMode == 3)
+        subChanged |= machine_development::apply(idiom, harmonic.plan.onsets, blocked, nextSynthA);
+      if (idiom.generativeMode == 7) {
+        // Keep a pickup placed by the previous pass. Moving it again can
+        // collapse two distinct responses into the same bass figure.
+        const uint16_t added = GenreIdiom::genre_lab::cells::onsetMask(nextSynthA) & ~occupied;
+        subChanged |= broken_beat_development::apply(idiom, harmonic.plan.onsets,
+                                                    blocked | added, nextSynthA);
+      }
+      if (idiom.generativeMode == 12)
+        subChanged |= pocket_development::apply(idiom, harmonic.plan.onsets, blocked, nextSynthA);
+      if (idiom.generativeMode == 14)
+        subChanged |= sub_development::apply(idiom, harmonic.plan.onsets, blocked, nextSynthA);
+    }
     // CALL/RESPONSE phase 8: which template and level wrote this bar, so the
     // partner can read the chord of a step from the template's stabs.
     if (idiomApplied) {
@@ -1571,7 +1647,11 @@ StrongRhythmMigrationResult migrateStrongRhythmMaterial(
       return result;
     }
   }
-  if (idiomApplied) rebuildBassEvidenceFromPattern(nextSynthA, result);
+  // Compare final pitches: GRAPH may project two neighbours to the same note,
+  // in which case a new slide would erase the second attack.
+  if (idiom.generativeMode == 0 && !context.idiomBassMask)
+    subChanged |= glide_development::apply(idiom, harmonic.plan.onsets, glideBlocked, nextSynthA);
+  if (idiomApplied || subChanged) rebuildBassEvidenceFromPattern(nextSynthA, result);
   result.harmonicAuthority = harmonicStrategy ==
           GroovePuterHarmony::HarmonicStrategy::Graph
       ? GroovePuterHarmony::HarmonicAuthority::Graph

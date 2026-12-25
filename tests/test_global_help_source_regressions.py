@@ -113,8 +113,8 @@ assert "You do not need this panel for" in quickstart
 
 assert "../user/QUICKSTART.md" in docs_index or "user/QUICKSTART.md" in docs_index
 assert "first-session guide for v0.9.38" in docs_index
-assert "user workflow manual for the 0.9.58-dev candidate" in docs_index
-assert "Cardputer ADV key map for the 0.9.58-dev candidate" in docs_index
+assert "user workflow manual for the 0.9.65-dev M0 candidate" in docs_index
+assert "Cardputer ADV key map for the 0.9.65-dev M0 candidate" in docs_index
 assert "(tests/SONG_JAM_CARDPUTER_ADV.md)" in docs_index
 assert "(docs/tests/SONG_JAM_CARDPUTER_ADV.md)" in manual
 assert (ROOT / "docs/tests/SONG_JAM_CARDPUTER_ADV.md").is_file()
@@ -122,7 +122,7 @@ assert "latest packaged GitHub Release is **v0.9.38**" in docs_index
 assert "latest packaged GitHub Release" in docs_index
 assert "older 0.9.1-era manual" not in docs_index
 
-assert manual.startswith("# GroovePuter Manual — v0.9.58-dev integration candidate")
+assert manual.startswith("# GroovePuter Manual — v0.9.65-dev M0 integration candidate")
 assert "docs/user/QUICKSTART.md" in manual
 assert "GENERATE: GENRE -> FEEL" in manual
 assert "GEN is the optional local generation-target panel inside GENRE" in manual
@@ -166,6 +166,7 @@ assert "`Alt+X` is reserved globally for LiveMix" in keys
 
 # Canonical key map: current version plus beginner constitution and full expert reference.
 assert keys.startswith("# GroovePuter Key Map — Cardputer ADV")
+assert "v0.9.65-dev M0" in keys
 assert "## First Five Minutes" in keys
 for expected in (
     "`Space`",
@@ -187,6 +188,13 @@ assert "## FEEL 3/3" in keys
 assert "## MATERIAL BANK" in keys
 assert "## GENERATION 3/3" not in keys
 assert "PAUSE MIDI FIRST" not in keys
+
+# The GENRE draft and SONG JAM share controls but place different parts.
+for doc in (manual, keys):
+    assert "KEEP (padlock)" in doc
+    assert "OPEN = EMPTY" in doc and "ALL ON PARTS" in doc
+    assert "HOUSE 8B: SET 4B P3, G THEN D" in doc
+    assert "ACID CAN'T GROW: SONG F FORM" in doc
 
 # On-device Help must remain truthful about current hard-global navigation and expose
 # the actual MATERIAL hero actions. GEN is discoverable as the middle local panel.

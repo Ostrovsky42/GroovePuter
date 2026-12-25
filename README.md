@@ -4,7 +4,9 @@
 
 [First five minutes](docs/user/QUICKSTART.md) · [Быстрый старт](docs/user/QUICKSTART.ru.md) · [Manual](MANUAL.md) · [Key map](src/ui/docs/keys.md) · [MIDI setup](docs/user/MIDI_SETUP.md)
 
-**[0.9.58-dev](docs/releases/0_9_58_RELEASE.md)** is the development build shown here. **[v0.9.38](https://github.com/Ostrovsky42/GroovePuter/releases/tag/v0.9.38)** is the latest published and packaged release.
+This branch combines the [0.9.65-dev M0 generator](docs/releases/0_9_65_M0.md) with the CLEAN and CYBER interface.
+
+**[0.9.58-dev](docs/releases/0_9_58_RELEASE.md)** is the UI version shown in the screenshots. **[v0.9.38](https://github.com/Ostrovsky42/GroovePuter/releases/tag/v0.9.38)** is the latest published and packaged release.
 
 <picture>
   <source media="(max-width: 640px)" srcset="docs/screenshots/0.9.58-dev/grooveputer-mobile.png">
@@ -123,25 +125,28 @@ GENERATE has two workflow pages, **GENRE** and **FEEL**. GEN is the optional mid
 
 For M5Launcher, choose **`GroovePuter-0.9.38.bin`**. The full `.merged.bin` image overwrites the first 4 MB, including M5Launcher and your saved USB role. If upgrading from v0.9.24 or earlier, move `scenes`, `patterns`, `projects` and `midi` under `/grooveputer/` after making a backup.
 
-## Build and test 0.9.58-dev
+## Build and test 0.9.65-dev M0
 
 The local build uses the pinned Arduino dependencies and the FS1B build script. These commands leave the device untouched.
 
 ```bash
 bash scripts/install_arduino_deps.sh
-GROOVEPUTER_BUILD_VERSION=0.9.58-dev bash scripts/build_cardputer_dynbuffers.sh --warnings all
+export FQBN="m5stack:esp32:m5stack_cardputer:PSRAM=disabled,PartitionScheme=huge_app,USBMode=default,CDCOnBoot=default,UploadMode=cdc"
+export GROOVEPUTER_BUILD_VERSION=0.9.65-dev GROOVEPUTER_BUILD_EXTRA_CPP_FLAGS="-DGROOVEPUTER_TILT=1"
+bash scripts/build_cardputer_dynbuffers.sh --warnings all
 ```
 
 With SDL2, SDL2_gfx and Python 3 installed, run the host checks and the JAM, GRAB and SEQTRAK scenarios.
 
 ```bash
+bash tests/run_0_9_65_m0.sh
 bash tests/run_host_tests.sh
 bash tests/run_0_9_40_take_reroll_ui_tests.sh
 bash tests/run_hub_midi_grab_ui.sh
 bash tests/run_seqtrak.sh
 ```
 
-The [release workflow](.github/workflows/release.yml) sets the product USB role and TILT flags. The [candidate checklist](docs/releases/0_9_58_READINESS.md) records build settings, known test failures and remaining checks on hardware.
+The [release workflow](.github/workflows/release.yml) sets the product USB role and TILT flags. The [UI baseline checklist](docs/releases/0_9_58_READINESS.md) records build settings, known test failures and remaining checks on hardware.
 
 ## Contributing
 

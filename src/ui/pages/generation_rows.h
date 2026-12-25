@@ -10,7 +10,8 @@ constexpr int kRight = Layout::CONTENT.w - Layout::CONTENT_PAD_X;
 constexpr int kValue = 98;
 constexpr int kTabY = Layout::CONTENT.y + 3;
 constexpr int kRuleY = kTabY + 10;
-constexpr int rowY(int index) { return kRuleY + 5 + 13 * index; }
+constexpr int kPitch = 13;
+constexpr int rowY(int index, int pitch = kPitch) { return kRuleY + 5 + pitch * index; }
 
 inline void strip(IGfx& gfx, const UI::ArrangementStyle& p, UI::Panel panel,
                   const char* title, const char* help, const char* detail = nullptr) {
@@ -43,8 +44,8 @@ inline void strip(IGfx& gfx, const UI::ArrangementStyle& p, UI::Panel panel,
 // without suggesting that left/right will change the setting.
 inline void field(IGfx& gfx, const UI::ArrangementStyle& p, int index,
                   const char* label, const char* value, bool focused,
-                  bool editable = true, const char* detail = nullptr) {
-  const int y = rowY(index);
+                  bool editable = true, const char* detail = nullptr, int pitch = kPitch) {
+  const int y = rowY(index, pitch);
   gfx.setTextColor(focused ? p.text : p.secondary);
   gfx.drawText(kLeft, y, label);
   const int width = gfx.textWidth(value);

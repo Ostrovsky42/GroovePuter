@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cassert>
 #include <cstring>
 #include <filesystem>
@@ -10,8 +11,10 @@
 #include "src/dsp/miniacid_engine.h"
 #include "src/input/performance_keyboard.h"
 #include "src/platform/cardputer_material_publication_session.h"
+#include "src/ui/arrangement_style.h"
 #include "src/ui/miniacid_display.h"
 #include "src/ui/workflow_mode.h"
+#include "src/ui/pages/genre_page.h"
 #include "src/ui/pages/take_grid.h"
 SerialMock Serial;
 SDMock SD;
@@ -51,6 +54,49 @@ class TextGfx : public IGfx {
   int textWidth(const char* s) const override { return s ? std::strlen(s)*6 : 0; }
   int fontHeight() const override { return 8; } int width() const override { return 240; } int height() const override { return 135; }
 };
+
+// Draw only the page so the shell cannot hide a hint crossing into the HUD.
+static void checkTakeLayout(MiniAcid& engine) {
+  struct GridGfx : TextGfx {
+    bool shaded = false, framed = false, lockBody = false, lockLoop = false;
+    void drawText(int x, int y, const char* s) override {
+      assert(x >= 0 && x + textWidth(s) <= width());
+      assert(y >= Layout::CONTENT.y && y + fontHeight() <= Layout::PERFORMANCE_HUD.y);
+      TextGfx::drawText(x, y, s);
+    }
+    void fillRect(int x, int y, int w, int h, IGfxColor color) override {
+      assert(y >= Layout::CONTENT.y && y + h <= Layout::PERFORMANCE_HUD.y);
+      const auto palette = UI::arrangementStyle();
+      if (x == 40 && y == 82 && w == 46 && h == 14 && color.color16() == palette.cellOff.color16())
+        shaded = true;
+      if (x == 41 && y == 89 && w == 7 && h == 5 && color.color16() == palette.cursor.color16())
+        lockBody = true;
+      TextGfx::fillRect(x, y, w, h, color);
+    }
+    void drawRect(int x, int y, int w, int h, IGfxColor color) override {
+      assert(y >= Layout::CONTENT.y && y + h <= Layout::PERFORMANCE_HUD.y);
+      if (color.color16() != UI::arrangementStyle().cursor.color16()) return;
+      if (x == 39 && y == 81 && w == 48 && h == 16) framed = true;
+      if (x == 42 && y == 86 && w == 5 && h == 5) lockLoop = true;
+    }
+  };
+  GridGfx gfx;
+  GenrePage page(gfx, engine, {});
+  auto& grid = TakeUi::grid;
+  grid.take_session_.active = true;
+  grid.take_grid_row_ = 3;
+  page.draw(gfx);
+  assert(gfx.framed && gfx.shaded && !gfx.lockBody && !gfx.lockLoop);
+  assert(std::find(gfx.text.begin(), gfx.text.end(), "ENT KEEP") != gfx.text.end());
+  grid.take_kept_mask_ = 1u << 8;  // LEAD, bar 1, under the cursor.
+  grid.take_session_.clipboard = {true, 0, 3};
+  gfx = {};
+  page.draw(gfx);
+  assert(gfx.framed && gfx.shaded && gfx.lockBody && gfx.lockLoop);
+  assert(gfx.text.back().find("PASTE  LEAD") != std::string::npos);
+  grid = {};
+}
+
 static void press(MiniAcidDisplay& d, char c) { UIEvent e{}; e.event_type=GROOVEPUTER_KEY_DOWN; e.key=c; d.handleEvent(e); }
 static void ctrl(MiniAcidDisplay& d, char key, KeyScanCode code = GROOVEPUTER_NO_SCANCODE) {
   UIEvent e{};
@@ -68,6 +114,7 @@ int main() {
   SD.setRoot(std::filesystem::current_path());
   PatternPagingService::setProjectName("take-ui");
   SceneStorageSdl storage; storage.setCurrentSceneName("default"); MiniAcid engine(44100,&storage); engine.init();
+  checkTakeLayout(engine);
   engine.setSongMode(false); auto& scene=engine.sceneManager().currentScene();
   scene.songs[0] = Song{}; scene.songs[0].length = 1;
   scene.genre.harmonicAuto = false; scene.genre.harmonicStrategy = 0;
@@ -77,7 +124,7 @@ int main() {
   display.dismissSplash();
   display.goToPage(WorkflowPages::kGenre);
   display.update();
-  // Frozen from the same key sequence compiled against 9cd73dbd.
+  // Techno STEPS follows the 0.9.65 ostinato. Working melodies derive from those steps.
   auto digest = [](const auto& value, uint64_t h = 1469598103934665603ULL) {
     const auto* bytes = reinterpret_cast<const unsigned char*>(&value);
     for (size_t i = 0; i < sizeof(value); ++i) h = (h ^ bytes[i]) * 1099511628211ULL;
@@ -94,14 +141,14 @@ int main() {
   for (int i = 0; i < 4; ++i) scan(display, GROOVEPUTER_UP);
   press(display, 'g');
   const auto steps = digest(scene.synthABanks, digest(scene.synthBBanks, digest(scene.drumBanks)));
-  assert(steps == 16421959273665000228ULL);
+  assert(steps == 5919862018149230916ULL);
   scan(display, GROOVEPUTER_TAB);
   for (int voice = 0; voice < 2; ++voice) {
     scan(display, GROOVEPUTER_RIGHT);
     press(display, 'g');
     const auto* notes = engine.readableWorkingMelody(voice);
     assert(notes && notes->count);
-    assert(digest(*notes) == (voice ? 17398916519533175253ULL : 10392050086913038993ULL));
+    assert(digest(*notes) == (voice ? 8118384534966265142ULL : 4541988343926366289ULL));
   }
   scan(display, GROOVEPUTER_RIGHT);
   const Song original = scene.songs[0];
@@ -318,10 +365,14 @@ int main() {
   engine.setSongPosition(0);
   jump();
   assert(GroovePuterState::generationTarget() == GroovePuterState::GenerationTarget::Take);
-  assert(frame("GENRE 1/3"));
+  assert(frame("GENRE 1/3") && hasText("TAKE 4B DRAFT") && hasText("TAB GEN"));
   press(display, 'g');
   assert(frame("G ROLL"));
-  press(display, '\n');
+  const int takeStart = engine.draftFirstSlot();
+  assert(takeStart >= 0);
+  const auto keptDrumsOnly = GroovePuterMaterial::slotContentToken(
+      scene.drumBanks[takeStart/n].patterns[takeStart%n], SynthPattern{}, SynthPattern{});
+  press(display, '\n'); // Keep only the drums in bar 1.
   scan(display, GROOVEPUTER_RIGHT);
   scan(display, GROOVEPUTER_RIGHT);
   press(display, 'o');
@@ -338,6 +389,9 @@ int main() {
   assert(frame("OVERWRITE ROWS 3-4?"));
   press(display, '\n');
   assert(engine.draftFirstSlot() < 0);
+  assert(GroovePuterMaterial::slotContentToken(scene, takeStart) == keptDrumsOnly);
+  assert(GroovePuterMaterial::slotContentToken(scene, takeStart + 1) ==
+         GroovePuterMaterial::slotContentToken(DrumPatternSet{}, SynthPattern{}, SynthPattern{}));
   for (int row : {2, 3}) {
     assert(scene.songs[0].positions[row].patterns[3] == -1);
     assert(scene.songs[0].positions[row].patterns[2] >= 0);
@@ -445,6 +499,10 @@ int main() {
   const bool kickBefore = engine.isKickMuted();
   press(display, 'j');
   assert(frame("JAM") && engine.draftFirstSlot() >= 0 && engine.isPlaying());
+  const int jamStart = engine.draftFirstSlot();
+  uint64_t heard[4];
+  for (int bar = 0; bar < 4; ++bar)
+    heard[bar] = GroovePuterMaterial::slotContentToken(scene, jamStart + bar);
 #if GROOVEPUTER_ENABLE_WAVEFORM
   UIEvent wave{};
   wave.event_type = GROOVEPUTER_KEY_DOWN;
@@ -481,9 +539,13 @@ int main() {
   press(display, '\n');
   assert(engine.draftFirstSlot() < 0 && engine.isKickMuted() == kickBefore);
   assert(scene.feel.patternBars == 2 && engine.songModeEnabled());
-  for (int row=0; row<4; ++row)
-    for (int track=0; track<3; ++track)
-      assert(scene.songs[0].positions[row].patterns[track] >= 0);
+  for (int row = 0; row < 4; ++row) {
+    const int slot = jamStart + row;
+    assert(GroovePuterMaterial::slotContentToken(scene, slot) == heard[row]);
+    const auto ref = songPatternFromPageBankIndex(engine.currentPageIndex(), slot / n, slot % n);
+    for (int track = 0; track < 3; ++track)
+      assert(scene.songs[0].positions[row].patterns[track] == ref);
+  }
   ctrl(display, 'z');
   assert(!memcmp(&beforeJam, &scene.songs[0], sizeof(Song)));
 

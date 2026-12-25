@@ -39,18 +39,19 @@ def main() -> None:
             "empty Material state must teach the musical action")
 
     # Genre application is a musical decision about the current/new take.
-    require('return "STYLE ONLY";' in genre,
-            "genre profile-only mode must be named STYLE ONLY")
-    require('return "NEW TAKE";' in genre,
-            "genre regeneration must be named NEW TAKE")
-    require('return "NEW TAKE + TEMPO";' in genre,
-            "genre regeneration+tempo must be named NEW TAKE + TEMPO")
+    require('return "PROFILE ONLY";' in genre,
+            "genre profile-only mode must be named PROFILE ONLY")
+    require('return "NEW STEPS";' in genre,
+            "genre regeneration must be named NEW STEPS")
+    require('return "NEW STEPS + TEMPO";' in genre,
+            "genre regeneration+tempo must be named NEW STEPS + TEMPO")
 
     # Local editor may reveal the sounding representation, but not Pattern/Phrase
     # as competing user entities and not a MAKE PHRASE conversion command.
     # 0.9.17: the editor names which Melody plays and whether it is saved
     # ("MEL A4*") instead of a generic MATERIAL / PLAY:MELODY pair.
-    require('"MEL %c%d%s"' in synth and '"SOURCE: MELODY"' in synth,
+    require('"GP S-%c MEL %c%d%s"' in synth and '"SOURCE: MELODY"' in synth and
+            'hasUnsavedWorkingMelody(voice_index_) ? "*" : ""' in synth,
             "melody editor must tell source truth: which Melody, saved or not")
     require('"SOURCE: STEPS"' in synth and '"SOURCE: MELODY"' in synth,
             "source truth must use representation vocabulary")

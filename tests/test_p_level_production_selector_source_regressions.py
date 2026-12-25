@@ -175,20 +175,21 @@ require(
 if "cycleGenerationLevel" in DRUM_LEGACY:
     raise AssertionError("legacy Ctrl/Alt+G handler became a second P-level owner")
 
-# Full GENRE materialization is quantized while transport is running. The page
-# must neither stop/restart transport nor hold AudioMutationGate while the heavy
-# candidate is prepared. AudioTask continues rendering the current bar.
+# STEPS generation must not stop/restart transport or hold AudioMutationGate
+# while preparing the next bar. Entering JAM explicitly starts playback.
+apply_current = function_body(GENRE, "void GenrePage::applyCurrent(", "\n}\n")
+generate_from_g = function_body(GENRE, "bool GenrePage::generateFromG(", "\n}\n")
 for needle in (
     "regenerateWithQuantizedCommit(",
     "if (doRegenerate && mini_acid_.isPlaying())",
     "AudioTask keeps rendering the current bar",
-    'resultLabel = "TAKE -> NEXT BAR";',
+    'resultLabel = "STEPS -> NEXT BAR";',
 ):
-    require(GENRE, needle, f"GENRE quantized route changed: {needle}")
-if "mini_acid_.stop();" in GENRE or "mini_acid_.start();" in GENRE:
+    require(apply_current, needle, f"GENRE quantized route changed: {needle}")
+if any(call in apply_current + generate_from_g for call in ("mini_acid_.stop();", "mini_acid_.start();")):
     raise AssertionError("GENRE generation reintroduced transport stop/restart")
 
-playing_branch = GENRE.split(
+playing_branch = apply_current.split(
     "if (doRegenerate && mini_acid_.isPlaying())", 1
 )[1].split("} else {", 1)[0]
 if "withAudioGuard" in playing_branch:

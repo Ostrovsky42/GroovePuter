@@ -9,6 +9,7 @@
 #include <cstdio>
 
 #include "generation_rows.h"
+#include "genre_action_text.h"
 #include "../genre_tempo_text.h"
 #include "../project_key.h"
 #include "src/generation/migration/genre_harmony_selection.h"
@@ -92,10 +93,25 @@ const char* linkStateShort(MiniAcid& mini_acid) {
   return mapped == mini_acid.grooveboxMode() ? "GENRE" : "OVERRIDE";
 }
 
-bool hasSoundPreset(int genreIndex) {
+bool hasSoundPreset(const GenreSettings& selected) {
   return GroovePuterMidi::midiDeviceCapabilitiesForProfile(
       GroovePuterMidi::midiDeviceProfileRuntime().profile()).supportsStandardSoundPresets &&
-      GenreSound::presetFor(static_cast<uint8_t>(genreIndex)) != nullptr;
+      GenreSound::presetFor(selected.generativeMode) != nullptr;
+}
+
+// Both panels describe the same G request, even when Enter would apply a
+// different action. Leave the transport strip below this row to the shell.
+void drawGenerationAction(IGfx& gfx, const UI::ArrangementStyle& palette,
+                          const MiniAcid& engine, unsigned bpm, int y, const char* next) {
+  char action[48];
+  GenreActionText::formatAction(engine, bpm, action, sizeof(action));
+  gfx.drawLine(GenerationRows::kLeft - 1, y - 2, GenerationRows::kRight - 1, y - 2, palette.rule);
+  gfx.setTextColor(palette.ink);
+  gfx.drawText(GenerationRows::kLeft, y, "G");
+  gfx.setTextColor(palette.text);
+  gfx.drawText(GenerationRows::kLeft + 14, y, action);
+  gfx.setTextColor(palette.secondary);
+  gfx.drawText(GenerationRows::kRight - gfx.textWidth(next), y, next);
 }
 
 GroovePuterHarmony::PhraseGraphRouteBuildStatus graphCapabilityFor(
@@ -110,12 +126,6 @@ GroovePuterHarmony::PhraseGraphRouteBuildStatus graphCapabilityFor(
   return GroovePuterHarmony::graphRouteCapability(graphSettings, scaleId);
 }
 
-void drawRecipeOverlay(IGfx& gfx, int recipeIndex) {
-  (void)gfx;
-  (void)recipeIndex;
-  constexpr const char* kRecipeOverlayTitle = "RECIPE SELECT";
-  (void)kRecipeOverlayTitle;
-}
 }  // namespace
 
 GenrePage::GenrePage(IGfx& gfx, MiniAcid& mini_acid, AudioGuard audio_guard)
@@ -270,11 +280,11 @@ GenrePage::ApplyMode GenrePage::currentApplyMode() const {
 
 const char* GenrePage::applyModeName() const {
   switch (currentApplyMode()) {
-    case ApplyMode::ProfileOnly: return "STYLE ONLY";
-    case ApplyMode::Regenerate: return "NEW TAKE";
-    case ApplyMode::RegenerateTempo: return "NEW TAKE + TEMPO";
+    case ApplyMode::ProfileOnly: return "PROFILE ONLY";
+    case ApplyMode::Regenerate: return "NEW STEPS";
+    case ApplyMode::RegenerateTempo: return "NEW STEPS + TEMPO";
   }
-  return "STYLE ONLY";
+  return "PROFILE ONLY";
 }
 
 void GenrePage::moveFocus(int delta) {
@@ -462,20 +472,20 @@ void GenrePage::applyCurrent(bool forceRegenerate) {
   if (doRegenerate) {
     switch (generationResult) {
       case GroovePuterRhythm::QuantizedGenerationResult::PendingNextBar:
-        resultLabel = "TAKE -> NEXT BAR";
+        resultLabel = "STEPS -> NEXT BAR";
         break;
       case GroovePuterRhythm::QuantizedGenerationResult::CommittedNow:
-        resultLabel = "NEW TAKE";
+        resultLabel = "NEW STEPS";
         break;
       case GroovePuterRhythm::QuantizedGenerationResult::AttemptUnavailable:
-        resultLabel = "TAKE LIMIT";
+        resultLabel = "STEPS LIMIT";
         break;
       case GroovePuterRhythm::QuantizedGenerationResult::Busy:
-        resultLabel = "TAKE BUSY";
+        resultLabel = "STEPS BUSY";
         break;
       case GroovePuterRhythm::QuantizedGenerationResult::Failed:
       default:
-        resultLabel = "TAKE FAILED";
+        resultLabel = "STEPS FAILED";
         break;
     }
   }
@@ -588,7 +598,7 @@ void GenrePage::onExit() {
   UI::showToast(toast, 1600);
 }
 
-// The pending GENRE/RECIPE/RHYTHM choice, without a new TAKE: a Melody from G
+// The pending GENRE/RECIPE/RHYTHM choice, without new steps: a Melody from G
 // must follow what the page shows.
 void GenrePage::applyPendingProfile() {
   const auto genre = static_cast<GenerativeMode>(genre_index_);
@@ -683,33 +693,32 @@ void GenrePage::drawGenPanel(IGfx& gfx) {
         !take && !melody, take || melody ? "FIXED" : nullptr);
   std::snprintf(value, sizeof(value), "%u BAR%s", bars, bars == 1 ? "" : "S");
   field(GenRow::Length, "LENGTH", value, !take,
-        take ? "FIXED" : melody ? nullptr : "MELODY");
+        take ? "FIXED" : melody ? "REQUEST" : "MELODY");
   field(GenRow::Lively, "LIVELY", GroovePuterState::generationLivelinessName(
       GroovePuterState::generationLiveliness()));
   field(GenRow::Notes, "NOTES", take ? "-" : GroovePuterState::generationNoteLengthName(
       GroovePuterState::generationNoteLength()), !take, take || melody ? nullptr : "MELODY");
 
-  // G follows TARGET. Enter still follows APPLY, even on the TAKE target.
-  if (take) {
-    std::snprintf(value, sizeof(value), "%s", mini_acid_.isPlaying()
-        ? "STOP PLAYBACK TO START A DRAFT" : "START 4 BAR DRAFT");
-  } else if (melody) {
-    std::snprintf(value, sizeof(value), "WRITE MELODY %c  %u BAR%s", synth, bars,
-                  bars == 1 ? "" : "S");
-  } else {
-    std::snprintf(value, sizeof(value), "%s", keepDrums
-        ? "REPLACE SYNTH A+B  KEEP DRUMS" : "REPLACE SYNTH A+B AND DRUMS");
-  }
-  const int y = GenerationRows::rowY(5);
-  gfx.drawLine(GenerationRows::kLeft - 1, y - 4, GenerationRows::kRight - 1, y - 4, palette.rule);
-  gfx.setTextColor(palette.ink);
-  gfx.drawText(GenerationRows::kLeft, y, "G");
-  gfx.setTextColor(palette.text);
-  gfx.drawText(GenerationRows::kLeft + 14, y, value);
-  std::snprintf(value, sizeof(value), "ENT %s%s", applyModeName(),
-                hasSoundPreset(genre_index_) ? " + SOUND" : "");
-  UI::publishShellInfo(value, "TAB FEEL");
+  const auto selected = pendingSettings();
+  const unsigned bpm = currentApplyMode() == ApplyMode::RegenerateTempo
+      ? GenreTempoText::infoFor(selected, mini_acid_.bpm()).suggestedBpm : 0;
+  drawGenerationAction(gfx, palette, mini_acid_, bpm, GenerationRows::rowY(5), "TAB FEEL");
+  if (GroovePuterRhythm::hasPendingQuantizedGeneration(mini_acid_))
+    UI::publishShellInfo("QUEUED  NEXT BAR");
+  else
+    publishEnterHint(selected);
   UI::drawStandardFooter(gfx, "[TAB]FEEL U/D:FIELD L/R:CHANGE", "G:GENERATE ESC:GENRE");
+}
+
+void GenrePage::publishEnterHint(const GenreSettings& selected) const {
+  const ApplyMode mode = currentApplyMode();
+  const bool profile = mode == ApplyMode::ProfileOnly;
+  const char* action = profile ? "PROFILE" : mode == ApplyMode::RegenerateTempo ? "STEPS+BPM" : "STEPS";
+  const char* detail = profile ? "P:STYLE" :
+      GroovePuterState::generationKeepsDrums() ? "KEEP DRUMS" : "DRUMS+A+B";
+  char info[48];
+  std::snprintf(info, sizeof(info), "ENT %s%s  %s", action, hasSoundPreset(selected) ? "+SOUND" : "", detail);
+  UI::publishShellInfo(info, profile ? linkStateShort(mini_acid_) : nullptr);
 }
 
 void GenrePage::startSoundSend() {
@@ -753,8 +762,8 @@ void GenrePage::draw(IGfx& gfx) {
   const auto overrides = bar >= 0 ? ui.take_session_.bars[bar] : GroovePuterMaterial::TakeBarSettings{};
   const GenreSettings selectedSettings = bar >= 0
       ? GeneratedPhraseSong::TakeRerollDetail::barGenre(common, overrides) : pendingSettings();
-  const auto selectedGenre = static_cast<GenerativeMode>(selectedSettings.generativeMode);
-  const auto selectedRecipe = static_cast<GenreRecipeId>(selectedSettings.recipe);
+  const auto selectedGenre = sceneGenerativeMode(selectedSettings);
+  const auto selectedRecipe = sceneRecipe(selectedSettings);
   const GenreSettings& settings = mini_acid_.sceneManager().currentScene().genre;
   const auto activeGenre = sceneGenerativeMode(settings);
   const auto activeRecipe = sceneRecipe(settings);
@@ -769,20 +778,30 @@ void GenrePage::draw(IGfx& gfx) {
     GenerationRows::strip(gfx, palette, UI::Panel::Genre, "GENRE 1/3", "WHAT G GENERATES",
                           tempo.suggestedBpm ? value : nullptr);
   }
-  drawRecipeOverlay(gfx, recipeIndex_);
+  // Six profile fields and the action fit at 11 px. TAKE keeps its usual spacing.
+  const int pitch = ui.settings ? GenerationRows::kPitch : 11;
   const auto field = [&](FocusRow row, const char* label, const char* text,
                          bool editable = true, const char* detail = nullptr) {
     GenerationRows::field(gfx, palette, static_cast<int>(row), label, text,
-                          focus_ == row, editable, detail);
+                          focus_ == row, editable, detail, pitch);
   };
   GenreTempoText::formatGenreRow(selectedSettings, tempo, value, sizeof(value));
   field(FocusRow::Genre, "GENRE", value, bar < 0);
+  if (GenreTempoText::outside(tempo)) {
+    gfx.setTextColor(palette.warning);
+    gfx.drawText(GenerationRows::kValue - 23, GenerationRows::rowY(0, pitch), "!");
+  }
+  const bool recipeDrums = GenreCatalog::recipeListedFirst(selectedRecipe) &&
+                           GenreActionText::generatesDrums();
   field(FocusRow::Variant, "RECIPE", bar >= 0 && selectedRecipe == common.recipe
       ? "=" : GenreCatalog::recipeName(selectedRecipe), true,
-      GenreCatalog::recipeListedFirst(selectedRecipe) ? "OWN DRUMS" : nullptr);
+      focus_ == FocusRow::Variant ? "ENT LIST" :
+      recipeDrums ? "OWN DRUMS" : nullptr);
 
   const char* rhythmName = "AUTO";
-  if (selectedSettings.rhythmSelectionMode == static_cast<uint8_t>(GroovePuterRhythm::RhythmSelectionMode::Manual)) {
+  const bool manual = selectedSettings.rhythmSelectionMode ==
+      static_cast<uint8_t>(GroovePuterRhythm::RhythmSelectionMode::Manual);
+  if (manual) {
     const char* selectedName = GroovePuterRhythm::rhythmSelectionName(selectedSettings.rhythmArchetypeId);
     if (selectedName) {
       std::snprintf(value, sizeof(value), "%s", selectedName);
@@ -794,13 +813,16 @@ void GenrePage::draw(IGfx& gfx) {
   const bool commonRhythm = bar >= 0 &&
       selectedSettings.rhythmSelectionMode == common.rhythmSelectionMode &&
       selectedSettings.rhythmArchetypeId == common.rhythmArchetypeId;
-  field(FocusRow::Rhythm, "RHYTHM", commonRhythm ? "=" : rhythmName);
+  field(FocusRow::Rhythm, "RHYTHM", commonRhythm ? "=" : rhythmName, true,
+        ui.settings ? nullptr : manual ? "MANUAL" :
+        GenreActionText::autoRhythmHint(selectedGenre, selectedRecipe));
   const bool inheritedLevel = bar >= 0 && (!overrides.level || overrides.level ==
       1 + static_cast<int>(GroovePuterState::currentGenerationLevel()));
   const auto level = overrides.level
       ? static_cast<GroovePuterRhythm::RealizationLevel>(overrides.level - 1)
       : GroovePuterState::currentGenerationLevel();
-  field(FocusRow::Depth, "STYLE", inheritedLevel ? "=" : GroovePuterState::generationStyleName(level));
+  field(FocusRow::Depth, "STYLE", inheritedLevel ? "=" : GroovePuterState::generationStyleName(level),
+        true, ui.settings ? nullptr : GenreActionText::styleHint(selectedGenre, selectedRecipe));
   const auto& project = mini_acid_.sceneManager().currentScene().generatorParams;
   std::snprintf(value, sizeof(value), "%s %s  H:%s",
       ProjectKey::rootName(project.scaleRoot),
@@ -818,37 +840,52 @@ void GenrePage::draw(IGfx& gfx) {
     UI::publishShellInfo(bar >= 0 ? "GENRE + KEY LOCKED   = COMMON" : "KEY: ENT SCALE  H HARMONY");
     UI::drawStandardFooter(gfx, bar >= 0 ? "G ROLL BAR" : "G ROLL ALL", "TAB/ESC GRID");
   } else {
-    // NEW TAKE + TEMPO names the tempo it will set.
-    if (currentApplyMode() == ApplyMode::RegenerateTempo && tempo.suggestedBpm > 0) {
-      std::snprintf(value, sizeof(value), "%s %u", applyModeName(),
-                    static_cast<unsigned>(tempo.suggestedBpm));
-    } else {
-      std::snprintf(value, sizeof(value), "%s", applyModeName());
-    }
+    const auto mode = currentApplyMode();
+    const unsigned bpm = mode == ApplyMode::RegenerateTempo ? tempo.suggestedBpm : 0;
+    const char* sound = hasSoundPreset(selectedSettings) ? " +SOUND" : "";
+    if (bpm) std::snprintf(value, sizeof(value), "STEPS %u BPM%s", bpm, sound);
+    else std::snprintf(value, sizeof(value), "%s%s", applyModeName(), sound);
     field(FocusRow::Apply, "APPLY", value);
+    if (mode != ApplyMode::ProfileOnly) {
+      gfx.setTextColor(palette.secondary);
+      gfx.drawText(GenerationRows::kLeft + 42, GenerationRows::rowY(5, pitch),
+                   GroovePuterState::generationKeepsDrums() ? "KEEP DR" : "ALL");
+    }
+    drawGenerationAction(gfx, palette, mini_acid_, bpm, GenerationRows::rowY(6, pitch), "TAB GEN");
 
-    const bool queued = GroovePuterRhythm::hasPendingQuantizedGeneration(mini_acid_);
-    const auto target = GroovePuterState::generationTarget();
-    if (queued || activeGenre != selectedGenre || activeRecipe != selectedRecipe) {
-      std::snprintf(value, sizeof(value), "ON %s / %s",
+    // Only pending choices get a marker. Key root and scale change immediately.
+    const bool changedRhythm = selectedSettings.rhythmSelectionMode != settings.rhythmSelectionMode ||
+        (manual && selectedSettings.rhythmArchetypeId != settings.rhythmArchetypeId);
+    const bool changedHarmony = selectedSettings.harmonicAuto != settings.harmonicAuto ||
+        (!selectedSettings.harmonicAuto && selectedSettings.harmonicStrategy != settings.harmonicStrategy);
+    const bool editing = activeGenre != selectedGenre || activeRecipe != selectedRecipe ||
+                         changedRhythm || changedHarmony;
+    if (editing) {
+      gfx.setTextColor(palette.warning);
+      const auto mark = [&](FocusRow row) {
+        gfx.drawText(GenerationRows::kValue - 12, GenerationRows::rowY(static_cast<int>(row), pitch), "*");
+      };
+      if (activeGenre != selectedGenre) mark(FocusRow::Genre);
+      if (activeRecipe != selectedRecipe) mark(FocusRow::Variant);
+      if (changedRhythm) mark(FocusRow::Rhythm);
+      if (changedHarmony) mark(FocusRow::Key);
+    }
+    if (GroovePuterRhythm::hasPendingQuantizedGeneration(mini_acid_)) {
+      UI::publishShellInfo("QUEUED  NEXT BAR", GenreCatalog::generativeModeName(activeGenre));
+    } else if (editing) {
+      std::snprintf(value, sizeof(value), "SCENE %s / %s",
                     GenreCatalog::generativeModeName(activeGenre), GenreCatalog::recipeName(activeRecipe));
-      UI::publishShellInfo(value, queued ? "NEXT BAR" : linkStateShort(mini_acid_));
+      UI::publishShellInfo(value, "* EDIT");
     } else if (focus_ == FocusRow::Key) {
       UI::publishShellInfo("L/R ROOT  ENT SCALE  H HARM", "N PRESET");
     } else if (focus_ == FocusRow::Variant) {
       UI::publishShellInfo("ENTER RECIPES", "L/R STEP");
     } else if (focus_ == FocusRow::Apply) {
-      UI::publishShellInfo(hasSoundPreset(genre_index_) ? "ENT APPLY + SOUND" : "ENT APPLY", "M MODE");
-    } else if (focus_ == FocusRow::Rhythm && GenreCatalog::recipeListedFirst(selectedRecipe)) {
+      UI::publishShellInfo(hasSoundPreset(selectedSettings) ? "ENT APPLY +SOUND" : "ENT APPLY", "M MODE");
+    } else if (focus_ == FocusRow::Rhythm && recipeDrums) {
       UI::publishShellInfo("DRUMS COME FROM RECIPE");
-    } else if (target == GroovePuterState::GenerationTarget::Take) {
-      UI::publishShellInfo(mini_acid_.isPlaying() ? "STOP PLAYBACK FOR DRAFT" : "G MAKE 4 BAR DRAFT", "TAB GEN");
-    } else if (target == GroovePuterState::GenerationTarget::Melody) {
-      std::snprintf(value, sizeof(value), "G MELODY %c  %uB",
-                    'A' + GroovePuterState::melodyTargetVoice(),
-                    static_cast<unsigned>(GroovePuterState::requestedPhraseBars()));
-      UI::publishShellInfo(value, "TAB GEN");
-    } else if (GenreTempoText::outside(tempo)) {
+    } else if (GroovePuterState::generationTarget() == GroovePuterState::GenerationTarget::Steps &&
+               GenreTempoText::outside(tempo)) {
       char tail[24];
       if (currentApplyMode() == ApplyMode::RegenerateTempo) {
         std::snprintf(tail, sizeof(tail), "G SETS %u", static_cast<unsigned>(tempo.suggestedBpm));
@@ -862,17 +899,13 @@ void GenrePage::draw(IGfx& gfx) {
       }
       UI::publishShellInfo(value);
     } else {
-      UI::publishShellInfo("G 1 BAR  FN+M MATERIAL 4 BARS");
+      publishEnterHint(selectedSettings);
     }
-    char keyHint[40];
-    std::snprintf(keyHint, sizeof(keyHint), "ENT:SCALE H:HARM L/R:ROOT");
     UI::drawStandardFooter(gfx, "[TAB]GEN U/D:FIELD L/R:CHANGE",
-        focus_ == FocusRow::Key ? keyHint
+        focus_ == FocusRow::Key ? "ENT:SCALE H:HARM L/R:ROOT"
         : focus_ == FocusRow::Variant ? "ENTER:LIST L/R:STEP"
         : focus_ == FocusRow::Depth ? "L/R:STYLE P:STYLE"
-        : target == GroovePuterState::GenerationTarget::Melody ? "ENTER:APPLY G:MELODY"
-        : target == GroovePuterState::GenerationTarget::Steps ? "ENTER:APPLY G:STEPS"
-                                      : "ENTER:APPLY G:TAKE");
+                                    : "ENTER:APPLY G:GENERATE");
   }
   if (popupKind_ == PopupKind::Recipe) {
     selectionPopup_.draw(gfx, recipePopupLabels_);
@@ -1013,9 +1046,7 @@ bool GenrePage::handleEvent(UIEvent& event) {
         static_cast<ProjectKey::ScaleTypeValue>(project.scale)));
   }
 
-  // ENTER follows the APPLY selector. Plain G is always the explicit full
-  // Stage 15 materialization command. Repeated accepted G requests advance the
-  // bounded session reroll ordinal for this mode/recipe/P-level/address tuple.
+  // ENTER follows the APPLY selector. G follows the target selected on GEN.
   if (event.key == '\n' || event.key == '\r') {
     if (panel_ == Panel::Genre && focus_ == FocusRow::Variant) {
       openRecipePopup();

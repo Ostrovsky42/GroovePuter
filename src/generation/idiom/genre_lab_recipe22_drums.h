@@ -88,10 +88,32 @@ inline uint8_t hatKitFor(const Request& request, const gl::DrumPriors& priors) {
   return deck[request.press % count];
 }
 
+inline uint16_t recipe22KickMask(const Request& request, bool singleBar) {
+  enum : uint32_t { kTagKick = 1, kTagKickExtra = 4 };
+  const gl::RoleProfile& kickRole = gl::kHouseBase.roles[0];
+  const bool calm = request.liveliness == 0;
+  const bool lively = request.liveliness == 2;
+  const bool canonical = request.level == 0 && !calm && !lively;  // P1 at NORMAL
+  const uint32_t bar = singleBar ? 0xFFu : request.barOrdinal;
+
+  // Kick (measured): protected steps always; one cell per take, repeated every bar.
+  uint16_t kick = kickRole.protectedMask;
+  if (!calm && !canonical) kick = static_cast<uint16_t>(kick | pickCell(kickRole, draw(request, kTagKick)));
+  if (lively) {
+    for (int s = 0; s < 16; ++s) {
+      if (kick >> s & 1u) continue;
+      if (draw(request, kTagKickExtra, bar, static_cast<uint32_t>(s)) % 255u <
+          static_cast<uint32_t>(kickRole.stepProb[s]))
+        kick = static_cast<uint16_t>(kick | (1u << s));
+    }
+  }
+  return kick;
+}
+
 inline void applyRecipe22Drums(const Request& request, const IdeaPlan& plan, int role,
                                   bool singleBar, DrumPatternSet& drums) {
   enum : int { kKick = 0, kSnare, kClosedHat, kOpenHat, kMidTom, kHighTom, kRim, kClap };
-  enum : uint32_t { kTagKick = 1, kTagSnareCell, kTagVoice, kTagKickExtra, kTagGhost };
+  enum : uint32_t { kTagSnareCell = 2, kTagVoice = 3, kTagGhost = 5 };
   const gl::VariantProfile& profile = gl::kHouseBase;
   const gl::DrumPriors& priors = *profile.priors;
   const gl::RoleProfile& kickRole = profile.roles[0];
@@ -115,17 +137,7 @@ inline void applyRecipe22Drums(const Request& request, const IdeaPlan& plan, int
   const bool canonical = request.level == 0 && !calm && !lively;  // P1 at NORMAL
   const uint32_t bar = singleBar ? 0xFFu : request.barOrdinal;
 
-  // Kick (measured): protected steps always; one cell per take, repeated every bar.
-  uint16_t kick = kickRole.protectedMask;
-  if (!calm && !canonical) kick = static_cast<uint16_t>(kick | pickCell(kickRole, draw(request, kTagKick)));
-  if (lively) {
-    for (int s = 0; s < 16; ++s) {
-      if (kick >> s & 1u) continue;
-      if (draw(request, kTagKickExtra, bar, static_cast<uint32_t>(s)) % 255u <
-          static_cast<uint32_t>(kickRole.stepProb[s]))
-        kick = static_cast<uint16_t>(kick | (1u << s));
-    }
-  }
+  const uint16_t kick = recipe22KickMask(request, singleBar);
   for (int s = 0; s < 16; ++s) {
     if (!(kick >> s & 1u)) continue;
     const bool prot = kickRole.protectedMask >> s & 1u;

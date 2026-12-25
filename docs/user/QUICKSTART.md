@@ -1,6 +1,6 @@
 # GroovePuter — First Five Minutes
 
-**0.9.58-dev · M5Stack Cardputer ADV** · [По-русски](QUICKSTART.ru.md) · [Using v0.9.38? Open its guide](https://github.com/Ostrovsky42/GroovePuter/blob/v0.9.38/docs/user/QUICKSTART.md)
+**0.9.65-dev M0 · M5Stack Cardputer ADV** · [По-русски](QUICKSTART.ru.md) · [Using v0.9.38? Open its guide](https://github.com/Ostrovsky42/GroovePuter/blob/v0.9.38/docs/user/QUICKSTART.md)
 
 Build a four-bar take, add a related section and save the result. Use a writable microSD card, the built-in instruments and the internal clock. No MIDI equipment is required.
 
@@ -12,9 +12,9 @@ Choose **New**, press `Enter` and accept the suggested name or type your own. Pr
 
 ## 2. Choose the groove
 
-`Alt+V` opens GENRE. Use up/down to choose a field and left/right to change it. For this walkthrough choose **Electro**, **RECIPE Electro Funk**, **RHYTHM AUTO** and **STYLE P3**. Press `G` to apply the settings. Press `Space` to listen, then `Space` again to stop.
+`Alt+V` opens GENRE. Use up/down to choose a field and left/right to change it. For this walkthrough choose **Electro**, **RECIPE Electro Funk**, **RHYTHM AUTO** and **STYLE P3**. Check that the action row reads **G STEPS 1B DRUMS+A+B**. Press `G` to generate one bar. Press `Space` to listen, then `Space` again to stop.
 
-`Tab` opens the middle **GEN** panel. You do not need this panel for the walkthrough. Another `Tab` opens FEEL.
+If the action row shows a different target or protected drums, press `Tab` to open **GEN**. Select **STEPS** and set **DRUMS** to **NEW**. Press `Esc` to return to GENRE.
 
 ## 3. Put four bars in the Song
 

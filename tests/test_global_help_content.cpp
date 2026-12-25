@@ -91,6 +91,8 @@ int main() {
     assert(sectionContains(WorkflowPages::kArrange, "Assign existing pattern"));
     assert(sectionContains(WorkflowPages::kArrange, "Generate/materialize cell"));
     assert(sectionContains(WorkflowPages::kArrange, "Generate current row"));
+    assert(sectionContains(WorkflowPages::kArrange, "JAM 4 bars at cursor"));
+    assert(sectionContains(WorkflowPages::kArrange, "GENRE TAKE at row (STOP)"));
     // MATERIAL BANK retains the legacy capture/derive/write help content,
     // split out of MATERIAL into its own page in PHW-P1.
     assert(sectionContains(WorkflowPages::kPhraseCore, "PHRASE CORE"));
@@ -108,6 +110,7 @@ int main() {
     assert(sectionContains(WorkflowPages::kPhrase, "APPEND or EXPLICIT"));
     assert(sectionContains(WorkflowPages::kPhrase, "New TAKE at TO"));
     assert(sectionContains(WorkflowPages::kPhrase, "DEVELOP fresh TAKE"));
+    assert(sectionContains(WorkflowPages::kPhrase, "House 4B P3: G then D before edits"));
     assert(sectionContains(WorkflowPages::kPhrase, "Make room / reuse"));
     assert(sectionContains(WorkflowPages::kPhrase, "FREE/OCCUPIED/NO ROOM"));
     assert(!sectionContains(WorkflowPages::kPhrase, "PHRASE CORE"));
@@ -118,7 +121,25 @@ int main() {
     assert(sectionContains(WorkflowPages::kPattern, "saved per-file route"));
 
     assert(sectionContains(WorkflowPages::kGenre, "GENRE 1/3"));
-    assert(sectionContains(WorkflowPages::kGenre, "Generate full material"));
+    assert(sectionContains(WorkflowPages::kGenre, "Generate shown target"));
+    assert(sectionContains(WorkflowPages::kGenre, "GEN, then FEEL"));
+    assert(sectionContains(WorkflowPages::kGenre, "RECIPE list or KEY scale"));
+    assert(sectionContains(WorkflowPages::kGenre, "Enter runs APPLY"));
+    assert(sectionContains(WorkflowPages::kGenre, "Enter also runs APPLY"));
+    assert(sectionContains(WorkflowPages::kGenre, "1 bar even in Profile only"));
+    assert(sectionContains(WorkflowPages::kGenre, "APPLY KEEP DR"));
+    assert(sectionContains(WorkflowPages::kGenre, "Length read on load"));
+    assert(sectionContains(WorkflowPages::kGenre, "KEEP DRUMS"));
+    assert(sectionContains(WorkflowPages::kGenre, "QUEUED"));
+    assert(sectionContains(WorkflowPages::kGenre, "Draft 4 bars when stopped"));
+    assert(sectionContains(WorkflowPages::kGenre, "Toggle KEEP (padlock)"));
+    assert(sectionContains(WorkflowPages::kGenre, "Reroll OPEN in ON bars"));
+    assert(sectionContains(WorkflowPages::kGenre, "J reviews all ON bars"));
+    assert(sectionContains(WorkflowPages::kGenre, "TAKE: OPEN rests   JAM: all ON parts"));
+    assert(sectionContains(WorkflowPages::kGenre, "Ctrl+Z here discards the whole draft"));
+    assert(sectionContains(WorkflowPages::kGenre, "Ctrl+Z in SONG undoes placement"));
+    assert(!sectionContains(WorkflowPages::kGenre, "Generate full material"));
+    assert(!sectionContains(WorkflowPages::kGenre, "Tab/Up/Dn"));
     assert(sectionContains(WorkflowPages::kGenre, "No texture or feel changes"));
     assert(sectionContains(WorkflowPages::kFeel, "FEEL 3/3"));
     assert(sectionContains(WorkflowPages::kFeel, "Profile     Straight/Swing/Laid/Push"));
