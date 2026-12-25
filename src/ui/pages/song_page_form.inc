@@ -5,13 +5,13 @@
 namespace {
 const char* formEnergyMeaning(uint8_t energy) {
   switch (energy) {
-    case 0: return "E0 SILENCE";
-    case 1: return "E1 DRUMS";
-    case 2: return "E2 DRUMS+BASS";
-    case 3: return "E3 +LEAD WITH SPACE";
-    case 4: return "E4 FULL";
-    case 5: return "E5 A+B";
-    case 6: return "E6 DR+B";
+    case 0: return "SILENCE";
+    case 1: return "DRUMS";
+    case 2: return "DRUMS+BASS";
+    case 3: return "LEAD REST";
+    case 4: return "FULL";
+    case 5: return "BASS+LEAD";
+    case 6: return "DRUMS+LEAD";
     default: return "";
   }
 }
@@ -31,7 +31,7 @@ bool formRowHasMaterial(const Song& song, int row) {
 void SongPage::formSourceBlock(int& first, int& count) const {
   const Song& song = mini_acid_.sceneManager().currentScene().songs[
       mini_acid_.activeSongSlot()];
-  const int length = song.length < 1 ? 1 : song.length;
+  const int length = std::clamp(song.length, 1, Song::kMaxPositions);
   if (has_selection_) {
     int minRow, maxRow, minTrack, maxTrack;
     getSelectionBounds(minRow, maxRow, minTrack, maxTrack);
@@ -74,38 +74,15 @@ bool SongPage::applyForm() {
     }
     return true;
   }
-  char toast[40];
-  std::snprintf(toast, sizeof(toast), "FORM: %u BARS AT ROW %d  CTRL+Z",
-                static_cast<unsigned>(EnergyCurve::totalBars(form_curve_)),
-                insertAt + 1);
+  const int rows = EnergyCurve::totalBars(form_curve_);
+  char toast[48];
+  std::snprintf(toast, sizeof(toast), "+%d ROWS  %d BARS AT %02d  CTRL+Z",
+                rows, rows * mini_acid_.cycleBarCount(), insertAt + 1);
   showToast(toast, 1600);
   // Show the result where it now lives: the GRID, cursor on the first new row.
   form_view_ = false;
   clearSelection();
   moveCursorToRow(insertAt);
-  return true;
-}
-
-// T: write one MATERIAL take into the empty row under the cursor (same as MATERIAL G).
-bool SongPage::takeMaterialAtCursor() {
-  const int row = cursorRow();
-  const Song& song = mini_acid_.sceneManager().currentScene().songs[
-      mini_acid_.activeSongSlot()];
-  if (formRowHasMaterial(song, row)) {
-    char msg[32];
-    std::snprintf(msg, sizeof(msg), "ROW %d HAS MATERIAL", row + 1);
-    showToast(msg, 1000);
-    return true;
-  }
-  const MaterialTakeOutcome out = generateMaterialTakeAtRow(
-      mini_acid_, audio_guard_, row, GroovePuterState::requestedPhraseBars());
-  if (!out.ok) {
-    showToast(out.message, out.toastMs);
-    return true;
-  }
-  char msg[40];
-  std::snprintf(msg, sizeof(msg), "TAKE %dB AT ROW %d  CTRL+Z", out.bars, row + 1);
-  showToast(msg, 1400);
   return true;
 }
 
@@ -188,7 +165,6 @@ bool SongPage::handleFormEvent(UIEvent& ui_event) {
   }
   if (key == 'g') return applyForm();
   if (ui_event.ctrl || ui_event.alt || ui_event.meta) return false;
-  if (key == 't') return takeMaterialAtCursor();
   if (key == 'p') {
     const auto level = GroovePuterState::cycleGenerationLevel();
     showToast(GroovePuterState::generationStyleName(level), 700);
@@ -199,7 +175,6 @@ bool SongPage::handleFormEvent(UIEvent& ui_event) {
 }
 
 void SongPage::drawForm(IGfx& gfx) {
-  UI::drawStandardHeader(gfx, mini_acid_, "SONG FORM");
   char formLabel[16];
   const char* label = form_is_custom_ ? "CUSTOM" : "WAVE";
   if (form_is_genre_) {
@@ -212,78 +187,168 @@ void SongPage::drawForm(IGfx& gfx) {
   std::snprintf(formLabel, sizeof(formLabel), "%.15s", label);
   for (char* c = formLabel; *c; ++c)
     *c = static_cast<char>(std::toupper(static_cast<unsigned char>(*c)));
-  LayoutManager::clearContent(gfx);
-  const auto palette = UI::themePalette();
-  const EnergyCurve::Curve& curve = form_curve_;
-
+  const auto p = UI::arrangementStyle();
+  const auto rail = p.cellBeat;
+  const auto focus = p.cellBeat;
+  const auto dim = p.cellOff;
+  auto put = [&](int x, int y, const char* text, IGfxColor color) {
+    gfx.setTextColor(color);
+    gfx.drawText(x, y, text);
+  };
+  gfx.setFont(GfxFont::kFont5x7);
+  gfx.fillRect(Layout::CONTENT.x, Layout::CONTENT.y, Layout::CONTENT.w,
+               Layout::CONTENT.h, p.background);
+  const auto& curve = form_curve_;
+  const auto& song = mini_acid_.sceneManager().currentScene().songs[mini_acid_.activeSongSlot()];
   int first = 0, count = 1;
   formSourceBlock(first, count);
+  const int insertAt = first + count;
+  const auto status = EnergyCurve::insertionStatus(song, curve, first, count, insertAt);
+  const int rows = EnergyCurve::totalBars(curve);
+  const int barsPerRow = mini_acid_.cycleBarCount();
+
+  gfx.fillRect(4, 17, 29, 11, p.chip);
+  put(7, 19, "FORM", p.chipText);
+  put(39, 19, formLabel, p.text);
+  gfx.fillRect(4, 30, 232, 1, p.rule);
+  UI::publishShellFooter("UD ENERGY LR SECT", "P:STYLE 1-8 N BS F:GRID");
+  if (status != EnergyCurve::Status::Ok && status != EnergyCurve::Status::NoRoom) {
+    put(4, 50, EnergyCurve::statusText(status), p.warning);
+    if (status == EnergyCurve::Status::NoSource) put(4, 66, "GENRE > TAKE", p.text);
+    UI::publishShellInfo("F GRID", "ESC BACK");
+    return;
+  }
   char line[48];
-  const Song& song = mini_acid_.sceneManager().currentScene().songs[
-      mini_acid_.activeSongSlot()];
-  bool anySource = false;
-  for (int r = first; r < first + count; ++r) anySource = anySource || formRowHasMaterial(song, r);
-  if (anySource) {
-    std::snprintf(line, sizeof(line), "%s  SRC %d-%d >%d  %uB",
-                  formLabel, first + 1, first + count, first + count + 1,
-                  static_cast<unsigned>(EnergyCurve::totalBars(curve)));
-  } else {
-    std::snprintf(line, sizeof(line), "%s  SRC --  T:TAKE %uB HERE",
-                  formLabel,
-                  static_cast<unsigned>(GroovePuterState::requestedPhraseBars()));
+  std::snprintf(line, sizeof(line), "SRC %02d-%02d   +%d BARS",
+                first + 1, insertAt, rows * barsPerRow);
+  if (236 - gfx.textWidth(line) < 43 + gfx.textWidth(formLabel)) {
+    std::snprintf(line, sizeof(line), "SRC %02d-%02d +%dB", first + 1, insertAt, rows * barsPerRow);
   }
-  gfx.setTextColor(anySource ? palette.secondary : palette.warning);
-  gfx.drawText(Layout::COL_1, LayoutManager::lineY(0), line);
+  put(236 - gfx.textWidth(line), 19, line, p.secondary);
 
-  // One column per section: height = energy, width ~ bars.
-  const int top = LayoutManager::lineY(1);
-  const int bottom = LayoutManager::lineY(5) + Layout::LINE_HEIGHT - 2;
-  const int height = std::max(8, bottom - top);
-  const int left = Layout::COL_1;
-  const int width = Layout::CONTENT.w - Layout::CONTENT_PAD_X * 2;
-  const int unitBars = std::max<int>(1, EnergyCurve::totalBars(curve));
-  int x = left;
-  for (uint8_t i = 0; i < curve.count; ++i) {
-    const EnergyCurve::Section& s = curve.sections[i];
-    const int w = std::max(6, (width * s.bars) / unitBars);
+  // One mark per generated Song row. The same projection is used by G, so
+  // pickups, drops and silent cells appear exactly where they will be placed.
+  constexpr SongTrack lanes[] = {SongTrack::Drums, SongTrack::SynthA,
+                                 SongTrack::SynthB, SongTrack::Voice};
+  const char* names[] = {"DRUM", "BASS", "LEAD", "VOX"};
+  bool voice = false;
+  for (int r = first; r < insertAt; ++r)
+    voice |= GroovePuterUndo::SongEdit::patternAt(song, r, SongTrack::Voice) >= 0;
+  const int laneCount = voice ? 4 : 3;
+  const int top = voice ? 50 : 55;
+  const int pitch = voice ? 10 : 12;
+  auto xFor = [rows](int row) { return 36 + (row * 200 + rows / 2) / rows; };
+  put(4, 39, "CURVE", p.secondary);
+  for (int lane = 0; lane < laneCount; ++lane)
+    put(4, top + lane * pitch, names[lane], lane < 3 ? p.track(static_cast<int>(lanes[lane])) : p.secondary);
+
+  int offset = 0, prevY = 0;
+  for (int i = 0; i < curve.count; ++i) {
+    const auto& section = curve.sections[i];
     const bool selected = i == form_section_;
-    const int barH = s.energy == 0 ? 2
-        : (height * EnergyCurve::energyRank(s.energy)) / (EnergyCurve::kEnergyLevels - 1);
-    gfx.drawRect(x, top, w - 2, height, selected ? palette.focus : palette.dim);
-    gfx.fillRect(x + 1, top + height - barH, w - 4, barH,
-                 selected ? palette.accent : palette.secondary);
-    char label[6];
-    std::snprintf(label, sizeof(label), "%u", static_cast<unsigned>(s.bars));
-    gfx.setTextColor(selected ? palette.text : palette.dim);
-    gfx.drawText(x + 2, top + 2, label);
-    x += w;
+    const int x = xFor(offset);
+    const int width = xFor(offset + section.bars) - x - 1;
+    const int y = top - 5 - (voice ? 2 : 3) * EnergyCurve::energyRank(section.energy);
+    if (selected) gfx.fillRect(x, 33, width, 57, focus);
+    if (i) gfx.fillRect(x - 1, std::min(y, prevY), 1, std::abs(y - prevY) + 1, p.divider);
+    gfx.fillRect(x, y, width, selected ? 2 : 1, selected ? p.cursor : p.ink);
+    for (int r = 0; r < section.bars; ++r, ++offset) {
+      const auto planned = EnergyCurve::planRow(curve, i, r, offset, song.positions + first, count);
+      const int left = xFor(offset), w = xFor(offset + 1) - left - 1;
+      for (int lane = 0; lane < laneCount; ++lane) {
+        const int laneY = top + lane * pitch;
+        const int track = GroovePuterUndo::SongEdit::trackIndex(lanes[lane]);
+        gfx.fillRect(left, laneY + 1, w, 6, selected ? rail : dim);
+        if (planned.position.patterns[track] >= 0)
+          gfx.fillRect(left, laneY + 2, w, 4, lane < 3 ? p.track(track) : p.text);
+      }
+    }
+    if (selected) gfx.fillRect(x, 89, width, 1, p.cursor);
+    prevY = y;
   }
 
-  if (form_section_ < curve.count) {
-    gfx.setTextColor(palette.text);
-    gfx.drawText(Layout::COL_1, LayoutManager::lineY(6),
-                 formEnergyMeaning(curve.sections[form_section_].energy));
+  const int index = std::min<int>(form_section_, curve.count - 1);
+  const auto& section = curve.sections[index];
+  std::snprintf(line, sizeof(line), "%02d/%02d", index + 1, curve.count);
+  put(4, 97, line, p.cursor);
+  put(42, 97, formEnergyMeaning(section.energy), p.text);
+  std::snprintf(line, sizeof(line), "%d ROWS  %d BARS", section.bars, section.bars * barsPerRow);
+  put(236 - gfx.textWidth(line), 97, line, p.secondary);
+  if (status == EnergyCurve::Status::NoRoom) {
+    UI::publishShellInfo("ENT LENGTH", "SONG FULL");
+  } else {
+    std::snprintf(line, sizeof(line), "G INSERT %d ROWS AT %02d", rows, insertAt + 1);
+    UI::publishShellInfo("ENT LENGTH", line);
   }
-  // Summary: the applied genre and style (what new takes use now) and the tracks
-  // the source holds.
-  const GenerativeMode genre = mini_acid_.genreManager().generativeMode();
-  const char* style = GroovePuterState::generationStyleName(
-      GroovePuterState::currentGenerationLevel());
-  char tracks[8] = "";
-  static const char kTrackLetter[] = {'A', 'B', 'D', 'V'};
-  size_t used = 0;
-  for (int t = 0; t < SongPosition::kTrackCount && t < 4; ++t) {
-    bool present = false;
-    for (int r = first; r < first + count; ++r) present = present || song.positions[r].patterns[t] >= 0;
-    if (present && used + 1 < sizeof(tracks)) tracks[used++] = kTrackLetter[t];
-  }
-  tracks[used] = '\0';
-  std::snprintf(line, sizeof(line), "%s %s  SRC %s",
-                GenreManager::generativeModeName(genre), style,
-                used > 0 ? tracks : "--");
-  gfx.setTextColor(palette.secondary);
-  gfx.drawText(Layout::COL_1, LayoutManager::lineY(7), line);
+}
 
-  UI::drawStandardFooter(gfx, "[UD]ENERGY [LR]SECT G:INSERT",
-                         "T:TAKE P:STYLE 1-8 N BS F:GRID");
+bool SongPage::recordTrackMute() { return TakeUi::grid.placing; }
+
+bool SongPage::handlePlacement(UIEvent& event) {
+  auto& ui = TakeUi::grid;
+  if (event.event_type != GROOVEPUTER_KEY_DOWN) return true;
+  if (event.repeat && UIInput::isConfirm(event)) return true;
+  if (event.key == 27 || event.key == '`' || event.scancode == GROOVEPUTER_ESCAPE) {
+    if (ui.confirmOverwrite) {
+      ui.confirmOverwrite = false;
+      return true;
+    }
+    ui.placing = false;
+    requestPageTransition(WorkflowPages::kGenre);
+  } else if (UIInput::isConfirm(event)) {
+    const auto result = TakeUi::prepareTakeEdit(mini_acid_, [&] {
+      return GeneratedPhraseSong::placeTakeDraft(mini_acid_, ui.take_session_,
+          ui.placementMask(), ui.row, [&](auto&& fn) { withAudioGuard(std::forward<decltype(fn)>(fn)); },
+          ui.confirmOverwrite, ui.jam);
+    });
+    ui.confirmOverwrite = result == GeneratedPhraseSong::TakeRerollStatus::RowOccupied;
+    if (ui.confirmOverwrite) return true;
+    if (result != GeneratedPhraseSong::TakeRerollStatus::Applied) {
+      showToast(TakeUi::message(result), 1200);
+      return true;
+    }
+    mini_acid_.setSongMode(ui.savedSongMode);
+    form_view_ = false;
+    clearSelection();
+    moveCursorToRow(ui.row);
+    ui = {};
+    showToast("PLACED  CTRL+Z UNDO", 1200);
+  } else if (!ui.confirmOverwrite) {
+    const int step = UIInput::isUp(event) ? -1 : UIInput::isDown(event) ? 1 :
+                     UIInput::isLeft(event) ? -8 : UIInput::isRight(event) ? 8 : 0;
+    ui.row = std::clamp(ui.row + step, 0, Song::kMaxPositions - 1);
+  }
+  return true;
+}
+
+void SongPage::drawPlacement(IGfx& gfx) {
+  const auto& ui = TakeUi::grid;
+  const auto& song = mini_acid_.sceneManager().currentScene().songs[ui.take_session_.recipe.songSlot];
+  const int count = __builtin_popcount(ui.take_session_.onBars);
+  const auto p = UI::themePalette();
+  UI::drawStandardHeader(gfx, mini_acid_, "SONG");
+  gfx.setFont(GfxFont::kFont5x7);
+  gfx.fillRect(0, 16, 240, 93, p.background);
+  gfx.setTextColor(p.text);
+  char line[44];
+  if (ui.confirmOverwrite)
+    std::snprintf(line, sizeof line, "OVERWRITE ROWS %d-%d? ENT YES  ESC NO", ui.row + 1, ui.row + count);
+  else
+    std::snprintf(line, sizeof line, "PLACE TAKE  %d BARS  %03d-%03d", count, ui.row + 1, ui.row + count);
+  gfx.drawText(5, 18, line);
+  const int first = std::clamp(ui.row - 1, 0, Song::kMaxPositions - 6);
+  for (int n = 0; n < 6; ++n) {
+    const int row = first + n;
+    const int y = 33 + n * 13;
+    const bool target = row >= ui.row && row < ui.row + count;
+    const bool occupied = GeneratedPhraseSong::takeRowOccupied(song, row);
+    if (row == ui.row) gfx.drawRect(2, y - 3, 233, 13, p.text);
+    std::snprintf(line, sizeof line, "%c %03d   %-9s   %s", row == ui.row ? '>' : ' ',
+        row + 1, occupied ? "IN USE" : "EMPTY", target ? "<<< TAKE" : "");
+    gfx.drawText(6, y, line);
+  }
+  const char* hint = ui.confirmOverwrite ? "OLD PATTERNS STAY IN THEIR SLOTS" :
+                                           "UP/DN ROW  ENT PLACE  ESC DRAFT";
+  UI::publishShellFooter(hint);
+  UI::publishShellInfo(hint);
 }

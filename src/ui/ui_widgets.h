@@ -9,6 +9,8 @@ namespace Widgets {
     // Text helpers (NO unicode: use "..." and ">" only)
     void drawClippedText(IGfx& gfx, int x, int y, int maxWidth, const char* text);
 
+    void drawClippedFilename(IGfx& gfx, int x, int y, int width, const char* name);
+
     // 1) ListRow
     void drawListRow(IGfx& gfx, int x, int y, int width,
                      const char* label, bool selected, bool hasIcon = false);

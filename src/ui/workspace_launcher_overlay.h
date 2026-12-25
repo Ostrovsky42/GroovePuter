@@ -4,9 +4,10 @@
 #include <cstdint>
 
 #include "display.h"
+#include "external_device_studio.h"
 #include "ui_core.h"
 #include "ui_input.h"
-#include "ui_theme.h"
+#include "arrangement_style.h"
 #include "workflow_mode.h"
 
 class WorkspaceLauncherOverlay {
@@ -17,8 +18,10 @@ public:
 
     void open(Workspace workspace,
               const int8_t* rememberedPages = nullptr,
-              int rememberedPageCount = 0) {
+              int rememberedPageCount = 0,
+              bool externalStudioOffered = false) {
         loadRememberedPages_(rememberedPages, rememberedPageCount);
+        externalStudioOffered_ = externalStudioOffered;
         visible_ = true;
         selected_ = entryForWorkspace(workspace);
         const int currentPage = WorkflowPages::pageForWorkspace(workspace);
@@ -29,6 +32,7 @@ public:
         page_request_ = -1;
         help_request_ = false;
         sync_request_ = false;
+        external_studio_request_ = -1;
     }
 
     void close() {
@@ -36,13 +40,15 @@ public:
         page_request_ = -1;
         help_request_ = false;
         sync_request_ = false;
+        external_studio_request_ = -1;
     }
 
     void toggle(Workspace workspace,
                 const int8_t* rememberedPages = nullptr,
-                int rememberedPageCount = 0) {
+                int rememberedPageCount = 0,
+                bool externalStudioOffered = false) {
         if (visible_) close();
-        else open(workspace, rememberedPages, rememberedPageCount);
+        else open(workspace, rememberedPages, rememberedPageCount, externalStudioOffered);
     }
 
     bool takePageRequest(int& page) {
@@ -64,12 +70,23 @@ public:
         return true;
     }
 
+    bool takeExternalStudioRequest(int& subView) {
+        if (external_studio_request_ < 0) return false;
+        subView = external_studio_request_;
+        external_studio_request_ = -1;
+        return true;
+    }
+
+    bool takeSeqtrakRequest(int& subView) {
+        return takeExternalStudioRequest(subView);
+    }
+
     bool handleEvent(UIEvent& event) {
         if (!visible_) return false;
         if (event.event_type != GROOVEPUTER_KEY_DOWN) return true;
 
         if (event.scancode == GROOVEPUTER_ESCAPE ||
-            event.key == '`' || event.key == '\b') {
+            event.key == 0x1B || event.key == '`' || event.key == '\b') {
             close();
             return true;
         }
@@ -85,13 +102,14 @@ public:
         }
 
         const int nav = UIInput::navCode(event);
+        const int totalEntries = entryCount();
         if (nav == GROOVEPUTER_UP) {
-            selected_ = (selected_ + kEntryCount - 1) % kEntryCount;
+            selected_ = (selected_ + totalEntries - 1) % totalEntries;
             child_ = rememberedChild_(selected_);
             return true;
         }
         if (nav == GROOVEPUTER_DOWN) {
-            selected_ = (selected_ + 1) % kEntryCount;
+            selected_ = (selected_ + 1) % totalEntries;
             child_ = rememberedChild_(selected_);
             return true;
         }
@@ -119,7 +137,7 @@ public:
     void draw(IGfx& gfx) const {
         if (!visible_) return;
 
-        const UI::ThemePalette p = UI::themePalette();
+        const auto p = UI::arrangementStyle();
         const int w = gfx.width();
         const int h = gfx.height();
         const int headerH = 14;
@@ -128,13 +146,14 @@ public:
         const int leftW = 88;
         const int rightX = 98;
         const int rightW = w - rightX - 4;
-        const int rowH = 14;
+        const int totalEntries = entryCount();
+        const int rowH = totalEntries > kEntryCount ? 13 : 14;
         const int rowsY = headerH + 4;
 
         gfx.fillRect(0, 0, w, h, p.background);
-        gfx.fillRect(0, 0, w, headerH, p.panel);
-        gfx.drawLine(0, headerH - 1, w - 1, headerH - 1, p.dim);
-        gfx.setTextColor(p.accent);
+        gfx.fillRect(0, 0, w, headerH, p.background);
+        gfx.drawLine(0, headerH - 1, w - 1, headerH - 1, p.divider);
+        gfx.setTextColor(p.text);
         gfx.drawText(4, 2, "GROOVEPUTER / NAV R3");
 
         char themeBuf[20];
@@ -142,22 +161,22 @@ public:
         gfx.setTextColor(p.secondary);
         gfx.drawText(w - gfx.textWidth(themeBuf) - 4, 2, themeBuf);
 
-        for (int i = 0; i < kEntryCount; ++i) {
+        for (int i = 0; i < totalEntries; ++i) {
             const int y = rowsY + i * rowH;
             const bool selected = i == selected_;
             if (selected) {
-                gfx.fillRect(leftX, y - 1, leftW, rowH - 1, p.focus);
+                gfx.fillRect(leftX, y - 1, leftW, rowH - 1, p.cursor);
             }
-            gfx.setTextColor(selected ? p.invert : p.text);
+            gfx.setTextColor(selected ? p.background : p.text);
             gfx.drawText(leftX + 4, y + 1, entryLabel(i));
         }
 
         const int panelY = rowsY;
         const int panelH = h - panelY - footerH - 2;
-        gfx.fillRect(rightX, panelY - 1, rightW, panelH, p.inset);
-        gfx.drawRect(rightX, panelY - 1, rightW, panelH, p.dim);
+        gfx.fillRect(rightX, panelY - 1, rightW, panelH, p.background);
+        gfx.drawRect(rightX, panelY - 1, rightW, panelH, p.divider);
 
-        gfx.setTextColor(p.accent);
+        gfx.setTextColor(p.text);
         gfx.drawText(rightX + 5, panelY + 4, entryLabel(selected_));
 
         const int count = childCount(selected_);
@@ -175,10 +194,10 @@ public:
         if (selected_ < kWorkflowEntryCount) {
             char pos[24];
             std::snprintf(pos, sizeof(pos), "PAGE %d/%d", safeChild + 1, count);
-            gfx.setTextColor(p.accent2);
+            gfx.setTextColor(p.secondary);
             gfx.drawText(rightX + 5, panelY + 67, pos);
 
-            gfx.setTextColor(p.dim);
+            gfx.setTextColor(p.secondary);
             gfx.drawText(rightX + 5, panelY + 80,
                          count > 1 ? "[ ] PAGE  FN+[ ] FLOW" : "FN+[ ] WORKFLOW");
         }
@@ -190,11 +209,11 @@ public:
                       child_by_workflow_[2] + 1,
                       child_by_workflow_[3] + 1,
                       child_by_workflow_[4] + 1);
-        gfx.setTextColor(p.dim);
+        gfx.setTextColor(p.secondary);
         gfx.drawText(rightX + 5, panelY + 92, memory);
 
-        gfx.fillRect(0, h - footerH, w, footerH, p.panel);
-        gfx.drawLine(0, h - footerH, w - 1, h - footerH, p.dim);
+        gfx.fillRect(0, h - footerH, w, footerH, p.background);
+        gfx.drawLine(0, h - footerH, w - 1, h - footerH, p.divider);
         gfx.setTextColor(p.secondary);
         gfx.drawText(4, h - footerH + 2, "UP/DN ENT  L/R PAGE");
         gfx.setTextColor(p.text);
@@ -205,6 +224,11 @@ public:
 private:
     static constexpr int kWorkflowEntryCount = 5;
     static constexpr int kEntryCount = 7;
+    static constexpr int kExternalStudioEntry = 7;
+
+    int entryCount() const {
+        return externalStudioOffered_ ? (kEntryCount + 1) : kEntryCount;
+    }
 
     void loadRememberedPages_(const int8_t* pages, int count) {
         if (!pages || count <= 0) return;
@@ -257,11 +281,18 @@ private:
             case 4: return "SETTINGS";
             case 5: return "HELP";
             case 6: return "TEMPO";
+            case kExternalStudioEntry: {
+                const char* label = GroovePuterUi::ExternalDeviceStudio::menuLabel();
+                return (label && label[0]) ? label : "STUDIO";
+            }
             default: return "?";
         }
     }
 
     static int childCount(int entry) {
+        if (entry == kExternalStudioEntry) {
+            return GroovePuterUi::ExternalDeviceStudio::subViewCount();
+        }
         if (entry >= kWorkflowEntryCount) return 1;
         return WorkflowPages::pageCountForMode(entryMode(entry));
     }
@@ -274,6 +305,9 @@ private:
     static const char* childLabel(int entry, int child) {
         if (entry == 5) return "CONTROLS";
         if (entry == 6) return "BPM / MIDI CLOCK";
+        if (entry == kExternalStudioEntry) {
+            return GroovePuterUi::ExternalDeviceStudio::subViewLabel(child);
+        }
         return WorkflowPages::pageName(childPage(entry, child));
     }
 
@@ -287,18 +321,18 @@ private:
                 return;
             case WorkflowPages::kPlayer:
                 line1 = "SD MIDI playback";
-                line2 = "tempo / route / progress";
+                line2 = "tempo/route/progress";
                 return;
             case WorkflowPages::kGenre:
-                line1 = "genre / texture / recipe";
+                line1 = "genre/texture/recipe";
                 line2 = "musical direction";
                 return;
             case WorkflowPages::kGeneration:
-                line1 = "groove family / flavor";
+                line1 = "groove family/flavor";
                 line2 = "macro generation style";
                 return;
             case WorkflowPages::kTexture:
-                line1 = "grid / timebase / length";
+                line1 = "grid/timebase/length";
                 line2 = "timing character";
                 return;
             case WorkflowPages::kFeel:
@@ -352,6 +386,11 @@ private:
             line2 = "or follow MIDI clock";
             return;
         }
+        if (entry == kExternalStudioEntry) {
+            line1 = GroovePuterUi::ExternalDeviceStudio::launcherTitle();
+            line2 = GroovePuterUi::ExternalDeviceStudio::launcherSubtitle();
+            return;
+        }
         descriptionForPage(childPage(entry, child), line1, line2);
     }
 
@@ -366,6 +405,11 @@ private:
             visible_ = false;
             return;
         }
+        if (selected_ == kExternalStudioEntry) {
+            external_studio_request_ = child_;
+            visible_ = false;
+            return;
+        }
         if (selected_ < kWorkflowEntryCount) {
             child_by_workflow_[selected_] = child_;
         }
@@ -374,10 +418,12 @@ private:
     }
 
     bool visible_ = false;
+    bool externalStudioOffered_ = false;
     int selected_ = 0;
     int child_ = 0;
     int child_by_workflow_[kWorkflowEntryCount]{0, 0, 0, 0, 0};
     int page_request_ = -1;
     bool help_request_ = false;
     bool sync_request_ = false;
+    int external_studio_request_ = -1;
 };

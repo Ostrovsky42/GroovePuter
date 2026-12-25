@@ -9,6 +9,7 @@
 #include "midi_note_ownership_table.h"
 #include "usb_midi_transport.h"
 #include "cutoff_sweep.h"
+#include "pattern_route_view.h"
 
 struct UsbMidiRouteConfig {
     // Channels are zero-based internally and displayed as 1..16 externally.
@@ -54,6 +55,7 @@ public:
                            UsbMidiRouteConfig config = {});
 
     bool begin();
+    GroovePuterMidi::PatternRouteView patternRouteView() const;
     void pollConnection();
 
     void setEnabled(bool enabled);

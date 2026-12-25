@@ -2,6 +2,7 @@
 
 #include "../../scenes.h"
 #include "atlas_runtime.h"
+#include "src/generation/tonal/scale_catalog.h"
 #include "generated_phrase_p1r_materializer.h"
 #include "mode_manager.h"
 #include "phrase_generator.h"
@@ -13,9 +14,11 @@
 #include "src/generation/harmony/song_harmonic_state.h"
 #include "src/generation/harmony/generated/corpus_prior_data.h"
 #include "src/state/generated_phrase_recipe.h"
+#include "src/state/take_reroll_session.h"
 #include "src/state/generated_synth_a_origin.h"
 #include "src/state/generation_request_state.h"
 #include "src/state/material_slot_access.h"
+#include "src/state/slot_content_token.h"
 #include "src/state/scene_revision.h"
 #include "src/state/undo_owner.h"
 
@@ -25,6 +28,29 @@
 #include <utility>
 
 namespace GeneratedPhraseSong {
+
+enum class TakeRerollStatus : uint8_t {
+  Applied = 0,
+  NoOpenCells,
+  InactiveSession,
+  LegacyRoute,
+  StaleUndo,
+  TargetChanged,
+  SharedSlot,
+  ContextChanged,
+  GraphStateUnavailable,
+  NoVariation,
+  DrumsFixed,
+  PreparationFailed,
+  CommitFailed,
+  FollowingRows,
+  TransposeFailed,
+  NoSlots,
+  RowOccupied,
+  RowRange,
+  StopFirst,
+  IncompatibleRecipe,
+};
 
 constexpr int kMaxPreparedBars = 8;
 
@@ -353,7 +379,7 @@ inline bool prepareGraphSongHarmonicState(
     const GraphContinuationContext& continuation,
     GroovePuterHarmony::SongHarmonicState& stateOut,
     const GroovePuterRhythm::PreparedPhraseExecution* secondSection = nullptr,
-    int sectionBars = 0) {
+    int sectionBars = 0, bool useResident = false) {
   using namespace GroovePuterHarmony;
   using namespace GroovePuterMaterial;
   if (graph.authority != HarmonicAuthority::Graph ||
@@ -395,7 +421,13 @@ inline bool prepareGraphSongHarmonicState(
         prepared.request.pageIndex,
         localSlot / Bank<SynthPattern>::kPatterns,
         localSlot % Bank<SynthPattern>::kPatterns);
-    if (!GeneratedPhraseP1R::materializeOneBar(
+    if (useResident) {
+      const auto& scene = engine.sceneManager().currentScene();
+      const int b = localSlot / Bank<SynthPattern>::kPatterns;
+      const int i = localSlot % Bank<SynthPattern>::kPatterns;
+      scratch.synthA = scene.synthABanks[b].patterns[i];
+      scratch.synthB = scene.synthBBanks[b].patterns[i];
+    } else if (!GeneratedPhraseP1R::materializeOneBar(
             engine, execution, sectionBar,
             static_cast<int16_t>(globalPattern), scratch, &graph)) {
       return false;
@@ -681,12 +713,12 @@ inline GeneratedPhraseUndoPayload captureUndo(
 
 inline bool undoTargetAvailable(
     const SceneManager& scenes,
-    const GeneratedPhraseUndoPayload& payload) {
+    const GeneratedPhraseUndoPayload& payload, uint8_t savedBars = 0) {
   if (payload.tag != kGeneratedPhraseUndoTag ||
       payload.pageIndex < 0 || payload.pageIndex >= kMaxPages ||
       payload.songSlot < 0 || payload.songSlot > 1 ||
       payload.songStart < 0 || payload.bars < 1 || payload.bars > 8 ||
-      payload.songStart + payload.bars > Song::kMaxPositions ||
+      payload.songStart + (savedBars ? __builtin_popcount(savedBars) : payload.bars) > Song::kMaxPositions ||
       payload.firstLocalSlot < 0 ||
       payload.firstLocalSlot + payload.bars > kPatternsPerPage ||
       scenes.currentPageIndex() != payload.pageIndex) {
@@ -695,13 +727,15 @@ inline bool undoTargetAvailable(
 
   const Scene& scene = scenes.currentScene();
   const Song& song = scene.songs[payload.songSlot];
+  int position = payload.songStart;
   for (int bar = 0; bar < payload.bars; ++bar) {
+    if (savedBars && !(savedBars & (1u << bar))) continue;
     const int localSlot = payload.firstLocalSlot + bar;
     const int bank = localSlot / Bank<SynthPattern>::kPatterns;
     const int index = localSlot % Bank<SynthPattern>::kPatterns;
     const int expected = songPatternFromPageBankIndex(
         payload.pageIndex, bank, index);
-    const SongPosition& row = song.positions[payload.songStart + bar];
+    const SongPosition& row = song.positions[position++];
     if (row.patterns[static_cast<int>(SongTrack::SynthA)] != expected ||
         row.patterns[static_cast<int>(SongTrack::SynthB)] != expected ||
         row.patterns[static_cast<int>(SongTrack::Drums)] != expected) {
@@ -727,6 +761,10 @@ inline void restoreUndo(
   }
   scene.songs[payload.songSlot] = payload.beforeSong;
   scene.feel.patternBars = payload.previousPatternBars;
+  if (payload.priorRoot != 255) {
+    scene.generatorParams.scaleRoot = payload.priorRoot;
+    scene.generatorParams.scale = static_cast<ScaleType>(payload.priorScale);
+  }
 }
 
 inline bool ownsCurrentUndoReceipt() {
@@ -755,6 +793,18 @@ GroovePuterUndo::UndoResult undoLastGeneratedPhrase(
   }
 
   const uint32_t committedRevision = owner.committedRevision();
+  GroovePuterHarmony::SongHarmonicState graphSidecarToRemove{};
+  bool hasGraphSidecarToRemove = false;
+  if (const auto* recipe = engine.generatedPhraseRecipe()) {
+    if (recipe->genre.harmonicStrategy ==
+        static_cast<uint8_t>(GroovePuterHarmony::HarmonicStrategy::Graph)) {
+      hasGraphSidecarToRemove = loadGraphSongHarmonicStateAt(
+          engine, engine.sceneManager().currentScene(), current.songSlot,
+          current.songStart, current.bars, graphSidecarToRemove);
+      if (!hasGraphSidecarToRemove)
+        return GroovePuterUndo::UndoResult::TargetUnavailable;
+    }
+  }
   const bool pending =
       GroovePuterRhythm::PhraseLiveArrangementDetail::
           hasPendingPhraseActivationForRevision(engine, committedRevision);
@@ -771,9 +821,10 @@ GroovePuterUndo::UndoResult undoLastGeneratedPhrase(
   const auto result = owner.undoPrepared<GeneratedPhraseUndoPayload>(
       GroovePuterUndo::UndoKind::Generation,
       [&](const GeneratedPhraseUndoPayload& payload) {
-        return undoTargetAvailable(engine.sceneManager(), payload);
+        return undoTargetAvailable(engine.sceneManager(), payload, engine.savedTakeBars());
       },
       [&](const GeneratedPhraseUndoPayload& payload) {
+        const PhraseRuntime::RuntimePatternEventBuffer silent{};
         const auto restore = [&]() {
           restoreUndo(engine.sceneManager(), payload);
           // Cleared slots must not keep playing the undone events.
@@ -781,14 +832,30 @@ GroovePuterUndo::UndoResult undoLastGeneratedPhrase(
             const int localSlot = payload.firstLocalSlot + bar;
             const int bank = localSlot / Bank<SynthPattern>::kPatterns;
             const int index = localSlot % Bank<SynthPattern>::kPatterns;
-            (void)engine.refreshPatternRuntimeEvents(0, bank, index);
-            (void)engine.refreshPatternRuntimeEvents(1, bank, index);
+            (void)engine.publishPreparedPatternRuntimeEvents(0, bank, index, silent);
+            (void)engine.publishPreparedPatternRuntimeEvents(1, bank, index, silent);
+            engine.generatedLedgerForReuseModule().mask &= ~(1u << localSlot);
           }
         };
         applyGuard(restore);
       });
 
   if (result == GroovePuterUndo::UndoResult::Restored) {
+    if (hasGraphSidecarToRemove) {
+      for (uint8_t p = 0; p < graphSidecarToRemove.participantCount; ++p) {
+        const auto& participant = graphSidecarToRemove.participants[p];
+        if (participant.track == 0 && participant.songPosition == current.songStart) {
+          (void)PatternPagingService::removeSongHarmonicState(
+              graphSidecarToRemove.songSlot, graphSidecarToRemove.startPosition,
+              participant.materialId, participant.version);
+          break;
+        }
+      }
+    }
+    if (current.priorMutes != 0xffff)
+      for (int t = 0; t < 10; ++t)
+        engine.setTrackMuted(t, (current.priorMutes & (1u << t)) != 0);
+    engine.setSavedTakeBars(0);
     // D1-B: the undone phrase is the latest generated one, i.e. the one the
     // sidecar describes. Fail closed to "no rich origin"; an older sidecar is
     // deliberately not restored (no ~300 B added to the Undo payload).
@@ -1111,8 +1178,13 @@ Result generate(
     return output;
   }
 
-  const GeneratedPhraseUndoPayload before = captureUndo(
+  GeneratedPhraseUndoPayload before = captureUndo(
       engine.sceneManager().currentScene(), *prepared);
+  if (!engine.isPlaying() && before.bars == 4) {
+    before.priorMutes = 0;
+    for (int t = 0; t < 10; ++t)
+      if (!engine.isTrackActive(t)) before.priorMutes |= 1u << t;
+  }
   auto&& applyGuard = guard;
   // D1-B: unpublished origin candidate (stack, no heap); visible to the engine
   // only after commitPrepared succeeds below.
@@ -1168,6 +1240,7 @@ Result generate(
   if (!(prepared->useP1RRoute && engine.publishGeneratedSynthAOrigin(originCandidate))) {
     engine.clearGeneratedSynthAOrigin();
   }
+  engine.setSavedTakeBars(0);
   // P0: the recipe of the latest generated phrase; Legacy has none.
   if (prepared->useP1RRoute) {
     engine.publishGeneratedPhraseRecipe(recipeFor(engine, *prepared));
@@ -1710,6 +1783,997 @@ inline std::size_t preparedPhraseArrangementSize() {
 
 inline std::size_t generatedPhraseUndoPayloadSize() {
   return sizeof(GeneratedPhraseUndoPayload);
+}
+
+inline TakeRerollStatus beginTakeReroll(
+    MiniAcid& engine, GroovePuterMaterial::TakeRerollSession& session) {
+  session = GroovePuterMaterial::TakeRerollSession{};
+  const Scene& scene = engine.sceneManager().currentScene();
+  const GenreSettings resolvedGenre = GroovePuterRhythm::resolveGenreHarmony(
+      scene.genre, static_cast<uint8_t>(scene.generatorParams.scale)).settings;
+  if (GroovePuterRhythm::selectStrongRhythmRoute(resolvedGenre) ==
+      GroovePuterRhythm::StrongRhythmRoute::Legacy)
+    return TakeRerollStatus::LegacyRoute;
+  const auto* recipe = engine.generatedPhraseRecipe();
+  if (recipe == nullptr || recipe->bars != 4 || recipe->cycleSongStart >= 0 ||
+      recipe->pageIndex != engine.currentPageIndex() ||
+      recipe->songSlot != std::clamp(engine.sceneManager().currentScene().activeSongSlot, 0, 1))
+    return TakeRerollStatus::TargetChanged;
+  if (GroovePuterRhythm::selectStrongRhythmRoute(recipe->genre) ==
+      GroovePuterRhythm::StrongRhythmRoute::Legacy)
+    return TakeRerollStatus::LegacyRoute;
+  if (!ownsCurrentUndoReceipt()) return TakeRerollStatus::StaleUndo;
+  GeneratedPhraseUndoPayload receipt{};
+  if (!GroovePuterUndo::undoOwner().read(
+          GroovePuterUndo::UndoKind::Generation, receipt) ||
+      receipt.pageIndex != recipe->pageIndex || receipt.songSlot != recipe->songSlot ||
+      receipt.songStart != recipe->songStart || receipt.firstLocalSlot != recipe->firstLocalSlot ||
+      receipt.bars != recipe->bars) return TakeRerollStatus::StaleUndo;
+  session.recipe = *recipe;
+  session.sceneRevision = GroovePuterState::sceneRevisionSnapshot().currentRevision;
+  session.active = true;
+  return TakeRerollStatus::Applied;
+}
+
+namespace TakeRerollDetail {
+inline bool slotHasExternalSongReference(const Scene& scene,
+                                         const GroovePuterMaterial::GeneratedPhraseRecipe& recipe,
+                                         int localSlot) {
+  const int bank = localSlot / Bank<SynthPattern>::kPatterns;
+  const int index = localSlot % Bank<SynthPattern>::kPatterns;
+  const int global = songPatternFromPageBankIndex(recipe.pageIndex, bank, index);
+  for (int songIndex = 0; songIndex < 2; ++songIndex) {
+    const Song& song = scene.songs[songIndex];
+    for (int row = 0; row < song.length && row < Song::kMaxPositions; ++row) {
+      if (recipe.songStart >= 0 && songIndex == recipe.songSlot && row >= recipe.songStart &&
+          row < recipe.songStart + recipe.bars) continue;
+      for (int track = 0; track < 3; ++track)
+        if (song.positions[row].patterns[track] == global) return true;
+    }
+  }
+  return false;
+}
+inline GenreSettings barGenre(const GenreSettings& common,
+                              const GroovePuterMaterial::TakeBarSettings& bar) {
+  auto settings = common;
+  if (bar.recipe) settings.recipe = bar.recipe - 1;
+  if (bar.rhythmSet) {
+    settings.rhythmSelectionMode = static_cast<uint8_t>(bar.rhythmId
+        ? GroovePuterRhythm::RhythmSelectionMode::Manual
+        : GroovePuterRhythm::RhythmSelectionMode::Auto);
+    settings.rhythmArchetypeId = bar.rhythmId;
+  }
+  return settings;
+}
+
+inline bool selectBar(const GroovePuterMaterial::GeneratedPhraseRecipe& r,
+                      const GenreSettings& settings,
+                      GroovePuterRhythm::StrongRhythmFrozenSelection& selection) {
+  using namespace GroovePuterRhythm;
+  if (!isRecipeAvailable(static_cast<GenerativeMode>(r.genre.generativeMode), settings.recipe) ||
+      (settings.rhythmSelectionMode == static_cast<uint8_t>(RhythmSelectionMode::Manual) &&
+       !isRhythmCompatible(settings, settings.rhythmArchetypeId))) return false;
+  StrongRhythmMigrationContext context{};
+  context.level = r.materialization.level;
+  context.generationAttemptOrdinal = r.materialization.generationAttemptOrdinal;
+  context.feelProfile = r.materialization.feelProfile;
+  context.feelAmount = r.materialization.feelAmount;
+  context.tonalMaterializationEnabled = r.materialization.tonalMaterializationEnabled;
+  context.rootPitchClass = r.materialization.rootPitchClass;
+  context.scaleTypeValue = r.materialization.scaleTypeValue;
+  PhraseLengthRequestResult length{};
+  return resolveStrongRhythmFrozenSelectionForPhraseBars(settings, context,
+      r.phraseGenerationIdentity, r.bars, length, selection).status ==
+          StrongRhythmMigrationStatus::Applied && length.effectivePhraseBars == r.bars;
+}
+
+// The bar consumes the TAKE's exact progression and clock. Test membership
+// in the recipe's supported pool, not a fresh random draw from that pool.
+inline bool compatibleRecipe(const GroovePuterMaterial::GeneratedPhraseRecipe& r,
+    uint8_t bar, const GroovePuterMaterial::TakeBarSettings& overrides) {
+  using namespace GroovePuterRhythm;
+  if (bar >= 4 || r.bars != 4) return false;
+  const auto settings = barGenre(r.genre, overrides);
+  StrongRhythmFrozenSelection candidate{};
+  if (!selectBar(r, settings, candidate)) return false;
+  if (settings.recipe == r.genre.recipe) return true;
+  if (r.genre.harmonicStrategy == 1)
+    return GroovePuterHarmony::graphRouteCapability(settings, r.materialization.scaleTypeValue)
+        == GroovePuterHarmony::PhraseGraphRouteBuildStatus::Ready;
+  StrongRhythmFrozenSelection original{};
+  if (!selectBar(r, r.genre, original)) return false;
+  const auto pool = generationProfileFor(settings).progressions;
+  for (int i = 0; i < pool.count; ++i)
+    if (pool.candidates[i].weight && pool.candidates[i].id ==
+        static_cast<uint8_t>(original.composition.progression)) return true;
+  return false;
+}
+
+// Score audible attacks. Ignore accent, timing and velocity-only changes.
+// Silence shared by two drum patterns contributes nothing to either count.
+inline int contrast(const PhraseGenerator::PhraseBar& prior,
+                    const PhraseGenerator::PhraseBar& next, int lane) {
+  int changed = 0;
+  if (lane) {
+    const auto& a = lane == 1 ? prior.synthA : prior.synthB;
+    const auto& b = lane == 1 ? next.synthA : next.synthB;
+    for (int i = 0; i < SynthPattern::kSteps; ++i)
+      changed += a.steps[i].note != b.steps[i].note;
+    return changed * 100 / SynthPattern::kSteps;
+  }
+  int hits = 0;
+  for (int v = 0; v < DrumPatternSet::kVoices; ++v) {
+    for (int i = 0; i < DrumPattern::kSteps; ++i) {
+      const bool a = prior.drums.voices[v].steps[i].hit;
+      const bool b = next.drums.voices[v].steps[i].hit;
+      hits += a || b;
+      changed += a != b;
+    }
+  }
+  return hits ? (changed * 100 + hits - 1) / hits : 0;
+}
+
+inline bool transpose(SynthPattern& pattern,
+    const GroovePuterRhythm::PhraseExecutionMaterializationSettings& from,
+    const GroovePuterRhythm::PhraseExecutionMaterializationSettings& to) {
+  const auto oldScale = GroovePuterRhythm::scaleDefinitionFor(from.scaleTypeValue);
+  const auto newScale = GroovePuterRhythm::scaleDefinitionFor(to.scaleTypeValue);
+  for (auto& step : pattern.steps) {
+    if (step.note < 0) continue;
+    // Include the next tonic. A tie belongs to the lower degree, so a
+    // chromatic passing tone keeps its signed displacement from that degree.
+    const int interval = (step.note + 12 - from.rootPitchClass) % 12;
+    int degree = 0, offset = interval;
+    for (int i = 1; i <= oldScale.count; ++i) {
+      const int delta = interval - (i == oldScale.count ? 12 : oldScale.intervals[i]);
+      if (std::abs(delta) < std::abs(offset)) {
+        degree = i;
+        offset = delta;
+      }
+    }
+    // Shorter scales saturate at the final degree of this octave.
+    const int mapped = degree == oldScale.count ? 12 :
+        newScale.intervals[std::min(degree, int(newScale.count) - 1)];
+    const int pitch = step.note - from.rootPitchClass - interval +
+                      to.rootPitchClass + mapped + offset;
+    // Refuse a tonic shift beyond MIDI range. A mode's accidental can
+    // otherwise push a boundary note one semitone past the endpoint.
+    const int shifted = step.note - from.rootPitchClass + to.rootPitchClass;
+    if (shifted < 0 || shifted > 127) return false;
+    step.note = std::clamp(pitch, 0, 127);
+  }
+  return true;
+}
+}  // namespace TakeRerollDetail
+
+inline bool copyTakeCells(MiniAcid& engine,
+    GroovePuterMaterial::TakeRerollSession& session, int bar, int row) {
+  session.clipboard = {};
+  if (!session.active || bar < 0 || bar >= 4 || row < 0 || row > 3 ||
+      !(session.onBars & (1u << bar)) || session.recipe.pageIndex != engine.currentPageIndex() ||
+      (!session.draft && (!ownsCurrentUndoReceipt() ||
+       session.sceneRevision != GroovePuterUndo::undoOwner().committedRevision() ||
+       session.sceneRevision != GroovePuterState::sceneRevisionSnapshot().currentRevision)))
+    return false;
+  session.clipboard = {true, static_cast<uint8_t>(bar), static_cast<uint8_t>(row)};
+  return true;
+}
+
+// allowPlayback is set only by the key change, which stages every prepared
+// buffer before it publishes anything. Every other draft edit still refuses
+// while the transport runs.
+inline TakeRerollStatus validateTakeEdit(MiniAcid& engine,
+    const GroovePuterMaterial::TakeRerollSession& session, uint16_t openMask,
+    bool allowPlayback = false) {
+  if (!session.active) return TakeRerollStatus::InactiveSession;
+  openMask &= session.enabledCells();
+  if (openMask == 0) return TakeRerollStatus::NoOpenCells;
+  if (!allowPlayback && engine.isPlaying()) return TakeRerollStatus::TargetChanged;
+  const auto& recipe = session.recipe;
+  Scene& scene = engine.sceneManager().currentScene();
+  if ((session.draft && session.sceneGeneration != SceneManager::replaceGeneration()) ||
+      recipe.pageIndex != engine.currentPageIndex() || recipe.songSlot != engine.activeSongSlot() ||
+      recipe.firstLocalSlot < 0 || recipe.firstLocalSlot + 4 > kPatternsPerPage ||
+      recipe.bars != 4) return TakeRerollStatus::TargetChanged;
+  for (int bar = 0; bar < 4; ++bar)
+    if ((openMask & (0x111u << bar)) && TakeRerollDetail::slotHasExternalSongReference(
+            scene, recipe, recipe.firstLocalSlot + bar)) return TakeRerollStatus::SharedSlot;
+  if (session.draft) return TakeRerollStatus::Applied;
+  const auto revision = GroovePuterState::sceneRevisionSnapshot();
+  auto& owner = GroovePuterUndo::undoOwner();
+  if (!ownsCurrentUndoReceipt() || owner.committedRevision() != revision.currentRevision ||
+      session.sceneRevision != revision.currentRevision)
+    return TakeRerollStatus::StaleUndo;
+
+  GeneratedPhraseUndoPayload targetReceipt{};
+  if (!owner.read(GroovePuterUndo::UndoKind::Generation, targetReceipt))
+    return TakeRerollStatus::StaleUndo;
+  if (targetReceipt.pageIndex != recipe.pageIndex ||
+      targetReceipt.songSlot != recipe.songSlot ||
+      targetReceipt.songStart != recipe.songStart ||
+      targetReceipt.firstLocalSlot != recipe.firstLocalSlot ||
+      targetReceipt.bars != recipe.bars)
+    return TakeRerollStatus::StaleUndo;
+  if (engine.currentPageIndex() != recipe.pageIndex ||
+      std::clamp(scene.activeSongSlot, 0, 1) != recipe.songSlot || recipe.bars != 4 ||
+      !undoTargetAvailable(engine.sceneManager(), targetReceipt))
+    return TakeRerollStatus::TargetChanged;
+  return TakeRerollStatus::Applied;
+}
+
+// Draft edits are transient. Already placed phrases also update their durable
+// participant versions and live Undo receipt.
+template<class Rebuild, class Guard>
+TakeRerollStatus publishTakeCells(MiniAcid& engine,
+    GroovePuterMaterial::TakeRerollSession& session, uint16_t effectiveMask,
+    GroovePuterHarmony::SongHarmonicState& storedGraphState,
+    PhraseGenerator::PhraseBar& scratch,
+    PhraseRuntime::RuntimePatternEventBuffer& runtimeA,
+    PhraseRuntime::RuntimePatternEventBuffer& runtimeB, Rebuild& rebuildBar, Guard& guard) {
+  const auto& recipe = session.recipe;
+  auto& scene = engine.sceneManager().currentScene();
+  auto& owner = GroovePuterUndo::undoOwner();
+  const bool graphRoute = !session.draft && recipe.genre.harmonicStrategy == 1;
+  // Rollback needs only the participant versions this reroll changes, not a second state copy.
+  GroovePuterMaterial::MaterialVersionToken oldVersions[
+      GroovePuterHarmony::kMaxSongHarmonyParticipants]{};
+  for (uint8_t p = 0; p < storedGraphState.participantCount; ++p)
+    oldVersions[p] = storedGraphState.participants[p].version;
+  GroovePuterMaterial::MaterialId oldGraphAnchor{};
+  GroovePuterMaterial::MaterialVersionToken oldGraphAnchorVersion{};
+  bool graphStateStaged = false;
+  if (graphRoute && (effectiveMask & 0x0FF0u)) {
+    for (uint8_t p = 0; p < storedGraphState.participantCount; ++p) {
+      const auto& anchor = storedGraphState.participants[p];
+      if (anchor.track == 0 && anchor.songPosition == storedGraphState.startPosition) {
+        oldGraphAnchor = anchor.materialId;
+        oldGraphAnchorVersion = anchor.version;
+        break;
+      }
+    }
+    // Rebuild each prepared bar outside the guard and derive the participant
+    // versions from exactly the patterns that will be copied at commit.
+    for (uint8_t bar = 0; bar < 4; ++bar) {
+      if (!rebuildBar(bar, true)) return TakeRerollStatus::PreparationFailed;
+      for (uint8_t p = 0; p < storedGraphState.participantCount; ++p) {
+        auto& participant = storedGraphState.participants[p];
+        if (participant.songPosition != recipe.songStart + bar || participant.track > 1)
+          continue;
+        const uint16_t bit = static_cast<uint16_t>(1u << ((participant.track + 1u) * 4u + bar));
+        if (!(effectiveMask & bit)) continue;
+        const SynthPattern& pattern = participant.track == 0 ? scratch.synthA : scratch.synthB;
+        participant.version = GroovePuterMaterial::versionForPattern(pattern);
+      }
+    }
+    bool hasNewAnchor = false;
+    for (uint8_t p = 0; p < storedGraphState.participantCount; ++p) {
+      const auto& anchor = storedGraphState.participants[p];
+      hasNewAnchor |= anchor.track == 0 && anchor.songPosition == storedGraphState.startPosition;
+    }
+    if (!hasNewAnchor || PatternPagingService::saveSongHarmonicState(
+            storedGraphState, true) != SongHarmonicStorageStatus::Ok)
+      return TakeRerollStatus::GraphStateUnavailable;
+    graphStateStaged = true;
+  }
+
+  auto publish = [&] {
+    for (uint8_t bar = 0; bar < 4; ++bar) {
+      if (!(effectiveMask & (0x111u << bar))) continue;
+      if (!rebuildBar(bar, true)) continue; // deterministic preflight above
+      const int local = recipe.firstLocalSlot + bar;
+      const int bank = local / Bank<SynthPattern>::kPatterns;
+      const int index = local % Bank<SynthPattern>::kPatterns;
+      const uint16_t barMask = static_cast<uint16_t>(0x111u << bar);
+      const uint64_t ledgerToken = !session.draft
+          ? GroovePuterMaterial::slotContentToken(
+                scratch.drums, scratch.synthA, scratch.synthB)
+          : 0;
+      auto&& applyGuard = guard;
+      applyGuard([&]() {
+        if (effectiveMask & (1u << bar)) scene.drumBanks[bank].patterns[index] = scratch.drums;
+        if (effectiveMask & (1u << (4u + bar))) {
+          scene.synthABanks[bank].patterns[index] = scratch.synthA;
+          (void)engine.publishPreparedPatternRuntimeEvents(0, bank, index, runtimeA);
+        }
+        if (effectiveMask & (1u << (8u + bar))) {
+          scene.synthBBanks[bank].patterns[index] = scratch.synthB;
+          (void)engine.publishPreparedPatternRuntimeEvents(1, bank, index, runtimeB);
+        }
+        if (!session.draft && (effectiveMask & barMask))
+          engine.generatedLedgerForReuseModule().set(local, recipe.pageIndex, ledgerToken);
+      });
+    }
+    if (session.draft) return;
+    auto&& applyGuard = guard;
+    applyGuard([&]() {
+      if (effectiveMask & 0x0F0u) engine.clearGeneratedSynthAOrigin();
+      engine.clearGeneratedPatternHarmony();
+    });
+  };
+  if (session.draft) {
+    publish();
+    return TakeRerollStatus::Applied;
+  }
+  const bool committed = owner.amendPrepared<GeneratedPhraseUndoPayload>(
+      GroovePuterUndo::UndoKind::Generation, publish);
+  if (!committed) {
+    if (graphStateStaged) {
+      for (uint8_t p = 0; p < storedGraphState.participantCount; ++p) {
+        const auto& anchor = storedGraphState.participants[p];
+        if (anchor.track == 0 && anchor.songPosition == storedGraphState.startPosition &&
+            (anchor.materialId != oldGraphAnchor || anchor.version != oldGraphAnchorVersion))
+          (void)PatternPagingService::removeSongHarmonicState(storedGraphState.songSlot,
+              storedGraphState.startPosition, anchor.materialId, anchor.version);
+      }
+      for (uint8_t p = 0; p < storedGraphState.participantCount; ++p)
+        storedGraphState.participants[p].version = oldVersions[p];
+      (void)PatternPagingService::saveSongHarmonicState(storedGraphState, true);
+    }
+    return TakeRerollStatus::StaleUndo;
+  }
+  if (graphStateStaged) {
+    for (uint8_t p = 0; p < storedGraphState.participantCount; ++p) {
+      const auto& anchor = storedGraphState.participants[p];
+      if (anchor.track == 0 && anchor.songPosition == storedGraphState.startPosition &&
+          (anchor.materialId != oldGraphAnchor || anchor.version != oldGraphAnchorVersion))
+        (void)PatternPagingService::removeSongHarmonicState(
+            storedGraphState.songSlot, storedGraphState.startPosition,
+            oldGraphAnchor, oldGraphAnchorVersion);
+    }
+  }
+  session.sceneRevision = owner.committedRevision();
+  return TakeRerollStatus::Applied;
+}
+
+template<class Guard>
+TakeRerollStatus pasteTakeCells(MiniAcid& engine,
+    GroovePuterMaterial::TakeRerollSession& session, int destination, Guard&& guard) {
+  const auto clip = session.clipboard;
+  session.clipboard.armed = false;
+  if (!clip.armed || destination < 0 || destination >= 4 || clip.source >= 4 ||
+      clip.row > 3 || !(session.onBars & (1u << clip.source)) ||
+      !(session.onBars & (1u << destination))) return TakeRerollStatus::TargetChanged;
+  const uint16_t mask = clip.maskAt(destination);
+  const auto status = validateTakeEdit(engine, session, mask | clip.maskAt(clip.source));
+  if (status != TakeRerollStatus::Applied) return status;
+  const auto& r = session.recipe;
+  const auto& scene = engine.sceneManager().currentScene();
+  GroovePuterHarmony::SongHarmonicState graph{};
+  if (!session.draft && r.genre.harmonicStrategy == 1 && (mask & 0xff0) &&
+      !loadGraphSongHarmonicStateAt(engine, scene, r.songSlot, r.songStart, 4, graph))
+    return TakeRerollStatus::GraphStateUnavailable;
+  const int from = r.firstLocalSlot + clip.source;
+  const int to = r.firstLocalSlot + destination;
+  constexpr int n = Bank<SynthPattern>::kPatterns;
+  PhraseGenerator::PhraseBar result{};
+  const int a = mask & 0xf0 ? from : to;
+  const int b = mask & 0xf00 ? from : to;
+  const int drums = mask & 15 ? from : to;
+  result.synthA = scene.synthABanks[a/n].patterns[a%n];
+  result.synthB = scene.synthBBanks[b/n].patterns[b%n];
+  result.drums = scene.drumBanks[drums/n].patterns[drums%n];
+  PhraseRuntime::RuntimePatternEventBuffer ra{}, rb{};
+  if (((mask & 0xf0) && !engine.preparePatternRuntimeEvents(0, result.synthA, ra)) ||
+      ((mask & 0xf00) && !engine.preparePatternRuntimeEvents(1, result.synthB, rb)))
+    return TakeRerollStatus::PreparationFailed;
+  auto ready = [](int, bool) { return true; };
+  return publishTakeCells(engine, session, mask, graph, result, ra, rb, ready, guard);
+}
+
+// A draft has no persistent GRAPH participants until placement. Stage both
+// voices for every enabled bar before publishing any part of the new key.
+template<class Guard>
+TakeRerollStatus transposeTakeDraft(MiniAcid& engine,
+    GroovePuterMaterial::TakeRerollSession& session, uint8_t root, uint8_t scale,
+    Guard&& guard) {
+  using Status = TakeRerollStatus;
+  if (!session.draft) return Status::InactiveSession;
+  const auto status = validateTakeEdit(engine, session, session.enabledCells() & 0xff0u,
+      /*allowPlayback=*/true);
+  if (status != Status::Applied) return status;
+  if (root >= 12 || !GroovePuterRhythm::isCatalogScaleTypeValue(scale))
+    return Status::TransposeFailed;
+  auto& applied = session.recipe.materialization;
+  if (applied.rootPitchClass == root && applied.scaleTypeValue == scale)
+    return Status::Applied;
+  auto next = applied;
+  next.rootPitchClass = root;
+  next.scaleTypeValue = scale;
+  auto harmony = GroovePuterRhythm::resolveGenreHarmony(session.recipe.genre, scale);
+  if (harmony.graphCapability != GroovePuterHarmony::PhraseGraphRouteBuildStatus::Ready)
+    harmony.settings.harmonicStrategy = 0;
+
+  struct Voice {
+    SynthPattern pattern;
+    PhraseRuntime::RuntimePatternEventBuffer events;
+  } staged[4][2]{};
+  auto& scene = engine.sceneManager().currentScene();
+  constexpr int n = Bank<SynthPattern>::kPatterns;
+  for (int bar = 0; bar < 4; ++bar) {
+    if (!(session.onBars & (1u << bar))) continue;
+    const int slot = session.recipe.firstLocalSlot + bar;
+    for (int v = 0; v < 2; ++v) {
+      auto& voice = staged[bar][v];
+      voice.pattern = (v ? scene.synthBBanks : scene.synthABanks)[slot/n].patterns[slot%n];
+      if (!TakeRerollDetail::transpose(voice.pattern, applied, next))
+        return Status::TransposeFailed;
+      if (!engine.preparePatternRuntimeEvents(v, voice.pattern, voice.events))
+        return Status::PreparationFailed;
+      // Refuse before the guard if the publish would be refused, so that no
+      // partial publication can happen.
+      if (!engine.canPublishPreparedPatternRuntimeEvents(v, slot/n, slot%n))
+        return Status::PreparationFailed;
+    }
+  }
+  bool published = true;
+  guard([&] {
+    for (int bar = 0; bar < 4; ++bar) {
+      if (!(session.onBars & (1u << bar))) continue;
+      const int slot = session.recipe.firstLocalSlot + bar;
+      for (int v = 0; v < 2; ++v) {
+        const auto& voice = staged[bar][v];
+        (v ? scene.synthBBanks : scene.synthABanks)[slot/n].patterns[slot%n] = voice.pattern;
+        published = engine.publishPreparedPatternRuntimeEvents(
+                        v, slot/n, slot%n, voice.events) && published;
+      }
+    }
+    scene.generatorParams.scaleRoot = root;
+    scene.generatorParams.scale = static_cast<ScaleType>(scale);
+  });
+  if (!published) return Status::PreparationFailed;
+  applied = next;
+  session.recipe.genre = harmony.settings;
+  session.clipboard.armed = false;
+  return Status::Applied;
+}
+
+template <typename Guard>
+TakeRerollStatus rerollOpenTakeCells(
+    MiniAcid& engine, GroovePuterMaterial::TakeRerollSession& session,
+    uint16_t openMask, Guard&& guard, const GenreSettings* pending = nullptr,
+    bool* fixedDrums = nullptr) {
+  if (fixedDrums) *fixedDrums = false;
+  session.clipboard.armed = false;
+  auto recipe = session.recipe;
+  Scene& scene = engine.sceneManager().currentScene();
+  if (session.draft) {
+    recipe.genre = GroovePuterRhythm::resolveGenreHarmony(
+        pending ? *pending : session.recipe.genre,
+        static_cast<uint8_t>(scene.generatorParams.scale)).settings;
+    recipe.materialization = GeneratedPhraseP1R::materializationSettingsFor(
+        scene, GroovePuterState::currentGenerationLevel(),
+        recipe.materialization.generationAttemptOrdinal);
+    const auto& old = session.recipe.materialization;
+    if (old.rootPitchClass != recipe.materialization.rootPitchClass ||
+        old.scaleTypeValue != recipe.materialization.scaleTypeValue) {
+      return TakeRerollStatus::ContextChanged;
+    }
+  }
+  openMask &= session.enabledCells();
+  const auto status = validateTakeEdit(engine, session, openMask);
+  if (status != TakeRerollStatus::Applied) return status;
+  if (GroovePuterRhythm::selectStrongRhythmRoute(recipe.genre) ==
+      GroovePuterRhythm::StrongRhythmRoute::Legacy)
+    return TakeRerollStatus::LegacyRoute;
+  const bool graphRoute = recipe.genre.harmonicStrategy ==
+      static_cast<uint8_t>(GroovePuterHarmony::HarmonicStrategy::Graph);
+
+  if (!session.draft && (GeneratedPhraseP1R::pitchSourceFingerprint(engine) != recipe.contextFingerprint ||
+      !sameGenre(GroovePuterRhythm::resolveGenreHarmony(
+          scene.genre, static_cast<uint8_t>(scene.generatorParams.scale)).settings,
+          recipe.genre) ||
+      !sameSettingsExceptOrdinal(
+          GeneratedPhraseP1R::materializationSettingsFor(
+              scene, GroovePuterState::currentGenerationLevel(),
+              recipe.materialization.generationAttemptOrdinal),
+          recipe.materialization))) return TakeRerollStatus::ContextChanged;
+
+  GroovePuterHarmony::SongHarmonicState storedGraphState{};
+  // The graph route is read in place from the stored state and
+  // the execution scratch lives only while the phrase is prepared.
+  if (graphRoute) {
+    if (session.draft) {
+      GroovePuterHarmony::PreparedPhraseGraphMetadata metadata{};
+      GroovePuterRhythm::PhraseExecutionStatus failure{};
+      if (!GeneratedPhraseP1R::prepareGraphRoute(engine, scene, recipe.genre, 4,
+              recipe.materialization.generationAttemptOrdinal, nullptr, nullptr, nullptr,
+              storedGraphState.harmony, metadata, failure))
+        return TakeRerollStatus::PreparationFailed;
+    } else if (!loadGraphSongHarmonicStateAt(engine, scene, recipe.songSlot,
+            recipe.songStart, recipe.bars, storedGraphState))
+      return TakeRerollStatus::GraphStateUnavailable;
+  }
+  GroovePuterRhythm::PreparedPhraseExecution execution{};
+  const GroovePuterHarmony::PreparedGraphHarmony* const graphSource =
+      graphRoute ? &storedGraphState.harmony : nullptr;
+  {
+    GroovePuterRhythm::PhraseExecutionScratch executionScratch{};
+    if (GroovePuterRhythm::preparePhraseExecution(
+            recipe.genre, recipe.materialization, recipe.phraseGenerationIdentity,
+            recipe.bars, executionScratch, execution, graphSource) !=
+        GroovePuterRhythm::PhraseExecutionStatus::Ready)
+      return TakeRerollStatus::PreparationFailed;
+  }
+  PhraseGenerator::PhraseBar scratch{};
+  PhraseGenerator::PhraseBar laneScratch{};
+  PhraseRuntime::RuntimePatternEventBuffer runtimeA{}, runtimeB{};
+  uint16_t effectiveMask = 0;
+  const auto commonSelection = execution.selection;
+  const auto commonTrajectory = execution.phraseTrajectory;
+  // Initial creation retains the original draw. Audition alternatives only
+  // for subsequent draft G presses, and replay just the chosen index.
+  const bool vary = session.draft && engine.draftFirstSlot() >= 0;
+  uint8_t choice[12]{};
+  bool incompatible = false;
+  auto rebuildBar = [&](uint8_t bar, bool replay) -> bool {
+    const uint16_t mask = replay ? effectiveMask : openMask;
+    const uint8_t laneMask = static_cast<uint8_t>(
+        ((mask >> bar) & 1u) | (((mask >> (4u + bar)) & 1u) << 1u) |
+        (((mask >> (8u + bar)) & 1u) << 2u));
+    if (!laneMask) return true;
+    // Only replace the realization inputs. The TAKE owns the harmonic
+    // source, event clock and phrase plan, including on deterministic replay.
+    const auto& overrides = session.bars[bar];
+    execution.settings = recipe.genre;
+    execution.selection = commonSelection;
+    execution.phraseTrajectory = commonTrajectory;
+    if (overrides.recipe || overrides.rhythmSet) {
+      execution.settings = TakeRerollDetail::barGenre(recipe.genre, overrides);
+      if ((!replay && !TakeRerollDetail::compatibleRecipe(recipe, bar, overrides)) ||
+          !TakeRerollDetail::selectBar(recipe, execution.settings, execution.selection)) {
+        incompatible = true;
+        return false;
+      }
+      execution.selection.composition.progression = commonSelection.composition.progression;
+      // An evolved mask from another archetype would hide the chosen rhythm.
+      if (!vary && execution.selection.composition.rhythmArchetypeId !=
+          commonSelection.composition.rhythmArchetypeId)
+        execution.phraseTrajectory = GroovePuterRhythm::kNoTrajectoryId;
+    }
+    execution.materialization.level = session.bars[bar].level
+        ? static_cast<GroovePuterRhythm::RealizationLevel>(session.bars[bar].level - 1)
+        : recipe.materialization.level;
+    const int local = recipe.firstLocalSlot + bar;
+    const int bank = local / Bank<SynthPattern>::kPatterns;
+    const int index = local % Bank<SynthPattern>::kPatterns;
+    scratch.drums = scene.drumBanks[bank].patterns[index];
+    scratch.synthA = scene.synthABanks[bank].patterns[index];
+    scratch.synthB = scene.synthBBanks[bank].patterns[index];
+    const uint64_t priorDrums = GroovePuterMaterial::drumContentToken(scratch.drums);
+    const auto priorA = GroovePuterMaterial::versionForPattern(scratch.synthA);
+    const auto priorB = GroovePuterMaterial::versionForPattern(scratch.synthB);
+    for (uint8_t lane = 0; lane < 3; ++lane) {
+      if (!(laneMask & (1u << lane))) continue;
+      if (!(openMask & (1u << (4 * lane + bar)))) continue;
+      const int cell = 4 * lane + bar;
+      uint16_t bassMask = 0;
+      for (uint8_t step = 0; step < SynthPattern::kSteps; ++step)
+        if (scratch.synthA.steps[step].note >= 0)
+          bassMask = static_cast<uint16_t>(bassMask | (1u << step));
+      using GroovePuterRhythm::DraftVariation;
+      auto draw = [&](int candidate) {
+        laneScratch = scratch;
+        const uint32_t ordinal = session.rerollOrdinal[cell] + 1u + candidate;
+        // Stagger template returns across bars so the phrase doesn't
+        // alternate wholesale between the template and profile voices.
+        const auto variation = !vary ? DraftVariation::None : !lane ? DraftVariation::Drums :
+            (ordinal + bar) % 4 ? DraftVariation::Profile : DraftVariation::Template;
+        return GroovePuterRhythm::materializePreparedPhraseBar(
+            execution, bar,
+            static_cast<int16_t>(songPatternFromPageBankIndex(recipe.pageIndex, bank, index)),
+            laneScratch.drums, laneScratch.synthA, laneScratch.synthB, graphSource,
+            ordinal, &scratch.drums, &bassMask, session.bars[bar].lively,
+            variation).status ==
+                GroovePuterRhythm::StrongRhythmMigrationStatus::Applied;
+      };
+      int drawn = -1;
+      if (vary && !replay) {
+        int best = -1;
+        // If the first draws are identical, cross a whole idea deck
+        // even when starting mid-cycle (8 ideas plus two weighted slots).
+        for (int candidate = 0; candidate < 20; ++candidate) {
+          if (candidate >= 8 && best > 0) break;
+          drawn = -1;
+          if (!draw(candidate)) continue;
+          drawn = candidate;
+          const int score = TakeRerollDetail::contrast(scratch, laneScratch, lane);
+          if (score > best) {
+            choice[cell] = candidate;
+            best = score;
+          }
+          if (best >= 25) break;
+        }
+        if (best < 0) return false;
+        if (!best) continue;
+      }
+      if (drawn != choice[cell] && !draw(choice[cell])) return false;
+      if (lane == 0) scratch.drums = laneScratch.drums;
+      else if (lane == 1) scratch.synthA = laneScratch.synthA;
+      else scratch.synthB = laneScratch.synthB;
+    }
+    if ((laneMask & 2u) && !engine.preparePatternRuntimeEvents(0, scratch.synthA, runtimeA))
+      return false;
+    if ((laneMask & 4u) && !engine.preparePatternRuntimeEvents(1, scratch.synthB, runtimeB))
+      return false;
+    if (!replay) {
+      if ((laneMask & 1u) && priorDrums !=
+          GroovePuterMaterial::drumContentToken(scratch.drums))
+        effectiveMask |= static_cast<uint16_t>(1u << bar);
+      if ((laneMask & 2u) && priorA !=
+          GroovePuterMaterial::versionForPattern(scratch.synthA))
+        effectiveMask |= static_cast<uint16_t>(1u << (4u + bar));
+      if ((laneMask & 4u) && priorB !=
+          GroovePuterMaterial::versionForPattern(scratch.synthB))
+        effectiveMask |= static_cast<uint16_t>(1u << (8u + bar));
+      return true;
+    }
+    return true;
+  };
+  // Dry-run every requested cell before touching resident state.
+  for (uint8_t bar = 0; bar < 4; ++bar) {
+    if (rebuildBar(bar, false)) continue;
+    if (incompatible) return TakeRerollStatus::IncompatibleRecipe;
+    return TakeRerollStatus::PreparationFailed;
+  }
+  const bool pinned = vary && (openMask & 15) && !(effectiveMask & 15);
+  if (fixedDrums) *fixedDrums = pinned;
+  if (!effectiveMask && pinned) return TakeRerollStatus::DrumsFixed;
+  if (!effectiveMask) return TakeRerollStatus::NoVariation;
+  const auto published = publishTakeCells(engine, session, effectiveMask, storedGraphState,
+      scratch, runtimeA, runtimeB, rebuildBar, guard);
+  if (published != TakeRerollStatus::Applied) return published;
+  session.recipe = recipe;
+  for (uint8_t cell = 0; cell < 12; ++cell)
+    if (effectiveMask & (1u << cell)) session.rerollOrdinal[cell] += 1u + choice[cell];
+  return TakeRerollStatus::Applied;
+}
+
+// A draft borrows empty resident slots. It has no SONG position, descriptor,
+// sidecar or durable receipt until the user confirms a destination.
+template<class Guard>
+TakeRerollStatus beginTakeDraft(MiniAcid& engine,
+    GroovePuterMaterial::TakeRerollSession& session, const GenreSettings& genre, Guard&& guard) {
+  if (engine.isPlaying()) return TakeRerollStatus::StopFirst;
+  if (session.active || engine.draftFirstSlot() >= 0 || engine.isPageLoading()) return TakeRerollStatus::TargetChanged;
+  auto& scene = engine.sceneManager().currentScene();
+  const int page = engine.currentPageIndex();
+  const int first = PhraseGenerator::findSafeContiguousEmptySlots(scene, page, 4);
+  if (first < 0) return TakeRerollStatus::NoSlots;
+  const auto attempt = GroovePuterState::allocateGenerationAttempt(
+      genre.generativeMode, genre.recipe, GroovePuterState::currentGenerationLevel(),
+      GeneratedPhraseP1R::kLogicalPhraseAttemptChannel);
+  if (!attempt.ok()) return TakeRerollStatus::PreparationFailed;
+  session = {};
+  session.active = session.draft = true;
+  session.sceneGeneration = SceneManager::replaceGeneration();
+  session.priorRoot = scene.generatorParams.scaleRoot;
+  session.priorScale = static_cast<uint8_t>(scene.generatorParams.scale);
+  for (int t = 0; t < 10; ++t)
+    if (!engine.isTrackActive(t)) session.priorMutes |= 1u << t;
+  auto& r = session.recipe;
+  r.pageIndex = page;
+  r.songSlot = engine.activeSongSlot();
+  r.firstLocalSlot = first;
+  r.bars = 4;
+  r.genre = genre;
+  r.materialization = GeneratedPhraseP1R::materializationSettingsFor(
+      scene, GroovePuterState::currentGenerationLevel(), attempt.ordinal);
+  r.phraseGenerationIdentity = GeneratedPhraseP1R::phraseIdentityForAttempt(attempt.ordinal);
+  const auto status = rerollOpenTakeCells(engine, session, 0xfff, guard, &genre);
+  if (status != TakeRerollStatus::Applied) session = {};
+  else guard([&] { engine.setDraftPreview(first, session.onBars); });
+  return status;
+}
+
+template<class Guard>
+void discardTakeDraft(MiniAcid& engine, GroovePuterMaterial::TakeRerollSession& session,
+                      Guard&& guard) {
+  if (!session.active || !session.draft) return;
+  const auto& r = session.recipe;
+  auto& scene = engine.sceneManager().currentScene();
+  const PhraseGenerator::PhraseBar empty{};
+  const PhraseRuntime::RuntimePatternEventBuffer silent{};
+  guard([&] {
+    engine.setDraftPreview(-1, 0);
+    if (engine.currentPageIndex() != r.pageIndex ||
+        session.sceneGeneration != SceneManager::replaceGeneration()) return;
+    for (int bar = 0; bar < 4; ++bar) {
+      const int slot = r.firstLocalSlot + bar;
+      const int b = slot / Bank<SynthPattern>::kPatterns, i = slot % Bank<SynthPattern>::kPatterns;
+      scene.drumBanks[b].patterns[i] = empty.drums;
+      scene.synthABanks[b].patterns[i] = empty.synthA;
+      scene.synthBBanks[b].patterns[i] = empty.synthB;
+      for (int v = 0; v < 2; ++v)
+        (void)engine.publishPreparedPatternRuntimeEvents(v, b, i, silent);
+    }
+    scene.generatorParams.scaleRoot = session.priorRoot;
+    scene.generatorParams.scale = static_cast<ScaleType>(session.priorScale);
+  });
+  if (session.sceneGeneration == SceneManager::replaceGeneration())
+    for (int t = 0; t < 10; ++t) engine.setTrackMuted(t, session.priorMutes & (1u << t));
+  session = {};
+}
+
+inline bool stageDraftGraph(MiniAcid& engine, const GroovePuterMaterial::GeneratedPhraseRecipe& r,
+    GroovePuterMaterial::MaterialIdReservation a, GroovePuterMaterial::MaterialIdReservation b,
+    GroovePuterHarmony::SongHarmonicState& state) {
+  GroovePuterHarmony::PreparedGraphHarmony graph{};
+  GroovePuterHarmony::PreparedPhraseGraphMetadata metadata{};
+  GroovePuterRhythm::PhraseExecutionStatus failure{};
+  if (!GeneratedPhraseP1R::prepareGraphRoute(engine, engine.sceneManager().currentScene(),
+          r.genre, 4, r.materialization.generationAttemptOrdinal, nullptr, nullptr, nullptr,
+          graph, metadata, failure)) return false;
+  graph.materialId = a.idAt(0).value;
+  PreparedPhraseArrangement arrangement{};
+  arrangement.request.pageIndex = r.pageIndex;
+  arrangement.request.songStart = r.songStart;
+  arrangement.request.bars = 4;
+  arrangement.songSlot = r.songSlot;
+  arrangement.firstLocalSlot = r.firstLocalSlot;
+  arrangement.genre = r.genre;
+  arrangement.synthAReservation = a;
+  return prepareGraphSongHarmonicState(engine, arrangement, graph, metadata, b, {}, state,
+      nullptr, 0, true) && PatternPagingService::saveSongHarmonicState(state) ==
+          SongHarmonicStorageStatus::Ok;
+}
+
+inline bool takeRowOccupied(const Song& song, int row) {
+  for (auto ref : song.positions[row].patterns)
+    if (ref != -1) return true;
+  return song.stepsOverrideAt(0, row) || song.stepsOverrideAt(1, row);
+}
+
+inline TakeRerollStatus takePlacementStatus(const Song& song, int row, int count) {
+  if (row < 0 || row > Song::kMaxPositions - count) return TakeRerollStatus::RowRange;
+  for (int i = 0; i < count; ++i)
+    if (takeRowOccupied(song, row + i)) return TakeRerollStatus::RowOccupied;
+  return TakeRerollStatus::Applied;
+}
+
+template<class Guard>
+TakeRerollStatus placeTakeDraft(MiniAcid& engine, GroovePuterMaterial::TakeRerollSession& session,
+    uint16_t kept, int row, Guard&& guard, bool overwrite = false,
+    bool preserveProjectPlayback = false) {
+  using Status = TakeRerollStatus;
+  if (!session.draft || !session.onBars || session.onBars > 15) return Status::InactiveSession;
+  const auto valid = validateTakeEdit(engine, session, 0xfff);
+  if (valid != Status::Applied) return valid;
+  auto r = session.recipe;
+  auto& scene = engine.sceneManager().currentScene();
+  auto& song = scene.songs[r.songSlot];
+  const int count = __builtin_popcount(session.onBars);
+  const auto range = takePlacementStatus(song, row, count);
+  if (range != Status::Applied && !(overwrite && range == Status::RowOccupied)) return range;
+  const int end = row + count;
+  r.songStart = row;
+  kept &= session.enabledCells();
+  GeneratedPhraseUndoPayload before{};
+  before.beforeSong = song;
+  before.pageIndex = r.pageIndex;
+  before.songSlot = r.songSlot;
+  before.songStart = row;
+  before.firstLocalSlot = r.firstLocalSlot;
+  before.bars = 4;
+  before.previousPatternBars = scene.feel.patternBars;
+  before.priorMutes = session.priorMutes;
+  before.priorRoot = session.priorRoot;
+  before.priorScale = session.priorScale;
+  const auto ids = PatternPagingService::reserveMaterialIds(8);
+  if (!ids.valid()) return Status::CommitFailed;
+  const bool graph = r.genre.harmonicStrategy == 1 && (kept & 0xff0) == 0xff0 &&
+      sameGenre(r.genre, GroovePuterRhythm::resolveGenreHarmony(
+          scene.genre, r.materialization.scaleTypeValue).settings) &&
+      scene.generatorParams.scaleRoot == r.materialization.rootPitchClass &&
+      static_cast<uint8_t>(scene.generatorParams.scale) == r.materialization.scaleTypeValue;
+  GroovePuterHarmony::SongHarmonicState staged{};
+  auto bIds = ids;
+  bIds.first.value += 4;
+  bIds.count = 4;
+  if (graph && !stageDraftGraph(engine, r, ids, bIds, staged)) return Status::GraphStateUnavailable;
+  const PhraseGenerator::PhraseBar empty{};
+  const PhraseRuntime::RuntimePatternEventBuffer silent{};
+  auto ledger = engine.generatedLedgerForReuseModule();
+  Song placed = song;
+  placed.length = std::max(placed.length, end);
+  int dest = row;
+  constexpr int n = Bank<SynthPattern>::kPatterns;
+  for (int bar = 0; bar < 4; ++bar) {
+    const int slot = r.firstLocalSlot + bar;
+    if (!(session.onBars & (1u << bar))) continue;
+    const int b = slot / n, i = slot % n;
+    // Replace the entire row, including any Voice reference and STEPS
+    // overrides. Only the borrowed draft slots are touched at commit.
+    placed.positions[dest] = SongPosition{};
+    placed.setStepsOverride(0, dest, false);
+    placed.setStepsOverride(1, dest, false);
+    for (int t = 0; t < 3; ++t)
+      placed.positions[dest].patterns[t] = songPatternFromPageBankIndex(r.pageIndex, b, i);
+    ++dest;
+    ledger.set(slot, r.pageIndex, GroovePuterMaterial::slotContentToken(
+        kept & (1u << bar) ? scene.drumBanks[b].patterns[i] : empty.drums,
+        kept & (16u << bar) ? scene.synthABanks[b].patterns[i] : empty.synthA,
+        kept & (256u << bar) ? scene.synthBBanks[b].patterns[i] : empty.synthB));
+  }
+  const bool committed = GroovePuterUndo::undoOwner().commitPrepared(
+      GroovePuterUndo::UndoKind::Generation, before, [&] {
+    guard([&] {
+      for (int bar = 0; bar < 4; ++bar) {
+        const int slot = r.firstLocalSlot + bar, b = slot / n, i = slot % n;
+        if (!(kept & (1u << bar))) scene.drumBanks[b].patterns[i] = empty.drums;
+        for (int v = 0; v < 2; ++v) {
+          if (kept & (16u << (4 * v + bar))) {
+            GroovePuterMaterial::setResidentDescriptor(scene, v, slot,
+                GroovePuterMaterial::MaterialKind::Pattern, ids.idAt(4 * v + bar));
+          } else {
+            (v ? scene.synthBBanks[b] : scene.synthABanks[b]).patterns[i] = empty.synthA;
+            (void)engine.publishPreparedPatternRuntimeEvents(v, b, i, silent);
+          }
+        }
+      }
+      song = placed;
+      // JAM auditions mutes and uses a four-bar scratch loop. Placing it
+      // must not change the duration or mixer of the rest of the arrangement.
+      if (preserveProjectPlayback) {
+        for (int t = 0; t < 10; ++t)
+          engine.setTrackMuted(t, (session.priorMutes & (1u << t)) != 0);
+      } else {
+        scene.feel.patternBars = 1;
+      }
+      scene.generatorParams.scaleRoot = r.materialization.rootPitchClass;
+      scene.generatorParams.scale = static_cast<ScaleType>(r.materialization.scaleTypeValue);
+      engine.setSavedTakeBars(session.onBars);
+      engine.generatedLedgerForReuseModule() = ledger;
+      engine.clearGeneratedSynthAOrigin();
+      engine.clearGeneratedPatternHarmony();
+      if (graph) engine.publishGeneratedPhraseRecipe(r);
+      else engine.clearGeneratedPhraseRecipe();
+      engine.setDraftPreview(-1, 0);
+    });
+  });
+  if (!committed) {
+    if (graph) (void)PatternPagingService::removeSongHarmonicState(
+        r.songSlot, row, ids.idAt(0), staged.participants[0].version);
+    return Status::CommitFailed;
+  }
+  session = {};
+  return Status::Applied;
+}
+
+inline void finishTakeReroll(GroovePuterMaterial::TakeRerollSession& session) {
+  session = GroovePuterMaterial::TakeRerollSession{};
+}
+
+// Compact the rows, never the pattern addresses. Undo retains all four original
+// destinations and checks the surviving rows against their source slots.
+template <typename Guard>
+TakeRerollStatus saveTakeGrid(MiniAcid& engine,
+    GroovePuterMaterial::TakeRerollSession& session, uint16_t kept, Guard&& guard) {
+  using Status = TakeRerollStatus;
+  using GroovePuterUndo::UndoKind;
+  const auto& r = session.recipe;
+  if (!session.active || !session.onBars || session.onBars > 15 || r.bars != 4)
+    return Status::InactiveSession;
+  auto& owner = GroovePuterUndo::undoOwner();
+  GeneratedPhraseUndoPayload receipt{};
+  if (!owner.read(UndoKind::Generation, receipt) ||
+      owner.committedRevision() != session.sceneRevision ||
+      session.sceneRevision != GroovePuterState::sceneRevisionSnapshot().currentRevision ||
+      receipt.songStart != r.songStart || receipt.firstLocalSlot != r.firstLocalSlot ||
+      receipt.pageIndex != r.pageIndex || receipt.songSlot != r.songSlot ||
+      receipt.bars != 4) return Status::StaleUndo;
+  if (engine.isPlaying() || engine.activeSongSlot() != r.songSlot ||
+      !undoTargetAvailable(engine.sceneManager(), receipt)) return Status::TargetChanged;
+  Scene& scene = engine.sceneManager().currentScene();
+  Song& song = scene.songs[r.songSlot];
+  const int end = r.songStart + 4;
+  if (session.onBars != 15) {
+    for (int row = end; row < song.length; ++row) {
+      for (int pattern : song.positions[row].patterns)
+        if (pattern != -1) return Status::FollowingRows;
+      if (song.stepsOverrideAt(0, row) || song.stepsOverrideAt(1, row))
+        return Status::FollowingRows;
+    }
+  }
+  kept &= session.enabledCells();
+  if (kept == 0xfff) {
+    finishTakeReroll(session);
+    return Status::Applied;
+  }
+  Song compact = song;
+  int dest = r.songStart;
+  for (int bar = 0; bar < 4; ++bar) {
+    if (TakeRerollDetail::slotHasExternalSongReference(scene, r, r.firstLocalSlot + bar))
+      return Status::SharedSlot;
+    const int row = r.songStart + bar;
+    if (song.positions[row].patterns[3] != -1) return Status::FollowingRows;
+    if (!(session.onBars & (1u << bar))) continue;
+    compact.positions[dest] = song.positions[row];
+    for (int v = 0; v < 2; ++v)
+      compact.setStepsOverride(v, dest, song.stepsOverrideAt(v, row));
+    ++dest;
+  }
+  for (int row = dest; row < end; ++row) {
+    compact.positions[row] = SongPosition{};
+    for (int v = 0; v < 2; ++v) compact.setStepsOverride(v, row, false);
+  }
+  if (dest < end) compact.length = dest;
+
+  const SynthPattern emptySynth{};
+  PhraseRuntime::RuntimePatternEventBuffer silent{};
+  if (!engine.preparePatternRuntimeEvents(0, emptySynth, silent) || silent.count ||
+      !engine.preparePatternRuntimeEvents(1, emptySynth, silent) || silent.count)
+    return Status::PreparationFailed;
+
+  // A partial phrase no longer represents the four-bar graph. Retire its
+  // current anchor before publication and restore it if admission expires.
+  GroovePuterHarmony::SongHarmonicState graph{};
+  const bool retire = r.genre.harmonicStrategy ==
+      static_cast<uint8_t>(GroovePuterHarmony::HarmonicStrategy::Graph) &&
+      (kept & 0xff0u) != 0xff0u;
+  if (retire) {
+    if (!loadGraphSongHarmonicStateAt(engine, scene, r.songSlot, r.songStart, 4, graph))
+      return Status::GraphStateUnavailable;
+    bool removed = false;
+    for (int i = 0; i < graph.participantCount; ++i) {
+      const auto& a = graph.participants[i];
+      if (a.track || a.songPosition != r.songStart) continue;
+      removed = PatternPagingService::removeSongHarmonicState(
+          r.songSlot, r.songStart, a.materialId, a.version) == SongHarmonicStorageStatus::Ok;
+      break;
+    }
+    if (!removed) return Status::GraphStateUnavailable;
+  }
+  const DrumPatternSet emptyDrums{};
+  auto ledger = engine.generatedLedgerForReuseModule();
+  for (int bar = 0; bar < 4; ++bar) {
+    const int local = r.firstLocalSlot + bar;
+    const int b = local / Bank<SynthPattern>::kPatterns, i = local % Bank<SynthPattern>::kPatterns;
+    if (!(session.onBars & (1u << bar))) {
+      ledger.mask &= ~(1u << local);
+      ledger.token[local] = 0;
+    } else {
+      ledger.set(local, r.pageIndex, GroovePuterMaterial::slotContentToken(
+          kept & (1u << bar) ? scene.drumBanks[b].patterns[i] : emptyDrums,
+          kept & (16u << bar) ? scene.synthABanks[b].patterns[i] : emptySynth,
+          kept & (256u << bar) ? scene.synthBBanks[b].patterns[i] : emptySynth));
+    }
+  }
+  if (!owner.amendPrepared<GeneratedPhraseUndoPayload>(UndoKind::Generation, [&] {
+    guard([&] {
+      for (int bar = 0; bar < 4; ++bar) {
+        const int local = r.firstLocalSlot + bar;
+        const int b = local / Bank<SynthPattern>::kPatterns, i = local % Bank<SynthPattern>::kPatterns;
+        if (!(kept & (1u << bar))) scene.drumBanks[b].patterns[i] = emptyDrums;
+        for (int v = 0; v < 2; ++v) {
+          if (kept & (16u << (4 * v + bar))) continue;
+          (v ? scene.synthBBanks[b] : scene.synthABanks[b]).patterns[i] = emptySynth;
+          (void)engine.publishPreparedPatternRuntimeEvents(v, b, i, silent);
+          GroovePuterMaterial::clearResidentDescriptor(scene, v, local);
+        }
+      }
+      song = compact;
+      engine.generatedLedgerForReuseModule() = ledger;
+      engine.setSavedTakeBars(session.onBars);
+      engine.clearGeneratedSynthAOrigin();
+      engine.clearGeneratedPatternHarmony();
+      if (retire || r.genre.harmonicStrategy == 0) engine.clearGeneratedPhraseRecipe();
+    });
+  })) {
+    if (retire) (void)PatternPagingService::saveSongHarmonicState(graph, true);
+    return Status::StaleUndo;
+  }
+  finishTakeReroll(session);
+  return Status::Applied;
+}
+
+template <typename Guard>
+GroovePuterUndo::UndoResult cancelTakeReroll(
+    MiniAcid& engine, GroovePuterMaterial::TakeRerollSession& session,
+    Guard&& guard) {
+  if (!session.active) return GroovePuterUndo::UndoResult::TargetUnavailable;
+  const auto result = undoLastGeneratedPhrase(engine, std::forward<Guard>(guard));
+  if (result == GroovePuterUndo::UndoResult::Restored) finishTakeReroll(session);
+  return result;
 }
 
 }  // namespace GeneratedPhraseSong

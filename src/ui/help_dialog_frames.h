@@ -1,4 +1,5 @@
 #pragma once
+#include "arrangement_style.h"
 
 #include "ui_colors.h"
 #include "ui_utils.h"
@@ -28,15 +29,16 @@ inline HelpLayout makeHelpLayout(IGfx& gfx, int x, int y, int w, int h) {
 }
 
 inline void drawHelpHeading(IGfx& gfx, int x, int y, const char* text) {
-  gfx.setTextColor(COLOR_ACCENT);
+  gfx.setTextColor(UI::arrangementStyle().text);
   gfx.drawText(x, y, text);
-  gfx.setTextColor(COLOR_WHITE);
+  gfx.setTextColor(UI::arrangementStyle().text);
 }
 
 inline void drawHelpItem(IGfx& gfx, int x, int y, const char* key, const char* desc, IGfxColor keyColor) {
-  gfx.setTextColor(keyColor);
+  const auto p = UI::arrangementStyle();
+  gfx.setTextColor(UI::currentStyle == VisualStyle::MINIMAL ? p.secondary : keyColor);
   gfx.drawText(x, y, key);
-  gfx.setTextColor(COLOR_WHITE);
+  gfx.setTextColor(UI::arrangementStyle().text);
   int key_w = textWidth(gfx, key);
   gfx.drawText(x + key_w + 6, y, desc);
 }
@@ -47,15 +49,15 @@ inline void drawHelpScrollbar(IGfx& gfx, int x, int y, int w, int h, int pageInd
   if (pageIndex >= totalPages) pageIndex = totalPages - 1;
   int bar_x = x + w - 2;
   gfx.setTextColor(IGfxColor::Gray());
-  gfx.drawLine(bar_x, y, bar_x, y + h - 1, COLOR_GRAY);
+  gfx.drawLine(bar_x, y, bar_x, y + h - 1, UI::arrangementStyle().rule);
   int page_h = h / totalPages;
   if (page_h < 2) page_h = 2;
   int y1 = y + page_h * pageIndex;
   int y2 = y1 + page_h;
   if (y2 > y + h - 1) y2 = y + h - 1;
   gfx.setTextColor(IGfxColor::White());
-  gfx.drawLine(bar_x, y1, bar_x, y2, COLOR_GRAY);
-  gfx.setTextColor(COLOR_WHITE);
+  gfx.drawLine(bar_x, y1, bar_x, y2, UI::arrangementStyle().cursor);
+  gfx.setTextColor(UI::arrangementStyle().text);
 }
 
 inline void drawHelpPageTransport(IGfx& gfx, int x, int y, int w, int h) {

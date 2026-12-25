@@ -204,81 +204,86 @@ inline const char* statusText(Status status) {
   }
 }
 
-// Inserts totalBars(curve) rows at insertAt. A rise uses the source lead for
-// a one-bar pickup when it is available; a drop removes the bass for the last
-// bar before the lower-energy section. All checks happen before the first
-// change, so a refusal leaves the Song exactly as it was.
-inline Status apply(Song& song, const Curve& curve, int sourceFirst, int sourceCount,
-                    int insertAt) {
-  using GroovePuterUndo::SongEdit::insertRow;
-  using GroovePuterUndo::SongEdit::setPattern;
-  using GroovePuterUndo::SongEdit::setStepsOverride;
+// FORM counts Song rows. The transport's cycle length determines the number
+// of musical bars in each row; it does not change the pattern references.
+inline Status insertionStatus(const Song& song, const Curve& curve, int sourceFirst,
+                              int sourceCount, int insertAt) {
   if (curve.count == 0) return Status::NoSections;
   if (!validCurve(curve)) return Status::BadRange;
   const int length = song.length < 1 ? 1 : song.length;
-  if (sourceCount < 1 || sourceCount > kMaxSourceRows || sourceFirst < 0 ||
-      sourceFirst + sourceCount > length || insertAt < 0 || insertAt > length) {
+  if (length > Song::kMaxPositions || sourceCount < 1 || sourceCount > kMaxSourceRows ||
+      sourceFirst < 0 || sourceFirst > length - sourceCount ||
+      insertAt < 0 || insertAt > length) {
     return Status::BadRange;
   }
-  SongPosition source[kMaxSourceRows]{};
-  bool sourceStepsOverride[kMaxSourceRows][2]{};
   bool any = false;
-  for (int i = 0; i < sourceCount; ++i) {
-    const int sourceRow = sourceFirst + i;
-    source[i] = song.positions[sourceRow];
-    for (int voice = 0; voice < 2; ++voice) {
-      sourceStepsOverride[i][voice] =
-          song.stepsOverrideAt(voice, sourceRow);
-    }
-    for (int t = 0; t < SongPosition::kTrackCount; ++t) {
-      if (source[i].patterns[t] >= 0) any = true;
-    }
+  for (int i = 0; i < sourceCount && !any; ++i) {
+    for (int pattern : song.positions[sourceFirst + i].patterns)
+      if (pattern >= 0) any = true;
   }
   if (!any) return Status::NoSource;
-  const int bars = totalBars(curve);
-  if (length + bars > Song::kMaxPositions) return Status::NoRoom;
+  return length + totalBars(curve) > Song::kMaxPositions ? Status::NoRoom : Status::Ok;
+}
 
-  int row = insertAt;
-  uint16_t inserted = 0;  // bars written so far, across all sections (H4)
-  for (uint8_t s = 0; s < curve.count; ++s) {
-    const Section& section = curve.sections[s];
-    for (uint16_t bar = 0; bar < section.bars; ++bar, ++row, ++inserted) {
+struct PlannedRow {
+  SongPosition position;
+  int sourceIndex;
+};
+
+// Both the display and G use this projection of one validated source row.
+// A long TAKE continues across short sections. Shorter ones restart each time.
+inline PlannedRow planRow(const Curve& curve, int sectionIndex, int rowInSection,
+                          int offset, const SongPosition* source, int sourceCount) {
+  using GroovePuterUndo::SongEdit::trackIndex;
+  const Section& section = curve.sections[sectionIndex];
+  const int index = (sourceCount > section.bars ? offset : rowInSection) % sourceCount;
+  const SongPosition& from = source[index];
+  Voices voices = voicesFor(section.energy, rowInSection);
+  if (rowInSection + 1 == section.bars && sectionIndex + 1 < curve.count) {
+    const auto next = curve.sections[sectionIndex + 1].energy;
+    const int change = energyRank(next) - energyRank(section.energy);
+    // Pick up an available lead into a rise, or let the bass rest before a drop.
+    if (change > 0 && voicesFor(next, 0).lead) voices.lead = true;
+    if (change < 0 && voices.drums) voices.bass = false;
+  }
+  PlannedRow result{{}, index};
+  auto copy = [&](SongTrack track, bool enabled) {
+    const int t = trackIndex(track);
+    if (enabled) result.position.patterns[t] = clampSongPatternIndex(from.patterns[t]);
+  };
+  copy(SongTrack::Drums, voices.drums);
+  copy(SongTrack::SynthA, voices.bass);
+  copy(SongTrack::SynthB, voices.lead);
+  copy(SongTrack::Voice, voices.voice);
+  return result;
+}
+
+// Check before modifying the Song. Snapshot only the small source block as
+// insertAt may fall inside or before it.
+inline Status apply(Song& song, const Curve& curve, int sourceFirst, int sourceCount,
+                    int insertAt) {
+  using namespace GroovePuterUndo::SongEdit;
+  const Status status = insertionStatus(song, curve, sourceFirst, sourceCount, insertAt);
+  if (status != Status::Ok) return status;
+  SongPosition source[kMaxSourceRows]{};
+  bool sourceStepsOverride[kMaxSourceRows][2]{};
+  for (int i = 0; i < sourceCount; ++i) {
+    source[i] = song.positions[sourceFirst + i];
+    for (int voice = 0; voice < 2; ++voice)
+      sourceStepsOverride[i][voice] = song.stepsOverrideAt(voice, sourceFirst + i);
+  }
+
+  int offset = 0;
+  for (int s = 0; s < curve.count; ++s) {
+    for (int r = 0; r < curve.sections[s].bars; ++r, ++offset) {
+      const auto planned = planRow(curve, s, r, offset, source, sourceCount);
+      const int row = insertAt + offset;
       insertRow(song, row);
-      // H4: a source longer than the section walks on through the whole source
-      // (an 8-row TAKE over two 4-bar sections: rows 0..3, then 4..7). A source no
-      // longer than the section repeats from its first row, as before.
-      const uint16_t sourceBar = sourceCount > section.bars ? inserted : bar;
-      const uint16_t sourceIndex = sourceBar % sourceCount;
-      const SongPosition& from = source[sourceIndex];
-      Voices v = voicesFor(section.energy, bar);
-      const bool lastBar = bar + 1 == section.bars;
-      if (lastBar && s + 1 < curve.count) {
-        const uint8_t nextEnergy = curve.sections[s + 1].energy;
-        const uint8_t rank = energyRank(section.energy);
-        const uint8_t nextRank = energyRank(nextEnergy);
-        const bool nextHasLead = nextEnergy == 3 || nextEnergy == 4 || nextEnergy == 5 || nextEnergy == 6;
-        if (nextRank > rank && nextHasLead && !v.lead &&
-            from.patterns[GroovePuterUndo::SongEdit::trackIndex(
-                SongTrack::SynthB)] >= 0) {
-          v.lead = true;
-        }
-        // H3: the bass comes off on the last bar before a drop, only in a section that has drums.
-        if (nextRank < rank && v.drums && v.bass) {
-          v.bass = false;
-        }
+      song.positions[row] = planned.position;
+      for (int voice = 0; voice < 2; ++voice) {
+        if (planned.position.patterns[voice] >= 0)
+          song.setStepsOverride(voice, row, sourceStepsOverride[planned.sourceIndex][voice]);
       }
-      const auto put = [&](SongTrack track, bool on) {
-        const int ti = GroovePuterUndo::SongEdit::trackIndex(track);
-        setPattern(song, row, track, on ? from.patterns[ti] : -1);
-        if (ti >= 0 && ti < 2 && on && from.patterns[ti] >= 0) {
-          setStepsOverride(song, row, track,
-                           sourceStepsOverride[sourceIndex][ti]);
-        }
-      };
-      put(SongTrack::Drums, v.drums);
-      put(SongTrack::SynthA, v.bass);
-      put(SongTrack::SynthB, v.lead);
-      put(SongTrack::Voice, v.voice);
     }
   }
   return Status::Ok;

@@ -1,5 +1,4 @@
 #include "drum_sequencer_page.h"
-#include "drum_automation_page.h"
 #include "../ui_common.h"
 #include "src/state/scene_revision.h"
 #include "src/state/drum_step_edit.h"
@@ -148,16 +147,27 @@ class GlobalDrumFeelPage : public Container {
 
  private:
   static constexpr int kDrumFxRows = 5;
+  static constexpr int kGrooveRows = 2;  // SWING, HUMAN: two fields on one line
   static constexpr float kDrumStep = 0.05f;
-  static constexpr int kTotalRows = 1 + kDrumFxRows; // engine + FX rows
+  static constexpr float kSwingStep = 0.02f;
+  static constexpr float kSwingMax = 0.66f;
+  static constexpr float kHumanizeStep = 0.05f;
+  static constexpr int kFirstGrooveRow = 1 + kDrumFxRows;  // 6
+  static constexpr int kTotalRows = 1 + kDrumFxRows + kGrooveRows; // engine, FX, groove
 
   void adjustDrumFx(int row, float delta);
+  // Groove rows keep the old DRUMS AUTO semantics: -1 is AUTO (the pattern
+  // inherits the global groove), a step right from AUTO lands on 0, a step left
+  // below 0 returns to AUTO.
+  void adjustGroove(int row, int direction);
+  void clearGroove(int row);
   void applyDrumEngineSelection();
   void syncDrumEngineSelection();
 
   MiniAcid& mini_acid_;
   std::vector<std::string> drum_engine_options_;
   std::shared_ptr<LabelOptionComponent> character_control_;
+  UIInput::HoldAccelerator hold_accelerator_;
   int selected_row_ = 0;
 };
 
@@ -841,24 +851,25 @@ bool DrumSequencerMainPage::handleEvent(UIEvent& ui_event) {
 }
 
 void DrumSequencerMainPage::draw(IGfx& gfx) {
+  if (step_settings_open_) {
+    drawStepSettings(gfx);
+    return;
+  }
   GrooveboxStyle style = UI::currentStyle;
-  std::static_pointer_cast<DrumSequencerGridComponent>(grid_component_)->setStyle(style);
+  auto* grid = static_cast<DrumSequencerGridComponent*>(grid_component_.get());
 
   switch (style) {
     case GrooveboxStyle::AMBER:
+      grid->setStyle(style);
       drawAmberStyle(gfx);
       break;
     case GrooveboxStyle::RETRO_CLASSIC:
     case GrooveboxStyle::MINIMAL:
     default:
-      // CLEAN shares the CYBER drum structure; forms differ inside the shared draw.
+      grid->useEditorLayout();
       drawRetroClassicStyle(gfx);
       break;
   }
-  if (step_settings_open_) {
-    UI::drawStandardFooter(gfx, "UP/DN:FIELD L/R:VALUE", "ENT/ESC:CLOSE");
-  }
-  drawStepSettings(gfx);
 }
 
 void DrumSequencerMainPage::openStepSettings() {
@@ -946,15 +957,8 @@ bool DrumSequencerMainPage::handleStepSettingsKey(const UIEvent& ui_event) {
 void DrumSequencerMainPage::drawStepSettings(IGfx& gfx) const {
   namespace Edit = GroovePuterUndo::DrumStepEdit;
   if (!step_settings_open_) return;
-  const UI::ThemePalette p = UI::themePalette();
-  const Rect& b = getBoundaries();
-  const int lineH = gfx.fontHeight() + 3;
-  const int w = std::min(
-      b.w - 8, std::max(150, textWidth(gfx, GroovePuterUndo::StepSettingMarks::kStepSettingsHint) + 8));
-  const int h = lineH * (Edit::kFieldCount + 2) + 6;
-  const int x = b.x + (b.w - w) / 2;
-  const int y = b.y + std::max(0, (b.h - h) / 2);
-
+  const auto p = UI::arrangementStyle();
+  gfx.fillRect(0, Layout::CONTENT.y, gfx.width(), Layout::FOOTER.y - Layout::CONTENT.y, p.background);
   int min_voice = activeDrumVoice(), max_voice = min_voice;
   int min_step = activeDrumStep(), max_step = min_step;
   if (has_selection_) getSelectionBounds(min_voice, max_voice, min_step, max_step);
@@ -975,13 +979,15 @@ void DrumSequencerMainPage::drawStepSettings(IGfx& gfx) const {
     }
   }
 
-  gfx.fillRect(x, y, w, h, p.panel);
-  gfx.drawRect(x, y, w, h, p.accent);
+  gfx.drawRect(4, 17, 232, 99, p.divider);
   char line[32];
-  if (count > 1) std::snprintf(line, sizeof(line), "STEP SETTINGS  SEL %d", count);
-  else std::snprintf(line, sizeof(line), "STEP SETTINGS  STEP %d", min_step + 1);
-  gfx.setTextColor(p.accent);
-  gfx.drawText(x + 4, y + 3, line);
+  if (count > 1) std::snprintf(line, sizeof(line), "SEL %d", count);
+  else std::snprintf(line, sizeof(line), "%.3s   STEP %02d",
+                     drumVoiceKeyLabel(mini_acid_.currentDrumEngineName(), min_voice) + 1,
+                     min_step + 1);
+  gfx.setTextColor(p.text);
+  gfx.drawText(8, 21, line);
+  gfx.fillRect(5, 33, 230, 1, p.rule);
 
   char values[Edit::kFieldCount][12];
   std::snprintf(values[0], sizeof(values[0]), "%d%%", static_cast<int>(st.probability));
@@ -993,24 +999,36 @@ void DrumSequencerMainPage::drawStepSettings(IGfx& gfx) const {
   }
   static const char* const kLabels[Edit::kFieldCount] = {"PROB", "TIMING", "VEL", "FLAM/ROLL"};
   for (int i = 0; i < Edit::kFieldCount; ++i) {
-    const int ry = y + 3 + lineH * (i + 1);
+    const int ry = 41 + i * 20;
     const bool sel = i == step_settings_field_;
-    if (sel) gfx.fillRect(x + 2, ry - 1, w - 4, lineH - 1, p.focus);
-    // A value that differs from a plain step gets a 2x2 square left of the
-    // label and an accent-coloured value; the default shows neither.
     const bool custom = GroovePuterUndo::StepSettingMarks::drumFieldCustom(st, i) || mixed[i];
-    if (custom) {
-      gfx.fillRect(x + 3, ry + gfx.fontHeight() / 2 - 1, 2, 2,
-                   sel ? p.invert : p.accent);
+    if (sel) gfx.fillRect(5, ry - 3, 230, 13, p.cursor);
+    gfx.setTextColor(sel ? p.background : p.secondary);
+    gfx.drawText(8, ry, kLabels[i]);
+    if (i < Edit::kFieldOrnament) {
+      const int y = ry + 3;
+      gfx.fillRect(75, y, 93, 1, sel ? p.secondary : p.rule);
+      if (i == Edit::kFieldTiming) {
+        gfx.fillRect(121, y - 4, 1, 9, sel ? p.rule : p.secondary);
+        if (!mixed[i]) {
+          const int x = 121 + st.timing * 46 / Edit::kTimingMax;
+          gfx.fillRect(x, y - 4, 1, 9, sel ? p.background : p.ink);
+          gfx.fillRect(x - 1, y - 5, 3, 2, sel ? p.background : p.ink);
+        }
+        if (sel) {
+          gfx.setTextColor(p.secondary);
+          gfx.drawText(75, y + 8, "EARLY");
+          gfx.drawText(144, y + 8, "LATE");
+        }
+      } else if (!mixed[i]) {
+        const int w = i == Edit::kFieldProb ? st.probability * 93 / 100
+                                                   : st.velocity * 93 / Edit::kVelocityMax;
+        if (w) gfx.fillRect(75, y, w, 2, sel ? p.background : p.ink);
+      }
     }
-    gfx.setTextColor(sel ? p.invert : p.text);
-    gfx.drawText(x + 6, ry, kLabels[i]);
-    if (custom && !sel) gfx.setTextColor(p.accent);
-    gfx.drawText(x + w - 6 - textWidth(gfx, values[i]), ry, values[i]);
+    gfx.setTextColor(sel ? p.background : custom ? p.warning : p.text);
+    gfx.drawText(206 - textWidth(gfx, values[i]) / 2, ry, values[i]);
   }
-  gfx.setTextColor(p.dim);
-  gfx.drawText(x + 4, y + 3 + lineH * (Edit::kFieldCount + 1),
-               GroovePuterUndo::StepSettingMarks::kStepSettingsHint);
 }
 
 void DrumSequencerMainPage::drawMinimalStyle(IGfx& gfx) {
@@ -1099,53 +1117,25 @@ void DrumSequencerMainPage::drawMinimalStyle(IGfx& gfx) {
 }
 
 void DrumSequencerMainPage::drawRetroClassicStyle(IGfx& gfx) {
-    const Rect& bounds = getBoundaries();
-    int x = bounds.x;
-    int y = bounds.y;
-    int w = bounds.w;
-    int h = bounds.h;
+  const Rect& bounds = getBoundaries();
+  const bool songMode = mini_acid_.songModeEnabled();
+  UI::drawTrackSelector(gfx, *bank_bar_, *pattern_bar_, mini_acid_.currentDrumBankIndex(),
+                        mini_acid_.displayDrumLocalPatternIndex(),
+                        bankRowFocused() ? activeBankCursor() : -1,
+                        patternRowFocused() ? activeDrumPatternCursor() : -1, songMode);
 
-    char modeBuf[32];
-    std::snprintf(modeBuf, sizeof(modeBuf), "%s [%s]",
-                  mini_acid_.currentDrumEngineName().c_str(),
-                  drumGenreTag(mini_acid_.genreManager().generativeMode()));
-    char titleBuf[16];
-    std::snprintf(titleBuf, sizeof(titleBuf), "DRUMS P%d", mini_acid_.currentPageIndex() + 1);
-    retro::drawHeaderBar(gfx, x, y, w, 12, titleBuf, modeBuf, mini_acid_.isPlaying(), (int)mini_acid_.bpm(), mini_acid_.currentSongPosition());
+  const auto engine = mini_acid_.currentDrumEngineName();
+  const int kitX = bounds.x + bounds.w - 4 - gfx.textWidth(engine.c_str());
+  const int kitY = Layout::CONTENT.y + 5;
+  gfx.setTextColor(UI::arrangementStyle().text);
+  // The five-character KPR77 needs a tighter gap after KIT.
+  gfx.drawText(std::max(bounds.x + 186, kitX - gfx.textWidth("KIT ")), kitY, "KIT");
+  gfx.drawText(kitX, kitY, engine.c_str());
 
-    bool songMode = mini_acid_.songModeEnabled();
-    int selectedPattern = mini_acid_.displayDrumLocalPatternIndex();
-    
-    retro::SelectorConfig pCfg;
-    // PTRN and BK share one row directly below the shell header.
-    pCfg.x = x + 4; pCfg.y = y + 16; pCfg.w = w - 8 - 52 - 2; pCfg.h = 10;
-    pCfg.label = "PTRN";
-    pCfg.count = Bank<DrumPatternSet>::kPatterns;
-    pCfg.selected = selectedPattern;
-    pCfg.cursor = activeDrumPatternCursor();
-    pCfg.showCursor = !songMode && patternRowFocused();
-    pCfg.enabled = !songMode;
-    retro::drawSelector(gfx, pCfg);
-
-    retro::SelectorConfig bCfg;
-    bCfg.x = x + w - 52; bCfg.y = y + 16; bCfg.w = 48; bCfg.h = 10;
-    bCfg.label = "BK";
-    bCfg.count = kBankCount;
-    bCfg.selected = mini_acid_.currentDrumBankIndex();
-    bCfg.cursor = activeBankCursor();
-    bCfg.showCursor = !songMode && bankRowFocused();
-    bCfg.enabled = !songMode;
-    bCfg.alphaLabels = true;
-    retro::drawSelector(gfx, bCfg);
-
-    // The shared PTRN/BK row ends at y+26. The grid component itself stops
-    // above the shell-owned performance HUD/footer band.
-    int grid_y = y + 28;
-    int grid_h = h - 28;
-    grid_component_->setBoundaries(Rect{x, grid_y, w, grid_h});
-    grid_component_->draw(gfx);
-
-    UI::drawStandardFooter(gfx, "G:GEN Alt+G:ALL Q-I:PAT B:Bank", "DRUM Alt[]:PG");
+  constexpr int gridY = Layout::CONTENT.y + 18;
+  constexpr int gridBottom = Layout::PERFORMANCE_HUD.y - 3;
+  grid_component_->setBoundaries(Rect{bounds.x, gridY, bounds.w, gridBottom - gridY});
+  grid_component_->draw(gfx);
 }
 
 void DrumSequencerMainPage::drawAmberStyle(IGfx& gfx) {
@@ -1218,15 +1208,31 @@ bool GlobalDrumFeelPage::handleEvent(UIEvent& ui_event) {
   if (ui_event.event_type == GROOVEPUTER_KEY_DOWN) {
     const int nav = UIInput::navCode(ui_event);
     if (nav == GROOVEPUTER_UP) {
+      hold_accelerator_.reset();
       if (selected_row_ > 0) selected_row_--;
       return true;
     }
     if (nav == GROOVEPUTER_DOWN) {
+      hold_accelerator_.reset();
       if (selected_row_ < kTotalRows - 1) selected_row_++;
       return true;
     }
+    if (selected_row_ >= kFirstGrooveRow &&
+        (nav == GROOVEPUTER_LEFT || nav == GROOVEPUTER_RIGHT)) {
+      const int direction = nav == GROOVEPUTER_RIGHT ? 1 : -1;
+      adjustGroove(selected_row_,
+                   direction * hold_accelerator_.multiplier(direction));
+      return true;
+    }
     if (selected_row_ > 0 && (nav == GROOVEPUTER_LEFT || nav == GROOVEPUTER_RIGHT)) {
+      hold_accelerator_.reset();
       adjustDrumFx(selected_row_ - 1, nav == GROOVEPUTER_LEFT ? -kDrumStep : kDrumStep);
+      return true;
+    }
+    if (selected_row_ >= kFirstGrooveRow &&
+        (ui_event.key == '\n' || ui_event.key == '\r')) {  // Enter sets AUTO
+      hold_accelerator_.reset();
+      clearGroove(selected_row_);
       return true;
     }
   }
@@ -1244,50 +1250,88 @@ bool GlobalDrumFeelPage::handleEvent(UIEvent& ui_event) {
 void GlobalDrumFeelPage::draw(IGfx& gfx) {
   const Rect& bounds = getBoundaries();
   if (bounds.w <= 0 || bounds.h <= 0) return;
+  UI::publishPanel(UI::Panel::DrumSound);
   syncDrumEngineSelection();
-  int x = bounds.x;
-  int y = bounds.y + 5;
-  int w = bounds.w;
+  const auto p = UI::arrangementStyle();
+  constexpr int left = Layout::CONTENT_PAD_X + 1;
+  constexpr int right = Layout::CONTENT.w - Layout::CONTENT_PAD_X - 1;
+  constexpr int valueX = 98;
+  constexpr int top = Layout::CONTENT.y + 3;
+  gfx.fillRect(Layout::CONTENT.x, Layout::CONTENT.y, Layout::CONTENT.w, Layout::CONTENT.h,
+               p.background);
 
-  gfx.setTextColor(COLOR_LABEL);
-  gfx.drawText(x, y, "DRUM SOUND");
-  gfx.setTextColor(COLOR_WHITE);
-
-  int row_y = y + gfx.fontHeight() + 4;
+  const auto field = [&](int row, int x, int y, const char* label, int vx, const char* value) {
+    const bool selected = selected_row_ == row;
+    gfx.setTextColor(selected ? p.text : p.secondary);
+    gfx.drawText(x, y, label);
+    if (selected) gfx.fillRect(vx - 3, y - 2, gfx.textWidth(value) + 5, 11, p.cursor);
+    gfx.setTextColor(selected ? p.background : p.text);
+    gfx.drawText(vx, y, value);
+  };
   if (character_control_) {
-    character_control_->setBoundaries(Rect{x, row_y, w, gfx.fontHeight()});
+    character_control_->setBoundaries(Rect{left, top, right - left, gfx.fontHeight()});
+    const int kit = character_control_->optionIndex();
+    field(0, left, top, "KIT", valueX, drum_engine_options_[kit].c_str());
   }
-  Container::draw(gfx);
+  gfx.setTextColor(p.secondary);
+  gfx.drawText(right + 1 - gfx.textWidth("ALL PATTERNS"), top, "ALL PATTERNS");
+  gfx.drawLine(left - 1, top + 10, right, top + 10, p.rule);
 
-  const DrumFX& dfx = mini_acid_.sceneManager().currentScene().drumFX;
-  int y_cursor = row_y + gfx.fontHeight() + 4;
-  char buf[24];
+  const auto& manager = mini_acid_.sceneManager();
+  const DrumFX& fx = manager.currentScene().drumFX;
+  const auto percent = [](float level) {
+    return static_cast<int>(level * 100.0f + (level < 0.0f ? -0.5f : 0.5f));
+  };
+  const auto effect = [&](int row, const char* label, float level, float low, float high) {
+    const int y = top + 14 + (row - 1) * 11;
+    const float clamped = std::clamp(level, low, high);
+    char value[12];
+    std::snprintf(value, sizeof(value), low < 0 ? "%+d%%" : "%d%%", percent(clamped));
+    field(row, left, y, label, valueX, value);
 
-  int compPct = static_cast<int>(std::clamp(dfx.compression, 0.0f, 1.0f) * 100.0f + 0.5f);
-  std::snprintf(buf, sizeof(buf), "DR CMP %d%%", compPct);
-  Widgets::drawListRow(gfx, x, y_cursor, w, buf, selected_row_ == 1);
-  y_cursor += gfx.fontHeight() + 2;
+    // Attack and sustain extend in both directions from the neutral mark.
+    constexpr int start = 145;
+    const int zero = low < 0 ? (start + right) / 2 : start;
+    const int thumb = start + static_cast<int>((clamped - low) * (right - start) / (high - low) + 0.5f);
+    gfx.drawLine(start, y + 3, right, y + 3, p.rule);
+    if (low < 0) gfx.drawLine(zero, y + 1, zero, y + 5, p.secondary);
+    gfx.drawLine(zero, y + 3, thumb, y + 3, p.ink);
+    gfx.drawLine(thumb, y, thumb, y + 6, p.ink);
+  };
+  effect(1, "COMPRESSION", fx.compression, 0.0f, 1.0f);
+  effect(2, "ATTACK", fx.transientAttack, -1.0f, 1.0f);
+  effect(3, "SUSTAIN", fx.transientSustain, -1.0f, 1.0f);
+  effect(4, "REVERB MIX", fx.reverbMix, 0.0f, 1.0f);
+  effect(5, "REVERB DECAY", fx.reverbDecay, 0.05f, 0.95f);
 
-  int attPct = static_cast<int>(std::clamp(dfx.transientAttack, -1.0f, 1.0f) * 100.0f + 0.5f);
-  std::snprintf(buf, sizeof(buf), "DR ATT %+d%%", attPct);
-  Widgets::drawListRow(gfx, x, y_cursor, w, buf, selected_row_ == 2);
-  y_cursor += gfx.fontHeight() + 2;
+  // Groove overrides live on the edited pattern, independently of the kit.
+  constexpr int grooveY = Layout::CONTENT.y + 80;
+  gfx.drawLine(left - 1, grooveY - 7, right, grooveY - 7, p.divider);
+  char address[8];
+  formatPatternAddressParts(address, sizeof(address), manager.currentPageIndex(),
+                            manager.getCurrentBankIndex(0), manager.getCurrentDrumPatternIndex());
+  gfx.setTextColor(p.secondary);
+  gfx.drawText(left, grooveY, "GROOVE");
+  gfx.setTextColor(p.ink);
+  gfx.drawText(left + 42, grooveY, address);
+  const auto grooveField = [&](int row, int x, const char* label, float level) {
+    char value[12] = "AUTO";
+    if (level >= 0.0f)
+      std::snprintf(value, sizeof(value), "%d%%", percent(std::clamp(level, 0.0f, 1.0f)));
+    field(row, x, grooveY, label, x + 36, value);
+  };
+  const PatternGroove& groove = manager.getCurrentDrumPattern().groove;
+  grooveField(kFirstGrooveRow, 95, "SWING", groove.swing);
+  grooveField(kFirstGrooveRow + 1, 172, "HUMAN", groove.humanize);
 
-  int susPct = static_cast<int>(std::clamp(dfx.transientSustain, -1.0f, 1.0f) * 100.0f + 0.5f);
-  std::snprintf(buf, sizeof(buf), "DR SUS %+d%%", susPct);
-  Widgets::drawListRow(gfx, x, y_cursor, w, buf, selected_row_ == 3);
-  y_cursor += gfx.fontHeight() + 2;
-
-  int mixPct = static_cast<int>(std::clamp(dfx.reverbMix, 0.0f, 1.0f) * 100.0f + 0.5f);
-  std::snprintf(buf, sizeof(buf), "DR REV %d%%", mixPct);
-  Widgets::drawListRow(gfx, x, y_cursor, w, buf, selected_row_ == 4);
-  y_cursor += gfx.fontHeight() + 2;
-
-  int decPct = static_cast<int>(std::clamp(dfx.reverbDecay, 0.05f, 0.95f) * 100.0f + 0.5f);
-  std::snprintf(buf, sizeof(buf), "DR DEC %d%%", decPct);
-  Widgets::drawListRow(gfx, x, y_cursor, w, buf, selected_row_ == 5);
-
-  UI::drawStandardFooter(gfx, "[TAB]AUTO [U/D]ROW [L/R]VAL", "CHAR COMP ATT SUS REV");
+#if GROOVEPUTER_ENABLE_SAMPLER
+  constexpr const char* next = "TAB SAMPLES";
+#else
+  constexpr const char* next = "TAB GRID";
+#endif
+  UI::publishShellInfo(selected_row_ >= kFirstGrooveRow ? "ENT AUTO  L/R SET" :
+                       selected_row_ == 0 ? "L/R CHANGE KIT" : "L/R ADJUST  5% STEPS", next);
+  UI::drawStandardFooter(gfx, "U/D FIELD  L/R VALUE", "ENT AUTO ON GROOVE");
 }
 
 void GlobalDrumFeelPage::adjustDrumFx(int row, float delta) {
@@ -1320,6 +1364,43 @@ void GlobalDrumFeelPage::adjustDrumFx(int row, float delta) {
     mini_acid_.updateDrumReverbDecay(dfx.reverbDecay);
   }
   if (changed) GroovePuterState::markSceneMutated();
+}
+
+void GlobalDrumFeelPage::adjustGroove(int row, int direction) {
+  // direction already carries the hold multiplier (see handleEvent).
+  PatternGroove& groove = mini_acid_.sceneManager().editCurrentDrumPattern().groove;
+  bool changed = false;
+  if (row == kFirstGrooveRow) {
+    const float before = groove.swing;
+    if (groove.swing < 0.0f) {
+      if (direction > 0) groove.swing = 0.0f;
+    } else {
+      const float next = groove.swing + kSwingStep * static_cast<float>(direction);
+      if (next < 0.0f) groove.swing = -1.0f;
+      else groove.swing = std::clamp(next, 0.0f, kSwingMax);
+    }
+    changed = groove.swing != before;
+  } else if (row == kFirstGrooveRow + 1) {
+    const float before = groove.humanize;
+    if (groove.humanize < 0.0f) {
+      if (direction > 0) groove.humanize = 0.0f;
+    } else {
+      const float next = groove.humanize + kHumanizeStep * static_cast<float>(direction);
+      if (next < 0.0f) groove.humanize = -1.0f;
+      else groove.humanize = std::clamp(next, 0.0f, 1.0f);
+    }
+    changed = groove.humanize != before;
+  }
+  if (changed) GroovePuterState::markSceneMutated();
+}
+
+void GlobalDrumFeelPage::clearGroove(int row) {
+  PatternGroove& groove = mini_acid_.sceneManager().editCurrentDrumPattern().groove;
+  float& value = row == kFirstGrooveRow ? groove.swing : groove.humanize;
+  if (value != -1.0f) {
+    value = -1.0f;
+    GroovePuterState::markSceneMutated();
+  }
 }
 
 void GlobalDrumFeelPage::applyDrumEngineSelection() {
@@ -1355,7 +1436,6 @@ DrumSequencerPage::DrumSequencerPage(IGfx& gfx, MiniAcid& mini_acid, AudioGuard 
   (void)gfx;
   addPage(std::make_shared<DrumSequencerMainPage>(mini_acid, audio_guard));
   addPage(std::make_shared<GlobalDrumFeelPage>(mini_acid));
-  addPage(std::make_shared<DrumAutomationPage>(mini_acid));
 }
 
 bool DrumSequencerPage::handleEvent(UIEvent& ui_event) {

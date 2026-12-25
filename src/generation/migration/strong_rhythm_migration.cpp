@@ -673,6 +673,15 @@ StrongRhythmMigrationResult migrateStrongRhythmDrums(
   request.level = context.level;
   request.generation = selection->realizationGeneration;
   request.structuralDensityTarget = selection->structuralDensityTarget;
+  if (context.draftVariation != DraftVariation::None) {
+    const auto* archetype = ReferenceVocabulary::archetypeFor(definition->key);
+    if (!archetype) {
+      result.status = StrongRhythmMigrationStatus::InvalidContext;
+      return result;
+    }
+    request.structuralDensityTarget = projectStructuralDensityTarget(
+        *archetype, profileDensityIntentCenter(selection->composition.corridor));
+  }
 
   const RhythmRealizationResult realization = realizeRhythmPhrase(request);
   result.realizationStatus = realization.status;
@@ -693,11 +702,29 @@ StrongRhythmMigrationResult migrateStrongRhythmDrums(
     // tag is normalized to Statement for the one-bar physical materializer,
     // exactly as the audition path does.
     result.phraseBarFunction = context.phraseExecutionOverride->barPlan->function;
-    plan = RhythmPhrasePlan{};
-    plan.barCount = 1;
-    plan.level = realization.plan.level;
-    plan.bars[0] = *context.phraseExecutionOverride->barPlan;
-    plan.bars[0].function = BarFunction::Statement;
+    if (context.draftVariation == DraftVariation::None) {
+      plan = RhythmPhrasePlan{};
+      plan.barCount = 1;
+      plan.level = realization.plan.level;
+      plan.bars[0] = *context.phraseExecutionOverride->barPlan;
+      plan.bars[0].function = BarFunction::Statement;
+    }
+  }
+
+  if (context.draftVariation == DraftVariation::Drums) {
+    // Keep the phrase function, evolving fresh masks instead of copying
+    // the original ones. A repeat can add a ghost cue within its budget.
+    auto function = result.phraseBarFunction;
+    if (function == BarFunction::RepeatWithGhosts ||
+        (function == BarFunction::Statement && (context.rerollOrdinal & 1u)))
+      function = BarFunction::Build;
+    if (function == BarFunction::Build || function == BarFunction::Turnaround ||
+        function == BarFunction::Reduction || function == BarFunction::Break) {
+      const auto* source = ReferenceVocabulary::archetypeFor(definition->key);
+      if (!applyRhythmBarFunctionMutation(*source, plan, 0, function, request.generation.projectSeed))
+        plan = realization.plan;
+      plan.bars[0].function = BarFunction::Statement;
+    }
   }
 
   result.chordOnsets = roleOnsets(
@@ -874,13 +901,18 @@ StrongRhythmMigrationResult migrateStrongRhythmMaterial(
     materializationGeneration.phraseOrdinal =
         static_cast<uint16_t>(context.patternAddress);
   }
+  if (context.rerollOrdinal != 0) {
+    materializationGeneration.projectSeed = realizationSeedFor(
+        materializationGeneration.projectSeed, context.rerollOrdinal);
+  }
 
   BassRhythmRequest bassRequest{};
   bassRequest.requestedId = result.bassRhythmId;
   bassRequest.family = definition->family;
   bassRequest.archetypeId = definition->archetypeId;
   for (uint8_t step = 0; step < kStepsPerBar; ++step) {
-    if (nextDrums.voices[KICK].steps[step].hit)
+    if ((context.draftVariation != DraftVariation::None && context.idiomKickSource
+             ? *context.idiomKickSource : nextDrums).voices[KICK].steps[step].hit)
       bassRequest.kickOnsets = static_cast<StepMask>(
           bassRequest.kickOnsets | stepBit(step));
   }
@@ -1402,7 +1434,9 @@ StrongRhythmMigrationResult migrateStrongRhythmMaterial(
       idiom.scale = context.scaleTypeValue;
     }
     idiom.level = context.level == RealizationLevel::P1Canonical ? 0 : 1;
-    const auto liveliness = GroovePuterState::generationLiveliness();
+    const auto liveliness = context.livelyOverride
+        ? static_cast<GroovePuterState::GenerationLiveliness>(context.livelyOverride - 1)
+        : GroovePuterState::generationLiveliness();
     if (liveliness == GroovePuterState::GenerationLiveliness::Calm) idiom.level = 2;
     if (liveliness == GroovePuterState::GenerationLiveliness::Lively) idiom.level = 1;
     idiom.liveliness = static_cast<uint8_t>(liveliness);
@@ -1410,6 +1444,11 @@ StrongRhythmMigrationResult migrateStrongRhythmMaterial(
       // Liveliness selects the cells independently of passing-note eligibility.
       idiom.level = context.level == RealizationLevel::P1Canonical ? 0 : 1;
     }
+    // P1 starts from the canonical kit. Explicit drum rerolls may draw
+    // its recipe's other kits without promoting either pitched voice.
+    if (context.draftVariation == DraftVariation::Drums && idiom.level == 0 &&
+        liveliness == GroovePuterState::GenerationLiveliness::Normal)
+      idiom.level = 1;
     idiom.barOrdinal = context.phraseBarOrdinal == kUnspecifiedPhraseBarOrdinal
         ? GenreIdiom::kNoBarOrdinal
         : context.phraseBarOrdinal;
@@ -1425,10 +1464,13 @@ StrongRhythmMigrationResult migrateStrongRhythmMaterial(
         : static_cast<uint32_t>(context.patternAddress);
     idiom.salt = place * 131u +
                  context.generationAttemptOrdinal * 977u +
-                 context.ideaPress * 0x2545F491u;
+                 context.ideaPress * 0x2545F491u +
+                 context.rerollOrdinal * 0x9E3779B9u;
     // Successive presses walk one idea deck: steps G counts attempts on its
     // slot, Melody G / TAKE bring their own press.
-    idiom.press = context.ideaPress != 0 ? context.ideaPress : context.generationAttemptOrdinal;
+    idiom.press = context.ideaPress != 0
+        ? context.ideaPress
+        : context.generationAttemptOrdinal + context.rerollOrdinal;
     idiom.deckSeed = context.ideaPress != 0 ? 0u : place;
     // Genre-lab "Corpus+": the harmony of each step and, under DRUMS: KEEP, the kick of the
     // drums this G keeps.
@@ -1459,13 +1501,28 @@ StrongRhythmMigrationResult migrateStrongRhythmMaterial(
       }
     }
     // DnB writes its drum grammar too, but only when this G replaces drums.
-    idiomApplied = GenreIdiom::apply(idiom, nextSynthA, nextSynthB, nullptr,
+    // Drafts can also play the profile's realized role. Dedicated
+    // step-chord recipes always own their pitched lines.
+    if (context.draftVariation != DraftVariation::Profile || stepChordSynths)
+      idiomApplied = GenreIdiom::apply(idiom, nextSynthA, nextSynthB, nullptr,
                                      replaceDrums ? &nextDrums : nullptr);
     // CALL/RESPONSE phase 8: which template and level wrote this bar, so the
     // partner can read the chord of a step from the template's stabs.
     if (idiomApplied) {
       result.idiomTemplate = GenreIdiom::packIdiomTemplate(
           GenreIdiom::idiomVariantIndex(GenreIdiom::variantForRequest(idiom)), idiom.level);
+    }
+  }
+
+  // The kit can have just one anchor pattern but optional ghost hits.
+  // Thin only those existing chances, never the deterministic anchors.
+  if (context.draftVariation == DraftVariation::Drums) {
+    for (auto& voice : nextDrums.voices) {
+      for (int s = 0; s < DrumPattern::kSteps; ++s) {
+        auto& hit = voice.steps[s];
+        if (hit.hit && hit.probability < 100 &&
+            ((context.rerollOrdinal + s / 2u) % 3u == 0)) hit = DrumStep{};
+      }
     }
   }
 

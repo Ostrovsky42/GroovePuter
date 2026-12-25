@@ -25,6 +25,14 @@ inline constexpr const char* transportClockSourceName(
         : "GP MASTER";
 }
 
+inline constexpr const char* transportClockSourceNameForExternalLabel(
+        TransportClockSource source,
+        const char* externalLabel) {
+    return source == TransportClockSource::SeqtrakExternal
+        ? (externalLabel != nullptr ? externalLabel : "EXT MASTER")
+        : "GP MASTER";
+}
+
 inline constexpr bool transportClockSourcePublishesOutboundClock(
         TransportClockSource source) {
     return source == TransportClockSource::GroovePuterInternal;

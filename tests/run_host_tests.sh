@@ -43,6 +43,7 @@ python3 "${ROOT_DIR}/tests/test_smf_route_persistence_source_regressions.py"
 python3 "${ROOT_DIR}/tests/test_atlas_sound_profile.py"
 python3 "${ROOT_DIR}/tests/test_synth_persistence_source_regressions.py"
 python3 "${ROOT_DIR}/tests/test_midi_probe.py"
+bash "${ROOT_DIR}/tests/run_gp_breadcrumb_tests.sh"
 
 "${CXX}" \
   -std=c++17 \
@@ -413,6 +414,7 @@ python3 "${ROOT_DIR}/tests/test_melody_navigation_source_regressions.py"
 bash "${ROOT_DIR}/tests/run_rhythm_browser_catalog_tests.sh"
 bash "${ROOT_DIR}/tests/run_rhythm_browser_engine_tests.sh"
 bash "${ROOT_DIR}/tests/run_drum_ctrl_backspace_tests.sh"
+bash "${ROOT_DIR}/tests/run_drum_wave_rom_tables.sh"
 
 "${CXX}" \
   -std=c++17 \
@@ -1203,6 +1205,10 @@ python3 "${ROOT_DIR}/tests/parse_smf_export_file.py" \
   -o "${BUILD_DIR}/test_theme_cyber_palette"
 
 "${BUILD_DIR}/test_theme_cyber_palette"
+
+"${CXX}" -std=c++17 -Wall -Wextra -Werror -Wno-c++20-extensions -I"${ROOT_DIR}" \
+  "${ROOT_DIR}/tests/test_arrangement_style.cpp" -o "${BUILD_DIR}/test_arrangement_style"
+"${BUILD_DIR}/test_arrangement_style"
 
 "${BUILD_DIR}/test_ui_session_state"
 

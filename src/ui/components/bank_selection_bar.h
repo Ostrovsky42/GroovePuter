@@ -27,6 +27,18 @@ class BankSelectionBarComponent : public Component {
   // Width of the right-aligned label + bank boxes, for sharing a row.
   int barWidth(IGfx& gfx) const;
 
+  void setTrackCells(Rect first, int stride, int count) {
+    setBoundaries({first.x, first.y, (count - 1) * stride + first.w, first.h});
+    state_.bank_count = count;
+    last_layout_ = {};
+    last_layout_.bank_x = first.x;
+    last_layout_.bank_y = first.y;
+    last_layout_.box_size = first.w;
+    last_layout_.spacing = stride - first.w;
+    last_layout_.first_box_x = first.x;
+    last_layout_valid_ = true;
+  }
+
   bool handleEvent(UIEvent& ui_event) override;
   bool handleEventLegacy(UIEvent& ui_event) { return handleEvent(ui_event); }
   bool handleEventLegacyUnowned(UIEvent& ui_event) { return handleEvent(ui_event); }
@@ -39,7 +51,7 @@ class BankSelectionBarComponent : public Component {
     int bounds_w = 0;
     int label_y = 0;
     int label_h = 0;
-    int label_w = 0;
+    int first_box_x = 0;
     int box_size = 0;
     int spacing = 2;
     int bank_x = 0;

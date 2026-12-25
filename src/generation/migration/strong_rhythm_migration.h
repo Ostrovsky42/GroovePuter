@@ -115,6 +115,9 @@ struct StrongRhythmPhraseExecutionOverride {
   const RhythmBarPlan* barPlan = nullptr;
 };
 
+// Only the interactive draft requests a new draw from the frozen profile.
+enum class DraftVariation : uint8_t { None, Drums, Template, Profile };
+
 struct StrongRhythmMigrationContext {
   // Existing pattern address remains part of deterministic generation identity.
   int16_t patternAddress = 0;
@@ -129,6 +132,10 @@ struct StrongRhythmMigrationContext {
   // which picks the phrase idea. Zero falls back to generationAttemptOrdinal.
   // Nothing else reads it, so non-idiom material is unchanged.
   uint32_t ideaPress = 0;
+  // Session-local phrase reroll ordinal. Zero preserves the established path.
+  uint32_t rerollOrdinal = 0;
+  uint8_t livelyOverride = 0;
+  DraftVariation draftVariation = DraftVariation::None;
   // Idioms only: bars in the phrase being built (0 = unknown, read as 4).
   uint8_t ideaPhraseBars = 0;
 
@@ -159,7 +166,7 @@ struct StrongRhythmMigrationContext {
 
   // Genre-lab "Corpus+" (recipes whose synths read the step chords): what the
   // kept voices really play when only part of the material is regenerated.
-  // idiomKickSource: the drums the new bass locks to (Melody keeps the slot's
+  // idiomKickSource: the drums the regenerated bass locks to (Melody keeps the slot's
   // drums although the bar is rebuilt with drums). idiomBassMask: the steps
   // (bit s = step s) attacked by the bass that keeps playing, Pattern or Melody;
   // Synth B steps around them when only Synth B is regenerated. Null: the drums

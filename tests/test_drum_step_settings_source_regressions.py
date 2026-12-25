@@ -86,7 +86,7 @@ require("withAudioGuard" not in adjust and "currentScene()" not in adjust,
 
 # Custom-value mark: a square + accent value, driven by the pure rules header.
 draw = body(LEGACY, "void DrumSequencerMainPage::drawStepSettings")
-require("drumFieldCustom" in draw and "fillRect(x + 3" in draw,
+require("drumFieldCustom" in draw and "custom ? p.warning" in draw,
         "drum window must mark custom fields")
 
 # Limits and engine-backed ornaments only.
@@ -101,10 +101,10 @@ require("DRUM_FX_PITCH_UP;" not in EDIT and "DRUM_FX_REVERSE;" not in EDIT,
 
 # Draw: page footer while open and the window itself.
 draw = body(LEGACY, "void DrumSequencerMainPage::draw(IGfx& gfx)")
-require('"ENT/ESC:CLOSE"' in draw and "drawStepSettings(gfx)" in draw,
-        "draw() must show the footer hint and paint the window")
-require("kStepSettingsHint" in body(LEGACY, "void DrumSequencerMainPage::drawStepSettings"),
-        "the window hint is the shared kStepSettingsHint")
+require("drawStepSettings(gfx)" in draw and "UI::Panel::DrumStep" in CPP,
+        "step editing must use the dedicated shell panel")
+require('"UP/DN FIELD  L/R VALUE", "ENT/ESC CLOSE"' in CPP and
+        "kStepSettingsHint" not in LEGACY, "one step hint in the shell")
 for label in ('"PROB"', '"TIMING"', '"VEL"', '"FLAM/ROLL"'):
     require(label in LEGACY, "window must label %s" % label)
 
@@ -136,10 +136,10 @@ require("Drums Cleared" not in LEGACY, "old mixed-case toast must be gone")
 browser = body(CPP, "void DrumSequencerPage::drawBrowser_")
 require('publishShellFooter("ENTER APPLY", "ESC CLOSE")' in browser,
         "browser footer: ENTER APPLY / ESC CLOSE")
-require('"Alt+H HELP"' in browser and 'publishShellInfo(infoText, "ESC CLOSE")' not in browser,
-        "browser info line must not repeat ESC CLOSE")
-require('"TAB HEAR  G GROUP"' in browser and '"1-0 MUTE  M SOLO"' in browser,
-        "browser info line hints")
+require('"ENT APPLY  ESC CLOSE"' in browser and "UI::Panel::Rhythms" in browser,
+        "browser must publish apply and close in the shell")
+require('"TAB HEAR  G GROUP"' in browser and '"TAB STOP  M SOLO"' in browser,
+        "browser hints must reflect audition state")
 for label in ('"ATLAS"', '"PRESET"', '"VOCAB"'):
     require(label not in browser, "browser must not show the source %s" % label)
 require("altGroupBack" in body(CPP, "bool DrumSequencerPage::handleBrowserEvent_"),

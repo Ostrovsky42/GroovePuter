@@ -10,6 +10,7 @@ public:
   ~CardputerDisplay() override;
 
   void begin() override;
+  bool compactBuffer() const { return frame_.compact() != nullptr; }
   bool bufferReady() const {
     return w_ > 0 && h_ > 0 && frame_.size() ==
         static_cast<std::size_t>(w_) * static_cast<std::size_t>(h_);
@@ -49,7 +50,7 @@ private:
   int h_;
   IGfxColor text_color_ = IGfxColor::White();
   uint16_t text_color565_ = text_color_.color16();
-  DisplayFrameBuffer frame_; // RGB565 back buffer
+  CardputerFrame frame_;
   DirtyTileTracker dirty_tiles_;
   GfxFont font_ = GfxFont::kFont5x7;
   const GFXfont* gfx_font_ = nullptr;

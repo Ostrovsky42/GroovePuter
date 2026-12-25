@@ -111,7 +111,6 @@ class PatternEditPage : public IPage, public IMultiHelpFramesProvider {
   bool handleEventLegacyUnowned(UIEvent& ui_event);
 
   void drawMinimalStyle(IGfx& gfx);
-  void drawRetroClassicStyle(IGfx& gfx);
   void drawAmberStyle(IGfx& gfx);
 
   int clampCursor(int cursorIndex) const;

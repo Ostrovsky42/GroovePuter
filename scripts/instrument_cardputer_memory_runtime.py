@@ -92,7 +92,8 @@ replace_once(
     "        return ensureStarted();\n"
     "    }\n\n"
     "    TaskHandle_t taskHandleForMemoryBaseline() const {\n"
-    "        return player_.memoryBaselineTaskHandle();\n"
+    "        CardputerSmfPlayerService* p = started();\n"
+    "        return p ? p->memoryBaselineTaskHandle() : nullptr;\n"
     "    }",
     "lazy SMF accessor",
 )
@@ -714,10 +715,12 @@ setup_injection = '''  Serial.println("setup() complete");
   markBootStage(100, "setup-complete");'''
 
 loop_anchor = '''void loop() {
+  GP_PROGRESS(LoopTop, 1);  // phase 1: input, before the codec update
   // Diagnostic only; compiles to (void)0 unless GROOVEPUTER_MELODY_CENSUS is set.
   MELODY_CENSUS_TICK(g_miniAcid && g_miniAcid->isPlaying());
   M5Cardputer.update();'''
 loop_injection = '''void loop() {
+  GP_PROGRESS(LoopTop, 1);  // phase 1: input, before the codec update
   // Diagnostic only; compiles to (void)0 unless GROOVEPUTER_MELODY_CENSUS is set.
   MELODY_CENSUS_TICK(g_miniAcid && g_miniAcid->isPlaying());
   M5Cardputer.update();

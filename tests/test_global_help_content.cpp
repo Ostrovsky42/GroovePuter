@@ -56,25 +56,35 @@ int main() {
     assert(globalContains("Track mute fallback"));
     assert(globalContains("Waveform except CORE"));
     assert(!globalContains("Ctrl+H"));
-    assert(globalContains("1 GENRE 2 PROJ 3 OVW"));
+    assert(globalContains("1 SYN-A 2 SYN-B 3 DRUMS 4 OVW 5 SONG"));
     // The synth help also covers the Melody editor, with the STEPS letters.
     assert(sectionContains(WorkflowPages::kSynthA, "--- MELODY (Alt+R / Opt) ---"));
     assert(sectionContains(WorkflowPages::kSynthB, "Alt+C       Chord -> arpeggio"));
 
-    // Alt/Fn+1..0: ten digits, ten different live pages. The old table sent
-    // 3/4/8 to legacy ids that resolved to SYNTH A/B and FEEL again.
+    // Alt/Fn+1..0 (final): 1 SYNTH A, 2 SYNTH B, 3 DRUMS, 4 OVERVIEW, 5 SONG,
+    // 6 PERFORM, 7 TEMPO (not a page), 8 MIDI PLAYER, 9 GENRE, 0 PROJECT.
+    // Every page digit maps to a distinct, non-legacy page.
     {
-        int seen[10];
-        const char digits[] = "1234567890";
-        for (int i = 0; i < 10; ++i) {
-            const int page = WorkflowPages::directJumpPage(digits[i]);
-            assert(page >= 0);
-            assert(WorkflowPages::normalizeLegacyPage(page) == page);
-            for (int j = 0; j < i; ++j) assert(seen[j] != page);
-            seen[i] = page;
+        const struct { char key; int page; } expected[] = {
+            {'1', WorkflowPages::kSynthA},  {'2', WorkflowPages::kSynthB},
+            {'3', WorkflowPages::kDrums},   {'4', WorkflowPages::kPattern},
+            {'5', WorkflowPages::kArrange}, {'6', WorkflowPages::kPerform},
+            {'7', WorkflowPages::kTempoOverlayJump}, {'8', WorkflowPages::kPlayer},
+            {'9', WorkflowPages::kGenre},   {'0', WorkflowPages::kProject},
+        };
+        for (size_t i = 0; i < sizeof(expected) / sizeof(expected[0]); ++i) {
+            assert(WorkflowPages::directJumpPage(expected[i].key) == expected[i].page);
+            if (expected[i].page == WorkflowPages::kTempoOverlayJump) continue;
+            assert(WorkflowPages::normalizeLegacyPage(expected[i].page) == expected[i].page);
+            for (size_t j = 0; j < i; ++j) {
+                if (expected[j].page >= 0 && expected[j].page != WorkflowPages::kTempoOverlayJump)
+                    assert(expected[j].page != expected[i].page);
+            }
         }
-        assert(WorkflowPages::directJumpPage('1') == WorkflowPages::kGenre);
-        assert(WorkflowPages::directJumpPage('2') == WorkflowPages::kProject);
+        // MATERIAL has no digit (reach it with ] from SONG).
+        for (const char* k = "1234567890"; *k; ++k) {
+            assert(WorkflowPages::directJumpPage(*k) != WorkflowPages::kPhrase);
+        }
         assert(WorkflowPages::directJumpPage('a') == -1);
     }
 
@@ -103,7 +113,7 @@ int main() {
     assert(!sectionContains(WorkflowPages::kPhrase, "PHRASE CORE"));
     assert(!sectionContains(WorkflowPages::kPhrase, "Mutable pattern references"));
     assert(sectionContains(WorkflowPages::kPerform, "PERFORMANCE TOOLS"));
-    assert(sectionContains(WorkflowPages::kPlayer, "Physical track mute"));
+    assert(sectionContains(WorkflowPages::kPlayer, "Mute (not in browser)"));
     assert(sectionContains(WorkflowPages::kPattern, "SEQUENCER HUB"));
     assert(sectionContains(WorkflowPages::kPattern, "saved per-file route"));
 

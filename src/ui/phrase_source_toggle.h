@@ -125,7 +125,7 @@ inline Result toggle(MiniAcid& engine, const AudioGuard& audioGuard,
   const auto apply = [&]() {
     if (onPhrase) {
       // Back to PATTERN. Phrase material is retained untouched.
-      engine.setSequencedSource(voiceIndex, MiniAcid::SequencedSource::Pattern);
+      engine.selectStepsForEditing(voiceIndex);
       result = Result::SwitchedToPattern;
     } else {
       engine.setSequencedSource(voiceIndex, MiniAcid::SequencedSource::Phrase);

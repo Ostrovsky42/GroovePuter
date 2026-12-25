@@ -203,8 +203,11 @@ def test_stage_visuals_remain_lightweight_and_state_driven() -> None:
     require("MusicVisuals::drawPiano" in perform and
             "MusicVisuals::drawDrumPads" in perform,
             "PERFORM must switch between piano and native drum pads")
-    require("MusicVisuals::drawProgressBar" in player and
-            "smfPlayerStateName(state.state)" in player,
+    shell = (ROOT / "src/ui/ui_common.cpp").read_text(encoding="utf-8")
+    require("UI::publishPanel(UI::Panel::MidiPlayer)" in player and
+            "uiStatusStateToken(status.state)" in shell and
+            "state.currentTick" in player and "state.endTick" in player and
+            "gfx.drawLine(left, y, head, y," in player and "percent" in player,
             "MIDI Player must keep camera-readable state and progress")
 
     forbidden = ("Sprite", "Canvas", "createSprite", "pushSprite", "delay(")

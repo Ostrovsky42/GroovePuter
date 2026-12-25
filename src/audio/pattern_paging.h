@@ -18,6 +18,8 @@ enum class SongHarmonicStorageStatus : uint8_t {
     IoError,
 };
 
+class SceneStorage;
+
 class PatternPagingService {
 public:
     // Version 6 introduces dual-generation A/B ping-pong storage with
@@ -56,6 +58,23 @@ public:
     // are transactional from the caller's perspective: a failed save keeps the
     // previous page file, and a failed load leaves Scene unchanged.
     static bool savePage(int pageIndex, const Scene& scene);
+    static bool savePageSnapshot(int pageIndex, const Scene& scene, uint32_t previousGeneration);
+    static bool preparePage(int pageIndex, uint32_t& ticket);
+    static bool stagedPageCurrent(uint32_t ticket);
+    static const Scene* stagedPage(uint32_t ticket);
+    static bool publishStagedPageRam(uint32_t ticket, Scene& scene);
+    static void invalidateStagedPage();
+    static void invalidateResidentPage();
+    static bool residentPageUnchanged(int pageIndex, const Scene& scene);
+    // Write the first page in a fresh namespace without publishing residency.
+    static bool saveInitialProjectPage(const Scene& scene);
+    static void discardInitialProjectPage();
+    // Keep the live scene and the selected page untouched until commit.
+    static bool replaceWithBlank(SceneStorage& storage, const SceneManager& blank);
+    static bool recoverClear(SceneStorage& storage);
+    // Save stages just the resident page. Save As owns the entire destination.
+    static bool saveProject(SceneStorage& storage, const SceneManager& manager,
+                            int page, const std::string& source);
     static bool loadPage(int pageIndex, Scene& scene, bool publishPageIndex = true);
     using PageMaterialDescriptors = std::array<GroovePuterMaterial::MaterialSlotDescriptor,
         Scene::kMaterialVoices * Scene::kMaterialSlotsPerVoice>;
@@ -100,7 +119,8 @@ public:
     // by song placement plus the first Synth A material id/version, so edits
     // and Undo retain the prior exact record instead of overwriting it.
     static SongHarmonicStorageStatus saveSongHarmonicState(
-        const GroovePuterHarmony::SongHarmonicState& state);
+        const GroovePuterHarmony::SongHarmonicState& state,
+        bool replaceExisting = false);
     static SongHarmonicStorageStatus loadSongHarmonicState(
         uint8_t songSlot, uint8_t startPosition,
         const GroovePuterHarmony::SongHarmonicParticipant* currentParticipants,
@@ -130,7 +150,10 @@ public:
     static bool pageExists(int pageIndex);
     static bool removePage(int pageIndex);
 
-    // Project lifecycle helpers. Copy is used by Save As. New/Clear remove
+    // Name admission for New includes recoverable sidecars even without JSON.
+    static bool projectSidecarsExist(const std::string& projectName);
+
+    // Project lifecycle helpers. Copy is used by Save As. Clear removes
     // every page plus transactional .tmp/.bak siblings in one project only.
     // Save As copies the MaterialId high-water mark; Clear keeps it.
     static bool copyProjectPages(const std::string& sourceProject,
@@ -144,6 +167,9 @@ public:
     static bool ensureDirectory();
 
 private:
+    static bool writePage(int pageIndex, const Scene& scene, bool newProject,
+                          bool deferPublication = false, uint32_t initialGeneration = 1,
+                          bool generationKnown = false);
     static bool validPageIndex(int pageIndex);
     static std::string projectDirectory(const std::string& projectName);
     static std::string pagePathForProject(const std::string& projectName,

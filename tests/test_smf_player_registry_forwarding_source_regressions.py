@@ -16,8 +16,10 @@ registry = (ROOT / "src/platform/cardputer_smf_player_registry.cpp").read_text(e
 
 start = service.index("class ISmfPlayerService")
 body = service[start:service.index("\n};", start)]  # class end, not a "{};" inside
-methods = sorted(set(re.findall(r"virtual\s+[\w:<>]+\s+(\w+)\s*\(", body)))
-assert methods, "no ISmfPlayerService methods found"
+# Include borrowed pointers such as the GRAB preview, not only value returns.
+methods = sorted(set(re.findall(
+    r"virtual\s+(?:const\s+)?[\w:<>]+(?:\s*[*&])?\s+(\w+)\s*\(", body)))
+assert {"previewGrabbedMelody", "cancelGrab", "lastStartFailure"} <= set(methods)
 
 wrapper_start = registry.index("class LazyCardputerSmfPlayer")
 wrapper = registry[wrapper_start:registry.index("\n};", wrapper_start)]

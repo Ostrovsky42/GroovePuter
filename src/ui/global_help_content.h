@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstring>
+#include "src/midi/seqtrak/config.h"
 
 #include "workflow_mode.h"
 
@@ -18,8 +19,8 @@ constexpr const char* kGlobalLines[] = {
     "Fn+[ / ]    Prev/next workflow",
     "Alt+[ / ]   Prev/next pattern page",
     "Alt/Fn+digit Jump to page:",
-    " 1 GENRE 2 PROJ 3 OVW 4 SYN-A 5 SYN-B",
-    " 6 DRUMS 7 SONG 8 MAT 9 KEYS 0 PLAYER",
+    " 1 SYN-A 2 SYN-B 3 DRUMS 4 OVW 5 SONG",
+    " 6 PERF 7 TEMPO 8 PLAY 9 GENRE 0 PROJ",
     "Space       Active transport",
     "Alt+P       MIDI Player",
     "Alt+Y       Tempo / MIDI clock",
@@ -54,16 +55,38 @@ constexpr const char* kGenreLines[] = {
     "RHYTHM AUTO or fixed identity",
     "No texture or feel changes",
     "--- GEN 2/3 (Tab) ---",
-    "TARGET      G into STEPS or MELODY",
+    "TARGET      STEPS / MELODY / TAKE",
     "DRUMS       NEW, or KEEP: synths only",
-    "LENGTH      Melody/TAKE bars 1/2/4/8",
+    "LENGTH      Melody/MATERIAL 1/2/4/8",
     "LIVELY      CALM / NORMAL / LIVELY",
     "            CALM sparse, LIVELY varied",
     "NOTES       Melody SHORT/MIXED/LONG",
+    "TAKE G      Draft 4 bars when stopped",
+    "JAM from SONG: J places all ON bars",
+    "In JAM, KEEP protects from G only",
+    "Enter # keep / . open   G reroll",
+    "O bar off/on   Space loop ON bars",
+    "Digits mute   Ctrl+C cell/bar",
+    "Paste L/R   Ctrl+V keep   Esc cancel",
+    "Tab BAR     GENRE for that bar",
+    "Recipe Rhythm P Lively    = common",
+    "Recipe must keep the same harmony",
+    "Tab ALL     GENRE for whole TAKE",
+    "Key Mode Genre Harmony on ALL only",
+    "G new rhythms + shapes   Tab/Esc grid",
+    "Key L/R   Scale Enter/M",
+    "Transpose KEEP + OPEN immediately",
+    "Scale keeps chromatic offsets",
+    "Esc summary   Open rests, off gone",
+    "Enter pick SONG row   X discard",
+    "Leaving drops draft   Ctrl+Z undo",
 };
 
 constexpr const char* kSynthALines[] = {
     "=== SYNTH A PATTERN ===",
+#if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC)
+    "Alt+T       Linked part (STOP)",
+#endif
     "Tab         Pattern/automation",
     "Q..I        Select pattern 1..8",
     "B           Toggle bank A/B",
@@ -102,7 +125,7 @@ constexpr const char* kSynthALines[] = {
     "D           Vary bar 1-5, 6th = back",
     "Ctrl+A      Select all in bar",
     "Alt+A       Accent",
-    "Alt+S/Alt+E Slide / note settings",
+    "Alt+S/Alt+E Slide / note+TIME/LEN",
     "H           Chord / one more tone",
     "C           Next note of chord",
     "Alt+C       Chord -> arpeggio",
@@ -119,12 +142,17 @@ constexpr const char* kSynthALines[] = {
     "Alt+Left/Right Note length",
     "Alt+Up/Dn   Scroll pitch window",
     "J           Join with next note",
+    "Shift+J     Local Roll zoom 1/2/4",
     "V           Roll / List view",
     "Ctrl+C/V/D  Copy/paste/dup bar",
+    "Ctrl+Fn+C   Copy whole melody",
 };
 
 constexpr const char* kSynthBLines[] = {
     "=== SYNTH B PATTERN ===",
+#if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC)
+    "Alt+T       Linked part (STOP)",
+#endif
     "Tab         Pattern/automation",
     "Q..I        Select pattern 1..8",
     "B           Toggle bank A/B",
@@ -163,7 +191,7 @@ constexpr const char* kSynthBLines[] = {
     "D           Vary bar 1-5, 6th = back",
     "Ctrl+A      Select all in bar",
     "Alt+A       Accent",
-    "Alt+S/Alt+E Slide / note settings",
+    "Alt+S/Alt+E Slide / note+TIME/LEN",
     "H           Chord / one more tone",
     "C           Next note of chord",
     "Alt+C       Chord -> arpeggio",
@@ -180,8 +208,10 @@ constexpr const char* kSynthBLines[] = {
     "Alt+Left/Right Note length",
     "Alt+Up/Dn   Scroll pitch window",
     "J           Join with next note",
+    "Shift+J     Local Roll zoom 1/2/4",
     "V           Roll / List view",
     "Ctrl+C/V/D  Copy/paste/dup bar",
+    "Ctrl+Fn+C   Copy whole melody",
 };
 
 constexpr const char* kSynthASoundLines[] = {
@@ -218,7 +248,11 @@ constexpr const char* kSynthBSoundLines[] = {
 
 constexpr const char* kDrumLines[] = {
     "=== DRUMS ===",
-    "Tab         GRID/SOUND/AUTO/SAMPLES",
+#ifdef GROOVEPUTER_SEQTRAK_DIAGNOSTIC
+    "Alt+T       Linked drum + step",
+#endif
+    "Tab         GRID/SOUND/SAMPLES",
+    "SOUND       SWG HUM: L/R, Ent AUTO",
     "            SAMPLES: emulator only",
     "Q..I        Select pattern 1..8",
     "B           Toggle bank A/B",
@@ -231,7 +265,7 @@ constexpr const char* kDrumLines[] = {
     "Alt+E       prob/time/vel/FLAM/ROLL",
     "P           Cycle style P1/P2/P3",
     "Alt+O       Cycle DRUMS output",
-    "Opt/Alt+R   Rhythm browser",
+    "Opt/Aa/Alt+R Rhythm browser",
     "  Up/Dn rhythm  L/R variant",
     "  G  Next group  Alt+G prev",
     "  Tab/Space  Hear on/off",
@@ -264,16 +298,23 @@ constexpr const char* kSongLines[] = {
     "Alt+G       Generate selection",
     "Ctrl+G      Cycle generator mode",
     "B           Pattern bank A/B (assign)",
+    "D           Repeat row (linked)",
+    "Ctrl+D      Copy row to free slots",
+    "Ctrl+U      Separate linked cell",
+    "Ctrl+Z      Undo / redo in SONG",
     "Ctrl+N/M    Insert/delete row",
     "Alt+B       Flip bank of stored refs",
     "Ctrl+B      Play A/B (2x cancels)",
     "V           Cycle lanes ALL/AB/DR",
     "X           Split compare",
-    "L           Loop-lock playhead",
-    "Ctrl+L      Toggle loop mode",
+    "J           JAM 4 bars at cursor",
+    "K           Preview join into row",
+    "K Esc Space End join, restore loop",
+    "L           Loop 4 rows / selection",
+    "Ctrl+L      Loop selection / off",
     "Ctrl+R      Reverse playback",
     "Alt+X       LiveMix ON/OFF",
-    "Ctrl+C/V    Copy/Paste",
+    "Ctrl+C/V    Copy/paste links",
     "Ctrl+1..8   Jump edit page 1..8",
     "P           Cursor to playhead",
     "Ctrl+W/S    Jump 8 rows",
@@ -281,11 +322,15 @@ constexpr const char* kSongLines[] = {
     "Ctrl+Alt+Q/E/R/T Jump markers",
     "Ctrl+Alt+Up/Dn Song top/end",
     "F           FORM: energy curve",
+    "TAKE from GENRE: Up/Dn pick row",
+    "Enter place or ask to overwrite",
+    "Ent yes / Esc no  Old slots stay",
+    "Esc back to draft  Ctrl+Z undo",
     "            Opens with the genre form",
     "In FORM: Up/Dn 7 levels, Enter 4/8",
-    "In FORM: G rows, T take, P style",
+    "In FORM: G rows, P style",
     "Opt         Cell source STEP/MEL",
-    "Alt+J       MATERIAL at this row",
+    "Alt+J       GENRE TAKE at row (STOP)",
     "Bksp        Clear cell",
     "Ctrl+Bksp   Clear full Song",
 };
@@ -338,9 +383,26 @@ constexpr const char* kHubLines[] = {
     "Q..I        Select local pattern",
     "B           Toggle pattern bank",
     "Ctrl+C/V    Copy/Paste",
-    "H           Player/HUB MIDI return",
-    "1..9        Physical SMF track mute",
-    "C           Edit saved per-file route",
+    "M           Open HUB MIDI",
+    "HUB MIDI",
+    "Up/Down     Select a layer",
+    "S           Solo / restore mix",
+    "A / E       Mark first / last bar",
+    "L           Loop off / song / A-B",
+    "Space       Play / pause MIDI",
+    "Y           Preview while paused",
+    "No A-B      GEN length from here",
+    "Tab         Choose SYNTH A or B",
+    "Y           Save to a free slot",
+    "Esc         Cancel without saving",
+    "+           Added empty bar",
+    "* on notes  Notes cross an edge",
+    "Enter, 1..9 Mute / unmute layer",
+    "0           Restore all tracks",
+    "Left/Right  Change output",
+    "Fn+L/R      Track level",
+    "O           SEQTRAK outputs",
+    "H / Esc     Return from HUB MIDI",
 };
 
 constexpr const char* kFeelLines[] = {
@@ -368,6 +430,7 @@ constexpr const char* kProjectLines[] = {
     "Esc/Bksp    Close dialog/go up",
     "X           Delete scene (Load list)",
     "A           Save As (Save row)",
+    "New         Name it, Enter creates",
     "R           Rename (Load list)",
     "Import: Tab Open MIDI matrix",
     "MIDI OUT    USB / DIN / USB+DIN",
@@ -412,7 +475,7 @@ constexpr const char* kPlayerLines[] = {
     "Enter       Open selected MIDI file",
     "Space       MIDI transport",
     "H           Open/return HUB MIDI",
-    "1..9        Physical track mute",
+    "1..9        Mute (not in browser)",
     "U           Physical mute mixer",
     "I           Channel inspector",
     "S           Structural inspector",
@@ -426,6 +489,53 @@ constexpr const char* kPlayerLines[] = {
     "R           Restart file",
     "V           Velocity boost",
     "X           Panic SMF notes",
+};
+
+constexpr const char* kSeqtrakLines[] = {
+    "=== SEQTRAK STUDIO ===",
+    "Alt+T       Return to local track",
+    "[ / ]       Cycle HUB / MELODY / DRUMS",
+    "Fn+1..0     Mute SYN-A/B, drums (toast)",
+    "--- HUB ---",
+    "Up/Down     Select channel 1..11",
+    "L/R or -/=  Channel CC7 volume (+/-5)",
+    "Ctrl+L/R    Fine volume (+/-1)",
+    "M           Channel CC23 mute toggle",
+    "Enter       Open Drum / Synth",
+    "CH11 1-7    Audition sampler pads",
+    "--- MELODY (S1 / S2 / DX) ---",
+    "1..3        Switch S1 / S2 / DX part",
+    "4           Switch to SEQTRAK DRUMS",
+    "Ctrl+C/V    Copy/paste bar (Loc/SEQ)",
+    "Ctrl+Fn+C   Copy whole melody",
+    "Ctrl+Z/Esc  Cancel local bar preview",
+    "G           Gate step 120/10/1",
+    "L / Alt+L   Preview bar length preset",
+    "J           Zoom Roll 1/2/4 bars",
+    "N           New note draft at step",
+    "M           Key lock & Scale-Fold",
+    "Alt+E       Note settings / new note",
+    "Aa          New note length",
+    "Q           Audition focused note",
+    "Alt+L/R     Adjust Gate (+/-120)",
+    "D           Duplicate focused note",
+    "K           Calibrate grid alignment",
+    "I           Import to local Synth slot",
+    "V           Toggle Roll / List view",
+    "R           Refresh pattern from USB",
+    "Hold H      Show Roll key hint bar",
+    "--- DRUMS ---",
+    "1..7 / U/D  Select drum lane (4 HAT1)",
+    "L/R         Step (Ctrl bar)",
+    "Enter       Add/delete hit (60/100)",
+    "Bksp/Del    Delete hit (lock confirm)",
+    "Ctrl+C/V  Copy/paste bar, T timing",
+    "Alt+E       Hit timing (L/R 10)",
+    "Aa/Alt+R    Rhythm at bar (-/= range)",
+    "  Tab/Space  Hear on SEQTRAK, no PLAY",
+    "  M  Solo   Enter  Preview (stops)",
+    "  1..0 / Fn+1..0  Mute (hearing)",
+    "Ctrl+R / R  Refresh lane / all 7",
 };
 
 inline const char* const* pageLines(int pageIndex, int& count) {
@@ -490,6 +600,22 @@ inline const char* getLine(int pageIndex, int index) {
 
     const int globalCount = sizeof(kGlobalLines) / sizeof(kGlobalLines[0]);
     const int globalIdx = index - pageCount;
+    if (globalIdx < 0 || globalIdx >= globalCount) return nullptr;
+    return kGlobalLines[globalIdx];
+}
+
+inline int getSeqtrakTotalLines() {
+    const int seqCount = sizeof(kSeqtrakLines) / sizeof(kSeqtrakLines[0]);
+    const int globalCount = sizeof(kGlobalLines) / sizeof(kGlobalLines[0]);
+    return seqCount + globalCount;
+}
+
+inline const char* getSeqtrakLine(int index) {
+    if (index < 0) return nullptr;
+    const int seqCount = sizeof(kSeqtrakLines) / sizeof(kSeqtrakLines[0]);
+    if (index < seqCount) return kSeqtrakLines[index];
+    const int globalCount = sizeof(kGlobalLines) / sizeof(kGlobalLines[0]);
+    const int globalIdx = index - seqCount;
     if (globalIdx < 0 || globalIdx >= globalCount) return nullptr;
     return kGlobalLines[globalIdx];
 }

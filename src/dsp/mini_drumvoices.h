@@ -711,11 +711,6 @@ private:
   };
   VG voices[9]; // Map to DrumVoiceType
 
-  // ROM data storage (static would be better, but member for now to avoid global pollution if desired, or static members)
-  // We'll declare buildROM in cpp
-  static void buildROM(); 
-  static bool romBuilt;
-
   float processPCM(int voiceIdx);
   float quantize12(float sample); // SP-12 12-bit DAC emulation
 

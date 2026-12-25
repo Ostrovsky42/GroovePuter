@@ -22,7 +22,9 @@ form = (ROOT / "src/ui/pages/song_page_form.inc").read_text(encoding="utf-8")
 assert "key >= '1' && key <= '8'" in form, "keys 4-8 expose the named role curves"
 assert "EnergyCurve::presetName(preset)" in form
 assert 'form_is_custom_ ? "CUSTOM"' in form
-assert '"%s  SRC %d-%d >%d  %uB"' in form, "the selected role remains visible after its toast"
-assert '"%s  SRC --  T:TAKE %uB HERE"' in form
-assert '"T:TAKE P:STYLE 1-8 N BS F:GRID"' in form
+assert 'put(39, 19, formLabel, p.text)' in form, "the selected role remains visible after its toast"
+assert '"SRC %02d-%02d   +%d BARS"' in form and 'rows * barsPerRow' in form
+assert '"G INSERT %d ROWS AT %02d"' in form and 'EnergyCurve::planRow(' in form
+assert '"GENRE > TAKE"' in form and '"SONG FULL"' in form
+assert '"P:STYLE 1-8 N BS F:GRID"' in form
 print("song form genre source regressions: OK")

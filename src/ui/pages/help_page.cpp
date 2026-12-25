@@ -1,4 +1,5 @@
 #include "help_page.h"
+#include "../arrangement_style.h"
 
 #include "../help_dialog_frames.h"
 
@@ -40,7 +41,7 @@ void HelpPage::draw(IGfx& gfx) {
   if (total_content_h_ > h) {
     int bar_h = 10;
     int scroll_bar_y = bounds.y + (h - bar_h) * scroll_y_ / (total_content_h_ - h);
-    gfx.fillRect(bounds.x + bounds.w - 2, scroll_bar_y, 2, bar_h, COLOR_ACCENT);
+    gfx.fillRect(bounds.x + bounds.w - 2, scroll_bar_y, 2, bar_h, UI::arrangementStyle().cursor);
   }
 }
 

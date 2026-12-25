@@ -1,11 +1,15 @@
+#include "src/platform/gp_breadcrumb.h"
 #include "src/ui/save_probe.h"
 #include "miniacid_display.h"
+#include "components/editor_header.h"
+#include "external_device_studio.h"
 #include "src/midi/transport_clock_runtime.h"
 #include "src/dsp/miniacid_engine.h"
 #include "src/state/scene_revision.h"
 #include "src/ui/project_key.h"
 #include "src/state/undo_owner.h"
 #include "undo_ux.h"
+#include "rhythm_audition_session.h"
 #include "src/platform/cardputer_ui_session.h"
 #include "src/platform/cardputer_smf_route_persistence.h"
 
@@ -17,7 +21,6 @@
 #include "pages/genre_page.h"
 #include "pages/drum_sequencer_page.h"
 #include "pages/synth_sequencer_page.h"
-#include "pages/tape_page.h"
 #include "pages/feel_texture_page.h"
 #include "pages/settings_page.h"
 #include "pages/project_page.h"
@@ -34,6 +37,8 @@
 #include "ui_common.h"
 #include "ui_location.h"
 #include "ui_theme.h"
+#include "arrangement_style.h"
+#include "splash_palette.h"
 #include "screen_geometry.h"
 #if defined(ESP32) || defined(ESP_PLATFORM)
 #ifdef ARDUINO
@@ -42,6 +47,7 @@
 #include "esp_heap_caps.h"
 #endif
 #include "../audio/pattern_paging.h"
+#include "../audio/song_page_transition.h"
 #include <cstdio>
 #include "../debug_log.h"
 
@@ -271,13 +277,53 @@ void MiniAcidDisplay::syncProjectKey_() {
 }
 
 void MiniAcidDisplay::update(void (*frameOverlay)()) {
+    // Leave the final 12 ticks before a page change free for the DSP.
+    // Bound this even when an external clock stalls.
+    if (mini_acid_.isPlaying() && mini_acid_.songModeEnabled() &&
+        SongPageTransition::imminent.load(std::memory_order_acquire)) {
+        if (!defer_frame_) {
+            defer_frame_ = true;
+            resume_frame_at_ = millis() + 90;
+        }
+        if (static_cast<int32_t>(millis() - resume_frame_at_) < 0) return;
+    } else {
+        defer_frame_ = false;
+    }
+    // Keep SD work and render reads exclusive with the short DSP bank swap.
+    SongPageTransition::Lease pageLease;
+    if (!pageLease) return;
     if (mini_acid_.rhythmAuditionCleanupDue()) {
         withAudioGuard([&]() { mini_acid_.serviceRhythmAuditionCleanup(); });
+    }
+    // Restore a preview stopped outside the page before autosave can see
+    // its temporary playhead and loop.
+    if (page_index_ == WorkflowPages::kArrange && !mini_acid_.isPlaying()) {
+        auto* song = static_cast<SongPage*>(pages_[page_index_].get());
+        if (song && song->previewingTransition()) {
+            song->endTransition();
+            performance_keyboard_.setTransportPlaying(false);
+        }
     }
     syncProjectKey_();
     servicePersistence_();
     syncVisualStyle_();
     handlePaging_();
+    if (!mini_acid_.isPlaying() || !mini_acid_.songModeEnabled()) {
+        SongPageTransition::cancel();
+        retry_page_ = -1;
+    } else if (retry_page_ < 0 || retry_page_ != mini_acid_.nextSongRequiredPage() ||
+               static_cast<int32_t>(millis() - retry_page_at_) >= 0) {
+        using SongPageTransition::Result;
+        const auto status = SongPageTransition::prepare(mini_acid_, audio_guard_);
+        if (status == Result::Idle || status == Result::Ready) {
+            retry_page_ = -1;
+        } else {
+            retry_page_ = mini_acid_.nextSongRequiredPage();
+            retry_page_at_ = millis() + 1500;
+            showToast(status == Result::SaveFailed ? "Page save failed" :
+                      "Page unavailable", 1000);
+        }
+    }
     // Song rows that name a Melody slot are prepared here, off the audio thread.
     if (mini_acid_.songMaterialServiceDue()) {
         withAudioGuard([&]() { mini_acid_.serviceSongMaterial(); });
@@ -302,12 +348,26 @@ void MiniAcidDisplay::update(void (*frameOverlay)()) {
         }
     }
 
-    // Draw background
-    if (skin_) {
-        skin_->drawBackground();
-        skin_->tick();
-    } else {
-        gfx_.clear(COLOR_BLACK);
+    if (!boot_seqtrak_checked_) {
+        boot_seqtrak_checked_ = true;
+        if (GroovePuterUi::ExternalDeviceStudio::offered() &&
+            !mini_acid_.isPlaying()) {
+            const auto bootView = GroovePuterPlatform::loadCardputerSeqtrakBootView();
+            if (bootView != GroovePuterPlatform::SeqtrakBootView::Off) {
+                const int voice = page_index_ == WorkflowPages::kSynthB ? 1 : 0;
+                if (bootView == GroovePuterPlatform::SeqtrakBootView::Melody) {
+                    GroovePuterUi::ExternalDeviceStudio::openMelody(
+                        mini_acid_, audio_guard_, voice);
+                } else if (bootView == GroovePuterPlatform::SeqtrakBootView::Drums) {
+                    GroovePuterUi::ExternalDeviceStudio::openDrums(
+                        mini_acid_, audio_guard_, voice);
+                } else {
+                    GroovePuterUi::ExternalDeviceStudio::openHub(
+                        mini_acid_, audio_guard_, voice);
+                }
+                GroovePuterUi::ExternalDeviceStudio::tickBootView(false, millis());
+            }
+        }
     }
 
     UI::UiStatusContext statusContext = UI::UiStatusContext::Unknown;
@@ -315,45 +375,90 @@ void MiniAcidDisplay::update(void (*frameOverlay)()) {
     if (UI::tryUiLocationForPage(page_index_, statusLocation)) {
         statusContext = UI::uiStatusContextForLocation(statusLocation);
     }
+    // HUB shares a page with OVERVIEW. The paused file still owns the
+    // position and clock while choosing a layer or checking a GRAB.
+    if (page_index_ == WorkflowPages::kPattern) {
+        auto* hub = static_cast<SequencerHubPage*>(pages_[page_index_].get());
+        if (hub && hub->showsMidi()) statusContext = UI::UiStatusContext::Player;
+    }
+
+    // The one-pixel event marks need a solid field. Skip the cassette
+    // texture pass here instead of clearing the body a second time.
+    const bool trackPage = statusContext == UI::UiStatusContext::SynthA ||
+                           statusContext == UI::UiStatusContext::SynthB ||
+                           statusContext == UI::UiStatusContext::Drums;
+    const bool trackStyle = trackPage && (UI::currentStyle == VisualStyle::MINIMAL ||
+                                          UI::currentStyle == VisualStyle::RETRO_CLASSIC);
+    if ((UI::arrangementTitle(statusContext) || trackStyle) &&
+        !GroovePuterUi::ExternalDeviceStudio::anyOpen()) {
+        gfx_.clear(UI::arrangementStyle().background);
+    } else if (skin_) {
+        skin_->drawBackground();
+    } else {
+        gfx_.clear(COLOR_BLACK);
+    }
+    if (skin_) skin_->tick();
+
     if (g_firstSynthFrameTracePage == page_index_) traceSynthUiStage(page_index_, "frame-status-begin");
-    const UI::UiStatusSnapshot frameStatus = UI::captureUiStatusSnapshot(mini_acid_, statusContext);
+    UI::UiStatusSnapshot frameStatus = UI::captureUiStatusSnapshot(mini_acid_, statusContext);
     if (g_firstSynthFrameTracePage == page_index_) traceSynthUiStage(page_index_, "frame-status-end");
     
     UI::UiShellFrameModel shellFrame{};
     UI::beginShellFrameModel(shellFrame);
-    if (g_firstSynthFrameTracePage == page_index_) traceSynthUiStage(page_index_, "frame-get-begin");
-    IPage* currentPage = getPage_(page_index_);
-    if (g_firstSynthFrameTracePage == page_index_) traceSynthUiStage(page_index_, "frame-get-end");
-    if (currentPage) {
-        if (first_draw_trace_pending_) tracePageStage(page_index_, "frame.bounds.begin");
-        currentPage->setBoundaries(Rect{0, 0, gfx_.width(), gfx_.height()});
-        if (g_firstSynthFrameTracePage == page_index_) traceSynthUiStage(page_index_, "frame-tick-begin");
-        currentPage->tick();
-        if (g_firstSynthFrameTracePage == page_index_) {
-            traceSynthUiStage(page_index_, "frame-tick-end");
-            traceSynthUiStage(page_index_, "frame-draw-begin");
+    bool localRoll = false;
+    if (GroovePuterUi::ExternalDeviceStudio::anyOpen()) {
+        GroovePuterUi::ExternalDeviceStudio::tickAndDraw(
+            gfx_, mini_acid_, mini_acid_.isPlaying(), millis());
+    } else
+    {
+        if (g_firstSynthFrameTracePage == page_index_) traceSynthUiStage(page_index_, "frame-get-begin");
+        IPage* currentPage = getPage_(page_index_);
+        if (g_firstSynthFrameTracePage == page_index_) traceSynthUiStage(page_index_, "frame-get-end");
+        if (currentPage) {
+            if (first_draw_trace_pending_) tracePageStage(page_index_, "frame.bounds.begin");
+            currentPage->setBoundaries(Rect{0, 0, gfx_.width(), gfx_.height()});
+            if (g_firstSynthFrameTracePage == page_index_) traceSynthUiStage(page_index_, "frame-tick-begin");
+            currentPage->tick();
+            if (g_firstSynthFrameTracePage == page_index_) {
+                traceSynthUiStage(page_index_, "frame-tick-end");
+                traceSynthUiStage(page_index_, "frame-draw-begin");
+            }
+            localRoll = currentPage->fullScreenRollVisible();
+            currentPage->draw(gfx_);
+            if (g_firstSynthFrameTracePage == page_index_) {
+                traceSynthUiStage(page_index_, "frame-draw-end");
+                g_firstSynthFrameTracePage = -1;
+            }
+        } else {
+            LayoutManager::clearContent(gfx_);
+            gfx_.setTextColor(COLOR_WHITE);
+            gfx_.drawText(Layout::COL_1, LayoutManager::lineY(2), "PAGE INDEX INVALID");
+            char buf[32];
+            snprintf(buf, sizeof(buf), "idx=%d kPageCount=%d", page_index_, kPageCount);
+            gfx_.drawText(Layout::COL_1, LayoutManager::lineY(3), buf);
+            UI::publishShellFooter("[ ] workspaces", "Fn+M menu");
         }
-        currentPage->draw(gfx_);
-        if (g_firstSynthFrameTracePage == page_index_) {
-            traceSynthUiStage(page_index_, "frame-draw-end");
-            g_firstSynthFrameTracePage = -1;
-        }
-    } else {
-        LayoutManager::clearContent(gfx_);
-        gfx_.setTextColor(COLOR_WHITE);
-        gfx_.drawText(Layout::COL_1, LayoutManager::lineY(2), "PAGE INDEX INVALID");
-        char buf[32];
-        snprintf(buf, sizeof(buf), "idx=%d kPageCount=%d", page_index_, kPageCount);
-        gfx_.drawText(Layout::COL_1, LayoutManager::lineY(3), buf);
-        UI::publishShellFooter("[ ] workspaces", "Fn+M menu");
     }
     UI::endShellFrameModel();
-    UI::drawStatusChrome(gfx_, frameStatus);
-    UI::drawShellFooter(gfx_, shellFrame.footer);
+    if (shellFrame.recording) frameStatus.state = UI::UiStatusState::Record;
+    const bool fullScreenRoll = localRoll || GroovePuterUi::ExternalDeviceStudio::fullScreenRollVisible();
+    if (!fullScreenRoll) {
+        namespace Studio = GroovePuterUi::ExternalDeviceStudio;
+        if (Studio::anyOpen()) {
+            EditorHeader::transport(gfx_, Layout::HEADER, frameStatus,
+                Studio::drumsOpen() ? "SEQTRAK DRUMS" :
+                Studio::hubOpen() ? "SEQTRAK" : "SEQTRAK MELODY");
+        } else {
+            UI::drawStatusChrome(gfx_, frameStatus);
+        }
+        UI::drawShellFooter(gfx_, shellFrame.footer);
+    }
 
     updateCyclePulse_();
-    UI::drawPerformanceHud(gfx_, mini_acid_, millis() < cycle_pulse_until_ms_,
-                           shellFrame.feelOverlay);
+    if (!fullScreenRoll) {
+        UI::drawPerformanceHud(gfx_, mini_acid_, millis() < cycle_pulse_until_ms_,
+                               shellFrame.feelOverlay);
+    }
 
     if (workspace_launcher_.isVisible()) {
         workspace_launcher_.draw(gfx_);
@@ -369,6 +474,7 @@ void MiniAcidDisplay::update(void (*frameOverlay)()) {
     }
     
     drawToast();
+    pageLease.release();
     if (frameOverlay) frameOverlay();
     gfx_.flush();
     gfx_.endWrite();
@@ -436,7 +542,7 @@ void MiniAcidDisplay::servicePersistence_() {
         // so wait 5 s of quiet before writing (was 12 s; 3 s was too soon).
         recovery_save_due_ms_ = now + 5000;
     }
-    if (!recovery_save_pending_ || mini_acid_.isPlaying() ||
+    if (!recovery_save_pending_ || mini_acid_.draftFirstSlot() >= 0 || mini_acid_.isPlaying() ||
         !due(recovery_save_due_ms_)) {
         return;
     }
@@ -526,12 +632,15 @@ void MiniAcidDisplay::transitionToPage_(int index, int context) {
     }
 
     if (page_index_ == index && context == 0) return;
+    GP_MARK(PageSwitch, index);
     reset_pending_until_ms_ = 0;
 
     Serial.printf("[UI] transitionToPage: %d -> %d (ctx=%d)\n", page_index_, index, context);
 
     IPage* oldPage = getPage_(page_index_);
     if (oldPage) oldPage->onExit();
+    if (oldPage && (page_index_ == WorkflowPages::kArrange || page_index_ == WorkflowPages::kGenre))
+        performance_keyboard_.setTransportPlaying(mini_acid_.isPlaying());
 
     previous_page_index_ = page_index_;
     page_index_ = index;
@@ -578,6 +687,9 @@ bool MiniAcidDisplay::repeatsAltVertical() {
         global_help_overlay_.isVisible() || workspace_launcher_.isVisible()) {
         return false;
     }
+    if (GroovePuterUi::ExternalDeviceStudio::blocksGlobalNav()) {
+        return GroovePuterUi::ExternalDeviceStudio::melodyRollRepeatsAltVertical();
+    }
     IPage* page = getPage_(page_index_);
     return page != nullptr && page->repeatsAltVertical();
 }
@@ -586,7 +698,140 @@ void MiniAcidDisplay::dismissSplash() {
     splash_active_ = false;
 }
 
+void MiniAcidDisplay::toggleGlobalMute_(char key, bool showToast) {
+    const int track = RhythmAuditionSession::trackForKey(
+        key, mini_acid_.currentDrumEngineName() == "SP12");
+    if (track < 0) return;
+    withAudioGuard([&]() { mini_acid_.setTrackMuted(track, mini_acid_.isTrackActive(track)); });
+    IPage* currentPage = getPage_(page_index_);
+    if (!currentPage || !currentPage->recordTrackMute())
+        GroovePuterState::markSceneMutated();
+    if (showToast) RhythmAuditionSession::toastMute(&mini_acid_, track);
+}
+
 bool MiniAcidDisplay::handleEvent(UIEvent event) {
+    if (event.repeat && UIInput::seqtrakShortcut(event)) return true;
+    // A temporary join owns transport and may never be saved as the loop.
+    if (page_index_ == WorkflowPages::kArrange &&
+        (event.event_type == GROOVEPUTER_KEY_DOWN ||
+         event.event_type == GROOVEPUTER_APPLICATION_EVENT)) {
+        auto* song = static_cast<SongPage*>(pages_[page_index_].get());
+        if (song && song->previewingTransition()) {
+            const bool jump = (event.alt || event.meta) && !event.ctrl &&
+                event.key >= '0' && event.key <= '9';
+            if (jump) song->endTransition();
+            else song->handleEvent(event);
+            if (!song->previewingTransition()) performance_keyboard_.setTransportPlaying(false);
+            if (!jump) return true;
+        }
+    }
+    // A modal page that owns [ and ] (NOTE SETTINGS) takes them before any
+    // global view or page switch; the modal swallows them.
+    // Not while a global overlay or a SEQTRAK screen is open: those own [ and ].
+    if (event.event_type == GROOVEPUTER_KEY_DOWN &&
+        !global_help_overlay_.isVisible() &&
+        !GroovePuterUi::ExternalDeviceStudio::blocksGlobalNav() &&
+        (event.key == '[' || event.key == ']' || event.key == '{' || event.key == '}')) {
+        if (IPage* modal = getPage_(page_index_)) {
+            if (modal->ownsBracketKeys()) {
+                modal->handleEvent(event);
+                return true;
+            }
+        }
+    }
+    const auto toggleWaveform = [&]() {
+        if (event.event_type != GROOVEPUTER_KEY_DOWN || event.ctrl || event.meta) return false;
+        if (event.alt && (event.key == 'w' || event.key == 'W') &&
+            page_index_ != WorkflowPages::kPhraseCore) {
+            if (event.repeat) return true;
+            UI::waveformOverlay.enabled = GROOVEPUTER_ENABLE_WAVEFORM && !UI::waveformOverlay.enabled;
+            return true;
+        }
+        return false;
+    };
+    // Consume shortcuts before global save, reset and page navigation.
+    if (GroovePuterUi::ExternalDeviceStudio::blocksGlobalNav()) {
+        if (global_help_overlay_.isVisible()) {
+            if (global_help_overlay_.handleEvent(event)) return true;
+        }
+        if (event.event_type == GROOVEPUTER_KEY_DOWN && event.alt &&
+            !event.ctrl && !event.meta &&
+            (event.key == 'h' || event.key == 'H')) {
+            global_help_overlay_.setSeqtrakMode(true);
+            global_help_overlay_.toggle(0);
+            return true;
+        }
+        if (event.event_type == GROOVEPUTER_KEY_DOWN &&
+            !event.alt && !event.ctrl && !event.meta &&
+            (event.key == 'h' || event.key == 'H')) {
+            return true;
+        }
+        if (!GroovePuterUi::ExternalDeviceStudio::fullScreenRollVisible() && toggleWaveform())
+            return true;
+        // Fn+1..0 mutes on every SEQTRAK screen. While a rhythm is heard it is
+        // the audition mute; otherwise the normal global mute. Key repeat is
+        // swallowed; nothing is sent to the device and no draft is touched.
+        if (event.event_type == GROOVEPUTER_KEY_DOWN && event.meta && !event.alt &&
+            !event.ctrl && RhythmAuditionSession::isMuteKey(event.key)) {
+            if (!event.repeat && !GroovePuterUi::ExternalDeviceStudio::toggleAuditionMute(event.key))
+                toggleGlobalMute_(event.key, true);
+            return true;
+        }
+        if (event.event_type == GROOVEPUTER_KEY_DOWN && event.key == ' ' &&
+            (event.alt || !GroovePuterUi::ExternalDeviceStudio::rhythmBrowserOwnsTransportKeys())) {
+            if (event.alt) {
+                performance_keyboard_.panic();
+                if (mini_acid_.isPlaying()) {
+                    withAudioGuard([&]() { mini_acid_.stop(); });
+                    performance_keyboard_.setTransportPlaying(false);
+                }
+                showToast("PANIC", 700);
+                return true;
+            }
+            if (!mini_acid_.isPlaying()) {
+                if (const char* busyMsg =
+                        GroovePuterUi::ExternalDeviceStudio::busyEditMessage()) {
+                    showToast(busyMsg, 1000);
+                    return true;
+                }
+            }
+            if (GroovePuterMidi::externalClockOwnsTransport()) {
+                showToast(GroovePuterMidi::toggleFollowOutputMute(), 900);
+                return true;
+            }
+            if (!mini_acid_.isPlaying()) performance_keyboard_.setTransportPlaying(true);
+            withAudioGuard([&]() {
+                if (mini_acid_.isPlaying()) mini_acid_.stop();
+                else mini_acid_.start();
+            });
+            performance_keyboard_.setTransportPlaying(mini_acid_.isPlaying());
+            showToast(mini_acid_.isPlaying() ? "Play" : "Stop", 500);
+            return true;
+        }
+        const int voice = GroovePuterUi::ExternalDeviceStudio::ownerVoice();
+        if (GroovePuterUi::ExternalDeviceStudio::handleTransition(
+                event, mini_acid_, audio_guard_, voice)) return true;
+        if (GroovePuterUi::ExternalDeviceStudio::hubOpen()) {
+            return GroovePuterUi::ExternalDeviceStudio::handleHub(
+                event, mini_acid_, audio_guard_, voice);
+        }
+        if (event.event_type == GROOVEPUTER_KEY_DOWN &&
+            !event.alt && !event.ctrl && !event.meta &&
+            (event.key == '[' || event.key == ']')) {
+            if (const char* busyMsg =
+                    GroovePuterUi::ExternalDeviceStudio::busyEditMessage()) {
+                showToast(busyMsg, 1000);
+                return true;
+            }
+            return GroovePuterUi::ExternalDeviceStudio::cycleView(
+                event.key == ']' ? 1 : -1, mini_acid_, audio_guard_, voice);
+        }
+        if (GroovePuterUi::ExternalDeviceStudio::handleEvent(
+                event, mini_acid_, audio_guard_, voice)) {
+            return true;
+        }
+        return true;
+    }
     if (reset_pending_until_ms_ != 0) {
         // Modifier-only events (no key) must not cancel: Ctrl and Alt arrive before Backspace.
         const bool modifierOnly = event.key == 0;
@@ -598,18 +843,31 @@ bool MiniAcidDisplay::handleEvent(UIEvent event) {
         }
     }
     if (global_midi_sync_overlay_.isVisible()) {
-        global_midi_sync_overlay_.handleEvent(event);
-        const int tempoDelta = global_midi_sync_overlay_.takeTempoDelta();
-        const auto& clock = GroovePuterMidi::transportClockRuntime();
-        const bool followsMidiClock = clock.source() ==
-            GroovePuterMidi::TransportClockSource::SeqtrakExternal &&
-            clock.externalFollowEnabled();
-        if (tempoDelta != 0 && !followsMidiClock) {
-            const float before = mini_acid_.projectBpm();
-            withAudioGuard([&]() { mini_acid_.setBpm(before + tempoDelta); });
-            if (mini_acid_.projectBpm() != before) GroovePuterState::markSceneMutated();
+        // Alt or Fn + digit leaves the overlay: it closes and the normal jump
+        // below runs. 7 is the TEMPO key itself, so it only closes. A name being
+        // typed keeps the overlay open and swallows the digit. The digit never
+        // reaches the overlay's handler, so no tempo delta is applied.
+        const bool overlayDigitJump = event.event_type == GROOVEPUTER_KEY_DOWN &&
+            (event.alt || event.meta) && !event.ctrl &&
+            event.key >= '0' && event.key <= '9';
+        if (!overlayDigitJump) {
+            global_midi_sync_overlay_.handleEvent(event);
+            const int tempoDelta = global_midi_sync_overlay_.takeTempoDelta();
+            const auto& clock = GroovePuterMidi::transportClockRuntime();
+            const bool followsMidiClock = clock.source() ==
+                GroovePuterMidi::TransportClockSource::SeqtrakExternal &&
+                clock.externalFollowEnabled();
+            if (tempoDelta != 0 && !followsMidiClock) {
+                const float before = mini_acid_.projectBpm();
+                withAudioGuard([&]() { mini_acid_.setBpm(before + tempoDelta); });
+                if (mini_acid_.projectBpm() != before) GroovePuterState::markSceneMutated();
+            }
+            return true;
         }
-        return true;
+        IPage* typing = getPage_(page_index_);
+        if (typing && typing->capturesTextEntry()) return true;
+        global_midi_sync_overlay_.close();
+        if (event.key == '7') return true;
     }
 
     if (global_help_overlay_.isVisible()) {
@@ -634,6 +892,14 @@ bool MiniAcidDisplay::handleEvent(UIEvent event) {
             } else if (workspace_launcher_.takeSyncRequest()) {
                 global_midi_sync_overlay_.open();
             }
+            else {
+                int requestedSubView = -1;
+                if (workspace_launcher_.takeExternalStudioRequest(requestedSubView)) {
+                    GroovePuterUi::ExternalDeviceStudio::openSubView(
+                        requestedSubView, mini_acid_, audio_guard_,
+                        page_index_ == WorkflowPages::kSynthB ? 1 : 0);
+                }
+            }
             return true;
         }
     }
@@ -649,7 +915,8 @@ bool MiniAcidDisplay::handleEvent(UIEvent event) {
             workspace_launcher_.toggle(
                 active_workspace_,
                 ui_session_.lastPageByWorkflow,
-                GroovePuterState::kWorkflowSessionCount);
+                GroovePuterState::kWorkflowSessionCount,
+                GroovePuterUi::ExternalDeviceStudio::offered());
             return true;
         }
 
@@ -678,6 +945,10 @@ bool MiniAcidDisplay::handleEvent(UIEvent event) {
 
         // A refused page switch says why instead of doing nothing.
         const auto switchPageOrSay = [&](int page) {
+            if (mini_acid_.draftFirstSlot() >= 0) {
+                UI::showToast("FINISH DRAFT FIRST", 900);
+                return;
+            }
             if (mini_acid_.tryManualPageSwitch(page)) return;
             const bool melody = mini_acid_.hasUnsavedWorkingMelody(0) ||
                                 mini_acid_.hasUnsavedWorkingMelody(1);
@@ -715,11 +986,7 @@ bool MiniAcidDisplay::handleEvent(UIEvent event) {
             return true;
         }
 
-        if (event.alt && (event.key == 'w' || event.key == 'W') &&
-            page_index_ != WorkflowPages::kPhraseCore) {
-            UI::waveformOverlay.enabled = GROOVEPUTER_ENABLE_WAVEFORM && !UI::waveformOverlay.enabled;
-            return true;
-        }
+        if (toggleWaveform()) return true;
 
         if (event.alt && (event.key == 'x' || event.key == 'X')) {
             bool enable = !mini_acid_.liveMixModeEnabled();
@@ -768,11 +1035,24 @@ bool MiniAcidDisplay::handleEvent(UIEvent event) {
             return true;
         }
 
-        const bool smfPlayerFnNumber =
-            page_index_ == kSmfPlayerPage && event.meta && !event.alt &&
-            !event.ctrl && event.key >= '1' && event.key <= '9';
-        if ((event.alt || event.meta) && !event.ctrl && !smfPlayerFnNumber) {
+        // A name being typed owns the digits: no jump, no TEMPO, and the digit is
+        // not typed either (the name stays as it is).
+        if ((event.alt || event.meta) && !event.ctrl &&
+            event.key >= '0' && event.key <= '9') {
+            IPage* typing = getPage_(page_index_);
+            if (typing && typing->capturesTextEntry()) return true;
+        }
+
+        // Alt or Fn + digit jumps on every page, MIDI PLAYER included (plain
+        // 1..9 there mute tracks). Fn/Alt+7 opens TEMPO.
+        if ((event.alt || event.meta) && !event.ctrl) {
             const int targetPage = WorkflowPages::directJumpPage(event.key);
+            if (targetPage == WorkflowPages::kTempoOverlayJump) {
+                // Same as Alt+Y (see the MIDI sync handler above).
+                workspace_launcher_.close();
+                global_midi_sync_overlay_.open();
+                return true;
+            }
             if (targetPage >= 0) {
                 Serial.printf("[UI] Shortcut Alt+%c -> Page %d\n", event.key, targetPage);
                 goToPage(targetPage);
@@ -788,15 +1068,28 @@ bool MiniAcidDisplay::handleEvent(UIEvent event) {
 
     IPage* currentPage = getPage_(page_index_);
     if (currentPage) {
+        if (UIInput::seqtrakShortcut(event) && currentPage->capturesTextEntry()) return true;
         if (currentPage->handleEvent(event)) {
+            const bool arrangement = page_index_ == WorkflowPages::kArrange ||
+                                     page_index_ == WorkflowPages::kGenre;
             if (currentPage->hasPageRequest()) {
                 int nextIndex = currentPage->getRequestedPage();
                 int context = currentPage->getRequestedContext();
                 currentPage->clearPageRequest();
                 transitionToPage_(nextIndex, context);
             }
+            if (arrangement && performance_keyboard_.transportPlaying() != mini_acid_.isPlaying())
+                performance_keyboard_.setTransportPlaying(mini_acid_.isPlaying());
             return true;
         }
+    }
+
+    if (UIInput::seqtrakShortcut(event) &&
+        GroovePuterUi::ExternalDeviceStudio::offered()) {
+        if (!event.repeat && page_index_ != WorkflowPages::kArrange &&
+            page_index_ != WorkflowPages::kPlayer && page_index_ != WorkflowPages::kPattern)
+            GroovePuterUi::ExternalDeviceStudio::openLinked(mini_acid_, audio_guard_, {});
+        return true;
     }
 
     // Direct BPM: Ctrl+= / Ctrl+- by 1, Alt+= / Alt+- by 5 (10-250). Pages get
@@ -859,37 +1152,13 @@ bool MiniAcidDisplay::handleEvent(UIEvent event) {
             return true;
         }
 
-        if (!event.alt && !event.ctrl && !event.meta) {
-            const bool sp12Swap90 = (mini_acid_.currentDrumEngineName() == "SP12");
-            if (event.key >= '1' && event.key <= '9') {
-                int trackIdx = event.key - '1';
-                withAudioGuard([&]() {
-                    if (trackIdx == 0) mini_acid_.toggleMute303(0);
-                    else if (trackIdx == 1) mini_acid_.toggleMute303(1);
-                    else if (trackIdx == 2) mini_acid_.toggleMuteKick();
-                    else if (trackIdx == 3) mini_acid_.toggleMuteSnare();
-                    else if (trackIdx == 4) mini_acid_.toggleMuteHat();
-                    else if (trackIdx == 5) mini_acid_.toggleMuteOpenHat();
-                    else if (trackIdx == 6) mini_acid_.toggleMuteMidTom();
-                    else if (trackIdx == 7) mini_acid_.toggleMuteHighTom();
-                    else if (trackIdx == 8) {
-                        if (sp12Swap90) mini_acid_.toggleMuteClap();
-                        else mini_acid_.toggleMuteRim();
-                    }
-                });
-                GroovePuterState::markSceneMutated();
-                return true;
-            } else if (event.key == '0') {
-                withAudioGuard([&]() {
-                    if (sp12Swap90) mini_acid_.toggleMuteRim();
-                    else mini_acid_.toggleMuteClap();
-                });
-                GroovePuterState::markSceneMutated();
-                return true;
-            }
+        if (!event.alt && !event.ctrl && !event.meta &&
+            RhythmAuditionSession::isMuteKey(event.key)) {
+            toggleGlobalMute_(event.key, false);
+            return true;
         }
     }
-    
+
     // If the active page declined Undo, do not restore another domain here.
     // A retained receipt remains intact so the user can return to its owner.
     if (GroovePuterUndoUx::isUndoEvent(event)) {
@@ -966,7 +1235,8 @@ void MiniAcidDisplay::drawSplashScreen() {
   int start_y = (gfx_.height() - logo_h - 40) / 2;
   if (start_y < 10) start_y = 10;
 
-  auto drawGradientText = [&](int y, const char* text, unsigned long timeShift) {
+  const IGfxColor splashAccent = UI::themePalette(UI::currentStyle).accent;
+  auto drawGradientText = [&](int y, const char* text, unsigned long timeShift, int offset) {
       if (!text) return;
       int len = strlen(text);
       int tw = len * 6;
@@ -974,15 +1244,12 @@ void MiniAcidDisplay::drawSplashScreen() {
       
       for (int j = 0; j < len; ++j) {
           if (text[j] != ' ') {
-              float t = 0.5f + 0.5f * sinf(timeShift * 0.003f + j * 0.08f + y * 0.03f);
-              // CLEAN: the logo breathes between warm white and warm grey
-              // (no cyan/violet gradient on the black theme).
-              uint8_t r = (uint8_t)(0xE7 + (0x9C - 0xE7) * t);
-              uint8_t g = (uint8_t)(0xE3 + (0x9A - 0xE3) * t);
-              uint8_t b = (uint8_t)(0xDE + (0x94 - 0xDE) * t);
-              gfx_.setTextColor(IGfxColor((r << 16) | (g << 8) | b));
+              const int x = sx + j * 6 + offset;
+              if (x < 0 || x + 5 > gfx_.width()) continue;
+              float t = 0.5f + 0.5f * sinf(timeShift * 0.005f + j * 0.2f + y * 0.05f);
+              gfx_.setTextColor(UI::splashGradientColor(UI::currentStyle, t));
               char tmp[2] = {text[j], 0};
-              gfx_.drawText(sx + j * 6, y, tmp);
+              gfx_.drawText(x, y, tmp);
           }
       }
   };
@@ -1002,9 +1269,9 @@ void MiniAcidDisplay::drawSplashScreen() {
                 glitchLine[j] = "01#$%&@*"[rand() % 8];
             }
         }
-        centerText(y, glitchLine, COLOR_WHITE);
+        centerText(y, glitchLine, splashAccent);
     } else {
-        drawGradientText(y, logo[i], elapsed);
+        drawGradientText(y, logo[i], elapsed, UI::splashSliceOffset(elapsed, i));
     }
   }
 

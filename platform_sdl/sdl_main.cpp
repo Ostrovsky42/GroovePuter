@@ -11,6 +11,8 @@
 #include "sdl_display.h"
 #include "../cardputer_display.h"
 #include "../src/ui/miniacid_display.h"
+#include "../src/ui/seqtrak_editor.h"
+#include "../src/ui/seqtrak_drums.h"
 #include "../src/ui/ui_common.h"
 #include "../src/dsp/miniacid_engine.h"
 #include "../src/audio/audio_config.h"
@@ -165,12 +167,23 @@ static void handleEvents(AppState& s) {
     } else if (e.type == SDL_KEYDOWN) {
       if (s.ui) s.ui->dismissSplash();
       SDL_Scancode sc = e.key.keysym.scancode;
+#if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC)
+      // As on Cardputer, allow held arrows, never repeated edit/accept keys.
+      if (e.key.repeat && sc != SDL_SCANCODE_UP && sc != SDL_SCANCODE_DOWN &&
+          sc != SDL_SCANCODE_LEFT && sc != SDL_SCANCODE_RIGHT &&
+          (seqtrak::editor().open()
+#ifdef GROOVEPUTER_SEQTRAK_DIAGNOSTIC
+           || seqtrak::drumPatterns().open()
+#endif
+          )) continue;
+#endif
       UIEvent grooveputerEvent{};
       grooveputerEvent.event_type = GROOVEPUTER_KEY_DOWN;
       grooveputerEvent.alt = (e.key.keysym.mod & KMOD_ALT) != 0;
       grooveputerEvent.ctrl = (e.key.keysym.mod & KMOD_CTRL) != 0;
       grooveputerEvent.shift = false;  // Shift is not a control modifier.
       grooveputerEvent.meta = (e.key.keysym.mod & KMOD_GUI) != 0;
+      grooveputerEvent.repeat = (e.key.repeat != 0);
       switch(sc) {
         case SDL_SCANCODE_DOWN:
           grooveputerEvent.scancode = GROOVEPUTER_DOWN;
@@ -209,7 +222,15 @@ static void handleEvents(AppState& s) {
         s_hKeyHeld = true;
       }
 
-      bool handledByUI = s.ui ? s.ui->handleEvent(grooveputerEvent) : false;
+      // Ctrl+G is the Aa key of the Cardputer: same application event as the local screen.
+      UIEvent dispatched = grooveputerEvent;
+      if (grooveputerEvent.ctrl && !grooveputerEvent.alt && !grooveputerEvent.meta &&
+          (keycode == SDLK_g || sc == SDL_SCANCODE_G)) {
+        dispatched = UIEvent{};
+        dispatched.event_type = GROOVEPUTER_APPLICATION_EVENT;
+        dispatched.app_event_type = GROOVEPUTER_APP_EVENT_CYCLE_GRID;
+      }
+      bool handledByUI = s.ui ? s.ui->handleEvent(dispatched) : false;
       if (handledByUI) continue;
 
       if (sc == SDL_SCANCODE_ESCAPE) {
@@ -309,6 +330,12 @@ static void handleEvents(AppState& s) {
       const SDL_Keycode keycode = e.key.keysym.sym;
       if (keycode == SDLK_h || e.key.keysym.scancode == SDL_SCANCODE_H) {
         s_hKeyHeld = false;
+      }
+      if (s.ui && keycode >= SDLK_1 && keycode <= SDLK_7) {
+        UIEvent released{};
+        released.event_type = GROOVEPUTER_KEY_UP;
+        released.key = static_cast<char>(keycode);
+        s.ui->handleEvent(released);
       }
       const bool modified = (e.key.keysym.mod & (KMOD_ALT | KMOD_CTRL | KMOD_SHIFT | KMOD_GUI)) != 0;
       if (!modified && keycode >= 32 && keycode < 127) {

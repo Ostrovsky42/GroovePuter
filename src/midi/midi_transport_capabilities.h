@@ -6,6 +6,7 @@
 #include <cstdint>
 
 #include "midi_companion_settings.h"
+#include "midi_device_profile_descriptor.h"
 
 namespace GroovePuterMidi {
 
@@ -88,6 +89,53 @@ constexpr MidiTransportCapabilities conservativeCustomTransportCapabilities() {
     return capabilities;
 }
 
+constexpr MidiTransportCapabilities reaperDawTransportCapabilities() {
+    MidiTransportCapabilities capabilities{};
+    capabilities.clockTx = true;
+    capabilities.startTx = true;
+    capabilities.stopTx = true;
+    capabilities.continueTx = true;
+    capabilities.songPositionTx = true;
+    capabilities.continueBehavior = MidiContinueBehavior::ContinueFromPosition;
+    return capabilities;
+}
+
+constexpr MidiTransportCapabilities fm1DinTransportCapabilities() {
+    MidiTransportCapabilities capabilities{};
+    capabilities.clockTx = true;
+    capabilities.startTx = true;
+    capabilities.stopTx = true;
+    capabilities.continueBehavior = MidiContinueBehavior::RestartFromBeginning;
+    return capabilities;
+}
+
+constexpr MidiTransportCapabilities rolandS1TransportCapabilities() {
+    MidiTransportCapabilities capabilities{};
+    capabilities.clockTx = true;
+    capabilities.startTx = true;
+    capabilities.stopTx = true;
+    capabilities.continueBehavior = MidiContinueBehavior::RestartFromBeginning;
+    return capabilities;
+}
+
+constexpr MidiTransportCapabilities rolandP6TransportCapabilities() {
+    MidiTransportCapabilities capabilities{};
+    capabilities.clockTx = true;
+    capabilities.startTx = true;
+    capabilities.stopTx = true;
+    capabilities.continueBehavior = MidiContinueBehavior::RestartFromBeginning;
+    return capabilities;
+}
+
+constexpr MidiTransportCapabilities circuitTracksTransportCapabilities() {
+    MidiTransportCapabilities capabilities{};
+    capabilities.clockTx = true;
+    capabilities.startTx = true;
+    capabilities.stopTx = true;
+    capabilities.continueBehavior = MidiContinueBehavior::RestartFromBeginning;
+    return capabilities;
+}
+
 constexpr MidiTransportCapabilities midiTransportCapabilitiesForProfile(
         MidiDeviceProfile profile) {
     switch (profile) {
@@ -99,6 +147,16 @@ constexpr MidiTransportCapabilities midiTransportCapabilitiesForProfile(
             return conservativeGenericMidiTransportCapabilities();
         case MidiDeviceProfile::Custom:
             return conservativeCustomTransportCapabilities();
+        case MidiDeviceProfile::Reaper:
+            return reaperDawTransportCapabilities();
+        case MidiDeviceProfile::Fm1:
+            return fm1DinTransportCapabilities();
+        case MidiDeviceProfile::RolandS1:
+            return rolandS1TransportCapabilities();
+        case MidiDeviceProfile::RolandP6:
+            return rolandP6TransportCapabilities();
+        case MidiDeviceProfile::CircuitTracks:
+            return circuitTracksTransportCapabilities();
     }
     return conservativeCustomTransportCapabilities();
 }
@@ -112,7 +170,7 @@ public:
 
     MidiDeviceProfile deviceProfile() const {
         const uint8_t raw = profile_.load(std::memory_order_acquire);
-        if (raw > static_cast<uint8_t>(MidiDeviceProfile::GenericMidi)) {
+        if (!isKnownMidiDeviceProfile(raw)) {
             return MidiDeviceProfile::SeqtrakNative;
         }
         return static_cast<MidiDeviceProfile>(raw);

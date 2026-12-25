@@ -123,10 +123,10 @@ The five named candidate groups are a shortlist, not a complete `.bss` model:
 |---|---:|
 | `s_tempLoadScene` | 25800 B |
 | `g_mainScene` | 25800 B |
-| Wavetable static arrays ×4 | 16384 B |
-| `g_smfPlayer` | 11392 B |
+| Wavetable static arrays ×4 | 16384 B (baseline; sine is now flash rodata `WavetableRom::kSine`, the closed-form saw/square have no tables) |
+| `g_smfPlayer` | 11392 B (baseline; now 8 B in `.bss`, the player object is heap-allocated on the first SMF command and never freed) |
 | `g_miniAcidInstance` | 8864 B |
-| **Shortlist total** | **88240 B** |
+| **Shortlist total** | **88240 B** (baseline snapshot, before the DRAM-1 change) |
 
 Therefore the bytes outside that shortlist are:
 

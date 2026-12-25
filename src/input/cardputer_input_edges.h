@@ -64,6 +64,14 @@ inline bool shouldDispatchHid(const KeysState& current,
   return modifierActivated(current, previous);
 }
 
+// Some keyboard snapshots contain a printable T without a corresponding HID.
+// When both arrive, the HID path owns the shortcut (including held keys).
+template <typename KeysState>
+inline bool altTWordOnly(const KeysState& keys, unsigned char word) {
+  return keys.alt && !keys.ctrl && !keys.fn && (word == 't' || word == 'T') &&
+         !containsHid(keys, 0x17);
+}
+
 template <typename KeysState, typename WordChar>
 inline bool shouldDispatchWord(const KeysState& current,
                                const KeysState& previous,

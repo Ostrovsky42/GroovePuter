@@ -84,13 +84,13 @@ def main() -> None:
     require("autoSaveSceneRecovery" in engine_h and
             "writeSceneAuto(sceneManager_)" in engine,
             "dirty project recovery autosave is not wired")
-    require("if (!sceneStorage_ || playing) return false" in engine,
+    require("if (draftMask_ || !sceneStorage_ || playing) return false" in engine,
             "recovery autosave must reject playback-time writes")
     require("hasSceneAuto" in storage and "clearSceneAuto" in storage,
             "storage recovery lifecycle contract is incomplete")
     require("return false;\n}\n\nbool SceneStorageCardputer::hasSceneAuto" in card_storage,
             "recovery reader must not silently fall back to the main project")
-    require("sceneStorage_->clearSceneAuto()" in engine,
+    require("storage.clearSceneAuto()" in (ROOT / "src/audio/pattern_paging.cpp").read_text(encoding="utf-8"),
             "manual saves must clear stale recovery state")
     require("lastSceneLoadRecoveredAutosave" in project and
             '"Recovered unsaved project"' in project,

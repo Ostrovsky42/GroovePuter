@@ -1,7 +1,14 @@
 # Troubleshooting
 
-These notes describe the internal `.33–.35` development line. Physical
-Cardputer ADV, USB MIDI and SEQTRAK behavior remains unverified.
+**GroovePuter 0.9.58-dev** · [Quick start](QUICKSTART.md) · [MIDI setup](MIDI_SETUP.md) · [Studio keys](../../keys_sheet.md)
+
+## Project and SD card
+
+**Missing projects after an update.** Stop before using Clear Project or saving under an old name. Power down, back up the card and look for `/grooveputer/projects/`. If upgrading from v0.9.24 or earlier, follow the [folder migration steps](../releases/0_9_38_RELEASE.md). Keep the original card until you have checked the copy.
+
+**`PROJECT SAVED; WORKING UNSAVED`.** The saved project still contains the accepted version of a synth part. Return to the synth before loading another project. To keep the working edit, press `Alt+Enter` to accept it, then save the project again. Save As is available with `A` on the Save row.
+
+**A take succeeded but the screen says `NO SLOTS`.** Read `LAST` for the range already placed. `TO` refers to the next insertion. Use `R` in MATERIAL to review reuse options or `Esc` to leave them unchanged. When `D` reports `CAN'T GROW: SONG F FORM`, open SONG with `Alt+5` and use `F` for FORM. See the [four-bar example](QUICKSTART.md#4-develop-the-take).
 
 ## MIDI export
 
@@ -20,19 +27,19 @@ project as your recovery copy.
 
 ## MIDI profile and routing
 
-- If Device Profile or External MIDI cannot be changed, stop playback first.
-- A saved profile/output change applies to the next output startup; restart the
-  project/device before expecting the active output route to change.
-- Changing the output profile does not regenerate or rewrite musical notes.
-- If a profile's custom route cannot be represented safely, GroovePuter fails
-  closed instead of guessing a destination.
-- USB endpoint discovery, reconnect, MIDI clock and SEQTRAK reception are not
-  confirmed by SDL or fake-transport tests. Record those results during owner
-  acceptance of the `.35` candidate.
+Stop both transports. For a direct SEQTRAK connection check **PROJECT → MIDI**. Choose USB Role `COMPUTER`, profile `SEQTRAK`, External MIDI `INT + MIDI` and MIDI OUT `USB` or `USB+DIN`. Save the settings with `Enter` where prompted, save the project and reboot. A USB keyboard uses the `KEYBOARD` role instead. See [MIDI setup](MIDI_SETUP.md).
 
-## Save/load
+| What you see | What to do |
+| --- | --- |
+| `NO ROUTE` | The current pattern has no matching destination. Choose the channel in `Fn+M → SEQTRAK → HUB`. |
+| `STOP SEQTRAK` | Stop the Yamaha transport and wait for the new read. |
+| `STALE`, `CHANGED` or `TIMEOUT` | Treat the view as out of date. Confirm the device project and pattern, then press `R` for a new read. |
+| `USB LOCKED: REPLUG` | Stop, reconnect USB and read the part again. If a write had begun, inspect the actual pattern first. |
+| `CHECK DEVICE` | A change may already be on the instrument. **Do not repeat the write.** Compare the affected notes or hits on the device, then refresh with `R`. |
+| `PLAN UPDATED` | The target changed. Recheck the project, pattern numbers, skipped lanes and count of writes. `Esc` cancels before writing. |
+| `TIMING NOT ACCEPTED` or `OLD HIT REMOVED` | Check the indicated lane and step. A previous hit may need restoring from your backup. Read again and compare all affected lanes. Turn TIMING off with `T` in any new paste preview. |
+| `--` or `NO CC DATA` in HUB | Volume or mute is unknown. A second press confirms the proposed first request. |
+| `VOL REQUESTED`, `MUTE REQUESTED` or `REQUESTED` | Check the device itself. These labels only record what GroovePuter requested. |
+| `MIDI BUSY - RETRY` | HUB rejected the new control request. Wait for the current transfer to finish, then retry that control. |
 
-Keep a saved GroovePuter project before experimenting with material or export.
-SMF is a playback/interchange projection and does not preserve all GroovePuter
-data such as temporary macros, internal audio, Drum FX or every conditional-step
-semantics.
+Use a spare project for tests. A multi-step operation can leave earlier writes in place. Local `Ctrl+Z` cannot undo changes already sent to the instrument. Direct USB and drum microtiming still need [hardware verification](../releases/0_9_58_READINESS.md).

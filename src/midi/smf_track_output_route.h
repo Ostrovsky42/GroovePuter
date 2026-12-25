@@ -6,13 +6,43 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "smf_routing.h"
 #include "smf_session_generation.h"
 
 namespace GroovePuterMidi {
 
 constexpr std::size_t kSmfTrackOutputRouteCapacity = 32u;
 constexpr uint8_t kSmfSeqtrakOutputChannelCount = 10u;
+constexpr uint8_t kSmfTrackOutputMaxEncodedChannelCount = 15u;
 constexpr int8_t kSmfTrackOutputRouteAuto = -1;
+
+inline constexpr uint8_t smfTrackOutputChannelCountForMap(
+        const SmfProfileMap& map) {
+    if (map.drumKind == SmfDrumTargetKind::SeqtrakFixedChannels) {
+        return kSmfSeqtrakOutputChannelCount;
+    }
+    return map.destinationCount > kSmfTrackOutputMaxEncodedChannelCount
+        ? kSmfTrackOutputMaxEncodedChannelCount
+        : map.destinationCount;
+}
+
+inline constexpr bool isValidSmfTrackOutputDestination(
+        int8_t destinationChannel,
+        uint8_t maxOutputChannelCount = kSmfSeqtrakOutputChannelCount) {
+    const uint8_t boundedCount =
+        maxOutputChannelCount > kSmfTrackOutputMaxEncodedChannelCount
+            ? kSmfTrackOutputMaxEncodedChannelCount
+            : maxOutputChannelCount;
+    return destinationChannel >= kSmfTrackOutputRouteAuto &&
+           destinationChannel < static_cast<int8_t>(boundedCount);
+}
+
+inline constexpr bool isValidSmfTrackOutputDestination(
+        int8_t destinationChannel,
+        const SmfProfileMap& map) {
+    return isValidSmfTrackOutputDestination(
+        destinationChannel, smfTrackOutputChannelCountForMap(map));
+}
 // Four bits travel with each scheduled SMF event. 0..14 are normal per-track
 // route revisions; 15 is reserved for consumer-generated cleanup NoteOffs so a
 // second fast route change cannot invalidate cleanup already removed from the
@@ -78,99 +108,46 @@ public:
                         int8_t destinationChannel,
                         uint32_t generation,
                         uint16_t trackCountHint) {
-        if (generation == 0u || smfSessionGeneration() != generation ||
-            !ensureSession(generation, trackCountHint)) {
-            return false;
-        }
+        return setDestinationWithLimit(
+            trackIndex,
+            destinationChannel,
+            generation,
+            trackCountHint,
+            kSmfSeqtrakOutputChannelCount);
+    }
 
-        SmfSessionMutationGuard guard(generation);
-        if (!guard ||
-            boundGeneration_.load(std::memory_order_acquire) != generation) {
-            return false;
-        }
-
-        const uint16_t count = trackCount_.load(std::memory_order_acquire);
-        if (trackIndex >= count ||
-            trackIndex >= kSmfTrackOutputRouteCapacity ||
-            destinationChannel < kSmfTrackOutputRouteAuto ||
-            destinationChannel >=
-                static_cast<int8_t>(kSmfSeqtrakOutputChannelCount)) {
-            return false;
-        }
-
-        const std::size_t wordIndex = trackIndex / 4u;
-        const uint8_t byteIndex = static_cast<uint8_t>(trackIndex % 4u);
-        const uint32_t shift = static_cast<uint32_t>(byteIndex) * 8u;
-        const uint32_t mask = uint32_t{0xFFu} << shift;
-        const uint32_t releaseBit = uint32_t{1} << trackIndex;
-
-        uint32_t current =
-            packedRoutes_[wordIndex].load(std::memory_order_acquire);
-        while (true) {
-            const uint8_t previous = static_cast<uint8_t>(
-                (current >> shift) & 0xFFu);
-            if (decode(previous) == destinationChannel) return true;
-
-            const uint8_t nextEncoded = encodeWithRevision(
-                destinationChannel,
-                nextRevisionTag(revisionTag(previous)));
-            const uint32_t next =
-                (current & ~mask) |
-                (static_cast<uint32_t>(nextEncoded) << shift);
-            if (packedRoutes_[wordIndex].compare_exchange_weak(
-                    current,
-                    next,
-                    std::memory_order_acq_rel,
-                    std::memory_order_acquire)) {
-                // Existing queued notes retain the old revision and become
-                // stale at dispatch. Active physical notes are released by the
-                // queue's existing bounded per-track ownership path.
-                pendingReleaseMask_.fetch_or(
-                    releaseBit, std::memory_order_acq_rel);
-                revision_.fetch_add(1u, std::memory_order_acq_rel);
-                return true;
-            }
-        }
+    bool setDestination(uint16_t trackIndex,
+                        int8_t destinationChannel,
+                        uint32_t generation,
+                        uint16_t trackCountHint,
+                        const SmfProfileMap& map) {
+        return setDestinationWithLimit(
+            trackIndex,
+            destinationChannel,
+            generation,
+            trackCountHint,
+            smfTrackOutputChannelCountForMap(map));
     }
 
     bool replaceDestinations(const int8_t* destinations,
                              uint16_t trackCount,
                              uint32_t generation) {
-        if (!destinations || trackCount == 0u ||
-            trackCount > kSmfTrackOutputRouteCapacity ||
-            generation == 0u || smfSessionGeneration() != generation ||
-            !ensureSession(generation, trackCount)) {
-            return false;
-        }
+        return replaceDestinationsWithLimit(
+            destinations,
+            trackCount,
+            generation,
+            kSmfSeqtrakOutputChannelCount);
+    }
 
-        uint32_t packed[kPackedRouteWords]{};
-        for (uint16_t track = 0u; track < trackCount; ++track) {
-            const int8_t destination = destinations[track];
-            if (destination < kSmfTrackOutputRouteAuto ||
-                destination >=
-                    static_cast<int8_t>(kSmfSeqtrakOutputChannelCount)) {
-                return false;
-            }
-            const std::size_t word = track / 4u;
-            const uint32_t shift = static_cast<uint32_t>(track % 4u) * 8u;
-            packed[word] |= static_cast<uint32_t>(
-                encodeWithRevision(destination, 0u)) << shift;
-        }
-
-        SmfSessionMutationGuard guard(generation);
-        if (!guard ||
-            boundGeneration_.load(std::memory_order_acquire) != generation) {
-            return false;
-        }
-        for (std::size_t word = 0u; word < kPackedRouteWords; ++word) {
-            packedRoutes_[word].store(packed[word], std::memory_order_release);
-        }
-        trackCount_.store(trackCount, std::memory_order_release);
-        pendingReleaseMask_.store(0u, std::memory_order_release);
-        producerRouteStamp_.store(kInvalidProducerRouteStamp,
-                                  std::memory_order_release);
-        revision_.fetch_add(1u, std::memory_order_acq_rel);
-        return true;
+    bool replaceDestinations(const int8_t* destinations,
+                             uint16_t trackCount,
+                             uint32_t generation,
+                             const SmfProfileMap& map) {
+        return replaceDestinationsWithLimit(
+            destinations,
+            trackCount,
+            generation,
+            smfTrackOutputChannelCountForMap(map));
     }
 
     int8_t destinationFor(uint16_t trackIndex, uint16_t trackCountHint) {
@@ -267,6 +244,105 @@ private:
         return trackCount > kSmfTrackOutputRouteCapacity
             ? static_cast<uint16_t>(kSmfTrackOutputRouteCapacity)
             : trackCount;
+    }
+
+    bool setDestinationWithLimit(uint16_t trackIndex,
+                                 int8_t destinationChannel,
+                                 uint32_t generation,
+                                 uint16_t trackCountHint,
+                                 uint8_t maxOutputChannelCount) {
+        if (generation == 0u || smfSessionGeneration() != generation ||
+            !ensureSession(generation, trackCountHint)) {
+            return false;
+        }
+
+        SmfSessionMutationGuard guard(generation);
+        if (!guard ||
+            boundGeneration_.load(std::memory_order_acquire) != generation) {
+            return false;
+        }
+
+        const uint16_t count = trackCount_.load(std::memory_order_acquire);
+        if (trackIndex >= count ||
+            trackIndex >= kSmfTrackOutputRouteCapacity ||
+            !isValidSmfTrackOutputDestination(
+                destinationChannel, maxOutputChannelCount)) {
+            return false;
+        }
+
+        const std::size_t wordIndex = trackIndex / 4u;
+        const uint8_t byteIndex = static_cast<uint8_t>(trackIndex % 4u);
+        const uint32_t shift = static_cast<uint32_t>(byteIndex) * 8u;
+        const uint32_t mask = uint32_t{0xFFu} << shift;
+        const uint32_t releaseBit = uint32_t{1} << trackIndex;
+
+        uint32_t current =
+            packedRoutes_[wordIndex].load(std::memory_order_acquire);
+        while (true) {
+            const uint8_t previous = static_cast<uint8_t>(
+                (current >> shift) & 0xFFu);
+            if (decode(previous) == destinationChannel) return true;
+
+            const uint8_t nextEncoded = encodeWithRevision(
+                destinationChannel,
+                nextRevisionTag(revisionTag(previous)));
+            const uint32_t next =
+                (current & ~mask) |
+                (static_cast<uint32_t>(nextEncoded) << shift);
+            if (packedRoutes_[wordIndex].compare_exchange_weak(
+                    current,
+                    next,
+                    std::memory_order_acq_rel,
+                    std::memory_order_acquire)) {
+                // Existing queued notes retain the old revision and become
+                // stale at dispatch. Active physical notes are released by the
+                // queue's existing bounded per-track ownership path.
+                pendingReleaseMask_.fetch_or(
+                    releaseBit, std::memory_order_acq_rel);
+                revision_.fetch_add(1u, std::memory_order_acq_rel);
+                return true;
+            }
+        }
+    }
+
+    bool replaceDestinationsWithLimit(const int8_t* destinations,
+                                      uint16_t trackCount,
+                                      uint32_t generation,
+                                      uint8_t maxOutputChannelCount) {
+        if (!destinations || trackCount == 0u ||
+            trackCount > kSmfTrackOutputRouteCapacity ||
+            generation == 0u || smfSessionGeneration() != generation ||
+            !ensureSession(generation, trackCount)) {
+            return false;
+        }
+
+        uint32_t packed[kPackedRouteWords]{};
+        for (uint16_t track = 0u; track < trackCount; ++track) {
+            const int8_t destination = destinations[track];
+            if (!isValidSmfTrackOutputDestination(
+                    destination, maxOutputChannelCount)) {
+                return false;
+            }
+            const std::size_t word = track / 4u;
+            const uint32_t shift = static_cast<uint32_t>(track % 4u) * 8u;
+            packed[word] |= static_cast<uint32_t>(
+                encodeWithRevision(destination, 0u)) << shift;
+        }
+
+        SmfSessionMutationGuard guard(generation);
+        if (!guard ||
+            boundGeneration_.load(std::memory_order_acquire) != generation) {
+            return false;
+        }
+        for (std::size_t word = 0u; word < kPackedRouteWords; ++word) {
+            packedRoutes_[word].store(packed[word], std::memory_order_release);
+        }
+        trackCount_.store(trackCount, std::memory_order_release);
+        pendingReleaseMask_.store(0u, std::memory_order_release);
+        producerRouteStamp_.store(kInvalidProducerRouteStamp,
+                                  std::memory_order_release);
+        revision_.fetch_add(1u, std::memory_order_acq_rel);
+        return true;
     }
 
     bool ensureSession(uint32_t generation, uint16_t trackCountHint) {

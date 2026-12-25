@@ -61,6 +61,10 @@ public:
     int selection() const { return selection_; }
     Mode mode() const { return mode_; }
     bool storageReady() const { return storageReady_; }
+    bool selectionIsFile() const {
+        const Entry* entry = selectedEntry();
+        return entry && entry->kind == EntryKind::MidiFile;
+    }
     bool truncated() const { return truncated_; }
 
     // The browser window and import scan are never needed at the same time.
