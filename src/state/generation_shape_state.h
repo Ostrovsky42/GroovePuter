@@ -1,4 +1,5 @@
-#pragma once
+#ifndef GROOVEPUTER_STATE_GENERATION_SHAPE_STATE_H
+#define GROOVEPUTER_STATE_GENERATION_SHAPE_STATE_H
 
 #include <cstdint>
 
@@ -142,3 +143,5 @@ inline const char* generationNoteLengthName(GenerationNoteLength length) {
 
 
 }  // namespace GroovePuterState
+
+#endif  // GROOVEPUTER_STATE_GENERATION_SHAPE_STATE_H
