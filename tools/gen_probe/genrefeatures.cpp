@@ -330,6 +330,7 @@ struct Options {
   std::string out;
   std::string tracePath;
   std::string listenPath;
+  bool soloLead = false;
   std::ostream* trace = nullptr;
   int mode = -1;
   std::vector<int> recipes;
@@ -412,6 +413,8 @@ bool parseArgs(int argc, char** argv, Options& o, std::string& err) {
     } else if (a == "--listen-wav") {
       if (!value()) return false;
       o.listenPath = std::filesystem::absolute(v).string();
+    } else if (a == "--solo-lead") {
+      o.soloLead = true;
     } else if (a == "--mode") {
       if (!value()) return false;
       const std::string lv = lowerCopy(v);
@@ -586,6 +589,7 @@ bool parseArgs(int argc, char** argv, Options& o, std::string& err) {
   else if (o.out.empty()) err = "--emit-takes-jsonl <out> is required";
   else if (o.mode < 0) err = "--mode is required";
   else if (o.recipes.empty()) err = "--recipes is required";
+  else if (o.soloLead && o.listenPath.empty()) err = "--solo-lead requires --listen-wav";
   else if (!o.listenPath.empty()) {
     if (o.takes != 1 || o.recipes.size() != 1 || o.sequential || !o.warmup.empty() ||
         (o.gPath == "material" && o.phraseBars != 4)) {
@@ -1032,6 +1036,11 @@ bool listen(const Options& o, MiniAcid& engine, int startRow, std::string& err) 
     engine.setLoopMode(true);
     engine.setLoopRange(startRow, startRow + 3);
     engine.setSongPosition(startRow);
+  }
+  // Solo only at playback. KEEP and the arranger must see the original mix.
+  if (o.soloLead) {
+    for (int track = 0; track < static_cast<int>(VoiceId::Count); ++track)
+      engine.setTrackMuted(track, track != static_cast<int>(VoiceId::SynthB));
   }
   engine.start();
   int16_t buf[128];

@@ -67,7 +67,7 @@ def varied(m):
 
 def compare(left, right):
     result = {}
-    for role in (*SYNTHS, "synths", "events", "attacks"):
+    for role in (*SYNTHS, "synths", "events", "attacks", "lead_rhythm"):
         def signature(bar):
             if role == "events":
                 return bar
@@ -75,6 +75,9 @@ def compare(left, right):
                 return {k: attacks(bar, k) for k in bar}
             if role == "synths":
                 return tuple(bar.get(v, []) for v in SYNTHS)
+            if role == "lead_rhythm":
+                # The two House recipes can change only Synth B pitch and velocity.
+                return tuple((n[0], *n[3:]) for n in bar.get("lead", []))
             return bar.get(role, [])
         mismatches = [[i, j] for i, (a, b) in enumerate(zip(left, right))
                       for j, (x, y) in enumerate(zip(a, b)) if signature(x) != signature(y)]
@@ -190,9 +193,11 @@ def gate_failures(report):
         if pair.get("style_pass") is False:
             failures.append(f"{key} P2/P3")
         if key.startswith("recipe/house/"):
-            same, total = pair["synths"]["equal"]
-            if same != total:
-                failures.append(f"{key} pitched events")
+            shared = ("bass", "lead_rhythm") if key.endswith(("/P2", "/P3")) else ("synths",)
+            for part in shared:
+                same, total = pair[part]["equal"]
+                if same != total:
+                    failures.append(f"{key} {part}")
         if key.startswith("history/house/") and "/repeat/" in key:
             same, total = pair["events"]["equal"]
             if same != total:

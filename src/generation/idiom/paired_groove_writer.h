@@ -71,9 +71,98 @@ inline uint8_t chordTone(const StepChord& chord, uint8_t tone, bool bass) {
   return synth::kRoot;
 }
 
+// Project a melodic target onto the chord under this attack. Prefer the
+// indicated direction and register. A sparse chord can force a wider leap.
+inline int hookPitch(const StepChord& chord, int target, int low, int high) {
+  const uint16_t pcs = chord.chordPcs ? chord.chordPcs : 1u << chord.rootPc;
+  int best = 60, cost = 1000;
+  for (int pitch = 60; pitch <= 79; ++pitch) {
+    if (!(pcs & (1u << (pitch % 12)))) continue;
+    const int outside = pitch < low ? low - pitch : pitch > high ? pitch - high : 0;
+    const int score = 20 * outside + std::abs(target - pitch);
+    if (score < cost) {
+      best = pitch;
+      cost = score;
+    }
+  }
+  return best;
+}
+
+// The same rhythm card carries an upward piano question in Original and a
+// falling answer in Club. Voice both ends before the P3 lift: the middle
+// chord may have changed, and blindly taking its octave can miss the peak.
+inline void writeHook(const Request& r, GrooveIdea idea, const GrooveBar& bar,
+                      uint16_t mask, uint16_t silence, uint16_t sustain, SynthPattern& out) {
+  detail::clear(out);
+  if (!mask) return;
+  const auto fallback = synth::tonicChord(r);
+  const auto at = [&](uint8_t s) -> const StepChord& { return synth::chordAt(r, fallback, s); };
+  const uint8_t first = __builtin_ctz(mask);
+  const uint8_t last = 31 - __builtin_clz(mask);
+  const bool club = r.recipe == 22;
+  const auto role = r.barFunction == GroovePuterRhythm::BarFunction::Return ? 0 : synth::roleOf(r);
+  // The three bass families start their line in different parts of the
+  // keyboard. An alternate reply changes the voicing, not the drum pattern.
+  constexpr int8_t offset[] = {0, 3, -4};
+  const auto shift = offset[(idea.bass / 2 + idea.answer) % 3];
+  const bool falling = club != (role == 1);
+  // Choose the pair together. At the reprise a new chord can put the
+  // nearest opening note in the wrong inversion for the original interval.
+  const int target = (falling ? 70 : 65) + shift;
+  int call = 0, end = 0, best = 1000;
+  for (int pitch = falling ? 64 : 60; pitch <= (falling ? 73 : 68); ++pitch) {
+    if (!(at(first).chordPcs & (1u << (pitch % 12)))) continue;
+    const int destination = pitch + (falling ? -3 : 4);
+    const int next = falling ? hookPitch(at(last), destination, pitch - 6, pitch - 1)
+                             : hookPitch(at(last), destination, pitch + 1, pitch + 6);
+    const int cost = std::abs(target - pitch) + 3 * std::abs(next - destination);
+    if (cost < best) {
+      best = cost;
+      call = pitch;
+      end = next;
+    }
+  }
+  if (!call) {
+    call = hookPitch(at(first), target, 60, 79);
+    end = hookPitch(at(last), call + (falling ? -3 : 4), 60, 79);
+  }
+  if (role == 3) {
+    // Resolve to the local root. When auditioning over a kept groove,
+    // an alternate accent card leaves the next downbeat open on the fifth.
+    const bool open = r.draftReroll && r.kickFromKept && r.keptKickMask && idea.accents;
+    const auto tone = chordTone(at(last), open ? synth::kFifth : synth::kRoot, false);
+    end = synth::tonePitch(at(last), tone, false, {63, 74});
+  }
+  const int top = call > end ? call : end;
+  const int bottom = call < end ? call : end;
+  for (uint8_t s = first; s <= last; ++s) {
+    if (!(mask & (1u << s))) continue;
+    int pitch = call;
+    uint8_t velocity = club ? 78 : 86;
+    if (s == last && (first != last || role == 3)) {
+      pitch = end;
+      velocity = role == 3 ? 80 : 72;
+    } else if (role == 3) {
+      pitch = hookPitch(at(s), end + 3, end + 1, end + 7);
+    } else if (s != first) {
+      if (bar.exchange) {
+        pitch = hookPitch(at(s), bottom + 7, top + 1, bottom + 9);
+        velocity = club ? 90 : 80;
+      } else {
+        const bool echo = __builtin_popcount(mask & ((1u << s) - 1)) % 2 == 0;
+        if (echo) pitch = hookPitch(at(s), call, bottom, top);
+        else if (falling || call < 65) pitch = hookPitch(at(s), call + 3, call + 1, call + 6);
+        else pitch = hookPitch(at(s), call - 3, call - 6, call - 1);
+        velocity = 66;
+      }
+    }
+    const uint8_t len = gate(r, fallback, s, (sustain & (1u << s)) ? 2 : 1, silence | mask);
+    detail::place(out, s, pitch, len, velocity, false);
+  }
+}
+
 inline uint16_t writeVoice(const Request& r, const GrooveBar& bar, uint16_t mask,
-                           uint16_t silence, bool bass, SynthPattern& out,
-                           uint16_t sustain = 0) {
+                           uint16_t silence, bool bass, SynthPattern& out) {
   synth::Note notes[16];
   uint8_t count = 0;
   const StepChord fallback = synth::tonicChord(r);
@@ -85,8 +174,6 @@ inline uint16_t writeVoice(const Request& r, const GrooveBar& bar, uint16_t mask
     uint8_t tone = bass
         ? (pickup ? synth::kFifth : (count && (s == 6 || s == 10) ? synth::kOctave : synth::kRoot))
         : (count % 2 ? synth::kFifth : synth::kThird);
-    if (!bass && bar.exchange && count)
-      tone = count == 1 ? synth::kOctave : synth::kFifth;
     // Without a progression the closing reply resolves on the tonic or fifth.
     if (!bass && !r.chords && synth::roleOf(r) == 3 && !(mask >> (s + 1)))
       tone = synth::kFifth;
@@ -96,14 +183,12 @@ inline uint16_t writeVoice(const Request& r, const GrooveBar& bar, uint16_t mask
       const auto idea = chooseGrooveIdea(r);
       if (bass && (idea.answer != idea.accents) && !pickup)
         tone = (tone == synth::kOctave) ? synth::kRoot : synth::kOctave;
-      // A kept kick can change the resolution without flattening the P3 peak.
-      if (!bass && idea.accents && !(bar.exchange && count == 1)) tone = synth::kRoot;
     }
     // Echo the alternate response one octave up on the opening root.
     if (r.draftReroll && r.keptKickMask && r.kickFromKept && r.realizationDepth && r.liveliness && bass && !count &&
         (chooseGrooveIdea(r).answer ^ ((r.press / 13u) % 2u))) tone = synth::kOctave;
     const uint8_t velocity = bass ? (accent ? 104 : pickup ? 72 : 90) : (count % 2 ? 68 : 78);
-    const uint8_t length = bass && !pickup ? bar.bassLength : (sustain & bit) ? 2 : 1;
+    const uint8_t length = bass && !pickup ? bar.bassLength : 1;
     const uint8_t len = gate(r, fallback, s, length, silence);
     notes[count++] = {s, len, chordTone(synth::chordAt(r, fallback, s), tone, bass),
                       velocity, static_cast<uint8_t>(accent ? synth::kAccent : 0)};
@@ -197,7 +282,10 @@ inline void writePairedGroove(const Request& r, uint8_t depth, SynthPattern& bas
       sustain = second & -second;
     }
   }
-  groove_detail::writeVoice(r, bar, replies, restB, false, lead, sustain);
+  if (depth && r.liveliness)
+    groove_detail::writeHook(r, idea, bar, replies, restB, sustain, lead);
+  else
+    groove_detail::writeVoice(r, bar, replies, restB, false, lead);
 }
 } // namespace GenreIdiom
 

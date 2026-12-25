@@ -778,7 +778,7 @@ inline bool apply(const Request& request, SynthPattern& bass, SynthPattern& lead
     return true;
   }
   if (writesPairedGroove(request.generativeMode, request.recipe)) {
-    // Keep the same pitched parts across the two kits. Both see the base
+    // The two kits share the bass and reply rhythm. Both see the base
     // kick before the Club drum writer replaces it.
     writePairedGroove(request, request.realizationDepth, bass, lead, &plan, drums);
     if (request.generativeMode == 9 && request.recipe == 22 && drums != nullptr)

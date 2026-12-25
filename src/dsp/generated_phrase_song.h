@@ -17,6 +17,7 @@
 #include "src/state/take_reroll_session.h"
 #include "src/state/generated_synth_a_origin.h"
 #include "src/state/generation_request_state.h"
+#include "src/state/generation_shape_state.h"
 #include "src/state/material_slot_access.h"
 #include "src/state/slot_content_token.h"
 #include "src/state/scene_revision.h"
@@ -2397,16 +2398,24 @@ TakeRerollStatus rerollOpenTakeCells(
       int drawn = -1;
       if (vary && !replay) {
         int best = -1;
+        const bool houseLead = lane == 2 &&
+            GenreIdiom::writesPairedGroove(execution.settings.generativeMode, execution.settings.recipe);
+        const auto density = overrides.lively
+            ? static_cast<GroovePuterState::GenerationLiveliness>(overrides.lively - 1)
+            : GroovePuterState::generationLiveliness();
         // If the first draws are identical, cross a whole idea deck
         // even when starting mid-cycle (8 ideas plus two weighted slots).
         for (int candidate = 0; candidate < kMaxDraws; ++candidate) {
-          const bool houseLead = lane == 2 &&
-              GenreIdiom::writesPairedGroove(execution.settings.generativeMode, execution.settings.recipe);
           if (candidate >= (houseLead ? 13 : 8) && best > 0) break;
           drawn = -1;
           if (!draw(candidate)) continue;
           drawn = candidate;
-          const int score = TakeRerollDetail::contrast(scratch, laneScratch, lane);
+          int score = TakeRerollDetail::contrast(scratch, laneScratch, lane);
+          // Erasing every note can score as highly as a new hook. On LIVELY
+          // keep that rest as a fallback below any changed, sounding reply.
+          if (houseLead && density == GroovePuterState::GenerationLiveliness::Lively &&
+              score > 0 && !GenreIdiom::genre_lab::cells::onsetMask(laneScratch.synthB))
+            score = 1;
           if (score > best) {
             choice[cell] = candidate;
             best = score;

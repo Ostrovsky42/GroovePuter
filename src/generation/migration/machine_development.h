@@ -5,6 +5,81 @@
 
 namespace GroovePuterRhythm::machine_development {
 
+// Write the upper voice once the bass has chosen which side of beat four
+// to answer on. The idiom still owns deliberate silence and the cadence.
+// GRAPH projects the resulting notes with the other pitched voices.
+inline void writeHook(const GenreIdiom::Request& r, const GenreIdiom::IdeaPlan& plan,
+                      StepMask harmony, uint16_t bass, SynthPattern& lead) {
+  using namespace GenreIdiom;
+  if (r.generativeMode != 3 || (r.recipe != 0 && r.recipe != 26) ||
+      (r.realizationDepth != 1 && r.realizationDepth != 2) ||
+      !r.liveliness || r.barFunction == BarFunction::Break ||
+      !genre_lab::cells::onsetMask(lead)) return;
+  const auto role = genre_lab::cells::roleOf(r);
+  const bool close = role == 3;
+  const bool funk = r.recipe == 26;
+  const bool rework = r.realizationDepth == 2;
+  const auto rest = plan.protectedLeadSilence[role];
+  const uint16_t blocked = rest | bass;
+  // Original springs up and falls back. Electro Funk drops first, then
+  // catches the rebound. All intervals use the idiom's C minor template.
+  struct Cell { uint8_t start, leap, land, turn; };
+  static constexpr Cell cells[2][4] = {
+      {{7, 15, 12, 10}, {3, 12, 7, 5}, {7, 14, 10, 12}, {0, 10, 7, 5}},
+      {{12, 3, 7, 10}, {15, 7, 12, 10}, {10, 3, 7, 5}, {17, 10, 15, 12}},
+  };
+  // MATERIAL advances the phrase identity together with the press. Keep
+  // the stride odd there and in GENRE. Rotate pitch on each rhythmic cycle.
+  const unsigned draw = r.press + 2u * r.deckSeed;
+  const auto& cell = cells[funk][(draw + r.press / 8u) % 4];
+  const int root = r.rootPitchClass % 12;
+  const int base = 60 + (root >= 6 ? root - 12 : root);
+  const int shift = barDegreeShift(k_electro_machine, r.barOrdinal, r.phraseBars) +
+                    barShapeFor(plan, role, base - 24).leadRank;
+  // The two levels share the attack and leap. P2 clips the response
+  // before the bass octave. P3 displaces the turn and plays across it.
+  const int start = bool(draw & 1u) != funk ? 1 : 2;
+  const int leap = draw & 2u ? 4 : 5;
+  const int land = bool(draw & 4u) != rework ? 8 : 7;
+  const int reply = rework != (role == 1) ? 15 : 9;
+  // KEEP can reserve every attack of the cell. Leave the previous idiom
+  // intact in that case so that a sounding loop stays audible.
+  const bool pickup = rest == 0x00ffu;
+  const bool shortened = role == 2 && plan.idea == Idea::ReducedMotif;
+  const uint16_t attacks = pickup ? (1u << 9) | (1u << 15) :
+      (1u << start) | (1u << leap) | (shortened ? 0u : (1u << land) | (1u << reply));
+  if (!(attacks & ~blocked)) return;
+  const int until = close ? 11 : 16;
+  auto place = [&](int s, int semi, int velocity, bool stretch = false) {
+    if (s >= until || (blocked & (1u << s))) return;
+    const bool hold = stretch && s + 1 < until &&
+                      !(blocked & (1u << (s + 1))) && !(harmony & stepBit(s + 1));
+    const int pitch = base + GenreIdiom::detail::mapSemi(
+        GenreIdiom::detail::transposeDegrees(semi, shift), r.scale);
+    GenreIdiom::detail::place(lead, s, pitch, hold ? 2 : 1, velocity, false);
+  };
+  // Preserve the planned tonic, fifth, run-up or delayed held note, including
+  // the original release. A shortened call leaves the whole next beat free.
+  for (int s = 0; s < until; ++s) lead.steps[s] = SynthStep{};
+  if (pickup) {
+    place(9, cell.leap, 76);
+    place(15, cell.land, 91);
+    return;
+  }
+  place(start, cell.start, 88, start == 1);
+  if (close && plan.ending == Ending::Minimal) return;
+  place(leap, cell.leap, 100);
+  if (shortened) return;
+  place(land, rework ? cell.turn : cell.land, 82, rework && reply == 15 && r.liveliness == 1);
+  if (close) return;
+  // Answer by step on the second bar. A second leap here can send the
+  // transition back to the opening across more than an octave.
+  const int neighbor = rework ? cell.land : cell.turn;
+  place(reply, role == 1 ? neighbor : cell.start, 74);
+  if (r.liveliness == 2)
+    place(reply == 15 ? 9 : 15, role == 1 ? cell.start : neighbor, 65);
+}
+
 // Shift the emphasis between existing attacks. A longer gate can occupy
 // one free cell, but must never turn a retrigger into a tie.
 inline bool apply(const GenreIdiom::Request& r, StepMask harmony,

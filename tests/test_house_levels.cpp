@@ -51,8 +51,13 @@ void checkOpening(Request r) {
   assert(call < 8 && answer >= 8 && end >= 8);
   assert(p[1].b.steps[call].note == p[2].b.steps[call].note);
   assert(p[1].b.steps[answer].note == p[2].b.steps[end].note);
-  assert(p[2].b.steps[lift].note == 72 + r.rootPitchClass);
-  assert(p[2].b.steps[lift].note > p[2].b.steps[end].note);
+  const int peak = p[2].b.steps[lift].note;
+  const auto chord = genre_lab::cells::tonicChord(r);
+  assert(chord.chordPcs & (1u << (peak % 12)));
+  for (int s : {call, end}) {
+    const int rise = peak - p[2].b.steps[s].note;
+    assert(rise > 0 && rise <= 9);
+  }
 }
 
 void checkKeptTracks() {

@@ -68,7 +68,12 @@ static void checkDrums(int recipe) {
     other.recipe = recipe == 22 ? 0 : 22;
     SynthPattern otherA{}, otherB{};
     assert(GenreIdiom::apply(other, otherA, otherB, nullptr, &otherKit));
-    assert(!memcmp(&b, &otherB, sizeof b));
+    // Club voices the hook differently on the same attacks and ties.
+    assert(cells::onsetMask(b) == cells::onsetMask(otherB));
+    for (int s = 0; s < 16; ++s) {
+      assert(b.steps[s].slide == otherB.steps[s].slide);
+      assert(b.steps[s].accent == otherB.steps[s].accent);
+    }
     const auto kicks = cells::kickMaskOf(drums) | cells::kickMaskOf(otherKit);
     for (int i = 0; i < 16; ++i) if (b.steps[i].slide) {
       assert(!(kicks & (1u << i)));

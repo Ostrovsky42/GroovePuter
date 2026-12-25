@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p build/host-tests
-for test in response_variation house_levels house_pocket techno_development ukg_replies acid_development dub_development dnb_development breaks_development hiphop_development funk_development synthwave_development darksynth_development electro_development rave_development; do
+for test in response_variation house_levels house_hooks house_pocket techno_development ukg_replies acid_development dub_development dnb_development breaks_development hiphop_development funk_development synthwave_development darksynth_development electro_development electro_hooks rave_development; do
   extra=()
   if [[ $test == ukg_replies ]]; then extra+=(src/phrase/runtime_synth_events.cpp); fi
   "${CXX:-g++}" -std=c++17 -O1 -I. -Iplatform_sdl "tests/test_$test.cpp" "${extra[@]}" -o "build/host-tests/$test"

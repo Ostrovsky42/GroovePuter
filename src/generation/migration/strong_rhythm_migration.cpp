@@ -1590,6 +1590,11 @@ StrongRhythmMigrationResult migrateStrongRhythmMaterial(
       if (idiom.generativeMode == 14)
         subChanged |= sub_development::apply(idiom, harmonic.plan.onsets, blocked, nextSynthA);
     }
+    if (idiom.generativeMode == 3 && idiomApplied) {
+      const uint16_t bass = context.idiomBassMask ? *context.idiomBassMask :
+          GenreIdiom::genre_lab::cells::onsetMask(nextSynthA);
+      machine_development::writeHook(idiom, responsePlan, harmonic.plan.onsets, bass, nextSynthB);
+    }
     // CALL/RESPONSE phase 8: which template and level wrote this bar, so the
     // partner can read the chord of a step from the template's stabs.
     if (idiomApplied) {

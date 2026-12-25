@@ -26,7 +26,7 @@ void verify(int key) {
     if (s >= 9) chord.chordPcs = 1u << chord.rootPc; // no third or fifth
   }
   r.chords = &chords;
-  unsigned held = 0, accented = 0, adapted = 0;
+  unsigned held = 0, accented = 0, adapted = 0, revoiced = 0;
   std::set<uint16_t> replies;
   for (int press = 0; press < 26; ++press) {
     r.press = press;
@@ -60,7 +60,14 @@ void verify(int key) {
         assert(cells::onsetMask(aa) == mask && cells::onsetMask(bb) == answer);
         for (int s = 0; s < 16; ++s) {
           assert(aa.steps[s].note == a.steps[s].note && aa.steps[s].velocity == a.steps[s].velocity);
-          assert(bb.steps[s].note == b.steps[s].note && bb.steps[s].velocity == b.steps[s].velocity);
+          const auto& club = bb.steps[s];
+          if (!depth || !density) {
+            assert(club.note == b.steps[s].note && club.velocity == b.steps[s].velocity);
+          } else {
+            assert(club.slide == b.steps[s].slide && club.accent == b.steps[s].accent);
+            if (club.note >= 0) assert(chords.steps[s].chordPcs & (1u << (club.note % 12)));
+            revoiced += club.note != b.steps[s].note;
+          }
         }
         r.kickFromKept = true;
         r.keptKickMask = 0;
@@ -89,7 +96,7 @@ void verify(int key) {
       }
     }
   }
-  assert(held && accented && adapted && replies.size() >= 3);
+  assert(held && accented && adapted && revoiced && replies.size() >= 3);
   r.hasKeptBass = r.kickFromKept = false;
   r.phraseBars = 4;
   r.barOrdinal = 2;
@@ -146,5 +153,5 @@ int main() {
   verify(0);
   verify(6);
   checkDevelopment();
-  std::puts("House interplay: harmony, gates, protected rests, KEEP and recipe parity passed");
+  std::puts("House interplay: harmony, gates, protected rests, KEEP and shared recipe rhythm passed");
 }

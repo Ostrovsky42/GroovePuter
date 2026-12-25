@@ -106,3 +106,22 @@ def test_electro_trace_is_beside_grid(tmp_path, monkeypatch):
     for args in calls[:2]:
         assert args[args.index("--trace-jsonl")+1] == tmp_path / "bar.trace"
     assert "--trace-jsonl" not in calls[2]
+
+
+def test_house_recipe_voicing_keeps_common_rhythm_and_p1():
+    def check(left, right, level="P3"):
+        pair = review.compare([(left,)], [(right,)])
+        return review.gate_failures({"groups": {}, "pairs": {"recipe/house/22/" + level: pair}})
+
+    original, club = bar(), bar()
+    original["lead"] = [[1, .6, 64, 2, 0, 0], [10, .5, 67, 1, 0, 0]]
+    club["lead"] = [[1, .7, 72, 2, 0, 0], [10, .6, 67, 1, 0, 0]]
+    assert not check(original, club)
+    assert not check(original, club, "P2")
+    assert check(original, club, "P1")
+    for field in (0, 3, 4, 5):
+        club["lead"][0][field] += 1
+        assert check(original, club)
+        club["lead"][0][field] -= 1
+    club["bass"][0][2] += 1
+    assert check(original, club)

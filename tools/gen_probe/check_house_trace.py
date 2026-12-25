@@ -36,8 +36,21 @@ def run(binary, directory, route, graph, level, tonic, bpm):
                 step, tick, length, pitch, velocity, flags, probability, fx, param = event
                 assert 0 <= step < 16 and 0 <= tick < detail["ticks_per_bar"] and length > 0
                 assert 0 <= pitch <= 127 and 0 <= velocity <= 127 and 0 <= probability <= 100
+    # Both recipes share the rhythm and gates. P2/P3 hooks can differ in
+    # pitch and velocity. Count actual pitch changes separately from dynamics.
+    def timing(events):
+        return [event[:3] + event[5:] for event in events]
+
+    changed = 0
     for a, b in zip(details[:size], details[size:]):
-        assert all(a[k] == b[k] for k in ("bass", "lead", "harmonic_onsets", "source_chords"))
+        assert all(a[k] == b[k] for k in ("take", "bar_idx", "bass", "harmonic_onsets", "source_chords"))
+        assert timing(a["lead"]) == timing(b["lead"])
+        if level == "p1":
+            assert a["lead"] == b["lead"]
+        elif a["bar_idx"] == 0:
+            changed += any(x[3] != y[3] for x, y in zip(a["lead"], b["lead"]))
+    if level != "p1":
+        assert changed > 8, (route, graph, level, tonic, bpm, changed)
     return len(rows)
 
 
@@ -91,7 +104,7 @@ if __name__ == "__main__":
     check_length_receipts(binary)
     count = 0
     with tempfile.TemporaryDirectory() as temp:
-        for case in product(("genre", "material"), (False, True), ("p2", "p3"), (0, 5), (112, 122, 128)):
+        for case in product(("genre", "material"), (False, True), ("p1", "p2", "p3"), (0, 5), (112, 122, 128)):
             try:
                 count += run(binary, Path(temp), *case)
             except Exception:
