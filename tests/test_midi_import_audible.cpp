@@ -10,6 +10,8 @@
 #define private public
 #include "src/dsp/miniacid_engine.h"
 #include "src/audio/midi_importer.h"
+#include "src/state/undo_receipts.h"
+#include "src/audio/pattern_paging.h"
 #undef private
 
 SerialMock Serial;
@@ -182,6 +184,42 @@ int main() {
       nb += B.steps[i].note >= 0;
     }
     expect(na == 2 && nb == 2, "no note of either track dropped");
+  }
+
+  // (f) Page 2 is open and the import goes to page 1. Neither page may
+  // receive the other's patterns, and an edit made on page 1 cannot be undone
+  // into page 2.
+  {
+    using Pages = PatternPagingService;
+    expect(Pages::setProjectName("import-pages"), "setup: project");
+    auto& live = engine.sceneManager().currentScene();
+    auto& kept = live.synthABanks[1].patterns[2].steps[3];
+    kept.note = 41;
+    expect(Pages::savePage(0, live), "setup: page 1 stored");
+    GroovePuterUndo::SynthPatternUndoPayload receipt{};
+    expect(GroovePuterUndo::captureCurrentSynthPatternUndo(
+               engine.sceneManager(), 0, receipt), "setup: receipt of page 1");
+    kept.note = 62;
+    live.synthABanks[0].patterns[0].steps[0].note = 30;
+    expect(Pages::savePage(1, live) && Pages::loadPage(1, live), "setup: page 2 stored");
+    engine.setCurrentPage(1);  // as the page loader does
+    expect(!GroovePuterUndo::synthPatternUndoTargetAvailable(
+               engine.sceneManager(), receipt), "page 1 receipt is refused on page 2");
+    writeSmf("imp_audible.mid");
+    MidiImporter::ImportSettings st;
+    st.targetPatternIndex = 0;
+    st.sourceLengthBars = 1;  // without a limit every later slot is cleared
+    st.overwrite = true;
+    st.synthAMask = 0x1;
+    MidiImporter imp(engine);
+    expect(imp.importFile("imp_audible.mid", st) == MidiImporter::Error::None,
+           "import to page 1 from page 2");
+    expect(engine.currentPageIndex() == 1 && kept.note == 62, "page 2 is still open");
+    expect(live.synthABanks[0].patterns[0].steps[0].note == 30,
+           "page 2 did not receive the import");
+    expect(Pages::loadPage(0, live) && kept.note == 41,
+           "page 1 keeps its own patterns");
+    expect(live.synthABanks[0].patterns[0].steps[8].note >= 0, "page 1 got the notes");
   }
 
   if (g_ok) std::puts("midi import audible: PASS");

@@ -65,7 +65,7 @@ def test_theme_selection() -> None:
             "UI::themePalette()" in visuals,
             "PERFORM and MIDI Player visuals must consume the shared semantic palette")
     for role in ("palette.panel", "palette.text", "UI::themePalette().accent2",
-                 "UI::arrangementStyle()", "p.cursor", "p.ink", "palette.dim", "palette.invert"):
+                 "UI::arrangementStyle()", "p.live", "p.secondary", "palette.dim", "palette.invert"):
         require(role in visuals,
                 f"music visuals must use semantic theme role: {role}")
     require("COLOR_ACCENT" not in visuals and "COLOR_INFO" not in visuals and
@@ -196,9 +196,9 @@ def test_workflow_local_page_navigation() -> None:
             "launcher must preview pages inside each workflow")
     require("FN+[ ] WORKFLOW" in launcher and "[ ] PAGE" in launcher,
             "launcher must explain the two navigation levels")
-    require("GROOVEPUTER / NAV R3" in launcher and
-            "MEM %d %d %d %d %d" in launcher,
-            "hardware retest must expose build revision and workflow memory")
+    require('"GROOVEPUTER"' in launcher and
+            "MEM %d" not in launcher,
+            "hardware retest must expose the build revision, not internal counters")
 
 
 def main() -> None:

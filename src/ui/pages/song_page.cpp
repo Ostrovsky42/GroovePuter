@@ -2,6 +2,7 @@
 #include "src/midi/transport_clock_runtime.h"
 #include "src/dsp/slot_reuse.h"
 #include "src/state/melody_promotion.h"
+#include "../components/relief.h"
 #include "../screen_geometry.h"
 #include "../../../scenes.h"
 #include "../../debug_log.h"
@@ -39,42 +40,31 @@ inline IGfxColor song303Color(int synthIndex) {
   return (synthIndex == 0) ? IGfxColor(0x00D7FF) : IGfxColor(0xFF4FD8);
 }
 
-inline void formatSongPatternLabel(const MiniAcid& engine,
-                                   SongTrack track,
-                                   int pattern,
-                                   char* out,
-                                   int outSize,
-                                   int row = -1) {
+// The address and nothing else: page, bank, slot. What the slot holds is drawn
+// next to it (drawSongCell), so addresses line up and never change by themselves.
+inline void formatSongPatternLabel(int pattern, char* out, int outSize) {
   if (!out || outSize <= 0) return;
-  if (pattern < 0) {
-    std::snprintf(out, outSize, "---");
+  const int bank = pattern < 0 ? -1 : songPatternBank(pattern);
+  if (bank < 0) {
+    std::snprintf(out, outSize, "--");
     return;
   }
-  const int page = songPatternPage(pattern) + 1;
-  const int bank = songPatternBank(pattern);
-  const int slot = songPatternIndexInBank(pattern) + 1;
-  if (bank < 0 || slot <= 0) {
-    std::snprintf(out, outSize, "---");
-    return;
-  }
-  int voice = -1;
-  if (track == SongTrack::SynthA) voice = 0;
-  if (track == SongTrack::SynthB) voice = 1;
-  if (voice < 0) {
-    std::snprintf(out, outSize, "%d%c%d", page,
-                  static_cast<char>('A' + bank), slot);
-    return;
-  }
+  std::snprintf(out, outSize, "%d%c%d", songPatternPage(pattern) + 1,
+                static_cast<char>('A' + bank), songPatternIndexInBank(pattern) + 1);
+}
 
-  char kind = '?';
-  switch (engine.songCellMaterialKind(voice, static_cast<int16_t>(pattern), row)) {
-    case MiniAcid::SongCellMaterialKind::Pattern: kind = 'P'; break;
-    case MiniAcid::SongCellMaterialKind::Melody: kind = 'M'; break;
-    case MiniAcid::SongCellMaterialKind::Unknown: kind = '?'; break;
-    case MiniAcid::SongCellMaterialKind::Empty: kind = '-'; break;
-  }
-  std::snprintf(out, outSize, "%c%d%c%d", kind, page,
-                static_cast<char>('A' + bank), slot);
+inline bool songCellIsMelody(const MiniAcid& engine, SongTrack track, int pattern, int row) {
+  if (track != SongTrack::SynthA && track != SongTrack::SynthB) return false;
+  return engine.songCellMaterialKind(track == SongTrack::SynthA ? 0 : 1,
+                                     static_cast<int16_t>(pattern), row) ==
+         MiniAcid::SongCellMaterialKind::Melody;
+}
+
+// A note, 4x7: this cell plays a Melody.
+inline void drawMelodyMark(IGfx& gfx, int x, int y, IGfxColor color) {
+  gfx.fillRect(x, y + 4, 3, 3, color);
+  gfx.fillRect(x + 2, y, 1, 5, color);
+  gfx.fillRect(x + 3, y + 1, 1, 2, color);
 }
 
 inline const char* songVoiceStateLabel(MiniAcid::SongVoiceDisplayState state) {
@@ -244,6 +234,22 @@ int SongPage::visibleTrackCount() const {
     default:
       return logicalTrackCount();
   }
+}
+
+// Until X is pressed, the second Song takes half the page only when it has
+// something to show or is the one playing.
+bool SongPage::splitShown() const {
+  if (split_view_ != SplitView::Auto) return split_view_ == SplitView::On;
+  const int other = 1 - mini_acid_.activeSongSlot();
+  if (mini_acid_.songPlaybackSlot() == other) return true;
+  const Song& song = mini_acid_.sceneManager().currentScene().songs[other];
+  // A new project links 1A1 in the first row of both Songs.
+  for (const auto pattern : song.positions[0].patterns)
+    if (pattern != -1 && pattern != 0) return true;
+  for (int row = 1; row < Song::kMaxPositions; ++row)
+    for (const auto pattern : song.positions[row].patterns)
+      if (pattern != -1) return true;
+  return false;
 }
 
 int SongPage::maxEditableTrackColumn() const {
@@ -434,14 +440,21 @@ void SongPage::applyPendingOpen() {
       pending_open_.globalPattern) {
     return;
   }
-  bool moved = false;
+  const int bank = songPatternBank(pending_open_.globalPattern);
+  const int slot = songPatternIndexInBank(pending_open_.globalPattern);
+  bool moved = true;
+  const int voice = pending_open_.track == SongTrack::SynthB ? 1 : 0;
   withAudioGuard([&]() {
-    moved = mini_acid_.tryManual303TargetSwitch(pending_open_.voice, pending_open_.bank,
-                                                pending_open_.pattern);
+    if (pending_open_.track == SongTrack::Drums) {
+      mini_acid_.setDrumBankIndex(bank);
+      mini_acid_.setDrumPatternIndex(static_cast<int16_t>(slot));
+    } else {
+      moved = mini_acid_.tryManual303TargetSwitch(voice, bank, slot);
+    }
   });
   if (!moved) {
-    UI::showToast(mini_acid_.hasUnsavedWorkingMelody(pending_open_.voice) ? "SAVE MELODY FIRST"
-                                                                          : "SAVE STEPS FIRST",
+    UI::showToast(mini_acid_.hasUnsavedWorkingMelody(voice) ? "SAVE MELODY FIRST"
+                                                            : "SAVE STEPS FIRST",
                   1000);
     return;
   }
@@ -449,6 +462,24 @@ void SongPage::applyPendingOpen() {
   std::snprintf(toast, sizeof(toast), "Edit: %s", pending_open_.label);
   UI::showToast(toast, 800);
   requestPageTransition(pending_open_.targetPage);
+}
+
+void SongPage::patternCell(int& row, int& track, int& pattern) const {
+  bool valid = false;
+  const SongTrack at = trackForColumn(cursorTrack(), valid);
+  const int index = valid ? SongPatternMaterializer::editableTrackIndex(at) : -1;
+  if (index < 0 || form_view_ || TakeUi::grid.placing || cursorOnModeButton() ||
+      cursorOnPlayheadLabel()) return;
+  row = cursorRow();
+  track = index;
+  pattern = mini_acid_.songPatternAt(row, at);
+}
+
+bool SongPage::putPattern(int row, int track, int globalPattern) {
+  return commitSongMutation([&](Song& song) {
+    GroovePuterUndo::SongEdit::setPattern(
+        song, row, SongPatternMaterializer::editableTrackForIndex(track), globalPattern);
+  });
 }
 
 void SongPage::onEnter(int context) {
@@ -1472,21 +1503,23 @@ bool SongPage::handleEventLegacyUnowned(UIEvent& ui_event) {
         char patLabel[16] = "---";
         
         if (patIndex >= 0) {
-            formatSongPatternLabel(mini_acid_, trk, patIndex, patLabel,
-                                   sizeof(patLabel), cursorRow());
+            formatSongPatternLabel(patIndex, patLabel, sizeof(patLabel));
         }
 
-        if (trk == SongTrack::SynthA || trk == SongTrack::SynthB) {
-            targetPage = trk == SongTrack::SynthA ? 1 : 2;
+        if (trk == SongTrack::SynthA || trk == SongTrack::SynthB || trk == SongTrack::Drums) {
+            targetPage = trk == SongTrack::SynthA ? 1 : trk == SongTrack::SynthB ? 2 : 5;
+            pending_open_.active = false;  // a new Enter replaces any waiting open
             if (patIndex >= 0) {
-                // The cell stores a global index: page * 16 + bank * 8 + pattern.
-                const int voice = trk == SongTrack::SynthA ? 0 : 1;
-                const int page = patIndex / kPatternsPerPage;
-                const int bank = (patIndex % kPatternsPerPage) / Bank<SynthPattern>::kPatterns;
-                const int local = patIndex % Bank<SynthPattern>::kPatterns;
-                pending_open_.active = false;  // a new Enter replaces any waiting open
-                if (page != mini_acid_.currentPageIndex()) {
-                    if (!mini_acid_.tryManualPageSwitch(page)) {
+                pending_open_.active = true;
+                pending_open_.page = songPatternPage(patIndex);
+                pending_open_.targetPage = targetPage;
+                pending_open_.row = cursorRow();
+                pending_open_.track = trk;
+                pending_open_.globalPattern = patIndex;
+                std::snprintf(pending_open_.label, sizeof(pending_open_.label), "%s", patLabel);
+                if (pending_open_.page != mini_acid_.currentPageIndex()) {
+                    if (!mini_acid_.tryManualPageSwitch(pending_open_.page)) {
+                        pending_open_.active = false;
                         UI::showToast(mini_acid_.hasUnsavedWorkingMelody(0) ||
                                               mini_acid_.hasUnsavedWorkingMelody(1)
                                           ? "SAVE MELODY FIRST"
@@ -1494,36 +1527,15 @@ bool SongPage::handleEventLegacyUnowned(UIEvent& ui_event) {
                                       1000);
                         return true;
                     }
-                    // The page loads asynchronously: remember the target and apply it when it is current.
-                    pending_open_.active = true;
-                    pending_open_.page = page;
-                    pending_open_.bank = bank;
-                    pending_open_.pattern = local;
-                    pending_open_.voice = voice;
-                    pending_open_.targetPage = targetPage;
-                    pending_open_.row = cursorRow();
-                    pending_open_.track = trk;
-                    pending_open_.globalPattern = patIndex;
-                    std::snprintf(pending_open_.label, sizeof(pending_open_.label),
-                                  "%s", patLabel);
+                    // It loads asynchronously; applyPendingOpen() goes on from there.
                     char pageToast[24];
-                    std::snprintf(pageToast, sizeof(pageToast), "PAGE %d  B%d", page + 1, bank + 1);
+                    std::snprintf(pageToast, sizeof(pageToast), "OPEN %s", patLabel);
                     showToast(pageToast, 1000);
                     return true;
                 }
-                // Same page: the guarded switch refuses an unsaved melody or a modified pattern.
-                bool moved = false;
-                withAudioGuard([&]() { moved = mini_acid_.tryManual303TargetSwitch(voice, bank, local); });
-                if (!moved) {
-                    showToast(mini_acid_.hasUnsavedWorkingMelody(voice) ? "SAVE MELODY FIRST"
-                                                                        : "SAVE STEPS FIRST",
-                              1000);
-                    return true;
-                }
+                applyPendingOpen();
+                return true;
             }
-        } else if (trk == SongTrack::Drums) {
-            targetPage = 5;
-            if (patIndex >= 0) withAudioGuard([&]() { mini_acid_.setDrumPatternIndex(patIndex); });
         }
 
         if (targetPage >= 0) {
@@ -1596,8 +1608,8 @@ bool SongPage::handleEventLegacyUnowned(UIEvent& ui_event) {
   }
 
   if (!ui_event.ctrl && !ui_event.alt && (lowerKey == 'x' || ui_event.scancode == GROOVEPUTER_X)) {
-    split_compare_ = !split_compare_;
-    showToast(split_compare_ ? "Split: ON" : "Split: OFF", 900);
+    split_view_ = splitShown() ? SplitView::Off : SplitView::On;
+    showToast(splitShown() ? "Split: ON" : "Split: OFF", 900);
     return true;
   }
 
@@ -1725,7 +1737,7 @@ void SongPage::draw(IGfx& gfx) {
   {
     bool trackValid = false;
     const SongTrack cellTrack = trackForColumn(cursorTrack(), trackValid);
-    const char* songHint = "[ARWS]MOVE  F:FORM";
+    const char* songHint = "F FORM";
     if (GroovePuterRhythm::LiveSongArrangementDetail::pendingPlaybackSwitchTarget(
             mini_acid_) >= 0) {
       songHint = "CTRL+B AGAIN: CANCEL SWITCH";
@@ -1749,7 +1761,7 @@ void SongPage::draw(IGfx& gfx) {
       }
     }
     if (has_selection_) {
-      songHint = "L LOOP SELECTION  ESC CLEAR  K JOIN";
+      songHint = "L LOOP SELECTION  K JOIN";
     } else if (trackValid && mini_acid_.songPatternAt(cursorRow(), cellTrack) < 0) {
       songHint = "J JAM  K JOIN  L LOOP  Q-I PAT  F FORM";
     }
@@ -1758,7 +1770,7 @@ void SongPage::draw(IGfx& gfx) {
       std::snprintf(shared, sizeof(shared), "PAT:%c  CTRL+L OFF", 'A' + assignment_bank_index_);
       UI::publishShellInfo(shared, mini_acid_.isPlaying() ? "SPACE STOP" : "K JOIN   F FORM");
     } else {
-      UI::publishShellInfo(songHint);
+      UI::publishShellInfo(songHint, has_selection_ ? "ESC CLEAR" : nullptr);
     }
   }
   char materialStatus[24];
@@ -1890,7 +1902,7 @@ void SongPage::drawMinimalStyle(IGfx &gfx) {
     gfx.drawRect(paneX, gridTop, usableW, footerY - gridTop, frame);
 
     char paneLabel[8];
-    if (split_compare_)
+    if (splitShown())
       std::snprintf(paneLabel, sizeof(paneLabel), "%c", 'A' + paneSlot);
     else
       std::snprintf(paneLabel, sizeof(paneLabel), "BAR");
@@ -1973,8 +1985,7 @@ void SongPage::drawMinimalStyle(IGfx &gfx) {
           gfx.drawText(tx + 2, rowY + 1, "WAIT");
         } else if (pattern >= 0) {
           char patternBuf[10];
-          formatSongPatternLabel(mini_acid_, track, pattern, patternBuf,
-                                 sizeof(patternBuf), row);
+          formatSongPatternLabel(pattern, patternBuf, sizeof(patternBuf));
           gfx.setTextColor(selected && has_selection_
                                ? palette.invert
                                : (editable ? trackColor(track) : palette.dim));
@@ -2005,7 +2016,7 @@ void SongPage::drawMinimalStyle(IGfx &gfx) {
                      editable ? palette.focus : palette.dim, palette.dim);
   };
 
-  if (split_compare_) {
+  if (splitShown()) {
     const int gap = 4;
     const int leftW = (w - gap) / 2;
     drawPane(x, leftW, 0, activeSlot == 0);
@@ -2096,7 +2107,7 @@ void SongPage::drawTEGridStyle(IGfx &gfx) {
   bool liveMix = mini_acid_.liveMixModeEnabled();
   bool reverse = mini_acid_.isSongReverse();
   char titleBuf[40];
-  if (split_compare_) {
+  if (splitShown()) {
     snprintf(titleBuf, sizeof(titleBuf), "SONG A|B%s", reverse ? " REV" : "");
   } else {
     snprintf(titleBuf, sizeof(titleBuf), "SONG %c%s", 'A' + slot,
@@ -2176,7 +2187,7 @@ void SongPage::drawTEGridStyle(IGfx &gfx) {
     gfx.setTextColor(headerColor);
     int grid_y = y + header_h + 2;
 
-    if (!split_compare_ || cell_w > 18) {
+    if (!splitShown() || cell_w > 18) {
       for (int t = 0; t < tracks; ++t) {
         bool valid = false;
         SongTrack headerTrack = trackForColumn(t, valid);
@@ -2190,7 +2201,7 @@ void SongPage::drawTEGridStyle(IGfx &gfx) {
     }
 
     // Slot Label in corner
-    if (split_compare_) {
+    if (splitShown()) {
       char slotBuf[16];
       snprintf(slotBuf, sizeof(slotBuf), "%c", 'A' + paneSlot);
       int slotW = textWidth(gfx, slotBuf);
@@ -2283,8 +2294,7 @@ void SongPage::drawTEGridStyle(IGfx &gfx) {
 
         if (pattern >= 0) {
           char patBuf[10];
-          formatSongPatternLabel(mini_acid_, track, pattern, patBuf,
-                                 sizeof(patBuf), row_idx);
+          formatSongPatternLabel(pattern, patBuf, sizeof(patBuf));
           IGfxColor patColor = colorForSongTrack(track);
           gfx.setTextColor(patColor.color16());
           gfx.drawText(tx + 1, ry + 1, patBuf);
@@ -2302,7 +2312,7 @@ void SongPage::drawTEGridStyle(IGfx &gfx) {
     }
   };
 
-  if (split_compare_) {
+  if (splitShown()) {
     int gap = 6; // Increased gap for border
     int paneW = (w - gap) / 2;
     // Draw active pane first or second?
@@ -2355,6 +2365,100 @@ void SongPage::drawTEGridStyle(IGfx &gfx) {
   drawGeneratorHint(gfx);
 }
 
+// The Song as a list of its parts. A part starts at a marker (Alt+Q/E/R/T) or
+// where the set of playing tracks changes.
+void SongPage::drawSongParts(IGfx& gfx, int x, int y, int w, int h) {
+  const auto p = UI::arrangementStyle();
+  const auto& scene = mini_acid_.sceneManager().currentScene();
+  const int slot = mini_acid_.activeSongSlot();
+  const int length = mini_acid_.sceneManager().songLengthAtSlot(slot);
+  const int bars = mini_acid_.cycleBarCount();
+  if (h < 11 + 9 * 6 + 10) return;  // the list has a fixed height
+  static constexpr SongTrack kTracks[] = {SongTrack::SynthA, SongTrack::SynthB,
+                                          SongTrack::Drums, SongTrack::Voice};
+  const int tracks = logicalTrackCount();
+  const auto playingTracks = [&](int row) {
+    unsigned mask = 0;
+    for (int t = 0; t < tracks; ++t)
+      if (mini_acid_.songPatternAtSlot(slot, row, kTracks[t]) != -1) mask |= 1u << t;
+    return mask;
+  };
+  const auto markerAt = [&](int row) {
+    for (int i = 0; i < 4; ++i)
+      if (scene.songMarks[i] == row) return i + 1;
+    return 0;
+  };
+
+  gfx.fillRect(x, y, w, 10, p.cellOff);
+  gfx.setTextColor(p.secondary);
+  gfx.drawText(x + 4, y + 1, "PARTS");
+  gfx.drawText(x + w - 3 - gfx.textWidth("BARS"), y + 1, "BARS");
+
+  struct Part { uint8_t first, last, mask, marker; };
+  constexpr int kShown = 6;
+  Part shown[kShown];
+  int kept = 0, after = 0;
+  const int cursor = std::min(cursorRow(), length - 1);
+  Part part{0, 0, uint8_t(playingTracks(0)), uint8_t(markerAt(0))};
+  // Keep a window of parts that ends no more than two past the cursor's part.
+  const auto take = [&]() {
+    if (part.first > cursor && ++after > 2 && kept == kShown) return;
+    if (kept == kShown) {
+      std::copy(shown + 1, shown + kShown, shown);
+      --kept;
+    }
+    shown[kept++] = part;
+  };
+  for (int row = 1; row < length; ++row) {
+    const uint8_t mask = playingTracks(row), marker = markerAt(row);
+    if (mask != part.mask || marker) {
+      take();
+      part = {uint8_t(row), uint8_t(row), mask, marker};
+    }
+    part.last = row;
+  }
+  take();
+
+  const bool playing = mini_acid_.isPlaying() && mini_acid_.songModeEnabled() &&
+                       mini_acid_.songPlaybackSlot() == slot;
+  const int playhead = mini_acid_.songPlayheadPosition();
+  char text[20];
+  for (int i = 0; i < kept; ++i) {
+    const Part& item = shown[i];
+    const int top = y + 11 + 9 * i;
+    const bool here = cursorRow() >= item.first && cursorRow() <= item.last;
+    const bool live = playing && playhead >= item.first && playhead <= item.last;
+    if (here) Relief::row(gfx, x, top, w, 9, p);
+    if (item.marker) {
+      Relief::raised(gfx, x + 3, top, 8, 8, p.chip);
+      gfx.setTextColor(p.chipText);
+      std::snprintf(text, sizeof(text), "%d", item.marker);
+      gfx.drawText(x + 5, top + 1, text);
+    }
+    std::snprintf(text, sizeof(text), "%02d-%02d", item.first + 1, item.last + 1);
+    gfx.setTextColor(live ? p.live : here ? p.text : p.secondary);
+    gfx.drawText(x + 15, top + 1, text);
+    for (int t = 0; t < tracks; ++t) {
+      const auto ink = t < 2 ? p.track(t) : t == 2 ? p.drums : p.text;
+      if (item.mask >> t & 1) Relief::raised(gfx, x + 57 + 6 * t, top + 2, 5, 5, ink);
+      else gfx.fillRect(x + 59 + 6 * t, top + 4, 1, 1, p.rule);
+    }
+    std::snprintf(text, sizeof(text), "%d", (item.last - item.first + 1) * bars);
+    gfx.setTextColor(here ? p.text : p.secondary);
+    gfx.drawText(x + w - 3 - gfx.textWidth(text), top + 1, text);
+  }
+
+  const float bpm = mini_acid_.bpm();
+  const int seconds = bpm > 0 ? int(length * bars * 240.0f / bpm + 0.5f) : 0;
+  std::snprintf(text, sizeof(text), "%d:%02d", seconds / 60, seconds % 60);
+  const int total = y + h - 10;
+  gfx.fillRect(x, total - 1, w, 1, p.rule);
+  gfx.setTextColor(p.text);
+  gfx.drawText(x + 4, total + 2, text);
+  std::snprintf(text, sizeof(text), "%d BARS", length * bars);
+  gfx.drawText(x + w - 3 - gfx.textWidth(text), total + 2, text);
+}
+
 void SongPage::drawRetroClassicStyle(IGfx &gfx) {
   const auto p = UI::arrangementStyle();
   const Rect &bounds = getBoundaries();
@@ -2376,15 +2480,18 @@ void SongPage::drawRetroClassicStyle(IGfx &gfx) {
   const int lastRow = std::max(0, mini_acid_.sceneManager().songLengthAtSlot(playSlot) - 1);
   const int first = std::clamp(mini_acid_.loopStartRow(), 0, lastRow);
   const int last = std::clamp(mini_acid_.loopEndRow(), first, lastRow);
-  const bool cyber = UI::currentStyle == VisualStyle::RETRO_CLASSIC;
-  const IGfxColor rangeBg(cyber ? 0x071933 : 0x13191B);
-  const IGfxColor liveBg(cyber ? 0x0D385A : 0x313B3E);
+  const IGfxColor rangeBg = p.cellFill;
+  const IGfxColor liveBg = p.cellBeat;
+  const auto trackInk = [&p](SongTrack track) {
+    return track == SongTrack::SynthA ? p.voiceA : track == SongTrack::SynthB ? p.voiceB
+         : track == SongTrack::Drums ? p.drums : p.text;
+  };
   const int statusRight = x + w - (liveMix ? 12 : 4);
   char statusBuf[48];
   if (loop && !mini_acid_.isWaitingForRehearsal()) {
     std::snprintf(statusBuf, sizeof(statusBuf), "LOOP %c", 'A' + playSlot);
-    gfx.fillRect(x + 3, y, 41, 9, p.ink);
-    gfx.setTextColor(p.background);
+    Relief::raised(gfx, x + 3, y, 41, 9, p.chip);
+    gfx.setTextColor(p.chipText);
     gfx.drawText(x + 6, y + 1, statusBuf);
     std::snprintf(statusBuf, sizeof(statusBuf), "%02d-%02d",
                   (reverse ? last : first) + 1, (reverse ? first : last) + 1);
@@ -2408,7 +2515,7 @@ void SongPage::drawRetroClassicStyle(IGfx &gfx) {
       const int a = left + width * i / ticks, b = left + width * (i + 1) / ticks;
       const bool now = i == current;
       gfx.fillRect(a, y + (now ? 1 : 3), b - a - 2, now ? 7 : 3,
-                   now ? p.cursor : i < current ? p.ink : p.rule);
+                   now ? (playing ? p.live : p.text) : i < current ? p.secondary : p.rule);
     }
   } else {
     std::snprintf(statusBuf, sizeof(statusBuf), "EDIT:%c PLAY:%c PAT:%c %s%s",
@@ -2458,17 +2565,19 @@ void SongPage::drawRetroClassicStyle(IGfx &gfx) {
     const int barW = 24;
     const int usableW = paneW - 2;
     const int cellW = (usableW - barW) / trackCount;
-    const auto labelInk = editable ? p.ink : p.secondary;
     const char paneLabel[] = {static_cast<char>('A' + paneSlot), '\0'};
-    gfx.fillRect(paneX + 6, gridTop, 13, 9, editable ? p.ink : p.rule);
-    gfx.setTextColor(editable ? p.background : p.text);
+    gfx.fillRect(paneX + 1, gridTop, usableW - 1, 10, p.cellOff);
+    Relief::raised(gfx, paneX + 6, gridTop, 13, 9, editable ? p.chip : p.cellBeat);
+    gfx.setTextColor(editable ? p.chipText : p.secondary);
     gfx.drawText(paneX + 10, gridTop + 1, paneLabel);
 
     for (int t = 0; t < trackCount; ++t) {
       const char* label = trackHeaderLabel(t);
       const int tx = paneX + barW + t * cellW;
-      gfx.setTextColor(labelInk);
-      gfx.drawText(tx + (cellW - gfx.textWidth(label)) / 2, gridTop + 1, label);
+      bool known = false;
+      const SongTrack column = trackForColumn(t, known);
+      gfx.setTextColor(editable && known ? trackInk(column) : p.secondary);
+      gfx.drawText(tx + (cellW - 6 - gfx.textWidth(label)) / 2, gridTop + 1, label);
     }
 
     for (int i = 0; i < visibleRows; ++i) {
@@ -2485,12 +2594,13 @@ void SongPage::drawRetroClassicStyle(IGfx &gfx) {
       }
       if (loop && playingRow) {
         for (int j = 0; j < 3; ++j)
-          gfx.fillRect(paneX + 3 + j, ry + 2 + j, 1, 5 - 2 * j, p.ink);
+          gfx.fillRect(paneX + 3 + j, ry + 2 + j, 1, 5 - 2 * j, p.live);
       }
       char barBuf[8];
       std::snprintf(barBuf, sizeof(barBuf), playingRow && !loop ? ">%d" : "%02d", row + 1);
-      gfx.setTextColor(playingRow ? p.ink : p.secondary);
-      gfx.drawText(paneX + barW - gfx.textWidth(barBuf), ry + 1, barBuf);
+      // Four rows make a phrase: its first number is brighter.
+      gfx.setTextColor(playingRow ? p.live : row % 4 == 0 ? p.text : p.secondary);
+      gfx.drawText(paneX + barW - (row < 99 ? 3 : 0) - gfx.textWidth(barBuf), ry + 1, barBuf);
 
       if (!playingRow && row == playhead && paneSlot == playSlot)
         gfx.fillRect(paneX + 3, ry + 2, 1, rowH - 4, p.secondary);
@@ -2510,34 +2620,42 @@ void SongPage::drawRetroClassicStyle(IGfx &gfx) {
         char patBuf[10];
         const char* value = pattern == -2 ? "WAIT" : "--";
         if (pattern >= 0) {
-          formatSongPatternLabel(mini_acid_, track, pattern, patBuf,
-                                 sizeof(patBuf), row);
+          formatSongPatternLabel(pattern, patBuf, sizeof(patBuf));
           value = patBuf;
         }
         if (selected) gfx.fillRect(tx, ry, cellW - 1, rowH, p.cursor);
-        const auto ink = !loop || inLoop ? p.text : p.secondary;
-        gfx.setTextColor(selected ? p.background : pattern == -2 ? p.warning :
-                         pattern < 0 ? (loop ? p.rule : p.secondary) :
-                         loop && playingRow ? p.ink : ink);
-        gfx.drawText(tx + (cellW - gfx.textWidth(value)) / 2, ry + 1, value);
+        const auto ink = editable ? trackInk(track) : p.secondary;
+        // A page nobody has used holds nothing: the link is there, dimmed.
+        const auto color = selected ? p.background : pattern == -2 ? p.warning :
+                           pattern < 0 ? p.rule :
+                           mini_acid_.songPageMissing(pattern) ? p.divider : ink;
+        gfx.setTextColor(color);
+        const int valueW = gfx.textWidth(value);
+        // Two-digit pages fill a split pane; keep the column gap and the mark.
+        const int textX = tx + (cellW - 6 - valueW) / 2;
+        gfx.drawText(textX, ry + 1, value);
+        if (pattern >= 0 && songCellIsMelody(mini_acid_, track, pattern, row))
+          drawMelodyMark(gfx, textX + valueW, ry + 1, color);
       }
       // Final playhead overlay remains visible even on the focused cell.
       if (playingRow && !loop)
-        gfx.drawRect(paneX, ry, usableW, rowH, p.ink);
+        gfx.drawRect(paneX, ry, usableW, rowH, p.live);
     }
   };
 
-  if (split_compare_) {
+  if (splitShown()) {
     const int gap = 4;
     const int leftW = (w - gap) / 2;
     drawPane(x, leftW, 0, activeSlot == 0);
     drawPane(x + leftW + gap, w - leftW - gap, 1, activeSlot == 1);
-    gfx.drawLine(x + leftW + 1, gridTop, x + leftW + 1, y + h - 2, p.divider);
+    gfx.drawLine(x + leftW + 1, gridTop, x + leftW + 1, y + h - 2, p.rule);
   } else {
-    drawPane(x, w, activeSlot, true);
+    const int paneW = 24 + 28 * trackCount + 2;
+    drawPane(x, paneW, activeSlot, true);
+    drawSongParts(gfx, x + paneW + 4, gridTop, w - paneW - 8, y + h - gridTop);
   }
   drawQuarterStrip(gfx, x + w - 2, cellsTop, visibleRows * rowH,
-                   songQuarterFromRow(cursorRowValue), p.ink, p.rule);
+                   songQuarterFromRow(cursorRowValue), p.secondary, p.cellBeat);
 
   if (mini_acid_.isPageLoading()) {
     char loadBuf[32];
@@ -2570,7 +2688,7 @@ void SongPage::drawAmberStyle(IGfx &gfx) {
   const bool playing = mini_acid_.isPlaying();
 
   char titleBuf[32];
-  if (split_compare_) {
+  if (splitShown()) {
     std::snprintf(titleBuf, sizeof(titleBuf), "SONG A|B%s",
                   reverse ? " REV" : "");
   } else {
@@ -2664,7 +2782,7 @@ void SongPage::drawAmberStyle(IGfx &gfx) {
     gfx.drawRect(paneX, gridTop, usableW, footerY - gridTop, frameColor);
 
     char paneLabel[8];
-    if (split_compare_)
+    if (splitShown())
       std::snprintf(paneLabel, sizeof(paneLabel), "%c", 'A' + paneSlot);
     else
       std::snprintf(paneLabel, sizeof(paneLabel), "BAR");
@@ -2759,8 +2877,7 @@ void SongPage::drawAmberStyle(IGfx &gfx) {
           gfx.drawText(tx + 2, ry + 1, "WAIT");
         } else if (pattern >= 0) {
           char patBuf[10];
-          formatSongPatternLabel(mini_acid_, track, pattern, patBuf,
-                                 sizeof(patBuf), row);
+          formatSongPatternLabel(pattern, patBuf, sizeof(patBuf));
           gfx.setTextColor(selected && has_selection_
                                ? IGfxColor(AmberTheme::BG_DEEP_BLACK)
                                : (editable ? themedTrackColor(track)
@@ -2794,7 +2911,7 @@ void SongPage::drawAmberStyle(IGfx &gfx) {
                      IGfxColor(AmberTheme::GRID_DIM));
   };
 
-  if (split_compare_) {
+  if (splitShown()) {
     const int gap = 4;
     const int leftW = (w - gap) / 2;
     drawPane(x, leftW, 0, activeSlot == 0);
@@ -2866,10 +2983,10 @@ void SongPage::drawGeneratorHint(IGfx& gfx) {
     int hintY = 2;
     
     // Background
-    gfx.fillRect(hintX, hintY, hintW, hintH, COLOR_BLACK);
-    gfx.drawRect(hintX, hintY, hintW, hintH, COLOR_ACCENT);
+    gfx.fillRect(hintX, hintY, hintW, hintH, UI::arrangementStyle().background);
+    gfx.drawRect(hintX, hintY, hintW, hintH, UI::arrangementStyle().ink);
     
-    gfx.setTextColor(COLOR_WHITE);
+    gfx.setTextColor(UI::arrangementStyle().text);
     char buf[16];
     snprintf(buf, sizeof(buf), "GEN:%s", current_mode);
     gfx.drawText(hintX + 4, hintY + 2, buf);
@@ -3035,9 +3152,8 @@ bool SongPage::generateCurrentCellPattern(bool rememberForDoubleTap) {
     }
 
     char patternLabel[12];
-    formatSongPatternLabel(
-        mini_acid_, track, result.globalPattern[trackIndex],
-        patternLabel, sizeof(patternLabel));
+    formatSongPatternLabel(result.globalPattern[trackIndex], patternLabel,
+                           sizeof(patternLabel));
     const char* trackLabel = track == SongTrack::SynthA
         ? "A"
         : track == SongTrack::SynthB ? "B" : "DR";

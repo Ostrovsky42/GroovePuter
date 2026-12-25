@@ -714,6 +714,9 @@ public:
   
   void setPage(int pageIndex);
   int currentPageIndex() const { return currentPageIndex_; }
+  // The page is already in the Scene (loader or Song boundary). Undo receipts
+  // and the MIDI importer read this index, so it must follow the engine's.
+  void setResidentPage(int pageIndex) { currentPageIndex_ = pageIndex; }
   bool saveCurrentPage() const;
   bool loadCurrentPage();
   

@@ -1,3 +1,4 @@
+#include "../components/relief.h"
 #include "phrase_page.h"
 
 #include <algorithm>
@@ -220,16 +221,17 @@ struct PhraseShape {
   void drawPhraseShape(IGfx& gfx, int selected, int position, bool playing,
                        bool focused, bool showTracks = true) const {
     if (showTracks) {
-      gfx.setTextColor(p.text);
-      gfx.drawText(Layout::COL_1, y + pitch, "SA");
-      gfx.drawText(Layout::COL_1, y + pitch * 2, "SB");
-      gfx.drawText(Layout::COL_1, y + pitch * 3, "DR");
+      constexpr const char* names[] = {"SA", "SB", "DR"};
+      for (int track = 0; track < 3; ++track) {
+        gfx.setTextColor(p.track(track));
+        gfx.drawText(Layout::COL_1, y + pitch * (track + 1), names[track]);
+      }
     }
     for (int bar = 0; bar < bars; ++bar) {
       const int center = (edge(bar) + edge(bar + 1)) / 2;
       const bool sounding = bar == position && playing;
       if (sounding)
-        gfx.fillRect(center - 6, y - 1, 12, 9, p.ink);
+        gfx.fillRect(center - 6, y - 1, 12, 9, p.live);
       else if (bar == position)
         gfx.drawRect(center - 6, y - 1, 12, 9, p.secondary);
       const char number[] = {static_cast<char>('1' + bar), '\0'};
@@ -266,9 +268,9 @@ struct PhraseShape {
           // two equal-height ticks so consecutive hits stay distinct.
           const bool dense = width - 5 < 32;
           const int top = dense ? middle + ((step & 1) ? 1 : -3) : middle - 2;
-          gfx.fillRect((from + to - 1) / 2, top, 1, dense ? 3 : 5, p.ink);
+          gfx.fillRect((from + to - 1) / 2, top, 1, dense ? 3 : 5, p.drums);
         } else {
-          gfx.fillRect(from, middle, std::max(1, to - from - 1), 1, p.ink);
+          gfx.fillRect(from, middle, std::max(1, to - from - 1), 2, p.track(track));
         }
       }
     }
@@ -593,7 +595,7 @@ void PhrasePage::drawProductView(IGfx& gfx) {
   drawValue(x + 24, toY, line, ProductFocus::To);
   gfx.setTextColor(admissibility == Admissibility::Free ? palette.ink : palette.warning);
   gfx.drawText(x + width - gfx.textWidth(admissibilityText), toY, admissibilityText);
-  gfx.drawLine(x, toY + 10, x + width - 1, toY + 10, palette.divider);
+  gfx.drawLine(x, toY + 10, x + width - 1, toY + 10, palette.rule);
 
   bool occA = false;
   bool occB = false;
@@ -631,8 +633,13 @@ void PhrasePage::drawProductView(IGfx& gfx) {
 
   if (!live) {
     const char* prompt = "G CREATES A NEW TAKE";
+    const int w = gfx.textWidth(prompt), px = x + (width - w) / 2, py = LayoutManager::lineY(5);
+    Relief::raised(gfx, px - 8, py - 6, w + 15, 19, palette.cellFill);
+    gfx.fillRect(px - 8, py - 6, 2, 19, palette.ink);
+    gfx.setTextColor(palette.text);
+    gfx.drawText(px, py, prompt);
     gfx.setTextColor(palette.ink);
-    gfx.drawText(x + (width - gfx.textWidth(prompt)) / 2, LayoutManager::lineY(5), prompt);
+    gfx.drawText(px, py, "G");
   } else {
     if (product_bar_cursor_ >= accepted.bars) product_bar_cursor_ = 0;
     char ref[12];
@@ -889,7 +896,7 @@ void PhrasePage::drawReplaceView(IGfx& gfx) {
     gfx.drawText(x, LayoutManager::lineY(5), "RESTORE THE OLD CONTENT.");
     gfx.setTextColor(palette.dim);
     gfx.drawText(x, LayoutManager::lineY(6), "NOTHING IS ERASED NOW.");
-    UI::drawStandardFooter(gfx, "[ENTER]ALLOW  [ESC]CANCEL", "");
+    UI::drawStandardFooter(gfx, "[ENT]ALLOW  [ESC]CANCEL", "");
     return;
   }
 
@@ -926,12 +933,12 @@ void PhrasePage::drawReplaceView(IGfx& gfx) {
   if (here == '.') {
     std::snprintf(line, sizeof(line), "SLOT %d: FREE", cursorSlot + 1);
   } else if (here == '*') {
-    std::snprintf(line, sizeof(line), "SLOT %d: ALLOWED  ENTER: CANCEL", cursorSlot + 1);
+    std::snprintf(line, sizeof(line), "SLOT %d: ALLOWED  ENT: CANCEL", cursorSlot + 1);
   } else if (here == '~') {
     const bool edited = mini_acid_.reuseMarks().marked(cursorSlot) &&
         SlotReuse::verify(mini_acid_, scene, cursorSlot) == SlotReuse::Verdict::Edited;
     std::snprintf(line, sizeof(line), edited ? "SLOT %d: EDITED, ALLOW AGAIN?"
-                                              : "SLOT %d: UNUSED  ENTER: ALLOW",
+                                              : "SLOT %d: UNUSED  ENT: ALLOW",
                   cursorSlot + 1);
   } else {
     std::snprintf(line, sizeof(line), "SLOT %d: HELD BY %s", cursorSlot + 1, replaceHolderName(here));
@@ -980,7 +987,7 @@ void PhrasePage::drawReplaceView(IGfx& gfx) {
   gfx.drawText(x, LayoutManager::lineY(6),
                shown ? line : "D ALSO CHECKS STYLE, EDITS, CYCLE");
 
-  UI::drawStandardFooter(gfx, "[L/R]MOVE [ENTER]ALLOW", "R/ESC:BACK");
+  UI::drawStandardFooter(gfx, "[L/R]MOVE [ENT]ALLOW", "R/ESC:BACK");
 }
 
 bool PhrasePage::handleRoomEvent(UIEvent& ui_event) {
@@ -1037,7 +1044,7 @@ void PhrasePage::drawRoomView(IGfx& gfx) {
     gfx.drawText(x, LayoutManager::lineY(5), "RESTORE THEIR OLD CONTENT.");
     gfx.setTextColor(palette.dim);
     gfx.drawText(x, LayoutManager::lineY(6), "[S] CHOOSE SLOTS YOURSELF");
-    UI::drawStandardFooter(gfx, "[ENTER]YES  [ESC]NO", "");
+    UI::drawStandardFooter(gfx, "[ENT]YES  [ESC]NO", "");
     return;
   }
   gfx.setTextColor(palette.accent);
@@ -1656,7 +1663,7 @@ void PhrasePage::draw(IGfx& gfx) {
     gfx.drawText(x + width - gfx.textWidth(source), contextY, source);
   }
   gfx.drawText(x, contextY, line);
-  gfx.drawLine(x, contextY + 10, x + width - 1, contextY + 10, palette.divider);
+  gfx.drawLine(x, contextY + 10, x + width - 1, contextY + 10, palette.rule);
 
   const int bars = std::min<int>(current.valid ? current.lengthBars : capture_length_,
                                  PhraseCore::kMaxBars);
@@ -1687,7 +1694,7 @@ void PhrasePage::draw(IGfx& gfx) {
                     captureStart + 1, songName, captureStart + bars);
       gfx.setTextColor(palette.ink);
     } else {
-      std::snprintf(line, sizeof(line), "PAST SONG END  UP/DN LENGTH");
+      std::snprintf(line, sizeof(line), "PAST SONG END  U/D LENGTH");
       gfx.setTextColor(palette.warning);
     }
     gfx.drawText(x + (width - gfx.textWidth(line)) / 2, shape.y + 25, line);

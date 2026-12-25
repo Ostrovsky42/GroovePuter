@@ -1,3 +1,5 @@
+#include "components/relief.h"
+#include "ui_common.h"
 #include "global_midi_sync_overlay.h"
 
 #include <cstdio>
@@ -118,11 +120,11 @@ void GlobalMidiSyncOverlay::draw(IGfx& gfx, const MiniAcid& miniAcid) const {
 
     gfx.setFont(GfxFont::kFont5x7);
     gfx.fillRect(0, 0, w, gfx.height(), p.background);
-    gfx.drawLine(3, 15, w - 4, 15, p.divider);
+    UI::drawShellBand(gfx, 0, 0, w, 16, true);
+    UI::drawShellBand(gfx, 0, footerY, w, 16, false);
     for (int i = 0; i < 3; ++i) {
         const int x = 4 + 5 * i;
-        const auto color = i == 2 && UI::currentStyle == VisualStyle::RETRO_CLASSIC
-                           ? p.ink : p.cursor;
+        const auto color = UI::currentStyle == VisualStyle::RETRO_CLASSIC ? p.track(i) : p.live;
         gfx.drawLine(x, 10, x + 5, 4, color);
         gfx.drawLine(x + 1, 10, x + 6, 4, color);
     }
@@ -131,7 +133,8 @@ void GlobalMidiSyncOverlay::draw(IGfx& gfx, const MiniAcid& miniAcid) const {
     const char* transport = playing ? "PLAY" : "STOP";
     const int right = w - 4 - gfx.textWidth(transport);
     gfx.drawLine(right - 6, 4, right - 6, 10, p.divider);
-    gfx.setTextColor(playing ? p.ink : p.text);
+    if (playing) Relief::raised(gfx, right - 3, 2, gfx.textWidth(transport) + 5, 11, p.live);
+    gfx.setTextColor(playing ? p.background : p.text);
     gfx.drawText(right, 4, transport);
     if (muted) {
         gfx.setTextColor(p.warning);
@@ -158,7 +161,7 @@ void GlobalMidiSyncOverlay::draw(IGfx& gfx, const MiniAcid& miniAcid) const {
         switch (clock.externalState) {
             case ExternalClockLockState::Waiting: status = "WAITING"; color = p.secondary; break;
             case ExternalClockLockState::Locking: status = "SYNCING"; break;
-            case ExternalClockLockState::Locked: status = "IN SYNC"; color = p.ink; break;
+            case ExternalClockLockState::Locked: status = "IN SYNC"; color = p.live; break;
             case ExternalClockLockState::Hold: status = "CLOCK HOLD"; break;
             case ExternalClockLockState::Lost: status = "CLOCK LOST"; break;
         }
@@ -174,7 +177,8 @@ void GlobalMidiSyncOverlay::draw(IGfx& gfx, const MiniAcid& miniAcid) const {
         const int x = 8 + i * (w - 16) / 16;
         const bool beat = i % 4 == 0;
         gfx.drawLine(x, beat ? 61 : 64, x, 69, beat ? p.divider : p.rule);
-        if (i == step) gfx.fillRect(x + 2, 62, 10, 7, p.ink);
+        if (i == step) Relief::raised(gfx, x + 2, 61, 11, 8, p.live);
+        else Relief::sunken(gfx, x + 2, 62, 11, 7, beat ? p.cellBeat : p.cellOff);
     }
     gfx.drawLine(w - 8, 61, w - 8, 69, p.divider);
 
@@ -187,8 +191,9 @@ void GlobalMidiSyncOverlay::draw(IGfx& gfx, const MiniAcid& miniAcid) const {
         const int x = i == 0 ? 75 : w - 67;
         const int width = gfx.textWidth(label);
         if (focused) gfx.fillRect(x - 5, 78, width + 9, 13, p.cursor);
-        else if (active) gfx.drawLine(x, 91, x + width - 2, 91, p.ink);
-        gfx.setTextColor(focused ? p.background : active ? p.ink : p.secondary);
+        else if (active) Relief::raised(gfx, x - 5, 78, width + 9, 13, p.chip);
+        else Relief::sunken(gfx, x - 5, 78, width + 9, 13, p.cellOff);
+        gfx.setTextColor(focused ? p.background : active ? p.chipText : p.secondary);
         gfx.drawText(x, 81, label);
     }
 
@@ -200,13 +205,13 @@ void GlobalMidiSyncOverlay::draw(IGfx& gfx, const MiniAcid& miniAcid) const {
         gfx.drawText(8, 101, "USING PROJECT BPM");
     } else if (selectedRow_ == 1) {
         gfx.drawText(8, 101, "UP EDIT BPM");
-        gfx.drawText(w - 8 - gfx.textWidth("ENTER SWITCH"), 101, "ENTER SWITCH");
+        gfx.drawText(w - 8 - gfx.textWidth("ENT SWITCH"), 101, "ENT SWITCH");
     } else {
         gfx.drawText(8, 101, "HOLD L/R FAST");
         gfx.drawText(w - 8 - gfx.textWidth("ALT+L/R 5 BPM"), 101, "ALT+L/R 5 BPM");
     }
 
-    gfx.drawLine(3, footerY, w - 4, footerY, p.divider);
+    gfx.drawLine(3, footerY, w - 4, footerY, p.frame);
     gfx.setTextColor(p.ink);
     gfx.drawText(4, footerY + 4, selectedRow_ == 1 ? "L/R SOURCE" :
                                 following ? "DOWN SOURCE" : "L/R BPM");

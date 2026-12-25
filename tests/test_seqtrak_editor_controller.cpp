@@ -192,7 +192,7 @@ int main() {
   gfx.text.clear();
   page.draw(gfx);
   assert(gfx.text.find("32>64 STEPS") != std::string::npos);
-  assert(gfx.text.find("ENTER WRITE") != std::string::npos);
+  assert(gfx.text.find("ENT WRITE") != std::string::npos);
   UIEvent repeatedEnter{};
   repeatedEnter.event_type = GROOVEPUTER_KEY_DOWN;
   repeatedEnter.key = '\n';

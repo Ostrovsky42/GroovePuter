@@ -3,11 +3,14 @@
 #include <cstdio>
 #include <cstdint>
 
+#include "ui_common.h"
+#include "components/relief.h"
 #include "display.h"
 #include "external_device_studio.h"
 #include "ui_core.h"
 #include "ui_input.h"
 #include "ui_theme.h"
+#include "arrangement_style.h"
 #include "workflow_mode.h"
 
 class WorkspaceLauncherOverlay {
@@ -151,21 +154,29 @@ public:
         const int rowsY = headerH + 4;
 
         gfx.fillRect(0, 0, w, h, p.background);
-        gfx.fillRect(0, 0, w, headerH, p.panel);
-        gfx.drawLine(0, headerH - 1, w - 1, headerH - 1, p.dim);
-        gfx.setTextColor(p.accent);
-        gfx.drawText(4, 2, "GROOVEPUTER / NAV R3");
+        UI::drawShellBand(gfx, 0, 0, w, headerH, true);
+        const auto skin = UI::arrangementStyle();
+        for (int i = 0; i < 3; ++i) {
+            const int x = 4 + 5 * i;
+            const auto color = UI::currentStyle == VisualStyle::RETRO_CLASSIC ? skin.track(i) : skin.live;
+            gfx.drawLine(x, 9, x + 5, 3, color);
+            gfx.drawLine(x + 1, 9, x + 6, 3, color);
+        }
+        gfx.setTextColor(skin.text);
+        gfx.drawText(24, 3, "GROOVEPUTER");
 
         char themeBuf[20];
         std::snprintf(themeBuf, sizeof(themeBuf), "[%s]", UI::themeName(UI::currentStyle));
         gfx.setTextColor(p.secondary);
-        gfx.drawText(w - gfx.textWidth(themeBuf) - 4, 2, themeBuf);
+        gfx.drawText(w - gfx.textWidth(themeBuf) - 4, 3, themeBuf);
 
         for (int i = 0; i < totalEntries; ++i) {
             const int y = rowsY + i * rowH;
             const bool selected = i == selected_;
             if (selected) {
-                gfx.fillRect(leftX, y - 1, leftW, rowH - 1, p.focus);
+                gfx.fillRect(leftX, y - 1, leftW, rowH - 1, skin.cursor);
+            } else {
+                Relief::sunken(gfx, leftX, y - 1, leftW, rowH - 2, skin.cellOff);
             }
             gfx.setTextColor(selected ? p.invert : p.text);
             gfx.drawText(leftX + 4, y + 1, entryLabel(i));
@@ -173,10 +184,10 @@ public:
 
         const int panelY = rowsY;
         const int panelH = h - panelY - footerH - 2;
-        gfx.fillRect(rightX, panelY - 1, rightW, panelH, p.inset);
-        gfx.drawRect(rightX, panelY - 1, rightW, panelH, p.dim);
+        Relief::raised(gfx, rightX, panelY - 1, rightW, panelH, skin.cellFill);
+        gfx.fillRect(rightX, panelY - 1, rightW, 2, skin.ink);
 
-        gfx.setTextColor(p.accent);
+        gfx.setTextColor(skin.ink);
         gfx.drawText(rightX + 5, panelY + 4, entryLabel(selected_));
 
         const int count = childCount(selected_);
@@ -194,28 +205,17 @@ public:
         if (selected_ < kWorkflowEntryCount) {
             char pos[24];
             std::snprintf(pos, sizeof(pos), "PAGE %d/%d", safeChild + 1, count);
-            gfx.setTextColor(p.accent2);
+            gfx.setTextColor(skin.text);
             gfx.drawText(rightX + 5, panelY + 67, pos);
 
-            gfx.setTextColor(p.dim);
+            gfx.setTextColor(p.secondary);
             gfx.drawText(rightX + 5, panelY + 80,
                          count > 1 ? "[ ] PAGE  FN+[ ] FLOW" : "FN+[ ] WORKFLOW");
         }
 
-        char memory[32];
-        std::snprintf(memory, sizeof(memory), "MEM %d %d %d %d %d",
-                      child_by_workflow_[0] + 1,
-                      child_by_workflow_[1] + 1,
-                      child_by_workflow_[2] + 1,
-                      child_by_workflow_[3] + 1,
-                      child_by_workflow_[4] + 1);
-        gfx.setTextColor(p.dim);
-        gfx.drawText(rightX + 5, panelY + 92, memory);
-
-        gfx.fillRect(0, h - footerH, w, footerH, p.panel);
-        gfx.drawLine(0, h - footerH, w - 1, h - footerH, p.dim);
+        UI::drawShellBand(gfx, 0, h - footerH, w, footerH, false);
         gfx.setTextColor(p.secondary);
-        gfx.drawText(4, h - footerH + 2, "UP/DN ENT  L/R PAGE");
+        gfx.drawText(4, h - footerH + 2, "U/D  L/R PAGE  ENT OPEN");
         gfx.setTextColor(p.text);
         gfx.drawText(w - gfx.textWidth("ALT+\\ THEME") - 4,
                      h - footerH + 2, "ALT+\\ THEME");
@@ -321,7 +321,7 @@ private:
                 return;
             case WorkflowPages::kPlayer:
                 line1 = "SD MIDI playback";
-                line2 = "tempo/route/progress";
+                line2 = "play, mute, loop";
                 return;
             case WorkflowPages::kGenre:
                 line1 = "genre/texture/recipe";
@@ -329,37 +329,37 @@ private:
                 return;
             case WorkflowPages::kGeneration:
                 line1 = "groove family/flavor";
-                line2 = "macro generation style";
+                line2 = "what G creates";
                 return;
             case WorkflowPages::kTexture:
                 line1 = "grid/timebase/length";
-                line2 = "timing character";
+                line2 = "step length and grid";
                 return;
             case WorkflowPages::kFeel:
                 line1 = "swing / notes / scale";
-                line2 = "TAB local groups";
+                line2 = "groove and note feel";
                 return;
             case WorkflowPages::kPattern:
                 line1 = "all lanes / 16 steps";
-                line2 = "open concrete editor";
+                line2 = "pick a track to edit";
                 return;
             case WorkflowPages::kSynthA:
             case WorkflowPages::kSynthB:
-                line1 = "pattern editor";
-                line2 = "TAB local section";
+                line1 = "steps or melody";
+                line2 = "TAB knobs and MIDI";
                 return;
             case WorkflowPages::kDrums:
                 line1 = "pattern / sound / auto";
-                line2 = "TAB local section";
+                line2 = "TAB grid or sound";
                 return;
             case WorkflowPages::kSynthAParameters:
             case WorkflowPages::kSynthBParameters:
-                line1 = "synth sound controls";
-                line2 = "live-note capable";
+                line1 = "knobs of the synth";
+                line2 = "play while you turn";
                 return;
             case WorkflowPages::kArrange:
                 line1 = "arrange / loop / marks";
-                line2 = "song-level edit";
+                line2 = "build the whole song";
                 return;
             case WorkflowPages::kProject:
                 line1 = "load / save / MIDI";

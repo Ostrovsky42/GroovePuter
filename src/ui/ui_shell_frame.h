@@ -46,7 +46,8 @@ struct UiFooterModel {
 enum class Panel : unsigned char {
   Default, Steps, Knobs, More, DrumSound, Overview,
   Genre, Gen, Feel, Perform, Tools, Project, Take, Jam, Join,
-  MidiPlayer, MidiFiles, MidiStats, MidiHub, MidiGrab, MidiOutputs, DrumStep, Rhythms
+  MidiPlayer, MidiFiles, MidiStats, MidiHub, MidiGrab, MidiOutputs, DrumStep, Rhythms,
+  SynthMidi, Pages, PageLink
 };
 
 struct UiShellFrameModel {

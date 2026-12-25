@@ -261,6 +261,32 @@ int main() {
   const Song full = a;
   press('d');
   assert(GroovePuterUndo::sameSong(full, a));
+  // Undo and redo move the loop with its rows. A loop set after the copy must
+  // not jump back to the range that was active when D was pressed.
+  a = Song{};
+  a.length = 13;
+  for (int r = 0; r < a.length; ++r) a.positions[r].patterns[0] = 0;
+  engine.setLoopRange(0, 3);
+  engine.setLoopMode(true);
+  page.cursor_row_ = 0;
+  press('d');
+  assert(a.length == 14 && engine.loopStartRow() == 0 && engine.loopEndRow() == 4);
+  page.cursor_row_ = 8;
+  press('l');
+  assert(engine.loopStartRow() == 8 && engine.loopEndRow() == 11);
+  assert(page.undoPreparedSongState());
+  assert(a.length == 13 && engine.loopStartRow() == 7 && engine.loopEndRow() == 10);
+  assert(page.undoPreparedSongState());
+  assert(a.length == 14 && engine.loopStartRow() == 8 && engine.loopEndRow() == 11);
+  // A loop entirely before the copied row does not move.
+  page.cursor_row_ = 9;
+  press('d');
+  page.cursor_row_ = 0;
+  press('l');
+  assert(page.undoPreparedSongState());
+  assert(a.length == 14 && engine.loopStartRow() == 0 && engine.loopEndRow() == 3);
+  assert(page.undoPreparedSongState());
+  assert(a.length == 15 && engine.loopStartRow() == 0 && engine.loopEndRow() == 3);
   std::puts("SONG linked, independent, cell, override, loop, Undo, redo, SD, no slots: PASS");
   std::puts("test_song_cell_source_opt PASS");
   return 0;

@@ -59,6 +59,8 @@ public:
     // previous page file, and a failed load leaves Scene unchanged.
     static bool savePage(int pageIndex, const Scene& scene);
     static bool savePageSnapshot(int pageIndex, const Scene& scene, uint32_t previousGeneration);
+    // Write a page that is not the open one. The open page keeps its place.
+    static bool saveClosedPage(int pageIndex, const Scene& scene, uint32_t previousGeneration);
     static bool preparePage(int pageIndex, uint32_t& ticket);
     static bool stagedPageCurrent(uint32_t ticket);
     static const Scene* stagedPage(uint32_t ticket);
@@ -72,6 +74,11 @@ public:
     // Keep the live scene and the selected page untouched until commit.
     static bool replaceWithBlank(SceneStorage& storage, const SceneManager& blank);
     static bool recoverClear(SceneStorage& storage);
+    // True after a failed Save or Clear whose rollback also failed. Page writes
+    // of this project are refused until recoverClear() succeeds.
+    static bool rollbackPending();
+    // Create an unused page without publishing residency.
+    static bool createEmptyPage(int pageIndex);
     // Save stages just the resident page. Save As owns the entire destination.
     static bool saveProject(SceneStorage& storage, const SceneManager& manager,
                             int page, const std::string& source);
@@ -80,6 +87,19 @@ public:
         Scene::kMaterialVoices * Scene::kMaterialSlotsPerVoice>;
     // Control-side integrity read; does not touch Scene scratch or page identity.
     static bool readPageMaterialDescriptors(int pageIndex, PageMaterialDescriptors& out);
+
+    // Copy single Patterns out of a page while its checksum is verified. Like
+    // the call above it needs no Scene. On failure the targets are undefined.
+    // track: 0 Synth A, 1 Synth B (SynthPattern), 2 Drums (DrumPatternSet).
+    struct PatternPick {
+        uint8_t track = 0;
+        uint8_t slot = 0;  // 0..15 inside the page
+        void* target = nullptr;
+    };
+    static bool readPagePatterns(int pageIndex, const PatternPick* picks, int count,
+                                 PageMaterialDescriptors& descriptors);
+    // Changes whenever this page's stored bytes may have changed.
+    static uint32_t storageEpoch(int pageIndex);
 
     // Atomically commit a page candidate (pattern or descriptor) to the inactive dual-generation slot,
     // readback-verify, write NVS publication record, and update scene RAM infallibly.
@@ -148,6 +168,8 @@ public:
     static void initializeEmptyPage(Scene& scene);
 
     static bool pageExists(int pageIndex);
+    // False: no project folder, i.e. no card or a project never saved.
+    static bool projectStored();
     static bool removePage(int pageIndex);
 
     // Name admission for New includes recoverable sidecars even without JSON.

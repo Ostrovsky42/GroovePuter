@@ -370,7 +370,7 @@ int main() {
     CHECK(shows("MIDI PLAYER") && shows("122.5 BPM FILE"));
     CHECK(shows("BAR 19.3 / 48   38%") && shows("A-B 17-24"));
     CHECK(shows("TRK 02/02 MUTE") && !shows("1/16 1BAR"));
-    CHECK(shows("SPC PAUSE") && !shows("REJECT"));
+    CHECK(shows("SPACE PAUSE") && !shows("REJECT"));
     ++smf.bpmX10;
     frame();
     CHECK(shows("122.6 BPM FILE"));
@@ -389,10 +389,10 @@ int main() {
   runtime.setExternalFollowEnabled(true);
   runtime.setFollowOutputMuted(true);
   frame();
-  CHECK(shows("OFF  A 17  E END") && shows("GP MUTED") && !shows("SPC SOUND"));
+  CHECK(shows("OFF  A 17  E END") && shows("GP MUTED") && !shows("SPACE SOUND"));
   smf.state = SmfPlayerState::Playing;
   frame();
-  CHECK(shows("SPC SOUND"));
+  CHECK(shows("SPACE SOUND"));
   runtime.setSource(originalClock);
   runtime.setExternalFollowEnabled(originalFollow);
   runtime.setFollowOutputMuted(originalMute);
@@ -422,7 +422,7 @@ int main() {
   smf.message[0] = '\0';
   frame();
   CHECK(shows("MIDI FILES") && shows("LOADED") && shows("Night Shift.mid"));
-  CHECK(!shows("SPC PAUSE") && !shows("1/16 1BAR"));
+  CHECK(!shows("SPACE PAUSE") && !shows("1/16 1BAR"));
   rename();
   const auto clock = transportClockRuntime().source();
   const auto playing = engine.isPlaying();
@@ -464,10 +464,46 @@ int main() {
   files.cancelOperation();
   CHECK(!project->capturesTextEntry());
 
+  // Esc closes a panel, then leaves; with no earlier page it opens SONG.
+  UIEvent esc{};
+  esc.event_type = GROOVEPUTER_KEY_DOWN;
+  esc.key = '`';
+  esc.scancode = GROOVEPUTER_ESCAPE;
+  service.loaded = true;
+  ui.goToPage(WorkflowPages::kSynthB);
+  ui.goToPage(WorkflowPages::kPlayer);
+  player = dynamic_cast<SmfPlayerPage*>(ui.getPage_(WorkflowPages::kPlayer));
+  CHECK(player);
+  player->browserVisible_ = false;
+  const auto structure = [&] { return static_cast<SmfPlayerPage*>(player)->structuralInspectorVisible_; };
+  for (char panel : {'u', 'i', 'd', 's'}) {
+    key(panel);
+    CHECK(structure() || player->muteMixerVisible_ || player->channelInspectorVisible_ || player->performanceVisible_);
+    frame();
+    CHECK(shows("ESC BACK"));
+    CHECK(ui.handleEvent(esc));
+    CHECK(!structure() && !player->muteMixerVisible_ && !player->channelInspectorVisible_ && !player->performanceVisible_);
+    CHECK(ui.currentPageIndex() == WorkflowPages::kPlayer);
+  }
+  frame();
+  CHECK(shows("ESC BACK"));
+  CHECK(ui.handleEvent(esc));
+  CHECK(ui.currentPageIndex() == WorkflowPages::kSynthB);
+  ui.goToPage(WorkflowPages::kPlayer);
+  ui.previous_page_index_ = WorkflowPages::kPlayer;  // as after power-on
+  CHECK(ui.handleEvent(esc));
+  CHECK(ui.currentPageIndex() == WorkflowPages::kArrange);
+  // The page restores its last view: leave it with the file list open.
+  ui.goToPage(WorkflowPages::kPlayer);
+  player = dynamic_cast<SmfPlayerPage*>(ui.getPage_(WorkflowPages::kPlayer));
+  player->browserVisible_ = true;
+  ui.goToPage(WorkflowPages::kSynthB);
+
   // 10. M/T can be the first command, before the playback task exists.
   service.loaded = false;
   ui.goToPage(WorkflowPages::kPlayer);
-  CHECK(player->browserVisible_);
+  player = dynamic_cast<SmfPlayerPage*>(ui.getPage_(WorkflowPages::kPlayer));
+  CHECK(player && player->browserVisible_);
   for (char command : {'m', 't'}) {
     service.failure = "SMF memory unavailable";
     key(command);

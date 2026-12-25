@@ -224,9 +224,7 @@ void FeelPage::draw(IGfx& gfx) {
     constexpr int start = 132;
     constexpr int span = 44;
     const int position = (std::clamp(value, low, high) - low) * span / (high - low);
-    gfx.drawLine(start, y, start + span, y, palette.rule);
-    if (position) gfx.drawLine(start, y, start + position, y, palette.ink);
-    gfx.drawLine(start + position, y - 2, start + position, y + 2, palette.ink);
+    Relief::slider(gfx, start, y, span + 1, start, start + position, focus_ == row, palette);
   };
   meter(FocusRow::Swing, "SWING OFFBEAT", scene.feel.swingPct, 50, 75, "LIVE");
   meter(FocusRow::TimingHumanize, "FEEL AMOUNT", percent(params.microTimingAmount),
@@ -240,25 +238,25 @@ void FeelPage::draw(IGfx& gfx) {
   field(FocusRow::Repeats, "FEEL CYCLE", cycle, nullptr);
   field(FocusRow::Preset, "PRESET", kPresetNames[preset_index_], "ENT LOAD");
 
-  const char* explanation = "LIVE: offbeat playback delay";
+  const char* explanation = "HEARD AT ONCE  DELAYS OFFBEATS";
   switch (focus_) {
     case FocusRow::Profile:
-      explanation = "NEXT GEN: bounded role timing";
+      explanation = "HEARD AFTER NEXT G  GROOVE TYPE";
       break;
     case FocusRow::Swing:
-      explanation = "LIVE: offbeat playback delay";
+      explanation = "HEARD AT ONCE  DELAYS OFFBEATS";
       break;
     case FocusRow::TimingHumanize:
-      explanation = "NEXT GEN: profile intensity";
+      explanation = "HEARD AFTER NEXT G  GROOVE DEPTH";
       break;
     case FocusRow::VelocityHumanize:
-      explanation = "NEXT GEN: note velocity spread";
+      explanation = "HEARD AFTER NEXT G  SOFT AND LOUD";
       break;
     case FocusRow::Repeats:
-      explanation = "LOCAL CYCLE: repeat 1/2/4/8 bars";
+      explanation = "PATTERN REPEATS EVERY 1/2/4/8 BARS";
       break;
     case FocusRow::Preset:
-      explanation = "ENTER LOADS PRESET, KEEPS CYCLE";
+      explanation = "ENT LOADS PRESET  CYCLE STAYS";
       break;
   }
   UI::publishShellInfo(explanation);

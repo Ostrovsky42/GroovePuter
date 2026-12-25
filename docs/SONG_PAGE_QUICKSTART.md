@@ -47,6 +47,7 @@ For a draft that includes only kept cells, use `Alt+J` at stop. This opens GENRE
 | `B` then `Q` through `I` | Choose the visible PAT bank and assign one of its eight slots. |
 | `Alt+B` | Flip the bank of stored references in the cell or selection. |
 | `Alt+[` / `Alt+]` | Move between pattern pages. Each page holds 16 slots per track. |
+| `Alt+I` | PAGES: put a pattern of any page into the cell; open, copy or clear a page. |
 | `P` | Move to the playhead. |
 | `Alt+Q/E/R/T` | Store row markers 1–4. **In SONG, `Alt+T` stores marker 4.** Use `Fn+M → SEQTRAK` for Studio. |
 | `Ctrl+Alt+Q/E/R/T` | Jump to the corresponding marker. |
@@ -62,5 +63,5 @@ For a draft that includes only kept cells, use `Alt+J` at stop. This opens GENRE
 | `F` | Open FORM. Select a source block first, review the energy curve, then press `G` to insert rows after it. [FORM controls](../MANUAL.md#form) |
 | `Ctrl+N` / `Ctrl+M` | Insert or delete a row. |
 | `Ctrl+R` | Reverse the playback order. |
-| `V` / `X` | Cycle visible lanes or toggle split comparison. |
+| `V` / `X` | Cycle visible lanes / show both Songs or one Song with its PARTS list. |
 | `Alt+X` | Toggle LiveMix. |

@@ -135,7 +135,7 @@ int main() {
     assert(gfx.text.find("Straight Drive") != std::string::npos);
     assert(gfx.text.find("VAR 1/") != std::string::npos);
     assert(gfx.text.find("TAB HEAR") != std::string::npos);
-    assert(gfx.text.find(local ? "ENT APPLY" : "ENTER PREVIEW SQ") != std::string::npos);
+    assert(gfx.text.find(local ? "ENT APPLY" : "ENT PREVIEW SQ") != std::string::npos);
     press(makeKey(27));
   };
   display.goToPage(WorkflowPages::kDrums);
@@ -164,7 +164,7 @@ int main() {
     // The scan supplied two different velocities on KICK, neither under the cursor.
     uint32_t first = 0, second = 0;
     for (const auto& fill : gfx.fills) {
-      if (fill.y == Layout::CONTENT.y + 20 && fill.h == 4 && fill.w == 9) {
+      if (fill.y == Layout::CONTENT.y + 19 && fill.h == 6 && fill.w == 9) {
         if (fill.x == 37) first = fill.rgb;
         if (fill.x == 89) second = fill.rgb;
       }
@@ -191,6 +191,17 @@ int main() {
     capture("gp-drums");
     assert(gfx.text.find("GP DR A1") != std::string::npos);
   }
+  // Tab leaves GRID: the grid used to swallow the key and SOUND stayed out of reach.
+  press(makeKey('\t'));
+  show();
+  verify(gfx.text.find("COMPRESSION") != std::string::npos, "Tab opens DRUMS SOUND");
+  // GRID, SOUND and, in the emulator only, SAMPLES.
+  for (int i = 0; i < 2 && gfx.text.find("GP DR A1") == std::string::npos; ++i) {
+    SDL_Delay(260);  // DRUMS ignores a second Tab within 250 ms
+    press(makeKey('\t'));
+    show();
+  }
+  verify(gfx.text.find("GP DR A1") != std::string::npos, "Tab returns to DRUMS GRID");
   browser(true);
   press(altT);
   scan(3);
@@ -315,7 +326,7 @@ int main() {
           for (const auto& box : gfx.boxes)
             assert(box.y >= f.y + 3 || box.y + box.h <= f.y - 1);
         }
-        if (f.h == 3 && f.y == Layout::CONTENT.y + 15 + rows * 11) {
+        if (f.h == 5 && f.y == Layout::CONTENT.y + 14 + rows * 11) {
           assert(f.x == 62 + (174 * rows) / 4 && f.w >= 21 && f.w <= 22);
           ++rows;
         }
@@ -522,8 +533,8 @@ int main() {
     last |= f.x == 233 && f.w == 7 && f.h == 4;
   }
   assert(carried && last);
-  auto zoom = makeKey('j');
-  zoom.shift = true;
+  // GroovePuter.ino and sdl_main.cpp always deliver shift = false.
+  const auto zoom = makeKey('j', true);
   for (const char* label : {"Z2", "Z4", "Z1"}) {
     press(zoom);
     show();

@@ -1,3 +1,4 @@
+#include "../components/relief.h"
 #include "../components/dial_math.h"
 #include "../arrangement_style.h"
 #include "fonts/Adafruit5x7.h"
@@ -128,6 +129,7 @@ void SynthMidiPage::draw(IGfx& gfx) {
     auto dx = [&](int t, int d) { return cx + ((UI::dialSine(80+t)*d + 8192) >> 14); };
     auto dy = [&](int t, int d) { return cy + ((UI::dialSine(48+t)*d + 8192) >> 14); };
     const int level = value < 0 ? -1 : (value * 96 + 63) / 127;
+    if (!large) Relief::cap(gfx, cx, cy, r - 3, active, p);
     for (int t = 0; t <= 96; ++t) {
       const auto stroke = t <= level ? color : p.rule;
       if (t) gfx.drawLine(dx(t-1,r),dy(t-1,r),dx(t,r),dy(t,r),stroke);
@@ -137,7 +139,7 @@ void SynthMidiPage::draw(IGfx& gfx) {
       }
     }
     if (level >= 0) {
-      const int a = large ? r-5 : 0;
+      const int a = large ? r-5 : 5;
       gfx.drawLine(dx(level,a),dy(level,a),dx(level,r-2),dy(level,r-2),color);
       gfx.fillRect(dx(level,a)-1,dy(level,a)-1,3,3,color);
     }

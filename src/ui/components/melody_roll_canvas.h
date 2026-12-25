@@ -2,6 +2,7 @@
 #ifndef GROOVEPUTER_MELODY_ROLL_CANVAS_H
 #define GROOVEPUTER_MELODY_ROLL_CANVAS_H
 
+#include "../arrangement_style.h"
 #include <cstdio>
 #include "../../../display.h"
 #include "melody_roll_geometry.h"
@@ -51,7 +52,7 @@ inline void drawGrid(IGfx& gfx, const Pitch* rowPitch, int firstStep,
         tinyGlyph(gfx, 5, rowY, digits[octave], palette.white);
     }
     const bool black = pc == 1 || pc == 3 || pc == 6 || pc == 8 || pc == 10;
-    gfx.fillRect(12, rowY, 4, area.height - 1, black ? palette.border : IGfxColor(0xb0b0b0));
+    gfx.fillRect(12, rowY, 4, area.height - 1, black ? palette.border : palette.barline);
   }
   for (int step = 0; step <= visibleSteps; ++step) {
     const int x = kGridX + step * kGridWidth / (kStepsPerBar * zoomBars);
@@ -101,7 +102,7 @@ inline void grid(IGfx& gfx, const Frame& f) {
   gfx.fillRect(238, y, 2, thumb, f.note);
   const int x = f.time.x(f.time.cursor);
   if (x >= kGridX && x < kScreenWidth)
-    gfx.drawLine(x, f.area.top, x, f.area.bottom() - 1, IGfxColor(0x78602a));
+    gfx.drawLine(x, f.area.top, x, f.area.bottom() - 1, f.grid.barline);
 }
 
 // The edited note is drawn last. Clip to the visible window and the actual
@@ -134,9 +135,9 @@ inline Overflow draw(IGfx& gfx, const Frame& f, int count, NoteAt noteAt, MarksA
         const bool sounding = t.playhead >= lo && t.playhead < audible;
         const int x = t.x(lo), end = std::max(x + 1, t.x(hi));
         const int width = audible <= lo ? 0 : std::max(1, t.x(audible) - x);
-        const auto fill = sounding ? f.grid.white : selected ? f.focus : m.accent ? f.accent : f.note;
+        const auto fill = sounding ? UI::arrangementStyle().live : selected ? f.focus : m.accent ? f.accent : f.note;
         MelodyRollNote::drawBody(gfx, x, y, width, f.area.height - 1,
-            fill, begin >= t.from, sounding ? f.focus : f.attack,
+            fill, begin >= t.from, f.attack,
             selected || m.group, sounding ? f.accent : f.grid.white);
         if (x + width < end) gfx.fillRect(x + width, y + 2, end - x - width, 1, fill);
         if (m.accent && selected) gfx.fillRect(x, y, end - x, 1, f.accent);
@@ -173,18 +174,18 @@ inline void indicators(IGfx& gfx, const Frame& f, Overflow more) {
   const int start = overview(t.from);
   const int end = std::min(kScreenWidth, std::max(start + 4, overview(t.from + t.span)));
   gfx.fillRect(kGridX, f.area.bottom() - 1, kGridWidth, 2, f.grid.border);
-  if (end > start) gfx.fillRect(start, f.area.bottom() - 1, end - start, 2, f.accent);
+  if (end > start) gfx.fillRect(start, f.area.bottom() - 1, end - start, 2, f.grid.barline);
   if (t.playhead < 0) return;
-  gfx.fillRect(std::min(238, overview(t.playhead)), f.area.bottom() - 2, 2, 3, f.grid.white);
+  gfx.fillRect(std::min(238, overview(t.playhead)), f.area.bottom() - 2, 2, 3, UI::arrangementStyle().live);
   if (t.playhead < t.from || t.playhead >= t.from + t.span) return;
   const int playX = std::clamp(t.x(t.playhead), kGridX, 239);
   for (int dy = 0; dy < 4 && f.area.top == kGridY; ++dy) {
     const int half = (3 - dy) * 2 / 3;
     for (int dx = -half; dx <= half; ++dx)
       if (playX + dx >= kGridX && playX + dx < 240)
-        gfx.drawPixel(playX + dx, 14 + dy, f.grid.white);
+        gfx.drawPixel(playX + dx, 14 + dy, UI::arrangementStyle().live);
   }
-  gfx.drawLine(playX, f.area.top, playX, f.area.bottom() - 2, f.grid.white);
+  gfx.drawLine(playX, f.area.top, playX, f.area.bottom() - 2, UI::arrangementStyle().live);
 }
 }  // namespace MelodyRollCanvas
 

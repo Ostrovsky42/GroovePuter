@@ -169,6 +169,8 @@ struct Player : ISmfPlayerService {
         result.notes = builder.report().notes;
         result.bars = builder.report().bars;
         result.cutAtEnd = builder.report().cutAtEnd;
+        result.filledPermille = MidiImport::grabFilledPermille(window, result.bars);
+        assert(result.filledPermille == (request.endBar == 19 ? 750 : 1000));
         result.startedBefore = builder.report().startedBefore;
         assert(result.notes == (request.endBar == 19 ? 17 : 22) && result.bars == 4);
         result.state = SmfGrabState::Ready;
@@ -286,7 +288,7 @@ void exercise(Screen& screen, VisualStyle style, const char* theme, const std::f
     expect("04 SAW LEAD");
     expect("05 WARM PAD");
     expect("!");
-    expect("SPC PAUSE");
+    expect("SPACE PAUSE");
     key('y');
     assert(player.requests == 0 && player.transport.state == SmfPlayerState::Playing);
     key(' ');
@@ -307,6 +309,17 @@ void exercise(Screen& screen, VisualStyle style, const char* theme, const std::f
     expect("MAX 8 BARS");
     key('y');
     assert(player.requests == 0);
+    // Sixteen 2/4 bars are eight Melody bars: the player says they fit.
+    player.transport.loopEndBar = 32;
+    player.transport.loopFitsMelody = true;
+    frame("two-four");
+    expect("16 BARS");
+    expect("Y GRAB");
+    key('y');
+    assert(player.requests == 1 && player.request.startBar == 17 && player.request.endBar == 32);
+    key(27, GROOVEPUTER_ESCAPE);
+    player.requests = 0;
+    player.transport.loopFitsMelody = false;
     player.transport.loopEndBar = 20;
 
     // Escape while the player is reading must let the next request through.
@@ -391,7 +404,7 @@ void exercise(Screen& screen, VisualStyle style, const char* theme, const std::f
     frame("padded");
     expect("17-19");
     expect("> 4 BARS");
-    expect("+");
+    expect("REST");
     expectRoll();
     player.transport.state = SmfPlayerState::Playing;
     key('y');

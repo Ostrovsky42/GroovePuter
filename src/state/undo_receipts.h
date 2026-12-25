@@ -111,9 +111,60 @@ struct SongCopyUndo {
   bool active() const { return row < Song::kMaxPositions; }
 };
 
+// Rows inserted into or deleted from a Song. The four row marks follow their
+// rows; Undo moves the marks as they are then, so a mark set later survives.
+// Two bytes: they fill the gap in front of `before`, the receipt has no more room.
+struct SongRowShift {
+  uint16_t row : 7;
+  uint16_t value : 7;  // rows inserted, or the marks that sat on the deleted row
+  uint16_t deletes : 1;
+  uint16_t applied : 1;
+  constexpr SongRowShift() : row(0), value(0), deletes(0), applied(1) {}
+  bool active() const { return deletes || value; }
+};
+static_assert(sizeof(SongRowShift) == 2 && Song::kMaxPositions <= 128,
+              "a row number takes seven bits");
+
+inline SongRowShift songRowsInserted(int row, int count) {
+  SongRowShift shift;
+  shift.row = static_cast<uint16_t>(row);
+  shift.value = static_cast<uint16_t>(count);
+  return shift;
+}
+inline SongRowShift songRowDeleted(int row) {
+  SongRowShift shift;
+  shift.row = static_cast<uint16_t>(row);
+  shift.deletes = 1;
+  return shift;
+}
+
+template <int N>
+inline void moveSongMarks(int16_t (&marks)[N], SongRowShift& shift, bool undo) {
+  static_assert(N <= 7, "deleted marks are kept in seven bits");
+  if (!shift.active()) return;
+  const int row = shift.row, count = shift.deletes ? 0 : shift.value;
+  unsigned onDeleted = undo ? shift.value : 0;
+  for (int i = 0; i < N; ++i) {
+    int mark = marks[i];
+    if (mark < row) continue;  // empty marks are -1
+    if (count) {
+      mark = undo ? (mark >= row + count ? mark - count : row) : mark + count;
+    } else if (!undo) {
+      if (mark == row) onDeleted |= 1u << i;
+      else --mark;
+    } else if (mark != row || !(onDeleted & (1u << i))) {
+      ++mark;
+    }
+    marks[i] = static_cast<int16_t>(mark < Song::kMaxPositions ? mark : Song::kMaxPositions - 1);
+  }
+  if (shift.deletes) shift.value = static_cast<uint16_t>(onDeleted);
+  shift.applied = !undo;
+}
+
 struct SongUndoPayload {
   uint8_t pageIndex{0};
   uint8_t songSlot{0};
+  SongRowShift shift{};
   Song before{};
   SongCopyUndo copy{};
 };
@@ -295,6 +346,7 @@ inline void exchangeSynthPatternUndo(SceneManager& manager,
 
 inline void exchangeSongUndo(SceneManager& manager, SongUndoPayload& receipt) {
   exchangeFixedValue(manager.currentScene().songs[receipt.songSlot], receipt.before);
+  moveSongMarks(manager.currentScene().songMarks, receipt.shift, receipt.shift.applied);
 }
 
 inline void exchangePhraseUndo(SceneManager& manager, PhraseUndoPayload& receipt) {

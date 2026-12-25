@@ -148,7 +148,7 @@ int main() {
   display.handleEvent(altH);
   gfx.texts.clear();
   display.update();
-  assert(gfx.has("--- MELODY (Alt+R / Opt) ---"));
+  assert(gfx.has("MELODY (Alt+R / Opt)"));
   auto altH2 = altKey('h');
   display.handleEvent(altH2);
 
@@ -381,15 +381,15 @@ int main() {
     display.goToPage(WorkflowPages::kDrums);
     gfx.texts.clear();
     display.update();
-    assert(!gfx.has("RHYTHMS ["));
+    assert(!gfx.has("G GROUP"));
     assert(display.handleEvent(aa));  // Aa opens the browser on the DRUMS grid
     gfx.texts.clear();
     display.update();
-    assert(gfx.has("RHYTHMS ["));
+    assert(gfx.has("G GROUP"));
     assert(display.handleEvent(aa));  // and closes it again
     gfx.texts.clear();
     display.update();
-    assert(!gfx.has("RHYTHMS ["));
+    assert(!gfx.has("G GROUP"));
     display.goToPage(WorkflowPages::kSynthA);
   }
 

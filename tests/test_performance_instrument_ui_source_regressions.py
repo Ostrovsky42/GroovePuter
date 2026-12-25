@@ -169,9 +169,9 @@ def main() -> None:
     tabs = block(page, "void PerformPage::drawToolTabs", "void PerformPage::drawToolsLayer")
     require("offset = -1; offset <= 1" in tabs and
             "(current + offset + count) % count" in tabs and
-            "if (offset == 0) gfx.drawLine" in tabs and
+            "if (offset == 0) Relief::raised" in tabs and
             '"%d/%d", current + 1, count' in tabs,
-            "show the real previous/current/next tabs, underline the current one and show its position")
+            "show the real previous/current/next tabs, raise the current one and show its position")
     require("selectedRowHint()" in tools,
             "tools surface must show what -/+ and Enter do for the selected row")
     require("uint8_t selectedRow_[static_cast<int>(PerformanceToolContext::Count)]" in header,

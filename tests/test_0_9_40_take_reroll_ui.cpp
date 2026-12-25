@@ -38,9 +38,9 @@ class TextGfx : public IGfx {
   }
   void fillRect(int x,int y,int w,int h,IGfxColor) override {
     // Full row bands in the two SONG panes, excluding cell and cursor fills.
-    if (y >= 37 && y < 109 && h == 9 && w >= 110 && w < 120) ++loopRows[x >= 120];
+    if (y >= 37 && y < 109 && h == 9 && w >= 100 && w < 120) ++loopRows[x >= 120];
     if (w == 46 && h == 9 && y == 39) head = x;
-    if (w == 1 && h == 12 && (y == 51 || y == 67 || y == 83)) playX[(y - 51) / 16] = x;
+    if (w == 1 && h == 15 && (y == 51 || y == 70 || y == 89)) playX[(y - 51) / 19] = x;
   } void fillCircle(int,int,int,IGfxColor) override {}
   void drawLine(int32_t x0,int32_t y0,int32_t x1,int32_t y1,IGfxColor) override {
     if (y0 == 26 && y1 == 26) { traceLeft = x0; traceRight = x1; }
@@ -183,7 +183,7 @@ int main() {
   scan(display, GROOVEPUTER_TAB);
   assert(frame("P1 C") && frame("KEEP 1/12"));
   ctrl(display, 'c');
-  assert(frame("PASTE  BASS  BAR 2 -> 2"));
+  assert(frame("PASTE BASS 2 > 2"));
   scan(display, GROOVEPUTER_ESCAPE);
   press(display, '\n');
   scan(display, GROOVEPUTER_LEFT);
@@ -219,11 +219,11 @@ int main() {
   press(display,'g');
   scan(display, GROOVEPUTER_DOWN);
   ctrl(display, 'c');
-  assert(frame("PASTE  BASS"));
+  assert(frame("PASTE BASS"));
   scan(display, GROOVEPUTER_UP);
   scan(display, GROOVEPUTER_RIGHT);
   scan(display, GROOVEPUTER_DOWN);
-  assert(frame("PASTE  BASS  BAR 1 -> 2"));
+  assert(frame("PASTE BASS 1 > 2"));
   const int local = engine.draftFirstSlot();
   const auto beforeCancel = GroovePuterMaterial::slotContentToken(scene, local + 1);
   press(display,0x1b);
@@ -233,20 +233,20 @@ int main() {
   ctrl(display, 'c');
   scan(display, GROOVEPUTER_RIGHT);
   press(display, 'g');
-  assert(!frame("PASTE  BASS"));
+  assert(!frame("PASTE BASS"));
   ctrl(display, 'v');
   assert(frame("KEEP 0/12"));
   assert(beforeCancel == GroovePuterMaterial::slotContentToken(scene, local + 1));
   scan(display, GROOVEPUTER_LEFT);
   for (char cancel : {'i', 'p', 'o', '\t', '1'}) {
     ctrl(display, 'c');
-    assert(frame("PASTE  BASS"));
+    assert(frame("PASTE BASS"));
     press(display, cancel);
-    assert(!frame("PASTE  BASS"));
+    assert(!frame("PASTE BASS"));
     assert(frame("KEEP 0/12"));
   }
   ctrl(display, 3, GROOVEPUTER_C);
-  assert(frame("PASTE  BASS"));
+  assert(frame("PASTE BASS"));
   scan(display, GROOVEPUTER_RIGHT);
   ctrl(display, 22, GROOVEPUTER_V);
   assert(frame("KEEP 1/12"));
@@ -258,7 +258,7 @@ int main() {
   scan(display, GROOVEPUTER_UP);
   scan(display, GROOVEPUTER_UP);
   ctrl(display, 'c');
-  assert(frame("PASTE  FULL"));
+  assert(frame("PASTE BAR"));
   scan(display, GROOVEPUTER_RIGHT);
   ctrl(display, 'v');
   assert(frame("KEEP 4/12"));
@@ -421,7 +421,7 @@ int main() {
   press(display, 'o');
   assert(kept.steps[0].note == 39 + finalKey);
   ctrl(display, 'c');
-  assert(frame("PASTE  BASS  BAR 1 -> 1"));
+  assert(frame("PASTE BASS 1 > 1"));
   display.goToPage(WorkflowPages::kArrange);
   assert(engine.draftFirstSlot() < 0);
   assert(scene.generatorParams.scaleRoot == oldKey);
@@ -559,17 +559,17 @@ int main() {
   press(display, 'p');
   press(display, 'f');
   press(display, '3');  // WAVE has four sections of four rows each.
-  assert(frame("GENRE > TAKE") && !hasText("G INSERT"));
+  assert(frame("GENRE > TAKE") && !hasText("G ADD"));
   for (int i = 0; i < 4; ++i) scene.songs[0].positions[i].patterns[2] = i;
   const auto beforeForm = scene.songs[0];
   assert(frame("SRC 01-04   +32 BARS") && hasText("4 ROWS  8 BARS"));
-  assert(hasText("G INSERT 16 ROWS AT 05"));
+  assert(hasText("G ADD 16 ROWS AT 05"));
   press(display, '\n');
   assert(frame("SRC 01-04   +40 BARS") && hasText("8 ROWS  16 BARS"));
-  assert(hasText("G INSERT 20 ROWS AT 05"));
+  assert(hasText("G ADD 20 ROWS AT 05"));
   assert(!memcmp(&beforeForm, &scene.songs[0], sizeof(Song)));
   scene.songs[0].length = Song::kMaxPositions;
-  assert(frame("SONG FULL") && !hasText("G INSERT"));
+  assert(frame("SONG FULL") && !hasText("G ADD"));
   scene.songs[0] = beforeForm;
   press(display, 'g');
   assert(scene.songs[0].length == 24);

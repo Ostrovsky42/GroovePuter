@@ -337,6 +337,13 @@ GrabRange grabRange(const SmfPlayerSnapshot& player) {
     return {first, first + std::min(total - first, bars - 1u), false};
 }
 
+// A Melody holds 8 bars of 4/4. The player measures A-B in ticks, so sixteen
+// 2/4 bars fit although the file counts more than eight.
+bool grabTooLong(const SmfPlayerSnapshot& player, const GrabRange& range) {
+    return range.bars() > PhraseRuntime::kMaxPhraseBars &&
+           !(range.section && player.loopFitsMelody);
+}
+
 bool canGrab(const SmfPlayerSnapshot& player) {
     return player.state == SmfPlayerState::Paused || player.state == SmfPlayerState::Stopped;
 }
@@ -377,8 +384,8 @@ void drawBarRuler(IGfx& gfx, const SmfPlayerSnapshot& player,
     }
     if (player.bar >= first && player.bar - first < kWindowBars) {
         const int x = kStripX + (player.bar - first) * kBarWidth + 3;
-        gfx.drawLine(x - 2, 27, x + 2, 27, p.cursor);
-        gfx.drawPixel(x, 28, p.cursor);
+        gfx.drawLine(x - 2, 27, x + 2, 27, p.live);
+        gfx.drawPixel(x, 28, p.live);
     }
 }
 
@@ -446,23 +453,36 @@ void drawArrangementRow(IGfx& gfx, const HubMidiProjection& projection,
 }
 
 void drawGrabRoll(IGfx& gfx, const PhraseRuntime::RuntimeSynthEventBuffer& melody,
-                  uint32_t first, uint32_t last) {
+                  uint32_t first, uint32_t last, unsigned filledPermille, int voice) {
     const auto p = UI::arrangementStyle();
     constexpr int width = 232;
     const int bars = std::max<int>(1, melody.lengthTicks / PhraseRuntime::kTicksPerBar);
-    for (int i = 0; i < bars; ++i) {
-        const int x = 4 + i * width / bars;
-        char label[12]{};
-        const bool padding = static_cast<uint32_t>(i) > last - first;
-        if (padding) std::snprintf(label, sizeof(label), "+");
-        else std::snprintf(label, sizeof(label), "%lu", static_cast<unsigned long>(first + i));
-        gfx.setTextColor(padding ? p.rule : p.secondary);
-        Widgets::drawClippedText(gfx, x, 34, width / bars - 1, label);
+    // Beats of the Melody, which is always 4/4.
+    for (int beat = 0; beat < bars * 4; ++beat) {
+        const int x = 4 + beat * width / (bars * 4);
+        for (int y = 44; y <= 84; y += 8) gfx.drawPixel(x, y, p.rule);
+    }
+    // Bar lines and numbers of the file: its bars may be shorter than 4/4.
+    const int count = static_cast<int>(last - first) + 1;
+    const int filled = filledPermille ? static_cast<int>(filledPermille) * width / 1000
+                                      : std::min(count, bars) * width / bars;
+    int labelEnd = 0;
+    for (int i = 0; i < count; ++i) {
+        const int x = 4 + i * filled / count;
         gfx.drawLine(x, 44, x, 84, p.rule);
-        for (int beat = 1; beat < 4; ++beat) {
-            for (int y = 44; y <= 84; y += 8) {
-                gfx.drawPixel(x + beat * width / (4 * bars), y, p.rule);
-            }
+        char label[12];
+        std::snprintf(label, sizeof(label), "%lu", static_cast<unsigned long>(first + i));
+        if (x < labelEnd || x + gfx.textWidth(label) > 236) continue;
+        gfx.setTextColor(p.secondary);
+        gfx.drawText(x, 34, label);
+        labelEnd = x + gfx.textWidth(label) + 3;
+    }
+    if (filled < width) {  // nothing from the file sounds here
+        const int x = 4 + filled;
+        gfx.drawLine(x, 44, x, 84, p.divider);
+        if (x >= labelEnd && x + gfx.textWidth("REST") <= 236) {
+            gfx.setTextColor(p.rule);
+            gfx.drawText(x, 34, "REST");
         }
     }
     gfx.drawLine(235, 44, 235, 84, p.rule);
@@ -480,7 +500,7 @@ void drawGrabRoll(IGfx& gfx, const PhraseRuntime::RuntimeSynthEventBuffer& melod
         const int x = 4 + note.startTick * width / melody.lengthTicks;
         const int y = 63 - (2 * note.note - low - high) * 18 / span;
         const int w = std::max(2, (note.durationSubticks * width + length / 2) / length - 1);
-        if (x < 236) gfx.fillRect(x, y, std::min(w, 236 - x), 3, p.ink);
+        if (x < 236) gfx.fillRect(x, y, std::min(w, 236 - x), 3, p.track(voice));
     }
 }
 
@@ -501,7 +521,7 @@ void drawHubMidiOutputs(IGfx& gfx,
                         const SmfPlayerSnapshot& player,
                         const HubMidiProjection& projection) {
     UI::publishPanel(UI::Panel::MidiOutputs);
-    UI::publishShellInfo("O BACK", player.rawRouting ? "RAW" : "SEQTRAK");
+    UI::publishShellInfo(player.rawRouting ? "O LAYERS  RAW" : "O LAYERS  SEQTRAK", "ESC BACK");
     const auto p = UI::arrangementStyle();
     if (player.rawRouting) {
         gfx.setTextColor(p.text);
@@ -617,8 +637,7 @@ bool SequencerHubPage::handleEvent(UIEvent& event) {
     if (midiGrabGeneration_ != 0u) return handleGrabEvent(event);
     if (event.event_type == GROOVEPUTER_KEY_DOWN &&
         !event.alt && !event.ctrl && !event.meta &&
-        (event.key == 'm' || event.key == 'M') &&
-        mode_ == Mode::OVERVIEW) {
+        (event.key == 'm' || event.key == 'M')) {
         midiOverview_ = !midiOverview_;
         midiOutputsView_ = false;
         midiReturnToPlayer_ = false;
@@ -940,7 +959,7 @@ bool SequencerHubPage::handleMidiOverviewEvent(UIEvent& event) {
             return true;
         }
         const GrabRange range = grabRange(player);
-        if (range.bars() > PhraseRuntime::kMaxPhraseBars) {
+        if (grabTooLong(player, range)) {
             UI::showToast("SHORTEN LOOP TO 8 BARS", 1300);
             return true;
         }
@@ -1011,7 +1030,7 @@ void SequencerHubPage::syncMidiScroll(uint8_t layerCount) {
 
 void SequencerHubPage::drawMidiOverview(IGfx& gfx) {
     UI::publishPanel(UI::Panel::MidiHub);
-    UI::publishShellInfo("ESC BACK", nullptr);
+    UI::publishShellInfo(nullptr, "ESC BACK");
     ISmfPlayerService* service = smfPlayerService();
     const SmfPlayerSnapshot player = service ? service->snapshot() : SmfPlayerSnapshot{};
     const HubMidiProjection projection = captureHubMidiProjection();
@@ -1076,7 +1095,7 @@ void SequencerHubPage::drawMidiOverview(IGfx& gfx) {
     gfx.setTextColor(p.cursor);
     Widgets::drawClippedText(gfx, 4, 105, 106, line);
     const int lengthX = std::max(77, std::min(114, 14 + gfx.textWidth(line)));
-    const bool tooLong = range.bars() > PhraseRuntime::kMaxPhraseBars;
+    const bool tooLong = grabTooLong(player, range);
     std::snprintf(line, sizeof(line), "%lu BAR%s", static_cast<unsigned long>(range.bars()),
                   range.bars() == 1u ? "" : "S");
     gfx.setTextColor(tooLong ? p.warning : p.text);
@@ -1085,14 +1104,14 @@ void SequencerHubPage::drawMidiOverview(IGfx& gfx) {
     gfx.setTextColor(p.ink);
     gfx.drawText(236 - gfx.textWidth(target), 105, target);
     const char* action = tooLong ? "MAX 8 BARS" : canGrab(player) ? "Y GRAB" :
-                         externalClockOwnsTransport() ? "STOP MASTER" : "SPC PAUSE";
+                         externalClockOwnsTransport() ? "STOP MASTER" : "SPACE PAUSE";
     UI::publishShellInfo(selectedTrackIsSolo(projection.generation, track)
                              ? "S UNSOLO  A/E LOOP" : "S SOLO   A/E LOOP", action);
 }
 
 void SequencerHubPage::drawGrab(IGfx& gfx) {
     UI::publishPanel(UI::Panel::MidiGrab);
-    UI::publishShellInfo("ESC CANCEL", nullptr);
+    UI::publishShellInfo(nullptr, "ESC CANCEL");
     ISmfPlayerService* service = smfPlayerService();
     if (!service || midiGrabGeneration_ != smfSessionGeneration()) return;
     const auto result = service->grabResult();
@@ -1115,7 +1134,8 @@ void SequencerHubPage::drawGrab(IGfx& gfx) {
         gfx.drawText(4, 61, "READING MIDI...");
         return;
     }
-    drawGrabRoll(gfx, *melody, midiGrabStartBar_, midiGrabEndBar_);
+    drawGrabRoll(gfx, *melody, midiGrabStartBar_, midiGrabEndBar_, result.filledPermille,
+                 midiGrabVoice_);
     gfx.drawLine(4, 92, 235, 92, p.rule);
     const bool dirty = SynthSequencerPage::voiceHasUnsavedEdits(mini_acid_, midiGrabVoice_);
     const bool full = midiGrabSlot_ < 0;
@@ -1137,9 +1157,8 @@ void SequencerHubPage::drawGrab(IGfx& gfx) {
     gfx.setTextColor(p.background);
     const char* voice = midiGrabVoice_ == 1 ? "SYNTH B" : "SYNTH A";
     gfx.drawText(163 + (73 - gfx.textWidth(voice)) / 2, 102, voice);
-    const char* action = full ? "NO SLOT" : !dirty ? "Y SAVE" :
-                         midiGrabVoice_ ? "TAB > A" : "TAB > B";
-    UI::publishShellInfo("TAB A/B   ESC BACK", action);
+    UI::publishShellInfo(full || dirty ? (midiGrabVoice_ ? "TAB SYNTH A" : "TAB SYNTH B")
+                                       : "Y SAVE  TAB A/B", "ESC BACK");
     midiGrabPresented_ = true;
 }
 
@@ -1214,7 +1233,7 @@ void SequencerHubPage::saveGrab() {
                           static_cast<char>('A' + bank), pattern + 1);
             break;
         case Result::AcceptFailed:
-            std::snprintf(toast, sizeof(toast), "GRAB IN %c%d: ALT+ENTER SAVE",
+            std::snprintf(toast, sizeof(toast), "GRAB IN %c%d: ALT+ENT SAVE",
                           static_cast<char>('A' + bank), pattern + 1);
             break;
         case Result::NoFreeSlot:

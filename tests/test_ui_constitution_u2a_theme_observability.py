@@ -22,8 +22,9 @@ indicator = text[end:text.index("namespace {", end)]
 assert 'constexpr char tabs[] = "NKMI"' in indicator
 assert "i == static_cast<int>(synth_tab_)" in indicator
 assert "gfx.drawText(cx - 3, 21, tab);" in indicator
-assert "const char* label = activeTabName();" in indicator
-assert "gfx.textWidth(label)" in indicator
+# Outside the step grid the same strip is drawn with a chip on the active letter.
+assert indicator.count('constexpr char tabs[] = "NKMI"') == 2
+assert indicator.count("i == static_cast<int>(synth_tab_)") == 2
 
 phrase_draw = text.index("drawPhraseNotes(gfx);")
 phrase_indicator = text.index("drawTabIndicator(gfx);", phrase_draw)

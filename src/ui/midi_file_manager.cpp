@@ -959,7 +959,7 @@ void MidiFileManager::drawRenameOverlay(IGfx& gfx, const Rect& bounds) {
     std::snprintf(input, sizeof(input), "%s_.mid", renameBuffer_);
     drawTextTail(gfx, x + 9, y + 25, width - 18, input);
     gfx.setTextColor(style.secondary);
-    gfx.drawText(x + 7, y + 44, "ENTER SAVE   ESC CANCEL");
+    gfx.drawText(x + 7, y + 44, "ENT SAVE   ESC CANCEL");
 }
 
 void MidiFileManager::drawDeleteOverlay(IGfx& gfx, const Rect& bounds) {

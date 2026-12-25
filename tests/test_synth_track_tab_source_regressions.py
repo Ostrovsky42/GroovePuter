@@ -89,12 +89,13 @@ def test_synth_track_owns_notes_knobs_more_cycle() -> None:
             "SCREEN_W - 88" in geometry and
             "PERFORMANCE_HUD.h - 4" in geometry,
             "waveform must sit lower and continue beneath the mute indicators")
-    require(common.count("const int y = Layout::PERFORMANCE_HUD.y;") == 2,
+    require("kHudTextY = Layout::PERFORMANCE_HUD.y + 1;" in common and
+            common.count("kHudTextY") >= 3,
             "Feel and Mutes overlays must share the reserved strip")
     require("Layout::PERFORMANCE_WAVEFORM.h" in common and
             "Layout::PERFORMANCE_WAVEFORM.y" in common and
             "Layout::PERFORMANCE_WAVEFORM.x" in common and
-            "Layout::PERFORMANCE_WAVEFORM.w" in common,
+            "kDigitsX - Layout::PERFORMANCE_WAVEFORM.x" in common,
             "waveform must remain inside its reserved HUD slot")
     require("overlayPhase" not in common and "sourcePeak" not in common,
             "physical waveform must not force synthetic full-width motion")

@@ -169,6 +169,15 @@ int main() {
   CHECK(page->dialog_type_ == ProjectPage::DialogType::None);
   page->main_focus_ = ProjectPage::MainFocus::New;
 
+  // Esc leaves the CLEAR PROJECT question like every other dialog. The
+  // Cardputer Esc keycap arrives as '`' with the Escape scancode.
+  page->openConfirmClearDialog();
+  auto deviceEsc = key('`');
+  deviceEsc.scancode = GROOVEPUTER_ESCAPE;
+  CHECK(ui.handleEvent(deviceEsc));
+  CHECK(page->dialog_type_ == ProjectPage::DialogType::None);
+  CHECK(engine.currentSceneName() == "new-dialog-base");
+
   // 1. Enter on New opens the dialog and creates nothing.
   CHECK(ui.handleEvent(key('\n')));
   CHECK(page->dialog_type_ == ProjectPage::DialogType::NewProject);

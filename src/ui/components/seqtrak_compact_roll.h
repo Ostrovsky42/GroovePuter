@@ -53,8 +53,8 @@ struct Canvas {
     }
     if (time.playhead >= time.from && time.playhead < time.from + time.span) {
       const int play = x(time.playhead);
-      gfx.fillRect(play, kTop, 1, height, skin.ink);
-      if (ruler) gfx.fillRect(play - 1, kTop - 3, 3, 2, skin.ink);
+      gfx.fillRect(play, kTop, 1, height, skin.live);
+      if (ruler) gfx.fillRect(play - 1, kTop - 3, 3, 2, skin.live);
     }
   }
 
@@ -86,7 +86,7 @@ struct Canvas {
       }
       const int h = rowHeight() - 1;
       if (layer == Layer::Original || layer == Layer::Insert) {
-        gfx.drawRect(left, rowY, width, h, layer == Layer::Original ? IGfxColor(0x5a6470) : color);
+        gfx.drawRect(left, rowY, width, h, layer == Layer::Original ? skin.divider : color);
       } else {
         gfx.fillRect(left, rowY, width, h, color);
         if (width > 2 && begin == lo) gfx.drawLine(left, rowY, left, rowY + h - 1, skin.background);

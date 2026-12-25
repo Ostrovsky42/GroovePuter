@@ -1,4 +1,5 @@
 #include "project_page.h"
+#include "../components/relief.h"
 #include "../arrangement_style.h"
 #include "../ui_common.h"
 #include "../ui_theme.h"
@@ -380,7 +381,7 @@ void ProjectPage::drawMidiImportTracks(IGfx& gfx) {
   using namespace MidiImportScreen;
   if (!midi_import_screen_) return;
   const State& st = *midi_import_screen_;
-  UI::publishShellInfo("T TARGET  S/E BARS  ENT IMPORT  ESC");
+  UI::publishShellInfo("T TARGET  S/E BARS  ENT OK", "ESC BACK");
 
   const int fh = gfx.fontHeight();
   const int cw = gfx.textWidth("0");
@@ -398,7 +399,7 @@ void ProjectPage::drawMidiImportTracks(IGfx& gfx) {
   const int cellW = std::max(1, stripW / std::max(1, bars));
   char buf[24];
 
-  gfx.setTextColor(COLOR_LABEL);
+  gfx.setTextColor(UI::arrangementStyle().secondary);
   gfx.drawText(xNum, top, "#");
   gfx.drawText(xName, top, "NAME");
   gfx.drawText(xCh, top, "CH");
@@ -416,22 +417,22 @@ void ProjectPage::drawMidiImportTracks(IGfx& gfx) {
     if (i >= st.count) break;
     const Row& r = st.rows[i];
     const int y = rowsTop + v * rowH;
-    if (i == st.cursor) gfx.fillRect(0, y - 1, Layout::SCREEN_W - 3, rowH, COLOR_PANEL);
+    if (i == st.cursor) gfx.fillRect(0, y - 1, Layout::SCREEN_W - 3, rowH, UI::arrangementStyle().cellFill);
 
-    IGfxColor tc = COLOR_MUTED;
-    if (r.target == Target::A) tc = COLOR_SYNTH_A;
-    else if (r.target == Target::B) tc = COLOR_SYNTH_B;
-    else if (r.target == Target::Drums) tc = COLOR_WARN;
+    IGfxColor tc = UI::arrangementStyle().secondary;
+    if (r.target == Target::A) tc = UI::arrangementStyle().voiceA;
+    else if (r.target == Target::B) tc = UI::arrangementStyle().voiceB;
+    else if (r.target == Target::Drums) tc = UI::arrangementStyle().warning;
     const bool clash = rowClashes(st, static_cast<uint8_t>(i));
 
-    gfx.setTextColor(COLOR_TEXT);
+    gfx.setTextColor(UI::arrangementStyle().text);
     std::snprintf(buf, sizeof(buf), "%d", i + 1);
     gfx.drawText(xNum, y, buf);
     if (clash) {
-      gfx.setTextColor(COLOR_RED);
+      gfx.setTextColor(UI::arrangementStyle().warning);
       gfx.drawText(0, y, "!");
     }
-    gfx.setTextColor(COLOR_TEXT);
+    gfx.setTextColor(UI::arrangementStyle().text);
     gfx.drawText(xName, y, r.name[0] ? r.name : "-");
     std::snprintf(buf, sizeof(buf), "%d", r.channel);
     gfx.drawText(xCh, y, buf);
@@ -447,29 +448,29 @@ void ProjectPage::drawMidiImportTracks(IGfx& gfx) {
     const uint8_t n = HubMidiBarStrip::fill(r.barMask, bars, static_cast<uint8_t>(bars), cells, sizeof(cells));
     for (uint8_t c = 0; c < n; ++c) {
       const bool inRange = c >= st.rangeStart && c <= st.rangeEnd;
-      IGfxColor col = COLOR_GRAY;
-      if (cells[c] == HubMidiBarStrip::kCellNotes) col = inRange ? tc : COLOR_LIGHT_GRAY;
+      IGfxColor col = UI::arrangementStyle().rule;
+      if (cells[c] == HubMidiBarStrip::kCellNotes) col = inRange ? tc : UI::arrangementStyle().rule;
       gfx.fillRect(xStrip + c * cellW, y, std::max(1, cellW - (cellW > 2 ? 1 : 0)), fh, col);
     }
-    gfx.setTextColor(clash ? COLOR_RED : tc);
+    gfx.setTextColor(clash ? UI::arrangementStyle().warning : tc);
     gfx.drawText(xTarget, y, targetLabel(r.target));
   }
   if (st.count == 0) {
-    gfx.setTextColor(COLOR_MUTED);
+    gfx.setTextColor(UI::arrangementStyle().secondary);
     gfx.drawText(xNum, rowsTop, "NO TRACKS");
   }
   // Bar cursor: a hollow column over all rows.
   const int shown = std::min<int>(st.count - st.scroll, visible);
   if (shown > 0) {
     gfx.drawRect(xStrip + st.barCursor * cellW - 1, rowsTop - 1, cellW + 1,
-                 shown * rowH, COLOR_TEXT);
+                 shown * rowH, UI::arrangementStyle().text);
   }
   if (st.count > visible) {
     const int sbH = visible * rowH;
     const int knobH = std::max(3, sbH * visible / st.count);
     const int knobY = rowsTop + (sbH - knobH) * st.scroll / (st.count - visible);
-    gfx.fillRect(Layout::SCREEN_W - 2, rowsTop, 2, sbH, COLOR_PANEL);
-    gfx.fillRect(Layout::SCREEN_W - 2, knobY, 2, knobH, COLOR_ACCENT);
+    gfx.fillRect(Layout::SCREEN_W - 2, rowsTop, 2, sbH, UI::arrangementStyle().cellFill);
+    gfx.fillRect(Layout::SCREEN_W - 2, knobY, 2, knobH, UI::arrangementStyle().ink);
   }
 
   // Legend.
@@ -480,10 +481,10 @@ void ProjectPage::drawMidiImportTracks(IGfx& gfx) {
     gfx.drawText(lx, ly, t);
     lx += gfx.textWidth(t) + cw;
   };
-  seg(COLOR_SYNTH_A, "A=SYNTH A");
-  seg(COLOR_SYNTH_B, "B=SYNTH B");
-  seg(COLOR_WARN, "DRUMS");
-  seg(COLOR_MUTED, "SKIP");
+  seg(UI::arrangementStyle().voiceA, "A=SYNTH A");
+  seg(UI::arrangementStyle().voiceB, "B=SYNTH B");
+  seg(UI::arrangementStyle().warning, "DRUMS");
+  seg(UI::arrangementStyle().secondary, "SKIP");
 }
 
 void ProjectPage::returnToMidiBrowser() {
@@ -592,10 +593,10 @@ void ProjectPage::drawConfirmClearDialog(IGfx& gfx) {
     int x = Layout::CONTENT.x + (Layout::CONTENT.w - w) / 2;
     int y = Layout::CONTENT.y + (Layout::CONTENT.h - h) / 2;
 
-    gfx.fillRect(x, y, w, h, COLOR_DARKER);
-    gfx.drawRect(x, y, w, h, COLOR_ACCENT);
+    gfx.fillRect(x, y, w, h, UI::arrangementStyle().background);
+    gfx.drawRect(x, y, w, h, UI::arrangementStyle().ink);
 
-    gfx.setTextColor(COLOR_WHITE);
+    gfx.setTextColor(UI::arrangementStyle().text);
     gfx.drawText(x + 10, y + 10, "REALLY CLEAR PROJECT?");
 
     int btnW = 60;
@@ -604,14 +605,14 @@ void ProjectPage::drawConfirmClearDialog(IGfx& gfx) {
 
     // YES button (reusing List focus)
     bool yesFocus = (dialog_focus_ == DialogFocus::List);
-    gfx.fillRect(x + 20, btnY, btnW, btnH, yesFocus ? COLOR_PANEL : COLOR_GRAY);
-    gfx.setTextColor(yesFocus ? COLOR_ACCENT : COLOR_LABEL);
+    gfx.fillRect(x + 20, btnY, btnW, btnH, yesFocus ? UI::arrangementStyle().cellFill : UI::arrangementStyle().rule);
+    gfx.setTextColor(yesFocus ? UI::arrangementStyle().ink : UI::arrangementStyle().secondary);
     gfx.drawText(x + 40, btnY + 4, "YES");
 
     // NO button (reusing Cancel focus)
     bool noFocus = (dialog_focus_ == DialogFocus::Cancel);
-    gfx.fillRect(x + w - btnW - 20, btnY, btnW, btnH, noFocus ? COLOR_PANEL : COLOR_GRAY);
-    gfx.setTextColor(noFocus ? COLOR_ACCENT : COLOR_LABEL);
+    gfx.fillRect(x + w - btnW - 20, btnY, btnW, btnH, noFocus ? UI::arrangementStyle().cellFill : UI::arrangementStyle().rule);
+    gfx.setTextColor(noFocus ? UI::arrangementStyle().ink : UI::arrangementStyle().secondary);
     gfx.drawText(x + w - btnW, btnY + 4, "NO");
 }
 
@@ -674,7 +675,7 @@ bool ProjectPage::activateUsbRole() {
         }
         usb_role_preview_ = static_cast<uint8_t>(selected);
         UI::showToast(CardputerUsbRoleRuntime::restartPending()
-                          ? "SAVED - ENTER TO RESTART"
+                          ? "SAVED - ENT TO RESTART"
                           : "USB: ACTIVE", 1600);
         return true;
     }
@@ -1109,10 +1110,10 @@ void ProjectPage::drawMidiAdvanceDialog(IGfx& gfx) {
     int x = Layout::CONTENT.x + (Layout::CONTENT.w - w) / 2;
     int y = Layout::CONTENT.y + (Layout::CONTENT.h - h) / 2;
 
-    gfx.fillRect(x, y, w, h, COLOR_DARKER);
-    gfx.drawRect(x, y, w, h, COLOR_ACCENT);
+    gfx.fillRect(x, y, w, h, UI::arrangementStyle().background);
+    gfx.drawRect(x, y, w, h, UI::arrangementStyle().ink);
 
-    gfx.setTextColor(COLOR_WHITE);
+    gfx.setTextColor(UI::arrangementStyle().text);
     gfx.drawText(x + 6, y + 4, "MIDI MATRIX");
 
     int lineH = gfx.fontHeight() + 2;
@@ -1122,11 +1123,11 @@ void ProjectPage::drawMidiAdvanceDialog(IGfx& gfx) {
     auto drawRow = [&](int rowIdx, const char* label, const char* value, bool focus) {
         int ry = startY + rowIdx * lineH;
         if (focus) {
-            gfx.fillRect(x + 2, ry - 1, 100, lineH, COLOR_PANEL);
+            gfx.fillRect(x + 2, ry - 1, 100, lineH, UI::arrangementStyle().cellFill);
         }
-        gfx.setTextColor(focus ? COLOR_ACCENT : COLOR_LABEL);
+        gfx.setTextColor(focus ? UI::arrangementStyle().ink : UI::arrangementStyle().secondary);
         gfx.drawText(x + 4, ry, label);
-        gfx.setTextColor(COLOR_WHITE);
+        gfx.setTextColor(UI::arrangementStyle().text);
         gfx.drawText(x + 55, ry, value); 
     };
 
@@ -1184,7 +1185,7 @@ void ProjectPage::drawMidiAdvanceDialog(IGfx& gfx) {
     float bpm = mini_acid_.bpm();
     int barsVal = (midi_import_length_bars_ > 0) ? midi_import_length_bars_ : 16;
     std::snprintf(buf, sizeof(buf), "%d Bars @ %.0f BPM", barsVal, bpm);
-    gfx.setTextColor(COLOR_LABEL);
+    gfx.setTextColor(UI::arrangementStyle().secondary);
     gfx.drawText(x + 4, y + h - 12, buf);
 
     // --- Right Side: Track Map ---
@@ -1197,10 +1198,10 @@ void ProjectPage::drawMidiAdvanceDialog(IGfx& gfx) {
     
     // Labels for Map
     if (midi_advance_focus_ == MidiAdvanceFocus::TrackMap) {
-        gfx.setTextColor(COLOR_ACCENT);
+        gfx.setTextColor(UI::arrangementStyle().ink);
         gfx.drawText(mapX, y + 4, "[ CH SELECT ]");
     } else {
-        gfx.setTextColor(COLOR_LABEL);
+        gfx.setTextColor(UI::arrangementStyle().secondary);
         gfx.drawText(mapX, y + 4, "TRACK CHANNELS");
     }
 
@@ -1215,26 +1216,26 @@ void ProjectPage::drawMidiAdvanceDialog(IGfx& gfx) {
         
         // bg
         if (used) {
-            gfx.fillRect(cx+1, cy+1, cellW-2, cellH-2, COLOR_DARK_GRAY);
+            gfx.fillRect(cx+1, cy+1, cellW-2, cellH-2, UI::arrangementStyle().cellBeat);
         }
         
         // border
         if (isCursor) {
-            gfx.drawRect(cx, cy, cellW, cellH, (millis() % 500 < 250) ? COLOR_WHITE : COLOR_ACCENT);
+            gfx.drawRect(cx, cy, cellW, cellH, (millis() % 500 < 250) ? UI::arrangementStyle().text : UI::arrangementStyle().ink);
         } else {
-            gfx.drawRect(cx, cy, cellW, cellH, COLOR_PANEL);
+            gfx.drawRect(cx, cy, cellW, cellH, UI::arrangementStyle().cellFill);
         }
         
         // Num
         std::snprintf(buf, sizeof(buf), "%d", i+1);
-        gfx.setTextColor(used ? COLOR_WHITE : COLOR_GRAY);
+        gfx.setTextColor(used ? UI::arrangementStyle().text : UI::arrangementStyle().rule);
         gfx.drawText(cx + 3, cy + 2, buf);
         
         // Tag
         char tag = ' ';
-        IGfxColor tagColor = COLOR_GRAY;
+        IGfxColor tagColor = UI::arrangementStyle().rule;
         
-        if ((midi_mask_a_ >> i) & 1) { tag = 'A'; tagColor = COLOR_ACCENT; }
+        if ((midi_mask_a_ >> i) & 1) { tag = 'A'; tagColor = UI::arrangementStyle().ink; }
         else if ((midi_mask_b_ >> i) & 1) { tag = 'B'; tagColor = 0xFD20; }
         else if ((midi_mask_d_ >> i) & 1) { tag = 'D'; tagColor = 0x07E0; }
         
@@ -1255,14 +1256,14 @@ void ProjectPage::drawMidiAdvanceDialog(IGfx& gfx) {
     
     if (focusCh >= 0) {
         const auto& ci = midiScan.channels[focusCh];
-        gfx.setTextColor(COLOR_WHITE);
+        gfx.setTextColor(UI::arrangementStyle().text);
         if (ci.trackName[0]) {
              Widgets::drawClippedText(gfx, detailX, detailY, mapW, ci.trackName);
         } else if (ci.used()) {
              std::snprintf(buf, sizeof(buf), "Ch %d: %d notes", focusCh+1, ci.noteCount);
              gfx.drawText(detailX, detailY, buf);
         } else {
-             gfx.setTextColor(COLOR_GRAY);
+             gfx.setTextColor(UI::arrangementStyle().rule);
              gfx.drawText(detailX, detailY, "Empty Channel");
         }
         
@@ -1270,14 +1271,14 @@ void ProjectPage::drawMidiAdvanceDialog(IGfx& gfx) {
         if (ci.used()) {
             if (ci.program != 255) {
                 std::snprintf(buf, sizeof(buf), "GM: %s", getGMName(ci.program));
-                gfx.setTextColor(COLOR_LABEL);
+                gfx.setTextColor(UI::arrangementStyle().secondary);
                 gfx.drawText(detailX, detailY + lineH, buf);
             } else {
                 char n1[8], n2[8];
                 formatNoteName(ci.minNote, n1, sizeof(n1));
                 formatNoteName(ci.maxNote, n2, sizeof(n2));
                 std::snprintf(buf, sizeof(buf), "Range: %s - %s", n1, n2);
-                gfx.setTextColor(COLOR_LABEL);
+                gfx.setTextColor(UI::arrangementStyle().secondary);
                 gfx.drawText(detailX, detailY + lineH, buf);
             }
         }
@@ -1289,7 +1290,7 @@ void ProjectPage::drawMidiAdvanceDialog(IGfx& gfx) {
             if((midi_mask_b_ >> i) & 1) countB++;
             if((midi_mask_d_ >> i) & 1) countD++;
         }
-        gfx.setTextColor(COLOR_LABEL);
+        gfx.setTextColor(UI::arrangementStyle().secondary);
         std::snprintf(buf, sizeof(buf), "Routes: A[%d] B[%d] D[%d]", countA, countB, countD);
         gfx.drawText(detailX, detailY, buf);
     }
@@ -1301,8 +1302,8 @@ void ProjectPage::drawMidiAdvanceDialog(IGfx& gfx) {
         int sbY = startY;
         int knobH = std::max(4, sbH * visibleRows / (int)MidiAdvanceFocus::Count);
         int knobY = sbY + (sbH - knobH) * midi_adv_scroll_ / ((int)MidiAdvanceFocus::Count - visibleRows);
-        gfx.fillRect(mapX - 6, sbY, 2, sbH, COLOR_PANEL);
-        gfx.fillRect(mapX - 6, knobY, 2, knobH, COLOR_ACCENT);
+        gfx.fillRect(mapX - 6, sbY, 2, sbH, UI::arrangementStyle().cellFill);
+        gfx.fillRect(mapX - 6, knobY, 2, knobH, UI::arrangementStyle().ink);
     }
 }
 
@@ -1627,7 +1628,7 @@ bool ProjectPage::handleEvent(UIEvent& ui_event) {
             if (dialog_focus_ == DialogFocus::List) return clearProject();
             else { closeDialog(); return true; }
         }
-        if (key == '\b') { closeDialog(); return true; }
+        if (key == '\b' || ui_event.scancode == GROOVEPUTER_ESCAPE) { closeDialog(); return true; }
         return true;
     }
 
@@ -1698,7 +1699,7 @@ bool ProjectPage::handleEvent(UIEvent& ui_event) {
                 }
                 if (!save_name_.empty() && save_name_ != current && mini_acid_.sceneNameTaken(save_name_)) {
                     save_dialog_focus_ = SaveDialogFocus::Replace;
-                    UI::showToast("NAME USED: ENTER REPLACES", 1600);
+                    UI::showToast("NAME USED: ENT REPLACES", 1600);
                     return true;
                 }
                 return saveCurrentScene();
@@ -2080,12 +2081,12 @@ void ProjectPage::draw(IGfx& gfx) {
     const int dialogX = x + (w - dialogW) / 2;
     const int dialogY = yStart + (h - dialogH) / 2;
 
-    gfx.fillRect(dialogX, dialogY, dialogW, dialogH, COLOR_DARKER);
-    gfx.drawRect(dialogX, dialogY, dialogW, dialogH, COLOR_ACCENT);
+    gfx.fillRect(dialogX, dialogY, dialogW, dialogH, UI::arrangementStyle().background);
+    gfx.drawRect(dialogX, dialogY, dialogW, dialogH, UI::arrangementStyle().ink);
 
     if (dialog_type_ == DialogType::Load) {
       if (!delete_pending_) {
-        UI::publishShellInfo("ENT LOAD  R RENAME  X DELETE  ESC");
+        UI::publishShellInfo("ENT LOAD  R RENAME  X DEL", "ESC BACK");
       }
       const int headerH = line_h + 4;
       const int cancelH = line_h + 8;
@@ -2094,11 +2095,11 @@ void ProjectPage::draw(IGfx& gfx) {
       const int rowH = line_h + 3;
       const int visibleRows = std::max(1, listH / rowH);
       ensureSelectionVisible(visibleRows);
-      gfx.setTextColor(COLOR_WHITE);
+      gfx.setTextColor(UI::arrangementStyle().text);
       gfx.drawText(dialogX + 4, dialogY + 2, "Load Scene");
 
       if (scenes_.empty()) {
-        gfx.setTextColor(COLOR_LABEL);
+        gfx.setTextColor(UI::arrangementStyle().secondary);
         gfx.drawText(dialogX + 6, listY + 2, "No files");
       } else {
         const int rows = std::min(visibleRows,
@@ -2108,10 +2109,10 @@ void ProjectPage::draw(IGfx& gfx) {
           const int rowY = listY + row * rowH;
           const bool selected = index == selection_index_;
           if (selected) {
-            gfx.fillRect(dialogX + 2, rowY, dialogW - 4, rowH, COLOR_PANEL);
-            gfx.drawRect(dialogX + 2, rowY, dialogW - 4, rowH, COLOR_ACCENT);
+            gfx.fillRect(dialogX + 2, rowY, dialogW - 4, rowH, UI::arrangementStyle().cellFill);
+            gfx.drawRect(dialogX + 2, rowY, dialogW - 4, rowH, UI::arrangementStyle().ink);
           }
-          gfx.setTextColor(selected ? COLOR_WHITE : COLOR_LABEL);
+          gfx.setTextColor(selected ? UI::arrangementStyle().text : UI::arrangementStyle().secondary);
           Widgets::drawClippedText(gfx, dialogX + 6, rowY + 1,
                                    dialogW - 12, scenes_[index].c_str());
         }
@@ -2129,35 +2130,35 @@ void ProjectPage::draw(IGfx& gfx) {
           if (gfx.measureText(msg) <= dialogW - 8 || shown.size() <= 1) break;
           shown.pop_back();
         }
-        gfx.fillRect(dialogX + 2, buttonY, dialogW - 4, cancelH, COLOR_PANEL);
-        gfx.drawRect(dialogX + 2, buttonY, dialogW - 4, cancelH, COLOR_DANGER);
-        gfx.setTextColor(COLOR_WHITE);
+        gfx.fillRect(dialogX + 2, buttonY, dialogW - 4, cancelH, UI::arrangementStyle().cellFill);
+        gfx.drawRect(dialogX + 2, buttonY, dialogW - 4, cancelH, UI::arrangementStyle().warning);
+        gfx.setTextColor(UI::arrangementStyle().text);
         gfx.drawText(dialogX + 5, buttonY + (cancelH - line_h) / 2, msg);
         return;
       }
       const bool focused = dialog_focus_ == DialogFocus::Cancel;
-      gfx.fillRect(buttonX, buttonY, buttonWidth, cancelH, COLOR_PANEL);
+      gfx.fillRect(buttonX, buttonY, buttonWidth, cancelH, UI::arrangementStyle().cellFill);
       gfx.drawRect(buttonX, buttonY, buttonWidth, cancelH,
-                   focused ? COLOR_ACCENT : COLOR_LABEL);
-      gfx.setTextColor(focused ? COLOR_WHITE : COLOR_LABEL);
+                   focused ? UI::arrangementStyle().ink : UI::arrangementStyle().secondary);
+      gfx.setTextColor(focused ? UI::arrangementStyle().text : UI::arrangementStyle().secondary);
       gfx.drawText(buttonX + (buttonWidth - textWidth(gfx, "Cancel")) / 2,
                    buttonY + (cancelH - line_h) / 2, "Cancel");
       return;
     }
 
-    UI::publishShellInfo("L/R CARET  ENT OK  ESC CANCEL");
-    gfx.setTextColor(COLOR_WHITE);
+    UI::publishShellInfo("L/R CARET  ENT OK", "ESC CANCEL");
+    gfx.setTextColor(UI::arrangementStyle().text);
     gfx.drawText(dialogX + 4, dialogY + 2,
                  dialog_type_ == DialogType::Rename     ? "Rename Project"
                  : dialog_type_ == DialogType::NewProject ? "NEW PROJECT"
                                                            : "Save Scene");
     const int inputH = line_h + 8;
     const int inputY = dialogY + line_h + 6;
-    gfx.fillRect(dialogX + 4, inputY, dialogW - 8, inputH, COLOR_PANEL);
+    gfx.fillRect(dialogX + 4, inputY, dialogW - 8, inputH, UI::arrangementStyle().cellFill);
     const bool inputFocused = save_dialog_focus_ == SaveDialogFocus::Input;
     gfx.drawRect(dialogX + 4, inputY, dialogW - 8, inputH,
-                 inputFocused ? COLOR_ACCENT : COLOR_LABEL);
-    gfx.setTextColor(COLOR_WHITE);
+                 inputFocused ? UI::arrangementStyle().ink : UI::arrangementStyle().secondary);
+    gfx.setTextColor(UI::arrangementStyle().text);
     gfx.drawText(dialogX + 8, inputY + (inputH - line_h) / 2,
                  save_name_.c_str());
     if (inputFocused) {
@@ -2169,7 +2170,7 @@ void ProjectPage::draw(IGfx& gfx) {
       char at[2] = {caret < save_name_.size() ? save_name_[caret] : '_', 0};
       const int cellW = std::max(4, gfx.measureText(at));
       const int baseY = inputY + (inputH - line_h) / 2 + line_h;
-      gfx.fillRect(caretX, baseY, cellW, 2, COLOR_ACCENT);
+      gfx.fillRect(caretX, baseY, cellW, 2, UI::arrangementStyle().ink);
     }
 
     const bool replace = save_dialog_focus_ == SaveDialogFocus::Replace;
@@ -2185,10 +2186,10 @@ void ProjectPage::draw(IGfx& gfx) {
       const int buttonX = dialogX + 4 + index * (buttonWidth + 4);
       const int buttonY = inputY + inputH + 6;
       const bool focused = save_dialog_focus_ == focuses[index] || (replace && index == 1);
-      gfx.fillRect(buttonX, buttonY, buttonWidth, line_h + 8, COLOR_PANEL);
+      gfx.fillRect(buttonX, buttonY, buttonWidth, line_h + 8, UI::arrangementStyle().cellFill);
       gfx.drawRect(buttonX, buttonY, buttonWidth, line_h + 8,
-                   focused ? COLOR_ACCENT : COLOR_LABEL);
-      gfx.setTextColor(focused ? COLOR_WHITE : COLOR_LABEL);
+                   focused ? UI::arrangementStyle().ink : UI::arrangementStyle().secondary);
+      gfx.setTextColor(focused ? UI::arrangementStyle().text : UI::arrangementStyle().secondary);
       gfx.drawText(buttonX + (buttonWidth - textWidth(gfx, buttons[index])) / 2,
                    buttonY + 4, buttons[index]);
     }
@@ -2206,10 +2207,9 @@ void ProjectPage::draw(IGfx& gfx) {
   for (int i = 0; i < 4; ++i) {
     const int tabX = x + i * tabW;
     const char* tab = sectionName(i);
-    gfx.setTextColor(i == sectionIdx ? style.ink : style.secondary);
+    if (i == sectionIdx) Relief::raised(gfx, tabX, tabY - 2, tabW, 12, style.chip);
+    gfx.setTextColor(i == sectionIdx ? style.chipText : style.secondary);
     gfx.drawText(tabX + (tabW - gfx.measureText(tab)) / 2, tabY, tab);
-    if (i == sectionIdx)
-      gfx.drawLine(tabX, tabY + 10, tabX + tabW - 1, tabY + 10, style.ink);
   }
 
   // Six settings and their context hint must end before the performance HUD.
@@ -2298,7 +2298,7 @@ void ProjectPage::draw(IGfx& gfx) {
         available = led.mode == LedMode::StepTrig;
         std::snprintf(line, sizeof(line), "%ums", (unsigned)led.flashMs);
         break;
-      case MainFocus::LedTest: std::snprintf(line, sizeof(line), "ENTER"); break;
+      case MainFocus::LedTest: std::snprintf(line, sizeof(line), "ENT"); break;
       case MainFocus::UsbRole: {
         if (!CardputerUsbRoleRuntime::selectableInThisBuild()) {
           available = false;
@@ -2366,6 +2366,7 @@ void ProjectPage::draw(IGfx& gfx) {
     // Actions focus their label. A frame means this value cannot change now.
     const bool action = section_ == ProjectSection::Scenes || focus == MainFocus::LedTest;
     if (selected) {
+      Relief::row(gfx, 1, rowY - 2, Layout::CONTENT.w - 2, 11, style);
       const int focusX = (action ? labelX : valueX) - 3;
       const int focusW = gfx.measureText(action ? label : line) + 5;
       if (available) gfx.fillRect(focusX, rowY - 2, focusW, 11, style.cursor);
@@ -2382,8 +2383,7 @@ void ProjectPage::draw(IGfx& gfx) {
     if (level >= 0) {
       // A compact level scale shares the numeric readout's rounding.
       const int start = right - 99;
-      gfx.drawLine(start, rowY + 3, right, rowY + 3, style.rule);
-      if (level) gfx.fillRect(start, rowY + 2, std::min(level, 100), 3, style.ink);
+      Relief::slider(gfx, start, rowY + 3, 100, start, start + std::min(level, 97), selected, style);
     }
   }
   // DEVICE: battery as an information row below the settings (not focusable).
@@ -2402,7 +2402,7 @@ void ProjectPage::draw(IGfx& gfx) {
     }
     const int rowY = firstRowY + 2 * rowPitch + 5;
     gfx.drawLine(x, rowY - 10, right, rowY - 10, style.rule);
-    gfx.setTextColor(battery.available && battery.percent <= 15 ? COLOR_DANGER : style.secondary);
+    gfx.setTextColor(battery.available && battery.percent <= 15 ? UI::arrangementStyle().warning : style.secondary);
     gfx.drawText(labelX, rowY, "Battery");
     gfx.drawText(valueX, rowY, value);
   }
@@ -2423,9 +2423,9 @@ void ProjectPage::draw(IGfx& gfx) {
       if (!CardputerUsbRoleRuntime::selectableInThisBuild()) {
         std::snprintf(hint, sizeof(hint), "USB ROLE FIXED IN THIS BUILD");
       } else if (selected != pending) {
-        std::snprintf(hint, sizeof(hint), "ENTER SAVE; THEN ENTER RESTART");
+        std::snprintf(hint, sizeof(hint), "ENT SAVE; THEN ENT RESTART");
       } else if (CardputerUsbRoleRuntime::restartPending()) {
-        std::snprintf(hint, sizeof(hint), "NOW %s; ENTER RESTART", usbRoleLabel(CardputerUsbRoleRuntime::activeRole()));
+        std::snprintf(hint, sizeof(hint), "NOW %s; ENT RESTART", usbRoleLabel(CardputerUsbRoleRuntime::activeRole()));
       } else {
         const bool host = pending == UsbBootRole::Host;
         std::snprintf(hint, sizeof(hint), "%s: %s", usbRoleLabel(pending), host
@@ -2436,7 +2436,7 @@ void ProjectPage::draw(IGfx& gfx) {
       const auto selected = ProfileUi::profileFromPreview(midi_profile_preview_, pending);
       std::snprintf(hint, sizeof(hint), "%s", mini_acid_.isPlaying()
           ? "STOP TO CHANGE ROUTE"
-          : (selected != pending ? "ENTER SAVE PROFILE"
+          : (selected != pending ? "ENT SAVE PROFILE"
               : (GroovePuterPlatform::cardputerMidiSettingsRestartRequired()
                      ? "PROFILE: REBOOT REQUIRED"
                      : "PROFILE ACTIVE IN COMPUTER MODE")));
@@ -2447,7 +2447,7 @@ void ProjectPage::draw(IGfx& gfx) {
           ? pending : midi_output_preview_ != 0;
       std::snprintf(hint, sizeof(hint), "%s", mini_acid_.isPlaying()
                     ? "STOP TO CHANGE ROUTE"
-                    : (selectedOutput != pending ? "ENTER SAVE OUTPUT MODE"
+                    : (selectedOutput != pending ? "ENT SAVE OUTPUT MODE"
                         : (GroovePuterPlatform::cardputerMidiSettingsRestartRequired()
                                ? "OUTPUT MODE: REBOOT REQUIRED"
                                : "INTERNAL SOUND IS ALWAYS ACTIVE")));
@@ -2461,7 +2461,7 @@ void ProjectPage::draw(IGfx& gfx) {
       std::snprintf(hint, sizeof(hint), "PERFORM ROUTE FOLLOWS PERFORM TARGET");
     }
   } else if (section_ == ProjectSection::Led) {
-    std::snprintf(hint, sizeof(hint), "%s", main_focus_ == MainFocus::LedTest ? "ENTER: 150MS TEST PULSE"
+    std::snprintf(hint, sizeof(hint), "%s", main_focus_ == MainFocus::LedTest ? "ENT: 150MS TEST PULSE"
         : ((main_focus_ == MainFocus::LedSource || main_focus_ == MainFocus::LedFlash) && led.mode != LedMode::StepTrig
            ? "N/A: SOURCE + FLASH REQUIRE STEP MODE" : "TEST: CURRENT COLOR + BRIGHTNESS"));
   }

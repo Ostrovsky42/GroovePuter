@@ -9,6 +9,7 @@
 #include <vector>
 #include "../ui_common.h"
 #include "../melody_playhead.h"
+#include "../components/relief.h"
 
 #include "../retro_ui_theme.h"
 #include "../ui_theme.h"
@@ -177,7 +178,7 @@ void PatternEditPage::setBankIndex(int bankIndex) {
   }
   if (bank_index_ == bankIndex) return;
   if (mini_acid_.hasUnsavedWorkingMelody(voice_index_)) {
-    UI::showToast("ALT+ENTER SAVE", 1200);
+    UI::showToast("ALT+ENT SAVE", 1200);
     return;
   }
   bank_index_ = bankIndex;
@@ -1107,7 +1108,7 @@ void PatternEditPage::draw(IGfx& gfx) {
             : note_entry_mode_ ? "C1/2:BANK Alt[]:PAGE" : "L:PLAY AltE:STEP");
   }
   if (step_settings_open_) {
-    UI::drawStandardFooter(gfx, "UP/DN:FIELD L/R:VALUE", "ENT/ESC:CLOSE");
+    UI::drawStandardFooter(gfx, "U/D:FIELD L/R:VALUE", "ENT/ESC:CLOSE");
   }
   drawStepSettings(gfx);
 }
@@ -1154,11 +1155,13 @@ void PatternEditPage::drawStepSettings(IGfx& gfx) const {
   }
 
   gfx.fillRect(x, y, w, h, p.panel);
-  gfx.drawRect(x, y, w, h, p.accent);
+  const auto skin = UI::arrangementStyle();
+  Relief::raised(gfx, x, y, w, lineH, skin.band);
+  gfx.drawRect(x, y, w, h, skin.frame);
   char line[32];
   if (count > 1) std::snprintf(line, sizeof(line), "STEP SETTINGS  SEL %d", count);
   else std::snprintf(line, sizeof(line), "STEP SETTINGS  STEP %d", first + 1);
-  gfx.setTextColor(p.accent);
+  gfx.setTextColor(skin.text);
   gfx.drawText(x + 4, y + 3, line);
 
   char values[kStepSettingsFields][12];
@@ -1180,20 +1183,20 @@ void PatternEditPage::drawStepSettings(IGfx& gfx) const {
   for (int i = 0; i < kStepSettingsFields; ++i) {
     const int ry = y + 3 + lineH * (i + 1);
     const bool sel = i == step_settings_field_;
-    if (sel) gfx.fillRect(x + 2, ry - 1, w - 4, lineH - 1, p.focus);
+    if (sel) gfx.fillRect(x + 2, ry - 1, w - 4, lineH - 1, skin.cursor);
     // A value that differs from a plain step gets a 2x2 square left of the
     // label and an accent-coloured value; the default shows neither.
     const bool custom = GroovePuterUndo::StepSettingMarks::synthFieldCustom(st, i) || mixed[i];
     if (custom) {
       gfx.fillRect(x + 3, ry + gfx.fontHeight() / 2 - 1, 2, 2,
-                   sel ? p.invert : p.accent);
+                   sel ? p.invert : skin.mark);
     }
     gfx.setTextColor(sel ? p.invert : p.text);
     gfx.drawText(x + 6, ry, kLabels[i]);
-    if (custom && !sel) gfx.setTextColor(p.accent);
+    if (custom && !sel) gfx.setTextColor(skin.mark);
     gfx.drawText(x + w - 6 - textWidth(gfx, values[i]), ry, values[i]);
   }
-  gfx.setTextColor(p.dim);
+  gfx.setTextColor(p.secondary);
   gfx.drawText(x + 4, y + 3 + lineH * (kStepSettingsFields + 1),
                GroovePuterUndo::StepSettingMarks::kStepSettingsHint);
 }
@@ -1202,21 +1205,19 @@ namespace {
 
 void drawSynthStepCell(IGfx& gfx, const UI::ArrangementStyle& p,
                        const Rect& cell, const SynthStep* step,
-                       bool focused, bool selected, bool playing) {
+                       bool focused, bool selected, bool playing, int voice) {
   const int x = cell.x;
   const int y = cell.y;
   const bool compact = cell.h <= 16;
-  const bool cyber = UI::currentStyle == VisualStyle::RETRO_CLASSIC;
-  const IGfxColor ink = focused ? p.background : p.ink;
+  const IGfxColor ink = focused ? p.background : p.text;
+  const IGfxColor flag = focused ? p.background : p.mark;
   const bool pitched = step && (step->note >= 0 || step->note == -2);
   if (focused) {
     gfx.fillRect(x, y, cell.w, cell.h, p.cursor);
   } else if (pitched) {
-    gfx.fillRect(x, y, cell.w, cell.h, IGfxColor(cyber ? 0x0B1A2D : 0x14191B));
-    if (!compact)
-      gfx.drawRect(x, y, cell.w, cell.h, IGfxColor(cyber ? 0x20415F : 0x343C3E));
+    Relief::pad(gfx, x, y, cell.w, cell.h, p.track(voice), playing ? 60 : 30);
   } else {
-    gfx.drawRect(x, y, cell.w, cell.h, IGfxColor(cyber ? 0x16324D : 0x222A2D));
+    Relief::sunken(gfx, x, y, cell.w, cell.h, Relief::shade(p.cellOff, playing ? 0 : 35));
   }
   // Slot 8 has no successor. Leave the last two rows hollow, without rests.
   if (!step) return;
@@ -1237,21 +1238,21 @@ void drawSynthStepCell(IGfx& gfx, const UI::ArrangementStyle& p,
   if (step->slide) {
     const int sx = x + (step->timing < 0 ? 4 : 0);
     if (compact) {
-      gfx.fillRect(sx + 2, y + 2, 3, 1, ink);
+      gfx.fillRect(sx + 2, y + 2, 3, 1, flag);
     } else {
-      gfx.drawLine(sx + 3, y + 5, sx + 7, y + 3, ink);
-      gfx.drawLine(sx + 7, y + 3, sx + 7, y + 5, ink);
+      gfx.drawLine(sx + 3, y + 5, sx + 7, y + 3, flag);
+      gfx.drawLine(sx + 7, y + 3, sx + 7, y + 5, flag);
     }
   }
   if (step->accent) {
     const int ax = x + 22 - (step->timing > 0 ? 4 : 0);
     const int ay = y + (compact ? 2 : 4);
     const int r = compact ? 1 : 2;
-    gfx.fillRect(ax - r, ay, 2 * r + 1, 1, ink);
-    gfx.fillRect(ax, ay - r, 1, 2 * r + 1, ink);
+    gfx.fillRect(ax - r, ay, 2 * r + 1, 1, flag);
+    gfx.fillRect(ax, ay - r, 1, 2 * r + 1, flag);
   }
   if (step->note >= 0) {
-    const IGfxColor mark = focused ? p.background : p.cursor;
+    const IGfxColor mark = flag;
     StepTimingMark::draw(gfx, x, y, cell.w, 2, step->timing, mark);
     if (GroovePuterUndo::StepSettingMarks::synthStepHasNonTimingSettings(*step))
       gfx.fillRect(x + cell.w - 4, y + cell.h - 4, 2, 2, mark);
@@ -1268,8 +1269,8 @@ void drawSynthStepCell(IGfx& gfx, const UI::ArrangementStyle& p,
     gfx.fillRect(x, y + cell.h - 1, cell.w, 1, focused ? p.background : p.cursor);
   // The playhead remains distinct when playback crosses the edit cursor.
   if (playing) {
-    gfx.fillRect(x, y - 2, cell.w, 1, p.ink);
-    gfx.fillRect(x, y, 1, cell.h, p.ink);
+    gfx.fillRect(x, y - 2, cell.w, 2, p.live);
+    gfx.fillRect(x, y, 1, cell.h, p.live);
   }
 }
 
@@ -1289,7 +1290,7 @@ void PatternEditPage::drawMinimalStyle(IGfx& gfx) {
   const bool stepFocus = !patternFocus && !bankFocus;
   UI::drawTrackSelector(gfx, *bank_bar_, *pattern_bar_, bank_index_, selectedPattern,
                         bankFocus ? activeBankCursor() : -1,
-                        patternFocus ? activePatternCursor() : -1, songMode);
+                        patternFocus ? activePatternCursor() : -1, songMode, voice_index_);
 
   const SynthPattern* nextPattern = nullptr;
   if (pair_view_ && nextSlotAvailable()) {
@@ -1306,8 +1307,7 @@ void PatternEditPage::drawMinimalStyle(IGfx& gfx) {
   const int cellH = (slotH - row_spacing * (kPatternStepRows - 1)) / kPatternStepRows;
   const int cursorSlot = cursorOnNextSlot() ? 1 : 0;
   const int playSlot = playheadPair();
-  const int playing = mini_acid_.isPlaying() && selectedPattern >= 0
-                          ? mini_acid_.currentStep() : -1;
+  const int playing = selectedPattern >= 0 ? mini_acid_.playheadStep(voice_index_) : -1;
   if (pair_view_) {
     const int dividerY = gridTop + slotH + 1;
     gfx.drawLine(3, dividerY, 235, dividerY, p.divider);
@@ -1322,7 +1322,7 @@ void PatternEditPage::drawMinimalStyle(IGfx& gfx) {
       const int y = gridTop + slot * (slotH + 4) + row * (cellH + row_spacing);
       drawSynthStepCell(gfx, p, Rect{x, y, 27, cellH}, shown ? &shown->steps[i] : nullptr,
                         editing && i == pattern_edit_cursor_, editing && isStepSelected(i),
-                        slot == playSlot && i == playing);
+                        slot == playSlot && i == playing, voice_index_);
     }
   }
 
@@ -1356,7 +1356,7 @@ void PatternEditPage::drawMinimalStyle(IGfx& gfx) {
       std::snprintf(right, sizeof(right), "STEP %02d  OPT MELODY", activePatternStep() + 1);
     }
   }
-  UI::publishShellInfo(left, right);
+  UI::publishTrackInfo(mini_acid_, voice_index_, left, right);
 }
 
 void PatternEditPage::drawAmberStyle(IGfx& gfx) {
@@ -1371,7 +1371,7 @@ void PatternEditPage::drawAmberStyle(IGfx& gfx) {
 
   const SynthPattern& pattern = slotNPattern();
   int stepCursor = pattern_edit_cursor_;
-  int playing = mini_acid_.isPlaying() ? mini_acid_.currentStep() : -1;
+  int playing = mini_acid_.playheadStep(voice_index_);
   int selectedPattern = mini_acid_.display303LocalPatternIndex(voice_index_);
   bool songMode = mini_acid_.songModeEnabled();
   bool patternFocus = !songMode && patternRowFocused();

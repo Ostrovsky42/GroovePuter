@@ -497,12 +497,12 @@ int main() {
     send(base, key('\r'));
     gfx.texts.clear();
     UI::drawToast(gfx);
-    assert(gfx.saw("REPLACE MELODY B WITH LOOP? ENTER"));
+    assert(gfx.saw("REPLACE MELODY B WITH LOOP? ENT"));
     send(base, nav(GROOVEPUTER_RIGHT));  // pick A: the armed export is for B, so ENTER re-arms
     send(base, key('\r'));
     gfx.texts.clear();
     UI::drawToast(gfx);
-    assert(gfx.saw("REPLACE MELODY A WITH LOOP? ENTER"));
+    assert(gfx.saw("REPLACE MELODY A WITH LOOP? ENT"));
     assert(GroovePuterState::melodyTargetVoice() == genVoice);
 
     // Behaviour of the confirmation (armed for A now): a mute change drops it,
@@ -526,7 +526,7 @@ int main() {
     send(base, key('\r'));  // unmuted again: same mask as when armed, still not armed
     goLoop(base, L::ToMelody);
     send(base, key('\r'));
-    assert(toastHas("REPLACE MELODY A WITH LOOP? ENTER"));  // a question again, nothing taken
+    assert(toastHas("REPLACE MELODY A WITH LOOP? ENT"));  // a question again, nothing taken
     assert(!engine.hasUnsavedWorkingMelody(0));
     send(base, key('\r'));  // the second ENTER takes it
     assert(toastHas("MELODY A <- LOOP  CTRL+Z ON SYNTH A"));

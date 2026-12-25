@@ -1034,6 +1034,7 @@ bool CardputerSmfPlayerService::loadFile(const char* path) {
     snapshot_.tempoMode = tempoMode_;
     snapshot_.launchMode = launchMode_;
     portEXIT_CRITICAL(&snapshotMux_);
+    updatePlaybackSnapshot();  // GRAB starts at this bar, not the previous file's
 
     publishSnapshot(SmfPlayerState::Stopped,
         tempoMode_ == SmfTempoMode::Project
@@ -1757,7 +1758,16 @@ const char* CardputerSmfPlayerService::basename(const char* path) {
 }
 
 void CardputerSmfPlayerService::publishLoopSnapshot() {
+    bool fitsMelody = false;
+    if (loopRegion_.mode == SmfLoopMode::Section && timing_.valid()) {
+        MidiImport::GrabWindow window{};
+        window.division = fileIndex_.division;
+        window.startTick = timing_.tickForBar(loopRegion_.startBar);
+        window.endTick = timing_.tickForBar(loopRegion_.endBar + 1u);
+        fitsMelody = MidiImport::melodyBarsForWindow(window) != 0u;
+    }
     portENTER_CRITICAL(&snapshotMux_);
+    snapshot_.loopFitsMelody = fitsMelody;
     snapshot_.loopMode = loopRegion_.mode;
     snapshot_.loopStartBar = loopRegion_.startBar;
     snapshot_.loopEndBar = loopRegion_.endBar;
@@ -1942,6 +1952,7 @@ void CardputerSmfPlayerService::runGrab(const SmfGrabRequest& request) {
     const MidiImport::GrabReport& report = builder.report();
     grabInfo_.notes = report.notes;
     grabInfo_.bars = report.bars;
+    grabInfo_.filledPermille = MidiImport::grabFilledPermille(window, report.bars);
     grabInfo_.cutAtEnd = report.cutAtEnd;
     grabInfo_.startedBefore = report.startedBefore;
     finishGrab(SmfGrabState::Ready, "GRABBED");

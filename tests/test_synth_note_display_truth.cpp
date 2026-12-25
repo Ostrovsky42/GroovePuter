@@ -45,7 +45,7 @@ class RecordingGfx final : public IGfx {
   void drawCircle(int, int, int, IGfxColor) override {}
   void drawKnobFace(int, int, int, IGfxColor, IGfxColor) override {}
   void fillRect(int, int, int w, int h, IGfxColor color) override {
-    if (w == 27 && h == 1 && color.color24() == UI::arrangementStyle().ink.color24())
+    if (w == 27 && h == 2 && color.color24() == UI::arrangementStyle().live.color24())
       ++playheadMarkers;
   }
   void fillCircle(int, int, int, IGfxColor) override {}

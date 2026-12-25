@@ -70,8 +70,19 @@ require("PatternPagingService::activePageIndex()" in rebuild,
 require("sceneManager_.currentPageIndex()" not in rebuild and
         "sceneManager().currentPageIndex()" not in rebuild,
         "SceneManager page bookkeeping must not choose runtime bank identity")
-require("publishPageIdentity" in rebuild,
+# The Song boundary prepares a non-resident page with the same helper, so the
+# identity is stamped there, after every slot, and only then published.
+prepare = between(engine,
+                  "bool MiniAcid::preparePatternRuntimeEventBank",
+                  "void MiniAcid::publishPatternRuntimeEventBank")
+require(prepare.rstrip().endswith("return candidate.publishPageIdentity(page);\n}") and
+        prepare.index("candidate.refresh(") < prepare.index("publishPageIdentity"),
         "complete resident bank must publish its page identity last")
+require("urrentPageIndex()" not in prepare,
+        "bank identity must come from the page the caller names")
+require(rebuild.index("preparePatternRuntimeEventBank(") <
+        rebuild.index("publishPatternRuntimeEventBank("),
+        "a bank must be complete before it is published")
 
 active = between(engine,
                  "const PhraseRuntime::RuntimePatternEventBuffer&\nMiniAcid::activePatternRuntimeEvents",
@@ -148,43 +159,33 @@ require("return MultiPage::handleEvent(ui_event);" in synth_page,
 require("regenerateSynthWithQuantizedCommit" in pattern_page,
         "NOTES child lost quantized synth generation ownership")
 
-# Paging publication order is strict:
-# resident Scene -> paging activePage -> complete bank -> MiniAcid currentPage.
-paging_start = display.index("void MiniAcidDisplay::handlePaging_")
-paging = display[paging_start:]
-load_anchor = "if (PatternPagingService::loadPage(target, scene)) {"
-load_begin = paging.index(load_anchor)
-load_end = paging.index("} else {", load_begin)
-load_success = paging[load_begin:load_end]
-require("rebuildPatternRuntimeEventBank" in load_success,
-        "successful existing-page load does not rebuild prepared bank")
-require("setCurrentPage(target)" in load_success,
-        "successful existing-page load does not publish MiniAcid page")
-require(load_success.index("rebuildPatternRuntimeEventBank") <
-        load_success.index("setCurrentPage(target)"),
-        "MiniAcid page identity published before prepared target bank")
-
-create_anchor = "PatternPagingService::initializeEmptyPage(scene);"
-create_begin = paging.index(create_anchor)
-create_end = paging.index("} else if (PatternPagingService::loadPage(current, scene))", create_begin)
-create_success = paging[create_begin:create_end]
-require("PatternPagingService::savePage(target, scene)" in create_success,
-        "new page must become resident paging material before runtime publication")
-require("rebuildPatternRuntimeEventBank" in create_success,
-        "new page does not build its target compact bank")
-require("setCurrentPage(target)" in create_success,
-        "new page does not publish MiniAcid runtime identity")
-require(create_success.index("PatternPagingService::savePage(target, scene)") <
-        create_success.index("rebuildPatternRuntimeEventBank") <
-        create_success.index("setCurrentPage(target)"),
-        "new-page publication order is not save -> bank -> MiniAcid page")
-
-# A failed target load must not publish either derived or runtime page identity.
-failed_load_tail = paging[load_end:paging.index("} else {", load_end + len("} else {"))]
-require("setCurrentPage(target)" not in failed_load_tail,
-        "failed target load must keep MiniAcid page unchanged")
-require("rebuildPatternRuntimeEventBank" not in failed_load_tail,
-        "failed target load must leave compact bank byte-stable")
+# Paging publication order is strict: everything that can fail happens first,
+# outside the audio guard. Then one guarded exchange publishes
+# resident Scene -> complete bank -> MiniAcid currentPage.
+song_pages = read("src/audio/song_pages.h")
+open_page = song_pages[song_pages.index("OpenResult open(MiniAcid& engine"):]
+exchange = open_page[open_page.index("engine.captureSongGuests(target);"):]
+order = ("savePageSnapshot(from, snapshot, generation)",
+         "PatternPagingService::preparePage(target, ticket)",
+         "engine.preparePatternRuntimeEventBank(*events, target, *staged)",
+         "publishStagedPageRam(ticket, live)",
+         "engine.publishPatternRuntimeEventBank(*events)",
+         "engine.setCurrentPage(static_cast<int8_t>(target))")
+positions = [open_page.index(token) for token in order]
+require(positions == sorted(positions),
+        "page opening order must be save -> read -> bank -> Scene -> bank publish -> page")
+require("return OpenResult::" not in exchange[:exchange.index("done = true;")] and
+        "PatternPagingService::savePage" not in exchange and
+        "PatternPagingService::preparePage" not in exchange,
+        "the guarded exchange must not touch storage")
+for refusal in ("SaveFailed", "ReadFailed", "CreateFailed"):
+    require(open_page.index(f"return OpenResult::{refusal};") <
+            open_page.index("engine.setCurrentPage("),
+            f"{refusal} must leave the open page and its bank unchanged")
+require(open_page.count("engine.setCurrentPage(") == 1,
+        "only a completed exchange may publish the page")
+require("SongPages::open(" in display and "loadPage(" not in display,
+        "the display must open pages through one path")
 
 # Live FEEL swing changes playback timing today; refresh all prepared projections
 # under the already-existing guard without adding FEEL semantics.

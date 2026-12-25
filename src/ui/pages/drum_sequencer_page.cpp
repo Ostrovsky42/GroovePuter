@@ -1,3 +1,4 @@
+#include "../components/relief.h"
 #include "drum_sequencer_page.h"
 #include "../external_device_studio.h"
 #include "sampler_page.h"
@@ -366,6 +367,7 @@ void DrumSequencerPage::drawBrowser_(IGfx& gfx) {
       if (!RhythmBrowser::descriptorAt(rows[i], item)) continue;
       const int y = 39 + i * 15;
       if (i == 1) gfx.fillRect(4, y - 3, 113, 13, p.cursor);
+      else Relief::sunken(gfx, 4, y - 3, 113, 13, p.cellFill);
       gfx.setTextColor(i == 1 ? p.background : p.secondary);
       Widgets::drawClippedText(gfx, 7, y, 108, item.name);
     }
@@ -374,13 +376,13 @@ void DrumSequencerPage::drawBrowser_(IGfx& gfx) {
       for (int step = 0; step < 16; ++step) {
         const int x = 124 + step * 7;
         const unsigned bit = 1u << step;
-        if (step == playhead) gfx.fillRect(x - 1, 36, 7, 57, p.cursor);
+        if (step == playhead) gfx.fillRect(x - 1, 36, 7, 57, p.live);
         for (int row = 0; row < NUM_DRUM_VOICES; ++row) {
           const int y = 38 + row * 7;
           const bool soft = mini.soft[row] & bit;
           if (mini.hit[row] & bit)
             gfx.fillRect(x, y + (soft ? 1 : 0), 5, soft ? 2 : 4,
-                         step == playhead ? p.background : soft ? p.secondary : p.ink);
+                         step == playhead ? p.background : p.drums);
           else if (step != playhead)
             gfx.fillRect(x + 2, y + 2, 1, 1, step % 4 ? p.rule : p.secondary);
         }
@@ -396,11 +398,11 @@ void DrumSequencerPage::drawBrowser_(IGfx& gfx) {
   gfx.setTextColor(p.text);
   gfx.drawText(5, 104, line);
   if (hear) {
-    gfx.setTextColor(pending ? p.warning : p.ink);
+    gfx.setTextColor(pending ? p.warning : p.live);
     gfx.drawText(235 - gfx.textWidth(hear), 104, hear);
   }
   UI::publishShellInfo(hear ? "TAB STOP  M SOLO" : "TAB HEAR  G GROUP", "ENT APPLY  ESC CLOSE");
-  UI::publishShellFooter("ENTER APPLY", "ESC CLOSE");
+  UI::publishShellFooter("ENT APPLY", "ESC CLOSE");
 }
 
 void DrumSequencerPage::onExit() {
@@ -432,7 +434,7 @@ void DrumSequencerPage::draw(IGfx& gfx) {
     const auto* page = static_cast<const DrumSequencerMainPage*>(activePage());
     if (page->step_settings_open_) {
       UI::publishPanel(UI::Panel::DrumStep);
-      UI::publishShellInfo("UP/DN FIELD  L/R VALUE", "ENT/ESC CLOSE");
+      UI::publishShellInfo("U/D FIELD  L/R VALUE", "ENT/ESC CLOSE");
       return;
     }
     const char* hint = "ALT+H HELP";
@@ -445,9 +447,9 @@ void DrumSequencerPage::draw(IGfx& gfx) {
       hint = position;
     }
 #ifdef GROOVEPUTER_SEQTRAK_DIAGNOSTIC
-    if (seqtrak::DrumPatterns::offered()) hint = "Alt+T SEQTRAK";
+    if (seqtrak::DrumPatterns::offered()) hint = "ALT+T SEQTRAK";
 #endif
-    UI::publishShellInfo(GroovePuterState::sceneDirty() ? "* ALT+R RHYTHMS" : "ALT+R RHYTHMS", hint);
+    UI::publishTrackInfo(page->mini_acid_, 2, GroovePuterState::sceneDirty() ? "* ALT+R RHYTHMS" : "ALT+R RHYTHMS", hint);
     UI::publishShellFooter("Alt+R RHYTHMS", "Alt+H HELP");
   }
 }
@@ -641,8 +643,10 @@ owner.togglePrepared<GroovePuterUndo::DrumPatternUndoPayload>(
       ui_event.ctrl && ui_event.alt && !ui_event.meta &&
       (ui_event.key == 'g' || ui_event.key == 'G' ||
        ui_event.scancode == GROOVEPUTER_G);
+  // Tab belongs to the tab strip on GRID too: the grid itself has no use for it.
   if (activePageIndex() != 0 ||
       ui_event.event_type != GROOVEPUTER_KEY_DOWN ||
+      UIInput::isTab(ui_event) ||
       (UIInput::isGlobalNav(ui_event) && !phraseAuditionChord)) {
     return handleEventLegacy(ui_event);
   }

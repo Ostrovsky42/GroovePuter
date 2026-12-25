@@ -6,7 +6,6 @@
 #include "src/dsp/miniacid_engine.h"
 #include "../layout_manager.h"
 #include "../ui_widgets.h"
-#include "../components/drum_sequencer_grid.h"
 #include "src/state/scene_revision.h"
 
 #ifndef USE_RETRO_THEME
@@ -27,8 +26,6 @@ using namespace RetroWidgets;
 
 class SequencerHubPageBase : public IPage {
 public:
-    enum class Mode { OVERVIEW, DETAIL };
-    enum class FocusLane { GRID, PATTERN, BANK };
 
     SequencerHubPageBase(IGfx& gfx, MiniAcid& mini_acid, AudioGuard audio_guard);
     
@@ -45,25 +42,15 @@ protected:
     AudioGuard audio_guard_;
     std::string title_ = "SEQUENCER HUB";
     
-    Mode mode_ = Mode::OVERVIEW;
-    FocusLane focus_ = FocusLane::GRID;
     int selectedTrack_ = 0; // 0-9: 2 synth + 8 drums
     int overviewScroll_ = 0;
     
     // Cursors
     int stepCursor_ = 0;
-    int voiceCursor_ = 0;
-    int bankCursor_ = 0;
-    int patternCursor_ = 0;
-
-    // Component
-    std::unique_ptr<DrumSequencerGridComponent> drumGrid_;
 
     void drawOverview(IGfx& gfx);
-    void drawDetail(IGfx& gfx);
     void drawRetroClassicStyle(IGfx& gfx);
     void drawAmberStyle(IGfx& gfx);
-    void drawMinimalStyle(IGfx& gfx);
     void drawTEGridStyle(IGfx& gfx);
     void drawTrackRow(IGfx& gfx, int trackIdx, int y, int h, bool selected);
     void drawOverviewCursor(IGfx& gfx, int trackIdx, int stepIdx, int x, int y, int cellW, int cellH);
@@ -75,7 +62,6 @@ protected:
     bool handleAppEvent(const UIEvent& e);
     bool handleVolumeInput(UIEvent& e);
     bool handleNavigation(UIEvent& e);
-    bool handleGridEdit(UIEvent& e);
     // D3: while MELODY is the sound source of the selected synth, its STEPS are read-only.
     bool synthStepsReadOnly();
 

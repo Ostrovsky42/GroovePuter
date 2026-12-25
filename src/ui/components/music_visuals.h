@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "relief.h"
 #include "../ui_theme.h"
 #include "../arrangement_style.h"
 #include "src/input/performance_keyboard.h"
@@ -224,10 +225,13 @@ inline void drawPianoKeyRow(IGfx& gfx,
         const bool black = isBlackPianoPitch(note);
         const bool held = keyboard.isPhysicalKeyHeld(physical);
         const int centre = keyX + keyW / 2;
-        gfx.fillRect(keyX, y, keyW, h, held && !black ? p.cursor : p.secondary);
+        // Ivory with a front lip; the accidental stands above it.
+        Relief::raised(gfx, keyX, y, keyW, h, held && !black ? p.live : p.secondary);
+        if (!(held && !black)) gfx.fillRect(keyX, y + h - 2, keyW, 2, p.divider);
         if (black) {
             gfx.fillRect(centre - blackW / 2, y, blackW, blackH,
-                         held ? p.cursor : p.background);
+                         held ? p.live : p.background);
+            if (!held) Relief::raised(gfx, centre - blackW / 2 + 1, y, blackW - 2, blackH - 1, p.cellOff);
         }
         // A short bar keeps held keys legible even without colour.
         if (held) gfx.drawLine(centre - 4, y + 1, centre + 4, y + 1, p.background);
@@ -285,14 +289,14 @@ inline void drawDrumPads(IGfx& gfx,
     for (int i = 0; i < 7; ++i) {
         const int padX = startX + i * (padSize + kGap);
         const bool held = keyboard.isPhysicalKeyHeld(kKeys[i]);
-        if (held) gfx.fillRect(padX, startY, padSize, padSize, p.cursor);
-        else gfx.drawRect(padX, startY, padSize, padSize, p.rule);
+        if (held) gfx.fillRect(padX, startY, padSize, padSize, p.live);
+        else Relief::raised(gfx, padX, startY, padSize, padSize, p.cellFill);
 
         char keyLabel[2] = {
             static_cast<char>(kKeys[i] - ('a' - 'A')),
             '\0'
         };
-        gfx.setTextColor(held ? p.background : p.ink);
+        gfx.setTextColor(held ? p.background : p.drums);
         gfx.drawText(padX + (padSize - gfx.textWidth(keyLabel)) / 2,
                      startY + 3,
                      keyLabel);

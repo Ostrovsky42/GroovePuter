@@ -183,14 +183,13 @@ def main() -> None:
         "onToggleAccent" not in HUB
         and "toggleDrumAccentStep" not in HUB
         and "toggleDrumAccentStep" not in ENGINE
-        and HUB.count('UI::showToast("ACCENT: ADD HIT", 900);') >= 2
-        and HUB.count("setDrumAccentStep(") >= 2,
+        and HUB.count('UI::showToast("ACCENT: ADD HIT", 900);') >= 1
+        and HUB.count("setDrumAccentStep(") >= 1,
         "Hub must use per-hit accent with empty-cell fail-closed semantics",
     )
     require(
-        "cb.onToggle = [this](int step, int voice)" in HUB
-        and "toggleDrumStep(voice, step)" in HUB,
-        "Hub must honor Drum grid callback order (step, voice)",
+        "DrumSequencerGridComponent" not in HUB and "toggleDrumStep(" in HUB,
+        "Hub edits Drum hits on its own rows, without a second grid",
     )
     require(
         '"RETRIG OFF"' in PATTERN_PAGE

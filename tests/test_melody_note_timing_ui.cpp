@@ -279,7 +279,7 @@ int main() {
       // While the window is open the roll's info lines are hidden (its keys are in the shell
       // info line, which is not drawn text).
       CHECK(!r.gfx->has("D VARY"));
-      CHECK(!r.gfx->has("ENTER ADD"));
+      CHECK(!r.gfx->has("ENT ADD"));
       CHECK(!r.gfx->has("SELECTED"));
     }
     for (int i = 0; i < 4; ++i) CHECK(r.display->handleEvent(down));
@@ -581,7 +581,7 @@ int main() {
             bx.y == TimingWindow::kLocalRowY0 + TimingWindow::kLocalRowH);
     }
     // The window's keys are on the shell info line (the roll publishes its own, then the strip).
-    CHECK(std::strcmp(UI::publishedShellInfoLeft(), "UP/DN FIELD L/R VALUE") == 0);
+    CHECK(std::strcmp(UI::publishedShellInfoLeft(), "U/D FIELD L/R VALUE") == 0);
     CHECK(std::strcmp(UI::publishedShellInfoRight(), "ENT/ESC CLOSE") == 0);
     CHECK(r.display->handleEvent(esc));
   }

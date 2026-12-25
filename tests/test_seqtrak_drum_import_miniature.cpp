@@ -87,7 +87,7 @@ int main() {
   key(readOnly, '\n');
   screen.text.clear();
   readOnly.draw(screen);
-  assert(screen.text.find("SQ PROJECT 1") != std::string::npos);
+  assert(screen.text.find("SQ 1  BAR") != std::string::npos);
   assert(screen.text.find("WRITE") == std::string::npos);
   assert(std::string(UI::publishedShellInfoRight()) == "READ ONLY");
   key(readOnly, '\n');
@@ -104,8 +104,11 @@ int main() {
     confirm();
     screen.text.clear();
     preview.draw(screen);
-    assert(screen.text.find("SQ PROJECT 3") != std::string::npos);
-    assert(screen.text.find("2111111") != std::string::npos);
+    assert(screen.text.find("SQ 3  BAR") != std::string::npos);
+    // Each lane names its own destination pattern.
+    assert(screen.text.find("KICKP2") != std::string::npos);
+    assert(screen.text.find("SNAREP1") != std::string::npos);
+    assert(screen.text.find("PERC2P1") != std::string::npos);
     assert(std::string(UI::publishedShellInfoLeft()).find("ENT WRITE") != std::string::npos);
     rows[0].steps = 64;
     confirm();

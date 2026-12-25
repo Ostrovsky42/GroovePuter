@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../arrangement_style.h"
+#include "../components/relief.h"
 #include "../ui_common.h"
 
 namespace GenerationRows {
@@ -26,9 +27,10 @@ inline void strip(IGfx& gfx, const UI::ArrangementStyle& p, UI::Panel panel,
   }
   const auto tab = [&](int x, UI::Panel id, const char* name) {
     const bool active = id == panel;
-    gfx.setTextColor(active ? p.ink : p.secondary);
-    gfx.drawText(x, kTabY, active ? title : name);
-    if (active) gfx.drawLine(x - 1, kRuleY, x + gfx.textWidth(title), kRuleY, p.ink);
+    const char* text = active ? title : name;
+    if (active) Relief::raised(gfx, x - 3, kTabY - 2, gfx.textWidth(text) + 5, kRuleY - kTabY + 2, p.chip);
+    gfx.setTextColor(active ? p.chipText : p.secondary);
+    gfx.drawText(x, kTabY, text);
   };
   tab(kLeft, UI::Panel::Genre, "GENRE");
   tab(69, UI::Panel::Gen, "GEN");
@@ -45,6 +47,7 @@ inline void field(IGfx& gfx, const UI::ArrangementStyle& p, int index,
                   const char* label, const char* value, bool focused,
                   bool editable = true, const char* detail = nullptr) {
   const int y = rowY(index);
+  if (focused) Relief::row(gfx, 1, y - 2, Layout::CONTENT.w - 2, 11, p);
   gfx.setTextColor(focused ? p.text : p.secondary);
   gfx.drawText(kLeft, y, label);
   const int width = gfx.textWidth(value);

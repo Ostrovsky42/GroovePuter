@@ -65,9 +65,9 @@ bool SongPage::applyForm() {
   formSourceBlock(first, count);
   const int insertAt = first + count;
   EnergyCurve::Status status = EnergyCurve::Status::BadRange;
-  const bool committed = commitSongMutation([&](Song& song) {
+  const bool committed = commitSongRows([&](Song& song) {
     status = EnergyCurve::apply(song, form_curve_, first, count, insertAt);
-  });
+  }, GroovePuterUndo::songRowsInserted(insertAt, EnergyCurve::totalBars(form_curve_)));
   if (!committed) {
     if (status != EnergyCurve::Status::Ok) {
       showToast(EnergyCurve::statusText(status), 1200);
@@ -189,9 +189,9 @@ void SongPage::drawForm(IGfx& gfx) {
     *c = static_cast<char>(std::toupper(static_cast<unsigned char>(*c)));
   const auto p = UI::arrangementStyle();
   const bool cyber = UI::currentStyle == VisualStyle::RETRO_CLASSIC;
-  const IGfxColor rail(cyber ? 0x0C2340 : 0x20282A);
-  const IGfxColor focus(cyber ? 0x261525 : 0x2B1B10);
-  const IGfxColor dim(cyber ? 0x0A192B : 0x111718);
+  const IGfxColor rail = p.cellBeat;
+  const IGfxColor focus = p.tint;
+  const IGfxColor dim = p.cellFill;
   auto put = [&](int x, int y, const char* text, IGfxColor color) {
     gfx.setTextColor(color);
     gfx.drawText(x, y, text);
@@ -208,11 +208,11 @@ void SongPage::drawForm(IGfx& gfx) {
   const int rows = EnergyCurve::totalBars(curve);
   const int barsPerRow = mini_acid_.cycleBarCount();
 
-  gfx.fillRect(4, 17, 29, 11, p.ink);
-  put(7, 19, "FORM", p.background);
+  gfx.fillRect(4, 17, 29, 11, p.chip);
+  put(7, 19, "FORM", p.chipText);
   put(39, 19, formLabel, p.text);
   gfx.fillRect(4, 30, 232, 1, p.rule);
-  UI::publishShellFooter("UD ENERGY LR SECT", "P:STYLE 1-8 N BS F:GRID");
+  UI::publishShellFooter("UD ENERGY LR SECT", "P:STYLE 1-8 N BKSP F:GRID");
   if (status != EnergyCurve::Status::Ok && status != EnergyCurve::Status::NoRoom) {
     put(4, 50, EnergyCurve::statusText(status), p.warning);
     if (status == EnergyCurve::Status::NoSource) put(4, 66, "GENRE > TAKE", p.text);
@@ -241,7 +241,7 @@ void SongPage::drawForm(IGfx& gfx) {
   auto xFor = [rows](int row) { return 36 + (row * 200 + rows / 2) / rows; };
   put(4, 39, "CURVE", p.secondary);
   for (int lane = 0; lane < laneCount; ++lane)
-    put(4, top + lane * pitch, names[lane], p.secondary);
+    put(4, top + lane * pitch, names[lane], lane < 3 ? p.track(static_cast<int>(lanes[lane])) : p.secondary);
 
   int offset = 0, prevY = 0;
   for (int i = 0; i < curve.count; ++i) {
@@ -252,7 +252,7 @@ void SongPage::drawForm(IGfx& gfx) {
     const int y = top - 5 - (voice ? 2 : 3) * EnergyCurve::energyRank(section.energy);
     if (selected) gfx.fillRect(x, 33, width, 57, focus);
     if (i) gfx.fillRect(x - 1, std::min(y, prevY), 1, std::abs(y - prevY) + 1, p.divider);
-    gfx.fillRect(x, y, width, selected ? 2 : 1, selected ? p.cursor : p.ink);
+    gfx.fillRect(x, y, width, selected ? 2 : 1, selected ? p.cursor : p.secondary);
     for (int r = 0; r < section.bars; ++r, ++offset) {
       const auto planned = EnergyCurve::planRow(curve, i, r, offset, song.positions + first, count);
       const int left = xFor(offset), w = xFor(offset + 1) - left - 1;
@@ -261,7 +261,9 @@ void SongPage::drawForm(IGfx& gfx) {
         const int track = GroovePuterUndo::SongEdit::trackIndex(lanes[lane]);
         gfx.fillRect(left, laneY + 1, w, 6, selected ? rail : dim);
         if (planned.position.patterns[track] >= 0)
-          gfx.fillRect(left, laneY + 2, w, 4, selected ? p.cursor : p.ink);
+          gfx.fillRect(left, laneY + 2, w, 4,
+                       !cyber && !selected ? p.secondary : lane == 0 ? p.drums
+                       : lane == 3 ? p.text : p.track(lane - 1));
       }
     }
     if (selected) gfx.fillRect(x, 89, width, 1, p.cursor);
@@ -276,10 +278,10 @@ void SongPage::drawForm(IGfx& gfx) {
   std::snprintf(line, sizeof(line), "%d ROWS  %d BARS", section.bars, section.bars * barsPerRow);
   put(236 - gfx.textWidth(line), 97, line, p.secondary);
   if (status == EnergyCurve::Status::NoRoom) {
-    UI::publishShellInfo("ENT LENGTH", "SONG FULL");
+    UI::publishShellInfo("SONG FULL  ENT LENGTH", "ESC BACK");
   } else {
-    std::snprintf(line, sizeof(line), "G INSERT %d ROWS AT %02d", rows, insertAt + 1);
-    UI::publishShellInfo("ENT LENGTH", line);
+    std::snprintf(line, sizeof(line), "G ADD %d ROWS AT %02d  ENT LEN", rows, insertAt + 1);
+    UI::publishShellInfo(line, "ESC BACK");
   }
 }
 
@@ -349,7 +351,7 @@ void SongPage::drawPlacement(IGfx& gfx) {
     gfx.drawText(6, y, line);
   }
   const char* hint = ui.confirmOverwrite ? "OLD PATTERNS STAY IN THEIR SLOTS" :
-                                           "UP/DN ROW  ENT PLACE  ESC DRAFT";
-  UI::publishShellFooter(hint);
-  UI::publishShellInfo(hint);
+                                           "U/D ROW  L/R 8 ROWS  ENT PLACE";
+  UI::publishShellFooter(hint, ui.confirmOverwrite ? nullptr : "ESC DRAFT");
+  UI::publishShellInfo(hint, ui.confirmOverwrite ? nullptr : "ESC DRAFT");
 }

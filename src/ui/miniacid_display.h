@@ -23,6 +23,7 @@
 
 class IAudioRecorder;
 class PerformanceKeyboard;
+class SongPagesOverlay;
 
 class MiniAcidDisplay {
 public:
@@ -96,11 +97,13 @@ private:
   GlobalHelpOverlay global_help_overlay_;
   GlobalMidiSyncOverlay global_midi_sync_overlay_;
   WorkspaceLauncherOverlay workspace_launcher_;
+  std::unique_ptr<SongPagesOverlay> song_pages_;  // only while PAGES is open
+  struct {
+    int page = -1, track = 0, slot = 0;
+  } pattern_open_;  // a Pattern chosen in PAGES, waiting for its page
 
-  bool defer_frame_ = false;
-  uint32_t resume_frame_at_ = 0;
-  int retry_page_ = -1;
-  uint32_t retry_page_at_ = 0;
+  uint32_t guest_read_at_ = 0;
+  uint32_t guest_retry_at_ = 0;  // 0: no unreadable Song page
   AudioGuard audio_guard_;
   IAudioRecorder* audio_recorder_ = nullptr;
   std::vector<std::unique_ptr<IPage>> pages_;
@@ -119,6 +122,9 @@ private:
   void showToast(const char* msg, int durationMs = 1500);
   void updateCyclePulse_();
   void handlePaging_();
+  void openSongPages_();
+  void handleSongPages_(const UIEvent& event);
+  void servicePatternOpen_();
   void captureUiSession_();
   void scheduleUiSessionSave_();
   void servicePersistence_();

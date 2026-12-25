@@ -1257,7 +1257,7 @@ bool PatternEditPage::handleEvent(UIEvent& ui_event) {
       if (mini_acid_.songModeEnabled()) return true;
       if (mini_acid_.hasUnsavedWorkingMelody(voice_index_) &&
           patternIdx != mini_acid_.display303LocalPatternIndex(voice_index_)) {
-        UI::showToast("ALT+ENTER SAVE", 1200);
+        UI::showToast("ALT+ENT SAVE", 1200);
         return true;
       }
       setPatternCursor(patternIdx);

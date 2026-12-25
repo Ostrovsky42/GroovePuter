@@ -27,7 +27,7 @@ integration = (
 # Existing on-device help routing remains intact.
 assert '"Alt+H       Toggle this help"' in help_content
 assert "Ctrl+H" not in help_content
-assert '"HELP: %s  ESC/ALT+H"' in overlay
+assert '"HELP: %s"' in overlay and '"ESC BACK"' in overlay
 assert "event.alt && (event.key == 'h' || event.key == 'H')" in overlay
 assert "event.ctrl || event.alt" not in overlay
 

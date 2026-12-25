@@ -70,7 +70,7 @@ class SelectionPopup final {
       open_ = false;
       return SelectionPopupResult::Confirmed;
     }
-    if (event.key == 0x1B || event.key == 0x08) {
+    if (event.key == 0x1B || event.key == 0x08 || event.scancode == GROOVEPUTER_ESCAPE) {
       open_ = false;
       return SelectionPopupResult::Cancelled;
     }
@@ -105,7 +105,7 @@ class SelectionPopup final {
     }
     gfx.setTextColor(palette.secondary);
     gfx.drawText(kPanelX + 6, kPanelY + kPanelH - 10,
-                 "U/D SELECT  ENTER OK  ESC BACK");
+                 "U/D SELECT  ENT OK  ESC BACK");
   }
 
  private:

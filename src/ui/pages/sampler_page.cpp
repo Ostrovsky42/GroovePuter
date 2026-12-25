@@ -188,7 +188,7 @@ void SamplerPage::draw(IGfx& gfx) {
   std::snprintf(padStatus, sizeof(padStatus), "VOL:%.1f PITCH:%.1f", p.volume, p.pitch);
   UI::publishShellInfo(sampleInfo, padStatus);
 
-  UI::drawStandardFooter(gfx, "[TAB]GRID [U/D]ROW [L/R]VAL", "M:MUTE BS:CLR Q-I:PAD");
+  UI::drawStandardFooter(gfx, "[TAB]GRID [U/D]ROW [L/R]VAL", "M:MUTE BKSP:CLR Q-I:PAD");
 }
 
 bool SamplerPage::selectIndexedSample(int direction) {

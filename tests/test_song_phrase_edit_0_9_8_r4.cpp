@@ -94,9 +94,44 @@ void testPhraseBankEquality() {
   assert(!samePhraseBank(a, b));
 }
 
+void testMarksFollowRows() {
+  const auto is = [](const int16_t (&m)[4], int a, int b, int c, int d) {
+    return m[0] == a && m[1] == b && m[2] == c && m[3] == d;
+  };
+  int16_t marks[4] = {-1, 3, 5, 8};
+  auto insert = songRowsInserted(5, 4);
+  moveSongMarks(marks, insert, false);
+  assert(is(marks, -1, 3, 9, 12));
+  moveSongMarks(marks, insert, true);
+  assert(is(marks, -1, 3, 5, 8) && !insert.applied);
+  moveSongMarks(marks, insert, false);  // Redo
+  assert(is(marks, -1, 3, 9, 12) && insert.applied);
+  marks[0] = 6;  // set on a new row, which Undo then removes
+  moveSongMarks(marks, insert, true);
+  assert(is(marks, 5, 3, 5, 8));
+
+  int16_t deleted[4] = {5, 6, 4, -1};
+  auto remove = songRowDeleted(5);
+  moveSongMarks(deleted, remove, false);
+  assert(is(deleted, 5, 5, 4, -1));  // both point at the row that moved up
+  moveSongMarks(deleted, remove, true);
+  assert(is(deleted, 5, 6, 4, -1));
+
+  int16_t last[4] = {Song::kMaxPositions - 1, -1, -1, -1};
+  auto grow = songRowsInserted(0, 8);
+  moveSongMarks(last, grow, false);
+  assert(last[0] == Song::kMaxPositions - 1);
+
+  int16_t plain[4] = {1, 2, 3, 4};
+  SongRowShift none{};
+  moveSongMarks(plain, none, false);
+  assert(is(plain, 1, 2, 3, 4));
+}
+
 }  // namespace
 
 int main() {
+  testMarksFollowRows();
   testSetClearAndNoopEquality();
   testInsertDeletePreserveRows();
   testBankFlipPreservesPageAndSlot();

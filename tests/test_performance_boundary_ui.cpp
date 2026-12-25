@@ -78,7 +78,7 @@ std::vector<std::string> popupItems(const NullGfx& gfx, const char* title) {
   for (const auto& t : gfx.text) {
     if (t == title) { inside = true; items.clear(); continue; }
     if (!inside) continue;
-    if (t == "U/D SELECT  ENTER OK  ESC BACK") break;
+    if (t == "U/D SELECT  ENT OK  ESC BACK") break;
     if (t == ">") continue;  // drawListRow's row icon
     items.push_back(t);
   }

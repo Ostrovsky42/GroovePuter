@@ -89,7 +89,7 @@ int main() {
     }
 
     assert(sectionContains(WorkflowPages::kArrange, "Assign existing pattern"));
-    assert(sectionContains(WorkflowPages::kArrange, "Generate/materialize cell"));
+    assert(sectionContains(WorkflowPages::kArrange, "New pattern in this cell"));
     assert(sectionContains(WorkflowPages::kArrange, "Generate current row"));
     // MATERIAL BANK retains the legacy capture/derive/write help content,
     // split out of MATERIAL into its own page in PHW-P1.
@@ -115,7 +115,7 @@ int main() {
     assert(sectionContains(WorkflowPages::kPerform, "PERFORMANCE TOOLS"));
     assert(sectionContains(WorkflowPages::kPlayer, "Mute (not in browser)"));
     assert(sectionContains(WorkflowPages::kPattern, "SEQUENCER HUB"));
-    assert(sectionContains(WorkflowPages::kPattern, "saved per-file route"));
+    assert(sectionContains(WorkflowPages::kPattern, "Left/Right  Change output"));
 
     assert(sectionContains(WorkflowPages::kGenre, "GENRE 1/3"));
     assert(sectionContains(WorkflowPages::kGenre, "Generate full material"));

@@ -229,7 +229,7 @@ bool SongPage::copySongRow(bool unique, bool detach) {
         mini_acid_.activeSongSlot() == mini_acid_.songPlaybackSlot()) {
       mini_acid_.setLoopRange(undo.loopStart + (row < undo.loopStart), undo.loopEnd + 1);
     }
-  }, undo);
+  }, undo, detach ? GroovePuterUndo::SongRowShift{} : GroovePuterUndo::songRowsInserted(target, 1));
   if (!committed) return refuse("SONG BUSY");
   pending_cell_generation_.valid = false;
   moveCursorToRow(target);

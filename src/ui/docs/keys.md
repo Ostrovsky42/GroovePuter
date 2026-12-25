@@ -48,6 +48,7 @@ sound editing lives in local `NOTES -> KNOBS -> MORE` tabs.
 | `[` / `]` | Previous / next page inside workflow |
 | `Fn+[` / `Fn+]` | Previous / next workflow |
 | `Alt+[` / `Alt+]` | Previous / next pattern page |
+| `Alt+I` | PAGES: all 16 pattern pages (see [PAGES](#pages)) |
 | `Alt/Fn+1..0` | Direct page jump, see below |
 | `Space` | Active transport unless the page consumes it; while following MIDI IN, mute/unmute GroovePuter |
 | `Alt+P` | MIDI Player |
@@ -323,7 +324,7 @@ On local SYNTH A/B, `Opt` or `Alt+R` switches between the 16 steps and Melody. T
 
 When you use `Alt+T` from a local melody, the linked SEQTRAK Roll opens a 17-row grid. Direct entry to Studio and entry from STEPS use a compact grid with the transport visible. In the linked Roll, `Alt+E` makes room for the note fields. `Esc` cancels the draft and restores the full grid.
 
-In the local Melody Roll, use `Shift+J` to zoom between one, two and four bars, up to the phrase length. Plain `J` joins notes locally and changes zoom in SEQTRAK. The labels `GP MUTE`, `HEAR` and `SQ MUTE` distinguish a local track, temporary listening and a device request. In HUB, `--` means unknown. `REQUESTED` identifies a value sent to the device without readback.
+In the local Melody Roll, use `Alt+J` to zoom between one, two and four bars, up to the phrase length. Plain `J` joins notes locally and changes zoom in SEQTRAK. The labels `GP MUTE`, `HEAR` and `SQ MUTE` distinguish a local track, temporary listening and a device request. In HUB, `--` means unknown. `REQUESTED` identifies a value sent to the device without readback.
 
 `Tab` cycles `NOTES -> KNOBS -> MORE`.
 
@@ -487,7 +488,7 @@ Lane labels include their direct mute keys. Default mapping is `3KIK 4SNR 5HH1 6
 |---|---|
 | `Left/Right` | Move `Synth A -> Synth B -> Drums`; crossing the outer edge changes edit Song slot A/B |
 | `Up/Down` | Move Song row |
-| `Enter` | Open the cell's pattern in its synth editor. On another page one Enter switches the page (`PAGE n  Bk`) and then opens the pattern automatically once the page has loaded. Refused while the working melody or steps are unsaved (`SAVE MELODY FIRST` / `SAVE STEPS FIRST`) |
+| `Enter` | Open the cell's pattern in its editor: SYNTH A, SYNTH B or DRUMS. On another page one Enter switches the page (`PAGE n  Bk`) and then opens the pattern automatically once the page has loaded. Refused while the working melody or steps are unsaved (`SAVE MELODY FIRST` / `SAVE STEPS FIRST`) |
 | `Q..I` | Assign existing slot from visible `PAT:A/B` context |
 | `G` | Generate safe material and assign selected cell; unique Song-generated material rerolls in place |
 | double `G` | Materialize Synth A + Synth B + Drums for current row |
@@ -506,7 +507,7 @@ Lane labels include their direct mute keys. Default mapping is `3KIK 4SNR 5HH1 6
 | `Ctrl+Z` | Undo or redo the last copy in SONG, including the loop range. Undo frees copied slots and preserves Melody files on SD |
 | `Ctrl+N` / `Ctrl+M` | Insert / remove row |
 | `V` | Cycle lanes ALL -> AB -> DR |
-| `X` | Split compare |
+| `X` | Show both Songs side by side, or one Song with its PARTS list. Until you press it, the second Song appears only when it is not empty or is playing. PARTS shows where the playing tracks change (and your markers 1–4), the length of every part in bars and the length of the Song |
 | `J` | JAM from this row at STOP. Four free slots, starts TAKE immediately. Enter protects from G, O disables a bar. J opens placement for all enabled bars |
 | `K` | At STOP preview the join into this row in playback order. K, Esc or Space restores the original position and loop |
 | `L` | Loop selected rows, or the four-row block at the cursor, clipped at the end. Repeat on the same range to disable |
@@ -515,7 +516,7 @@ Lane labels include their direct mute keys. Default mapping is `3KIK 4SNR 5HH1 6
 | `Alt+X` | LiveMix ON/OFF |
 | `Ctrl+C/V` | Copy / paste linked cells with their STEPS overrides |
 | `P` | Cursor to playhead |
-| `Alt+Q/E/R/T` | Store row markers 1–4. In SONG, `Alt+T` stores marker 4. Use `Fn+M → SEQTRAK` to open Studio. |
+| `Alt+Q/E/R/T` | Store row markers 1–4. They stay on their rows when rows are inserted or deleted (`D`, `Ctrl+N`, `Ctrl+M`, FORM), and `Ctrl+Z` moves them back. In SONG, `Alt+T` stores marker 4. Use `Fn+M → SEQTRAK` to open Studio. |
 | `Ctrl+Alt+Q/E/R/T` | Go to the corresponding marker |
 | `Alt+J` | While stopped, open GENRE with TARGET TAKE. Press `G` to draft. Summary `Enter` goes to this row and asks before overwriting. During playback shows `STOP FIRST` |
 | `F` | Open FORM. `Left/Right` selects a section. `Up/Down` changes its energy. `Enter` switches between 4 and 8 rows. `N` adds a section and `Backspace` removes one. `1–8` selects a preset. `G` inserts rows after the selection or the TAKE at the cursor. `Ctrl+Z` undoes the insertion. `F` or `Esc` returns to GRID. |
@@ -537,9 +538,39 @@ Clearing a Song cell removes its arrangement reference; an unreferenced Song-gen
 orphan may be reused by later Song generation, while non-empty manual/imported patterns
 are never reclaimed automatically. A resident page still contains 16 slots per track;
 if all of them are legitimately referenced/manual, use `Alt+]` to move to another
-pattern page instead of clearing the project. Song stores page-aware global pattern IDs,
-so playback can return to the required page through the existing deferred page-switch
-path.
+pattern page instead of clearing the project.
+
+A Song cell shows its address as page, bank, slot: `2A1`. A note after the address
+marks a Melody. A dimmed address names a page that does not exist yet; it plays as
+silence. The three cells of a row may come from three different pages.
+
+Song playback never changes the open page: patterns of other pages are read ahead one
+row at a time. While Song plays another page, the editor of that track shows
+`SONG PLAYS 5A1` in the footer and no playhead. If the card is too slow for the next
+row, the current row plays one more bar. If a page cannot be read, its cells are silent
+and the read is repeated. `Alt+[` / `Alt+]` do not interrupt playback. At STOP, moving
+the Song position still opens the page of that row.
+
+A Melody of another page can be seen while Song plays it, but not edited
+(`OTHER PAGE: ENTER IN SONG`): press `Enter` on its cell in SONG first.
+
+## PAGES
+
+`Alt+I` opens it from any page; `Alt+I` or `Esc` closes it. `Space` still plays and stops, `Alt`/`Fn`+digit leaves for that page.
+
+The grid shows the 16 pattern pages. Bars in a page: how much Synth A, Synth B and Drums hold. A line under the number: the Song uses the page. The number in the warning colour: the Song names a page that is not on the card (`MISSING`). Below are the slots of the page under the cursor (`A1`..`B8`); a note marks a Melody, a line marks a slot the Song uses.
+
+| Key | Action |
+| --- | --- |
+| Arrows | Move over the pages |
+| `Enter` | Open the page for editing |
+| `C` | Copy the page to an empty one: arrows pick the target, `Enter` copies. Melodies are copied too. A page in use is never overwritten |
+| `X` | Clear the page after a question. **No Undo.** Song rows that use it become silent. The open page cannot be cleared |
+| `Tab` | Move the cursor between the pages and the slots |
+| Slots: `Left/Right`, `Up/Down` | Pick a slot and a track; `Enter` opens it in its editor |
+| `Esc` | Cancel the question, then close |
+
+**From a SONG cell** the window is called LINK and starts on the slot the cell holds. `Up/Down` changes the page, `Left/Right` the slot, `Enter` puts the address into the cell (`Ctrl+Z` takes it back). A page nobody has used yet is created empty.
 
 ## MATERIAL
 
@@ -661,6 +692,15 @@ FULL 8, A+B 4, FULL 8`; UK garage `DR+B 4, +B SPACE 4, FULL 8, A+B 4, DR+A 4, FU
 Techno `DR 4, DR+B 4, DR+A 4, FULL 8, DR+B 4, FULL 8`; Acid `DR 4, DR+A 8, FULL 8,
 A+B 4, FULL 8`; Dub `DR+A 8, DR+B 4, FULL 8, DR 4, FULL 8`; Trip-Hop `A+B 4, DR+A 4,
 +B SPACE 8, FULL 8, A+B 4, +B SPACE 4`. Other genres keep the WAVE curve.
+
+### MIDI PLAYER EXIT
+
+| Key | Action |
+|---|---|
+| `Esc` | Close the mute mixer, channel list, structure or statistics. From the player itself, return to the previous page, or to SONG if no page was open before it since power-on |
+| `Esc` in the file browser | Up one folder, then close the list. With no file loaded, leave the page |
+
+`Fn+digit` and `Fn+M` also leave the player at any time.
 
 ### MIDI PLAYER LOOP
 

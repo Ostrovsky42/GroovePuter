@@ -1,5 +1,6 @@
 #include <cstdlib>
 #include "src/input/performance_keyboard.h"
+#include "src/ui/arrangement_style.h"
 #include "src/ui/miniacid_display.h"
 #include "src/ui/workflow_mode.h"
 #include "src/ui/seqtrak_drums.h"
@@ -252,7 +253,7 @@ int main() {
     assert(!reader.engaged() && !reader.view() && !reader.drumView());
     assert(engine.sceneManager().getCurrentDrumPatternIndex()==localSlot);
     gfx.text.clear(); display.update();
-    assert(gfx.text.find("Alt+T SEQTRAK")!=std::string::npos);
+    assert(gfx.text.find("ALT+T SEQTRAK")!=std::string::npos);
     UIEvent toSynthA=shortcut; toSynthA.key='1';  // Alt+1 = SYNTH A (Alt+4 is now HUB OVERVIEW)
     assert(display.handleEvent(toSynthA));
     assert(display.currentPageIndex()==WorkflowPages::kSynthA);
@@ -279,28 +280,28 @@ int main() {
       assert(display.handleEvent(select) && !screen.open() && editor.open());
       melodyPull();
       gfx.text.clear(); display.update();
-      assert(gfx.text.find("B1.06  ENTER ADD")!=std::string::npos);
+      assert(gfx.text.find("B1.06  ENT ADD")!=std::string::npos);
       assert(display.currentPageIndex()==WorkflowPages::kSynthA && !device.packets);
     }
     device.response.bytes={0xf0,0x43,0x10,0x7f,0x1c,0x0c,0x74,0,1,0xf7};
     device.response.size=10;
     device.deliver(reader,perc.now++);
     gfx.text.clear(); display.update();
-    assert(gfx.text.find("CHANGED")!=std::string::npos && gfx.text.find("B1.06  ENTER ADD")!=std::string::npos);
+    assert(gfx.text.find("CHANGED")!=std::string::npos && gfx.text.find("B1.06  ENT ADD")!=std::string::npos);
     gfx.capture(out / "melody-changed.bmp");
     // Physical disconnect invalidates the wire. A fresh read of an identical
     // pattern restores the visible position, without a write or automatic pull.
     reader.service(perc.now++,2,false,false,true,[&](Packet){assert(false);return false;});
     for (unsigned i=0;i<100;++i) editor.tick(false,10000+i*100);
     gfx.text.clear(); display.update();
-    assert(gfx.text.find("STALE")!=std::string::npos && gfx.text.find("B1.06  ENTER ADD")!=std::string::npos);
+    assert(gfx.text.find("STALE")!=std::string::npos && gfx.text.find("B1.06  ENT ADD")!=std::string::npos);
     assert(!reader.engaged() && !device.packets);
     assert(gfx.text.find("STALE")!=std::string::npos);
     gfx.capture(out / "melody-stale.bmp");
     assert(display.handleEvent(refresh));
     melodyPull(2);
     gfx.text.clear(); display.update();
-    assert(gfx.text.find("B1.06  ENTER ADD")!=std::string::npos && !device.packets);
+    assert(gfx.text.find("B1.06  ENT ADD")!=std::string::npos && !device.packets);
     // Fn+1..0 mutes on MELODY too: the part and the cursor stay, nothing is
     // sent to the device, a NEW NOTE draft is not touched, repeat is ignored.
     {
@@ -310,7 +311,7 @@ int main() {
       assert(display.handleEvent(fn3));
       assert(engine.isTrackActive(2) != kickActive && editor.open() && !screen.open());
       gfx.text.clear(); display.update();
-      assert(gfx.text.find("B1.06  ENTER ADD")!=std::string::npos);
+      assert(gfx.text.find("B1.06  ENT ADD")!=std::string::npos);
       assert(gfx.text.find(kickActive ? "KICK MUTED" : "KICK ON")!=std::string::npos);
       fn3.repeat=true;
       assert(display.handleEvent(fn3));
@@ -405,13 +406,13 @@ int main() {
   };
   // An empty roll step survives both part changes and closing the editor.
   for (int i=0;i<3;++i) nav(GROOVEPUTER_RIGHT);
-  gfx.text.clear(); page.draw(gfx); assert(gfx.text.find("B1.04  ENTER ADD")!=std::string::npos);
+  gfx.text.clear(); page.draw(gfx); assert(gfx.text.find("B1.04  ENT ADD")!=std::string::npos);
   readPart('2'); readPart('1');
-  gfx.text.clear(); page.draw(gfx); assert(gfx.text.find("B1.04  ENTER ADD")!=std::string::npos);
+  gfx.text.clear(); page.draw(gfx); assert(gfx.text.find("B1.04  ENT ADD")!=std::string::npos);
   editor.close(); editor.enter(engine,guard,0);
   for (int i=0;i<500 && !reader.view();++i) step();
   assert(reader.view());
-  gfx.text.clear(); page.draw(gfx); assert(gfx.text.find("B1.04  ENTER ADD")!=std::string::npos);
+  gfx.text.clear(); page.draw(gfx); assert(gfx.text.find("B1.04  ENT ADD")!=std::string::npos);
   // A different project on the same cable and pattern must not inherit S4.
   editor.close(); device.project=1; editor.enter(engine,guard,0);
   for (int i=0;i<500 && !reader.view();++i) step();
@@ -551,7 +552,7 @@ int main() {
   editor.close(); editor.enter(engine,guard,0);
   for (int i=0;i<2000 && !reader.view();++i) step();
   gfx.text.clear(); page.draw(gfx);
-  assert(gfx.text.find("GRID")!=std::string::npos && gfx.text.find("B1.02  ENTER ADD")!=std::string::npos);
+  assert(gfx.text.find("GRID")!=std::string::npos && gfx.text.find("B1.02  ENT ADD")!=std::string::npos);
   nav(GROOVEPUTER_LEFT);
   event={}; event.event_type=GROOVEPUTER_KEY_DOWN; event.key='i'; editor.handle(event); editor.serviceImport();
   gfx.text.clear(); page.draw(gfx);
@@ -600,7 +601,7 @@ int main() {
   nav(GROOVEPUTER_LEFT);
   press('\n');
   gfx.text.clear(); page.draw(gfx);
-  assert(gfx.text.find("ALT+ENTER ADD CHORD")!=std::string::npos);
+  assert(gfx.text.find("ALT+ENT ADD CHORD")!=std::string::npos);
   assert(device.packets==0 && reader.view());
   // Alt+Enter on the occupied step opens NEW NOTE prefilled from the note under the cursor.
   // Nothing is sent until Enter; a same pitch is refused in the window; Esc and key repeat
@@ -653,7 +654,7 @@ int main() {
   device.packets=0;
   nav(GROOVEPUTER_LEFT);
   gfx.text.clear(); page.draw(gfx);
-  assert(gfx.text.find("B1.02  ENTER ADD")!=std::string::npos);
+  assert(gfx.text.find("B1.02  ENT ADD")!=std::string::npos);
   // Alt+Enter on this empty step still adds immediately, with no NEW NOTE window.
   {
     UIEvent altEnter{}; altEnter.event_type=GROOVEPUTER_KEY_DOWN; altEnter.alt=true; altEnter.key='\n';
@@ -967,7 +968,7 @@ int main() {
     // Compact settings sit under the grid. The unedited gate remains outlined.
     bool original = false;
     for (const auto& o : gfx.outlines) {
-      if (o.rgb == 0x5a6470) original = true;
+      if (o.rgb == UI::arrangementStyle().divider.color24()) original = true;
       assert(o.y + o.h <= 90);
     }
     assert(original);
@@ -975,7 +976,7 @@ int main() {
   press(27);
   assert(editor.canSwitchToDrums() && s2dev.editWrites == 0);
   gfx.outlines.clear(); page.draw(gfx);
-  for (const auto& o : gfx.outlines) assert(o.rgb != 0x5a6470);
+  for (const auto& o : gfx.outlines) assert(o.rgb != UI::arrangementStyle().divider.color24());
 
   {
     UIEvent altE{};
@@ -1357,7 +1358,7 @@ int main() {
         seqtrak::formatMelodyPasteFooter(left, sizeof left, c.writing, c.base, c.news, c.done,
                                          c.s, c.d);
         assert(std::strcmp(left, c.want) == 0);
-        for (const char* r : {"ENTER WRITE", "ESC STOP"}) {
+        for (const char* r : {"ENT WRITE", "ESC STOP"}) {
           assert(4 + gfx.textWidth(left) + 4 <= 236 - gfx.textWidth(r));
         }
       }
@@ -1374,7 +1375,7 @@ int main() {
         seqtrak::formatMelodyPasteFooter(left, sizeof left, true, c.base, c.news, c.done, 100, 10,
                                          c.cuts);
         assert(std::strcmp(left, c.want) == 0);
-        for (const char* r : {"ENTER WRITE", "ESC STOP"}) {
+        for (const char* r : {"ENT WRITE", "ESC STOP"}) {
           assert(4 + gfx.textWidth(left) + 4 <= 236 - gfx.textWidth(r));
         }
       }
@@ -1410,7 +1411,7 @@ int main() {
     assert(editor.barPreview() && editor.barPreview()->count == clipCount);
     char oldNew[48];
     std::snprintf(oldNew, sizeof oldNew, "OLD %u NEW %u S0 D0", baseCount, clipCount);
-    assert(hasText(oldNew) && hasText("ENTER WRITE"));
+    assert(hasText(oldNew) && hasText("ENT WRITE"));
     assert(hasText("MELODY PREV") && !hasText("LOCAL PREV"));
     assert(s2dev.addWrites == adds0 && s2dev.notesByPart[0].size() == baseCount);
     press(27);
@@ -1523,7 +1524,7 @@ int main() {
       ctrlKey('v');
       drawText();
       assert(editor.barPreview() && editor.barPreview()->count == 2);
-      assert(hasText("S1 D1") && hasText("OLD") && hasText("ENTER WRITE"));
+      assert(hasText("S1 D1") && hasText("OLD") && hasText("ENT WRITE"));
       const unsigned oldCount = reader.view()->count;
       press('\n');
       for (unsigned i = 0; i < 4000; ++i) {
@@ -1662,7 +1663,7 @@ int main() {
     ctrlVKey();
     drawNow();
     assert(editor.barPreview() && editor.barPreview()->count == 5);
-    assert(hasNow("OLD 1 NEW 1 S1 D0") && hasNow("ENTER WRITE"));
+    assert(hasNow("OLD 1 NEW 1 S1 D0") && hasNow("ENT WRITE"));
     assert(s2dev.addWrites == adds0 && s2dev.editWrites == edits0 && s2dev.deleteWrites == dels0);
     press('\n');
     editor.tick(false);

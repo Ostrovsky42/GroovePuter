@@ -58,6 +58,7 @@ struct SongHarmonicParticipant;
 #include "tape_looper.h"
 #endif
 #include "../audio/audio_config.h"
+#include "../audio/song_page_guests.h"
 #if GROOVEPUTER_ENABLE_SAMPLER
 #include "../sampler/sample_store.h"
 #include "../sampler/sample_index.h"
@@ -321,7 +322,8 @@ public:
     Empty = 0,
     Pattern,
     Melody,
-    Unknown,
+    Unknown,  // closed page, not read yet
+    Missing,  // nobody has used that page: the cell plays silence
   };
   enum class SongVoiceDisplayState : uint8_t {
     Pattern = 0,
@@ -642,10 +644,31 @@ public:
   bool preparePatternRuntimeEventBank(PhraseRuntime::RuntimePatternEventBank& candidate,
                                       int page, const Scene& source) const;
   void publishPatternRuntimeEventBank(const PhraseRuntime::RuntimePatternEventBank& candidate);
-  int nextSongRequiredPage() const;
-  int nextSongMelodySlot(int voice, int page, const Scene& staged) const;
-  void queuePreparedSongMelody(int voice, int slot,
-                               const PhraseRuntime::RuntimeSynthEventBuffer& melody);
+  // Song cells of pages that are not open play from these buffers. The control
+  // side fills them (SongPages::service), the row boundary only selects.
+  SongPageGuests& songGuests() { return songGuests_; }
+  const SongPageGuests& songGuests() const { return songGuests_; }
+  // Pattern of a closed page wanted by the current (next=false) or the
+  // following Song row; -1 if the track plays from the open page or is empty.
+  int songGuestWanted(int track, bool next) const;
+  bool projectSongGuest(int voice, SongSynthGuest& guest) const;
+  bool songGuestProjectionCurrent(const SongSynthGuest& guest, int voice) const;
+  // Control side, under the audio guard: start playing what was just loaded.
+  void activateSongGuest(int track, int slot);
+  // Manual page change, under the audio guard. capture() keeps the current and
+  // next row audible from the page about to close.
+  void captureSongGuests(int targetPage);
+  void adoptOpenedPage(const PhraseRuntime::RuntimeSynthEventBuffer* prepared,
+                       uint8_t preparedMask);
+  // The voice sounds material of a page that is not open: the editor shows the
+  // open page, so there is no playhead on it and the Melody is read-only.
+  bool voicePlaysOtherPage(int voiceIndex) const;
+  bool drumsPlayOtherPage() const;
+  // Step the track sounds on the open page; -1 while it plays another one.
+  int playheadStep(int track) const;
+  SongPageDirectory& songPageDirectory() { return songPageDirectory_; }
+  bool songPageMissing(int globalSlot) const;
+  bool melodyOnOtherPage(int voiceIndex) const;
   bool refreshPatternRuntimeEvents(int synthIndex, int bankIndex, int patternIndex);
   bool preparePatternRuntimeEvents(
       int synthIndex, const SynthPattern& pattern,
@@ -1015,7 +1038,6 @@ private:
   void applySongPositionSelection();
   void syncModeToVoices();
   void advanceSongPlayhead();
-  int songRowRequiredPage_(int row) const;
   int clampSongPosition(int position) const;
 
   OutputOwnedSynthVoiceSlot synthVoices_[NUM_303_VOICES] = {
@@ -1117,6 +1139,8 @@ private:
   PendingMaterial pendingMaterial_[NUM_303_VOICES]{};
   GroovePuterMaterial::GeneratedSynthAOrigin generatedSynthAOrigin_{};
   bool generatedSynthAOriginValid_ = false;
+  SongPageGuests songGuests_{};
+  SongPageDirectory songPageDirectory_{};
   int8_t draftFirst_ = -1;
   uint8_t draftMask_ = 0;
   volatile uint8_t draftBar_ = 0;
@@ -1133,8 +1157,17 @@ private:
   void recordSavedMelody_(int voiceIndex, int globalSlot,
                           const PhraseRuntime::RuntimeSynthEventBuffer& melody);
   int current303GlobalSlot_(int voiceIndex) const;
-  MelodySlotResult loadSlotMelody_(int voiceIndex, int bankIndex,
-                                   int patternIndex,
+  // The slot selected on the open page, whatever Song is playing.
+  int openPageSlot_(int voiceIndex) const;
+  int16_t songCellAtPlayhead_(int track) const;
+  bool songSlotReachable_(int track, int globalSlot) const;
+  GroovePuterMaterial::MaterialKind songSlotKind_(int voiceIndex, int globalSlot) const;
+  // Null: the track does not play a closed page. Never null for one that does,
+  // even while its Pattern is still loading (then it is silence).
+  const PhraseRuntime::RuntimePatternEventBuffer* guestEvents_(int voiceIndex) const;
+  const DrumPatternSet* guestDrums_() const;
+  const DrumPatternSet& playingDrumSet_() const;
+  MelodySlotResult loadSlotMelody_(int voiceIndex, int globalSlot,
                                    PhraseRuntime::RuntimeSynthEventBuffer& out) const;
   // Working Melody belongs to the slot it was made on or loaded from. After a
   // slot change a saved one (it is on SD) leaves Working with that slot.
@@ -1311,7 +1344,8 @@ private:
   void resetWorkingMaterialForProjectChange_();
   void activateBlankProject_(SceneManager&& candidate);
   void hydrateAcceptedMaterialAtBoot_(
-      const PhraseRuntime::RuntimeSynthEventBuffer* prepared = nullptr);
+      const PhraseRuntime::RuntimeSynthEventBuffer* prepared = nullptr,
+      uint8_t preparedMask = 0xff);
   bool saveSceneToStorage();
   void applySceneStateFromManager();
   void syncSceneStateToManager();

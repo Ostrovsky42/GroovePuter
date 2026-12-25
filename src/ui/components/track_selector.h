@@ -3,6 +3,7 @@
 #include "bank_selection_bar.h"
 #include "pattern_selection_bar.h"
 #include "../arrangement_style.h"
+#include "relief.h"
 #include "../ui_common.h"
 
 namespace UI {
@@ -12,7 +13,7 @@ namespace UI {
 inline void drawTrackSelector(IGfx& gfx, BankSelectionBarComponent& banks,
                               PatternSelectionBarComponent& slots,
                               int bank, int slot, int bankCursor, int slotCursor,
-                              bool songMode) {
+                              bool songMode, int voice = 2) {
     constexpr int stride = 14;
     constexpr int top = 19;
     constexpr int size = 11;
@@ -21,6 +22,7 @@ inline void drawTrackSelector(IGfx& gfx, BankSelectionBarComponent& banks,
                   Bank<DrumPatternSet>::kPatterns == 8, "track selector geometry");
     publishPanel(Panel::Steps);
     const auto p = arrangementStyle();
+    const IGfxColor chip = currentStyle == VisualStyle::RETRO_CLASSIC ? p.track(voice) : p.chip;
     gfx.setTextColor(p.secondary);
     gfx.drawText(4, top + 2, "BANK");
     gfx.drawLine(62, top, 62, top + size - 1, p.rule);
@@ -28,11 +30,12 @@ inline void drawTrackSelector(IGfx& gfx, BankSelectionBarComponent& banks,
 
     auto drawRow = [&](int x, int count, char first, int active, int focus) {
         for (int i = 0; i < count; ++i, x += stride) {
-            if (i == active) gfx.fillRect(x, top, size + 1, size, p.ink);
+            if (i == active) Relief::raised(gfx, x, top, size + 1, size, chip);
+            else Relief::sunken(gfx, x, top, size + 1, size, p.cellOff);
             if (i == focus && !songMode)
                 gfx.drawRect(x - 1, top - 1, size + 3, size + 2, p.cursor);
             const char label[] = {static_cast<char>(first + i), 0};
-            gfx.setTextColor(i == active ? p.background : p.secondary);
+            gfx.setTextColor(i == active ? p.chipText : p.secondary);
             gfx.drawText(x + 3, top + 2, label);
         }
     };

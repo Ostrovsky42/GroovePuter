@@ -1,4 +1,5 @@
 #define GROOVEPUTER_SMF_PLAYER_WRAPPER_CONSUMER 1
+#include "../arrangement_style.h"
 #include "smf_player_page.h"
 
 #include <algorithm>
@@ -66,7 +67,7 @@ void drawStructuralInspector(IGfx& gfx) {
     const SmfStructuralInspectorSnapshot snapshot =
         smfStructuralInspectorState().snapshot();
     if (snapshot.layerCount == 0u) {
-        gfx.setTextColor(COLOR_LABEL);
+        gfx.setTextColor(UI::arrangementStyle().secondary);
         gfx.drawText(Layout::COL_1, LayoutManager::lineY(2),
                      "NO STRUCTURAL DATA");
         gfx.drawText(Layout::COL_1, LayoutManager::lineY(3),
@@ -95,7 +96,7 @@ void drawStructuralInspector(IGfx& gfx) {
                   snapshot.partial ? "  PARTIAL 64" : "");
     gfx.drawText(Layout::COL_1, LayoutManager::lineY(0), line);
 
-    gfx.setTextColor(COLOR_TEXT);
+    gfx.setTextColor(UI::arrangementStyle().text);
     if (layer.gridDenominator == 0u && layer.loopBars == 0u) {
         std::snprintf(line, sizeof(line), "GRID FREE       LOOP --");
     } else if (layer.gridDenominator == 0u) {
@@ -126,7 +127,7 @@ void drawStructuralInspector(IGfx& gfx) {
                   low, high, static_cast<unsigned>(layer.maxPolyphony));
     gfx.drawText(Layout::COL_1, LayoutManager::lineY(4), line);
 
-    gfx.setTextColor(COLOR_LABEL);
+    gfx.setTextColor(UI::arrangementStyle().secondary);
     std::snprintf(line, sizeof(line), "FORM %u %u %u %u",
                   static_cast<unsigned>(layer.form[0]),
                   static_cast<unsigned>(layer.form[1]),
@@ -146,7 +147,7 @@ void drawStructuralInspector(IGfx& gfx) {
                   static_cast<unsigned>(layer.overlapLeadPercent));
     gfx.drawText(Layout::COL_1, LayoutManager::lineY(6), line);
 
-    gfx.setTextColor(COLOR_LABEL);
+    gfx.setTextColor(UI::arrangementStyle().secondary);
     std::snprintf(line, sizeof(line), "RESEMBLES %s", resembles(layer));
     gfx.drawText(Layout::COL_1, LayoutManager::lineY(7), line);
 }
@@ -158,12 +159,12 @@ void drawTrackTruncationNotice(IGfx& gfx) {
 
     const int y = LayoutManager::lineY(7);
     gfx.fillRect(Layout::COL_1 - 2, y - 1,
-                 Layout::CONTENT.w - 10, 11, COLOR_PANEL);
+                 Layout::CONTENT.w - 10, 11, UI::arrangementStyle().cellFill);
     char line[40];
     std::snprintf(line, sizeof(line), "TRACKS %u / %u PLAYED",
                   static_cast<unsigned>(tracks.declaredTrackCount),
                   static_cast<unsigned>(tracks.trackCount));
-    gfx.setTextColor(COLOR_WARN);
+    gfx.setTextColor(UI::arrangementStyle().warning);
     gfx.drawText(Layout::COL_1, y, line);
 }
 
@@ -294,7 +295,8 @@ bool SmfPlayerPage::handleEvent(UIEvent& event) {
         return SmfPlayerPageBase::handleEvent(event);
     }
 
-    if (event.key == 'b' || event.key == 'B' || event.key == '\b') {
+    if (event.key == 'b' || event.key == 'B' || event.key == '\b' ||
+        event.key == '`' || event.key == 0x1B || event.scancode == GROOVEPUTER_ESCAPE) {
         structuralInspectorVisible_ = false;
         return true;
     }
@@ -325,6 +327,7 @@ void SmfPlayerPage::drawHeader(IGfx& gfx) {
 void SmfPlayerPage::drawContent(IGfx& gfx) {
     if (structuralInspectorVisible_) {
         LayoutManager::clearContent(gfx);
+        UI::publishShellInfo("U/D LAYER  1-9 MUTE", "ESC BACK");
         drawStructuralInspector(gfx);
         return;
     }
@@ -334,18 +337,18 @@ void SmfPlayerPage::drawContent(IGfx& gfx) {
 
 void SmfPlayerPage::drawFooter(IGfx& gfx) {
     if (structuralInspectorVisible_) {
-        UI::drawStandardFooter(gfx, "UP/DN Layer S/B Player",
+        UI::drawStandardFooter(gfx, "U/D Layer S/B Player",
                                "H Hub 1-9 Mute U Table");
         return;
     }
     if (muteMixerVisible_) {
-        UI::drawStandardFooter(gfx, "H Hub UP/DN Select",
+        UI::drawStandardFooter(gfx, "H Hub U/D Select",
                                "1-9 Hot ENT Sel A AllOn");
         return;
     }
     if (!browserVisible_ && !channelInspectorVisible_ &&
         !performanceVisible_) {
-        UI::drawStandardFooter(gfx, "Space MIDI G Groove C Master",
+        UI::drawStandardFooter(gfx, "SPACE MIDI G Groove C Master",
                                "ALT+O FileBPM U Mutes I Info");
         return;
     }

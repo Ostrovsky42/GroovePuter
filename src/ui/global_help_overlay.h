@@ -1,11 +1,17 @@
 #pragma once
 
+#include "ui_common.h"
+#include "arrangement_style.h"
 #include "display.h"
 #include "ui_colors.h"
 #include "ui_core.h"
 #include "global_help_content.h"
 
+#include "components/relief.h"
+
+#include <algorithm>
 #include <cstdio>
+#include <cstring>
 
 class GlobalHelpOverlay {
 public:
@@ -32,18 +38,20 @@ public:
         int h = gfx.height();
         
         // Fullscreen dark overlay
-        gfx.fillRect(0, 0, w, h, COLOR_BLACK);
+        gfx.fillRect(0, 0, w, h, UI::arrangementStyle().background);
         
         // Title bar
         int title_h = 14;
-        gfx.fillRect(0, 0, w, title_h, COLOR_DARKER);
-        gfx.setTextColor(COLOR_ACCENT);
+        UI::drawShellBand(gfx, 0, 0, w, title_h, true);
+        gfx.setTextColor(UI::arrangementStyle().ink);
         char title[48];
-        std::snprintf(title, sizeof(title), "HELP: %s  ESC/ALT+H",
+        std::snprintf(title, sizeof(title), "HELP: %s",
                       seqtrak_mode_ ? "SEQTRAK" : HelpContent::pageTitle(page_index_));
-        int title_x = (w - gfx.textWidth(title)) / 2;
-        if (title_x < 2) title_x = 2;
-        gfx.drawText(title_x, 2, title);
+        gfx.drawText(4, 3, title);
+        gfx.setTextColor(UI::arrangementStyle().text);
+        gfx.drawText(w - 4 - gfx.textWidth("ESC BACK"), 3, "ESC BACK");
+        gfx.setTextColor(UI::arrangementStyle().secondary);
+        gfx.drawText(w - 4 - gfx.textWidth("ESC BACK"), 3, "ESC");
         
         // Content area
         int content_y = title_h + 2;
@@ -70,14 +78,7 @@ public:
                 : HelpContent::getLine(page_index_, scroll_line_ + i);
             if (!line) continue;
             
-            // Section headers in accent color
-            if (line[0] == '=') {
-                gfx.setTextColor(COLOR_ACCENT);
-            } else {
-                gfx.setTextColor(COLOR_WHITE);
-            }
-            
-            gfx.drawText(4, y, line);
+            drawLine(gfx, y, w - 8, line);
             y += line_h;
         }
         
@@ -89,11 +90,11 @@ public:
             if (thumb_h < 8) thumb_h = 8;
             int thumb_y = content_y + (scroll_line_ * (bar_h - thumb_h)) / max_scroll;
             
-            gfx.drawLine(bar_x, content_y, bar_x, content_y + bar_h - 1, COLOR_GRAY);
-            gfx.fillRect(bar_x - 1, thumb_y, 3, thumb_h, COLOR_LABEL);
+            gfx.drawLine(bar_x, content_y, bar_x, content_y + bar_h - 1, UI::arrangementStyle().rule);
+            gfx.fillRect(bar_x - 1, thumb_y, 3, thumb_h, UI::arrangementStyle().secondary);
         }
         
-        gfx.setTextColor(COLOR_WHITE);
+        gfx.setTextColor(UI::arrangementStyle().text);
     }
     
     bool handleEvent(UIEvent& event) {
@@ -144,6 +145,53 @@ public:
     }
     
 private:
+    static bool isSection(const char* line) {
+        return !std::strncmp(line, "===", 3) || !std::strncmp(line, "---", 3);
+    }
+    // Length of the keys at the start of a line, 0 for plain text.
+    static int keyLength(const char* line) {
+        if (line[0] == ' ') return 0;
+        if (const char* gap = std::strstr(line, "  ")) return int(gap - line);
+        const int word = int(std::strcspn(line, " "));
+        return std::memchr(line, '+', word) && line[word] ? word : 0;
+    }
+    // "=== TITLE ===" is a header chip; "Key   what it does" shows the key apart.
+    static void drawLine(IGfx& gfx, int y, int w, const char* line) {
+        const auto p = UI::arrangementStyle();
+        char part[48];
+        const auto copy = [&](const char* from, int n) {
+            n = std::clamp<int>(n, 0, sizeof(part) - 1);
+            std::memcpy(part, from, n);
+            part[n] = '\0';
+        };
+        if (isSection(line)) {
+            const char* from = line + 3 + std::strspn(line + 3, " ");
+            int n = int(std::strlen(from));
+            while (n > 0 && (from[n - 1] == ' ' || from[n - 1] == line[0])) --n;
+            copy(from, n);
+            const int chip = gfx.textWidth(part) + 8;
+            Relief::raised(gfx, 2, y - 1, chip, 9, p.chip);
+            gfx.fillRect(2 + chip, y + 3, std::max(0, w - chip - 2), 1, p.rule);
+            gfx.setTextColor(p.chipText);
+            gfx.drawText(6, y, part);
+            return;
+        }
+        const int keys = keyLength(line);
+        // CLEAN has one bright ink: there the explanation steps back instead.
+        gfx.setTextColor(p.ink.color24() == p.cursor.color24() ? p.secondary : p.text);
+        if (keys) {
+            const int rest = keys + int(std::strspn(line + keys, " "));
+            copy(line, rest);
+            gfx.drawText(4 + gfx.textWidth(part), y, line + rest);
+            copy(line, keys);
+            gfx.setTextColor(p.track(0));
+            gfx.drawText(4, y, part);
+        } else {
+            gfx.setTextColor(p.secondary);
+            gfx.drawText(4, y, line);
+        }
+    }
+
     bool visible_ = false;
     bool seqtrak_mode_ = false;
     int scroll_line_ = 0;

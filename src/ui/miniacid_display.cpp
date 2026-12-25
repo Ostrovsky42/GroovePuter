@@ -1,6 +1,7 @@
 #include "src/platform/gp_breadcrumb.h"
 #include "src/ui/save_probe.h"
 #include "miniacid_display.h"
+#include "song_pages_overlay.h"
 #include "components/editor_header.h"
 #include "external_device_studio.h"
 #include "src/midi/transport_clock_runtime.h"
@@ -47,7 +48,7 @@
 #include "esp_heap_caps.h"
 #endif
 #include "../audio/pattern_paging.h"
-#include "../audio/song_page_transition.h"
+#include "../audio/song_pages.h"
 #include <cstdio>
 #include "../debug_log.h"
 
@@ -277,21 +278,6 @@ void MiniAcidDisplay::syncProjectKey_() {
 }
 
 void MiniAcidDisplay::update(void (*frameOverlay)()) {
-    // Leave the final 12 ticks before a page change free for the DSP.
-    // Bound this even when an external clock stalls.
-    if (mini_acid_.isPlaying() && mini_acid_.songModeEnabled() &&
-        SongPageTransition::imminent.load(std::memory_order_acquire)) {
-        if (!defer_frame_) {
-            defer_frame_ = true;
-            resume_frame_at_ = millis() + 90;
-        }
-        if (static_cast<int32_t>(millis() - resume_frame_at_) < 0) return;
-    } else {
-        defer_frame_ = false;
-    }
-    // Keep SD work and render reads exclusive with the short DSP bank swap.
-    SongPageTransition::Lease pageLease;
-    if (!pageLease) return;
     if (mini_acid_.rhythmAuditionCleanupDue()) {
         withAudioGuard([&]() { mini_acid_.serviceRhythmAuditionCleanup(); });
     }
@@ -308,21 +294,27 @@ void MiniAcidDisplay::update(void (*frameOverlay)()) {
     servicePersistence_();
     syncVisualStyle_();
     handlePaging_();
-    if (!mini_acid_.isPlaying() || !mini_acid_.songModeEnabled()) {
-        SongPageTransition::cancel();
-        retry_page_ = -1;
-    } else if (retry_page_ < 0 || retry_page_ != mini_acid_.nextSongRequiredPage() ||
-               static_cast<int32_t>(millis() - retry_page_at_) >= 0) {
-        using SongPageTransition::Result;
-        const auto status = SongPageTransition::prepare(mini_acid_, audio_guard_);
-        if (status == Result::Idle || status == Result::Ready) {
-            retry_page_ = -1;
-        } else {
-            retry_page_ = mini_acid_.nextSongRequiredPage();
-            retry_page_at_ = millis() + 1500;
-            showToast(status == Result::SaveFailed ? "Page save failed" :
-                      "Page unavailable", 1000);
+    servicePatternOpen_();
+    // Song cells of closed pages are read here, a page per frame at most.
+    if (mini_acid_.songModeEnabled()) {
+        const bool retry = guest_retry_at_ != 0 &&
+            static_cast<int32_t>(millis() - guest_retry_at_) >= 0;
+        const auto status = SongPages::service(mini_acid_, audio_guard_, retry);
+        if (status == SongPages::GuestResult::ReadFailed) {
+            // The track is silent for now; keep trying, quietly.
+            if (guest_retry_at_ == 0) showToast("Song page unreadable", 1500);
+            guest_retry_at_ = (millis() + 1500) | 1u;
+        } else if (retry) {
+            guest_retry_at_ = 0;
         }
+        if (status != SongPages::GuestResult::Idle) guest_read_at_ = millis();
+    }
+    // The table names Patterns of closed pages. Playback goes first.
+    if (page_index_ == WorkflowPages::kArrange && millis() - guest_read_at_ >= 100 &&
+        SongPages::refreshDirectory(mini_acid_)) {
+        guest_read_at_ = millis();
+    } else if (song_pages_ && millis() - guest_read_at_ >= 40) {
+        song_pages_->service(mini_acid_);
     }
     // Song rows that name a Melody slot are prepared here, off the audio thread.
     if (mini_acid_.songMaterialServiceDue()) {
@@ -395,7 +387,7 @@ void MiniAcidDisplay::update(void (*frameOverlay)()) {
     } else if (skin_) {
         skin_->drawBackground();
     } else {
-        gfx_.clear(COLOR_BLACK);
+        gfx_.clear(UI::arrangementStyle().background);
     }
     if (skin_) skin_->tick();
 
@@ -423,15 +415,15 @@ void MiniAcidDisplay::update(void (*frameOverlay)()) {
                 traceSynthUiStage(page_index_, "frame-tick-end");
                 traceSynthUiStage(page_index_, "frame-draw-begin");
             }
-            localRoll = currentPage->fullScreenRollVisible();
-            currentPage->draw(gfx_);
+            localRoll = !song_pages_ && currentPage->fullScreenRollVisible();
+            if (!song_pages_) currentPage->draw(gfx_);
             if (g_firstSynthFrameTracePage == page_index_) {
                 traceSynthUiStage(page_index_, "frame-draw-end");
                 g_firstSynthFrameTracePage = -1;
             }
         } else {
             LayoutManager::clearContent(gfx_);
-            gfx_.setTextColor(COLOR_WHITE);
+            gfx_.setTextColor(UI::arrangementStyle().text);
             gfx_.drawText(Layout::COL_1, LayoutManager::lineY(2), "PAGE INDEX INVALID");
             char buf[32];
             snprintf(buf, sizeof(buf), "idx=%d kPageCount=%d", page_index_, kPageCount);
@@ -439,6 +431,7 @@ void MiniAcidDisplay::update(void (*frameOverlay)()) {
             UI::publishShellFooter("[ ] workspaces", "Fn+M menu");
         }
     }
+    if (song_pages_) song_pages_->draw(gfx_, mini_acid_);
     UI::endShellFrameModel();
     const bool fullScreenRoll = localRoll || GroovePuterUi::ExternalDeviceStudio::fullScreenRollVisible();
     if (!fullScreenRoll) {
@@ -447,7 +440,7 @@ void MiniAcidDisplay::update(void (*frameOverlay)()) {
             EditorHeader::transport(gfx_, Layout::HEADER, frameStatus,
                 Studio::drumsOpen() ? "SEQTRAK DRUMS" :
                 Studio::hubOpen() ? "SEQTRAK" : "SEQTRAK MELODY");
-        } else if (page_index_ == WorkflowPages::kDrums &&
+        } else if (!song_pages_ && page_index_ == WorkflowPages::kDrums &&
                    shellFrame.panel == UI::Panel::Steps && frameStatus.hasPatternAddress()) {
             char address[20];
             std::snprintf(address, sizeof address, "GP DR %c%u PG%u", 'A' + frameStatus.patternBank,
@@ -460,7 +453,7 @@ void MiniAcidDisplay::update(void (*frameOverlay)()) {
     }
 
     updateCyclePulse_();
-    if (!fullScreenRoll) {
+    if (!fullScreenRoll && !song_pages_) {
         UI::drawPerformanceHud(gfx_, mini_acid_, millis() < cycle_pulse_until_ms_,
                                shellFrame.feelOverlay);
     }
@@ -479,7 +472,6 @@ void MiniAcidDisplay::update(void (*frameOverlay)()) {
     }
     
     drawToast();
-    pageLease.release();
     if (frameOverlay) frameOverlay();
     gfx_.flush();
     gfx_.endWrite();
@@ -626,6 +618,8 @@ void MiniAcidDisplay::togglePreviousPage() {
     int next = (page_index_ < 0 || page_index_ >= kPageCount) ? 0 : page_index_;
     (void)next;
     int prev = (previous_page_index_ < 0 || previous_page_index_ >= kPageCount) ? 0 : previous_page_index_;
+    // After power-on there is no earlier page yet: Esc must still lead out.
+    if (prev == page_index_) prev = WorkflowPages::kArrange;
     transitionToPage_(prev);
 }
 
@@ -689,7 +683,7 @@ void MiniAcidDisplay::openPageHelp_() {
 
 bool MiniAcidDisplay::repeatsAltVertical() {
     if (splash_active_ || global_midi_sync_overlay_.isVisible() ||
-        global_help_overlay_.isVisible() || workspace_launcher_.isVisible()) {
+        global_help_overlay_.isVisible() || workspace_launcher_.isVisible() || song_pages_) {
         return false;
     }
     if (GroovePuterUi::ExternalDeviceStudio::blocksGlobalNav()) {
@@ -887,6 +881,20 @@ bool MiniAcidDisplay::handleEvent(UIEvent event) {
         return true;
     }
 
+    if (song_pages_) {
+        const bool key = event.event_type == GROOVEPUTER_KEY_DOWN;
+        const bool jump = key && (event.alt || event.meta) && !event.ctrl &&
+            event.key >= '0' && event.key <= '9';
+        // Space keeps its global meaning; every other key belongs to PAGES.
+        const bool transport = key && event.key == ' ' && !event.alt && !event.ctrl && !event.meta;
+        if (jump) {
+            song_pages_.reset();
+        } else if (!transport) {
+            if (key) handleSongPages_(event);
+            return true;
+        }
+    }
+
     if (workspace_launcher_.isVisible()) {
         if (workspace_launcher_.handleEvent(event)) {
             int requestedPage = -1;
@@ -945,6 +953,12 @@ bool MiniAcidDisplay::handleEvent(UIEvent event) {
         if (event.alt && (event.key == 'h' || event.key == 'H')) {
             workspace_launcher_.close();
             openPageHelp_();
+            return true;
+        }
+
+        if (event.alt && !event.ctrl && !event.meta &&
+            (event.key == 'i' || event.key == 'I' || event.scancode == GROOVEPUTER_I)) {
+            if (!event.repeat) openSongPages_();
             return true;
         }
 
@@ -1072,7 +1086,7 @@ bool MiniAcidDisplay::handleEvent(UIEvent event) {
     GroovePuterUndoUx::promoteUndoShortcut(event);
 
     IPage* currentPage = getPage_(page_index_);
-    if (currentPage) {
+    if (currentPage && !song_pages_) {
         if (UIInput::seqtrakShortcut(event) && currentPage->capturesTextEntry()) return true;
         if (currentPage->handleEvent(event)) {
             const bool arrangement = page_index_ == WorkflowPages::kArrange ||
@@ -1188,7 +1202,8 @@ bool MiniAcidDisplay::handleEvent(UIEvent event) {
     
     if (event.event_type == GROOVEPUTER_KEY_DOWN) {
         const bool isBack = 
-            (event.key == '`' || event.key == 0x08 || event.key == 0x1B);
+            (event.key == '`' || event.key == 0x08 || event.key == 0x1B ||
+             event.scancode == GROOVEPUTER_ESCAPE);
              
         if (isBack) {
             togglePreviousPage();
@@ -1205,7 +1220,7 @@ void MiniAcidDisplay::drawMutesSection(int x, int y, int w, int h) {}
 int MiniAcidDisplay::drawPageTitle(int x, int y, int w, const char* text) { return 0; }
 
 void MiniAcidDisplay::drawSplashScreen() {
-  gfx_.clear(COLOR_BLACK);
+  gfx_.clear(UI::arrangementStyle().background);
 
   auto centerText = [&](int y, const char* text, IGfxColor color) {
     if (!text) return;
@@ -1350,6 +1365,110 @@ void MiniAcidDisplay::updateCyclePulse_() {
     }
 }
 
+void MiniAcidDisplay::openSongPages_() {
+    IPage* page = getPage_(page_index_);
+    if (page && page->capturesTextEntry()) return;
+    if (mini_acid_.draftFirstSlot() >= 0) {
+        UI::showToast("FINISH DRAFT FIRST", 900);
+        return;
+    }
+    SongPagesOverlay::Cell cell;
+    if (page_index_ == WorkflowPages::kArrange && page)
+        static_cast<SongPage*>(page)->patternCell(cell.row, cell.track, cell.pattern);
+    pattern_open_.page = -1;
+    song_pages_.reset(new (std::nothrow) SongPagesOverlay(mini_acid_.currentPageIndex(), cell));
+    if (!song_pages_) UI::showToast("NO MEMORY", 1000);
+}
+
+void MiniAcidDisplay::handleSongPages_(const UIEvent& event) {
+    using Request = SongPagesOverlay::Request;
+    SongPagesOverlay& view = *song_pages_;
+    char message[32];
+    switch (view.handleEvent(event, mini_acid_)) {
+        case Request::None:
+            return;
+        case Request::Close:
+            song_pages_.reset();
+            return;
+        case Request::OpenPage:
+        case Request::OpenPattern: {
+            if (!mini_acid_.tryManualPageSwitch(view.page())) {
+                const bool melody = mini_acid_.hasUnsavedWorkingMelody(0) ||
+                                    mini_acid_.hasUnsavedWorkingMelody(1);
+                UI::showToast(melody ? "SAVE MELODY FIRST" : "SAVE STEPS FIRST", 1000);
+                return;
+            }
+            if (view.slotCursor()) {
+                pattern_open_.page = view.page();
+                pattern_open_.track = view.track();
+                pattern_open_.slot = view.slot();
+            }
+            song_pages_.reset();
+            return;
+        }
+        case Request::Put: {
+            // Loading a project refuses a Song that names a page the card lacks.
+            if (!SongPages::ensureStored(mini_acid_, view.page())) {
+                UI::showToast("SAVE PROJECT FIRST", 1200);
+                return;
+            }
+            auto* song = static_cast<SongPage*>(getPage_(WorkflowPages::kArrange));
+            const auto cell = view.cell();
+            if (song && song->putPattern(cell.row, cell.track, view.pattern())) {
+                std::snprintf(message, sizeof(message), "ROW %d: %d%c%d  CTRL+Z", cell.row + 1,
+                              view.page() + 1, 'A' + view.slot() / 8, view.slot() % 8 + 1);
+                UI::showToast(message, 1200);
+            }
+            song_pages_.reset();
+            return;
+        }
+        case Request::Copy:
+        case Request::Clear: {
+            const int from = view.copySource(), page = view.page();
+            const bool copy = view.copying();
+            const char* error = copy
+                ? SongPages::copyPage(mini_acid_, audio_guard_, from, page)
+                : SongPages::clearPage(mini_acid_, page);
+            if (error) {
+                UI::showToast(error, 1500);
+                return;
+            }
+            GroovePuterState::markSceneMutated();
+            view.finishDialog();
+            if (copy) std::snprintf(message, sizeof(message), "PAGE %d COPIED TO %d", from + 1, page + 1);
+            else std::snprintf(message, sizeof(message), "PAGE %d IS EMPTY NOW", page + 1);
+            UI::showToast(message, 1200);
+            return;
+        }
+    }
+}
+
+void MiniAcidDisplay::servicePatternOpen_() {
+    if (pattern_open_.page < 0) return;
+    if (mini_acid_.currentPageIndex() != pattern_open_.page) {
+        if (mini_acid_.targetPageIndex() != pattern_open_.page) pattern_open_.page = -1;
+        return;
+    }
+    pattern_open_.page = -1;
+    const int track = pattern_open_.track, bank = pattern_open_.slot / 8, slot = pattern_open_.slot % 8;
+    bool moved = true;
+    withAudioGuard([&]() {
+        if (track == 2) {
+            mini_acid_.setDrumBankIndex(bank);
+            mini_acid_.setDrumPatternIndex(static_cast<int16_t>(slot));
+        } else {
+            moved = mini_acid_.tryManual303TargetSwitch(track, bank, slot);
+        }
+    });
+    if (!moved) {
+        UI::showToast(mini_acid_.hasUnsavedWorkingMelody(track) ? "SAVE MELODY FIRST"
+                                                                : "SAVE STEPS FIRST", 1000);
+        return;
+    }
+    goToPage(track == 0 ? WorkflowPages::kSynthA : track == 1 ? WorkflowPages::kSynthB
+                                                              : WorkflowPages::kDrums);
+}
+
 void MiniAcidDisplay::handlePaging_() {
     if (!mini_acid_.isPageLoading()) return;
 
@@ -1361,83 +1480,33 @@ void MiniAcidDisplay::handlePaging_() {
         return;
     }
 
-    enum class PageSwitchResult {
-        Switched,
-        Created,
-        SaveCurrentFailed,
-        LoadTargetFailed,
-        CreateTargetFailed,
-        RollbackFailed,
-    };
-
-    PageSwitchResult result = PageSwitchResult::LoadTargetFailed;
-    const int current = mini_acid_.currentPageIndex();
-
+    const auto result = SongPages::open(mini_acid_, target, audio_guard_);
     withAudioGuard([&]() {
-        Scene& scene = mini_acid_.sceneManager().currentScene();
-        if (!PatternPagingService::savePage(current, scene)) {
-            result = PageSwitchResult::SaveCurrentFailed;
-        } else if (PatternPagingService::pageExists(target)) {
-            if (PatternPagingService::loadPage(target, scene)) {
-                if (mini_acid_.rebuildPatternRuntimeEventBank()) {
-                    // Page first: rehydrate derives each voice's global slot (its SD
-                    // Melody address) from currentPageIndex().
-                    mini_acid_.setCurrentPage(target);
-                    // Melodies of the new page must sound as its own, not the previous page's.
-                    mini_acid_.rehydrateAcceptedMaterialForPage();
-                    result = PageSwitchResult::Switched;
-                } else if (PatternPagingService::loadPage(current, scene)) {
-                    result = PageSwitchResult::LoadTargetFailed;
-                } else {
-                    result = PageSwitchResult::RollbackFailed;
-                }
-            } else {
-                result = PageSwitchResult::LoadTargetFailed;
-            }
-        } else {
-            PatternPagingService::initializeEmptyPage(scene);
-            if (PatternPagingService::savePage(target, scene)) {
-                if (mini_acid_.rebuildPatternRuntimeEventBank()) {
-                    mini_acid_.setCurrentPage(target);
-                    // An empty page holds only Patterns: leave no previous Melody playing.
-                    mini_acid_.rehydrateAcceptedMaterialForPage();
-                    result = PageSwitchResult::Created;
-                } else if (PatternPagingService::loadPage(current, scene)) {
-                    result = PageSwitchResult::CreateTargetFailed;
-                } else {
-                    result = PageSwitchResult::RollbackFailed;
-                }
-            } else if (PatternPagingService::loadPage(current, scene)) {
-                result = PageSwitchResult::CreateTargetFailed;
-            } else {
-                result = PageSwitchResult::RollbackFailed;
-            }
-        }
         mini_acid_.setTargetPage(-1);
         mini_acid_.setPageLoading(false);
     });
 
     char message[32];
     switch (result) {
-        case PageSwitchResult::Switched:
+        case SongPages::OpenResult::Opened:
             std::snprintf(message, sizeof(message), "Pattern Page %d", target + 1);
             showToast(message, 900);
             break;
-        case PageSwitchResult::Created:
+        case SongPages::OpenResult::Created:
             std::snprintf(message, sizeof(message), "New Pattern Page %d", target + 1);
             showToast(message, 1200);
             break;
-        case PageSwitchResult::SaveCurrentFailed:
+        case SongPages::OpenResult::SaveFailed:
             showToast("Page save failed", 1800);
             break;
-        case PageSwitchResult::LoadTargetFailed:
+        case SongPages::OpenResult::ReadFailed:
             showToast("Page corrupt/unreadable", 1800);
             break;
-        case PageSwitchResult::CreateTargetFailed:
+        case SongPages::OpenResult::CreateFailed:
             showToast("New page save failed", 1800);
             break;
-        case PageSwitchResult::RollbackFailed:
-            showToast("PAGE ROLLBACK FAILED", 2500);
+        case SongPages::OpenResult::Busy:
+            showToast("Page busy, try again", 1200);
             break;
     }
 }

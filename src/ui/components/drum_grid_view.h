@@ -4,6 +4,7 @@
 #include "../amber_ui_theme.h"
 #include "../amber_widgets.h"
 #include "../arrangement_style.h"
+#include "relief.h"
 #include "../retro_ui_theme.h"
 #include "../retro_widgets.h"
 #include "../ui_common.h"
@@ -147,10 +148,6 @@ inline IGfxColor editorHitInk(IGfxColor ink, uint8_t velocity) {
 template <class CellFn>
 void drawEditor(IGfx& gfx, const ViewConfig& cfg, const LayoutMetrics& m, CellFn&& cellAt) {
   const auto p = UI::arrangementStyle();
-  const bool cyber = UI::currentStyle == VisualStyle::RETRO_CLASSIC;
-  const IGfxColor off(cyber ? 0x16324D : 0x222A2D);
-  const IGfxColor beat(cyber ? 0x20415F : 0x343C3E);
-  const IGfxColor digit(cyber ? 0x628099 : 0x778487);
   for (int row = 0; row < cfg.rowCount; ++row) {
     const int y = m.gridY + row * m.stripeH;
     const bool focus = cfg.gridFocused && row == cfg.cursorRow;
@@ -164,7 +161,7 @@ void drawEditor(IGfx& gfx, const ViewConfig& cfg, const LayoutMetrics& m, CellFn
       continue;
     }
     const char key[] = {label[0], '\0'};
-    gfx.setTextColor(focus ? p.background : digit);
+    gfx.setTextColor(focus ? p.background : p.secondary);
     gfx.drawText(cfg.boundsX + 3, y, key);
     gfx.setTextColor(focus ? p.background : p.text);
     gfx.drawText(cfg.boundsX + 10, y, label + 1);
@@ -197,25 +194,26 @@ void drawEditor(IGfx& gfx, const ViewConfig& cfg, const LayoutMetrics& m, CellFn
         continue;
       }
       if (!c.hit) {
-        if (!cursor) gfx.fillRect(x + 1, y + 2, 9, 4, downbeat ? beat : off);
+        if (!cursor) Relief::sunken(gfx, x + 1, y + 1, 9, 5, downbeat ? p.cellBeat : p.cellOff);
         continue;
       }
-      const IGfxColor voice = row < 2 ? p.ink : row < 4 ? p.text : p.secondary;
-      const IGfxColor ink = cursor ? p.cursor : voice;
+      // One colour for the kit. Brightness carries velocity and nothing else.
+      const IGfxColor ink = p.drums;
       const int inset = cursor ? 2 : 1;
       const int hitW = 11 - 2 * inset;
-      gfx.fillRect(x + inset, y + 2, hitW, 4,
-                   c.velocityKnown ? editorHitInk(ink, c.velocity) : p.secondary);
-      if (c.sounding) gfx.fillRect(x + 2, y + 6, 7, 1, p.ink);
-      if (c.customOrLocked) drawLockCornerMark(gfx, x, y, 10, 7, p.warning);
-      if (c.accent) gfx.fillRect(x + 3, y + 4, 5, 1, p.background);
+      const IGfxColor face = c.velocityKnown ? editorHitInk(ink, c.velocity) : p.secondary;
+      if (cursor) gfx.fillRect(x + inset, y + 2, hitW, 4, face);
+      else Relief::raised(gfx, x + inset, y + 1, hitW, 6, face);
+      if (c.sounding) gfx.fillRect(x + 2, y + 6, 7, 1, p.live);
+      if (c.customOrLocked) drawLockCornerMark(gfx, x, y, 10, 7, p.mark);
+      if (c.accent) gfx.fillRect(x + 3, y + 3, 5, 2, p.background);
       // Micro-timing and the custom settings dot live above the hit, so
       // neither can be hidden by the other or by a bright cursor fill.
-      StepTimingMark::draw(gfx, x, y - 1, 11, 1, c.timing, p.warning);
-      if (c.settingsDot) gfx.fillRect(x + 4, y, 2, 2, p.warning);
+      StepTimingMark::draw(gfx, x, y - 1, 11, 1, c.timing, p.mark);
+      if (c.settingsDot) gfx.fillRect(x + 4, y, 2, 2, p.mark);
     }
     if (col == cfg.playheadCol) {
-      gfx.drawLine(x - 1, m.gridY - 10, x - 1, m.gridBottom - 1, p.ink);
+      gfx.drawLine(x - 1, m.gridY - 10, x - 1, m.gridBottom - 1, p.live);
     }
   }
 }

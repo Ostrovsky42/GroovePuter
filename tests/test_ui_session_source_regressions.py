@@ -70,9 +70,9 @@ def main() -> None:
             "launcher must retain both the current and explicitly selected child page")
     require("child_ = 0;" not in launcher[launcher.index("GROOVEPUTER_UP"):launcher.index("GROOVEPUTER_LEFT")],
             "vertical launcher navigation must not reset every workflow to page zero")
-    require("GROOVEPUTER / NAV R3" in launcher and
-            "MEM %d %d %d %d %d" in launcher,
-            "hardware build must expose its revision and remembered child pages")
+    require('"GROOVEPUTER"' in launcher and
+            "MEM %d" not in launcher,
+            "hardware build must expose its revision, not internal counters")
 
     require("ui_session_save_due_ms_ = millis() + 1000" in display and
             "!mini_acid_.isPlaying()" in display,

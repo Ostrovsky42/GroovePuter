@@ -64,8 +64,8 @@ static inline bool isConfirm(const UIEvent& e) {
 }
 
 static inline bool isBack(const UIEvent& e) {
-  return e.key == 0x1B /*esc*/ || e.key == 0x08; /*backspace*/ //||
-         //e.key == 'b' || e.key == 'B' || e.key == '`';
+  // The device sends Esc as '`' with its own scancode, never as 0x1B.
+  return e.key == 0x1B || e.key == 0x08 || e.scancode == GROOVEPUTER_ESCAPE;
 }
 
 static inline bool isTab(const UIEvent& e) {

@@ -92,12 +92,11 @@ def main() -> None:
     require("((firstStepNumber + col) % 10)" in grid_view
             and "cfg.firstStepNumber = 1;" in grid_local,
             "drum step headers must stay one glyph wide after step 9")
-    require("cb.onToggle = [this](int step, int voice)" in hub
-            and "toggleDrumStep(voice, step)" in hub,
-            "Hub must honor Drum grid callback order (step, voice)")
+    require("DrumSequencerGridComponent" not in hub and "toggleDrumStep(" in hub,
+            "Hub edits Drum hits on its own rows, without a second grid")
     require("toggleDrumAccentStep" not in hub
-            and hub.count('UI::showToast("ACCENT: ADD HIT", 900);') >= 2
-            and hub.count("setDrumAccentStep(") >= 2,
+            and hub.count('UI::showToast("ACCENT: ADD HIT", 900);') >= 1
+            and hub.count("setDrumAccentStep(") >= 1,
             "Hub Drum accent must be per-hit and fail closed on empty cells")
     require("value.hit = !value.hit;" in engine
             and "value.accent = false;" in engine,

@@ -406,7 +406,7 @@ class DrumRhythmImport {
       options.state = audition_.stateLine();
       std::snprintf(line, sizeof(line), "SQ %s  -/= REPEAT  MINI:B%c", range, '1' + firstBar_);
       options.destination = line;
-      options.action = "ENTER PREVIEW SQ";
+      options.action = "ENT PREVIEW SQ";
       RhythmBrowserView::draw(gfx, Rect{b.x, b.y, b.w, b.h}, sel_,
                               {palette.background, palette.cursor, palette.ink,
                                palette.secondary, palette.rule, palette.rule},

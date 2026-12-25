@@ -8,6 +8,7 @@
 #include <fstream>
 #include <sstream>
 #define private public
+#include "../src/audio/song_pages.h"
 #include "src/dsp/miniacid_engine.h"
 #undef private
 #include "platform_sdl/scene_storage_sdl.h"
@@ -46,24 +47,13 @@ Buffer makeMelody(int base) {
 }
 
 // Mirrors MiniAcidDisplay::handlePaging_ (Switched / Created paths).
+// The product path: MiniAcidDisplay opens pages with this call.
 void switchPage(MiniAcid& engine, int target) {
-  Scene& scene = engine.sceneManager().currentScene();
-  const int current = engine.currentPageIndex();
-  assert(PatternPagingService::savePage(current, scene));
-  if (PatternPagingService::pageExists(target)) {
-    assert(PatternPagingService::loadPage(target, scene));
-  } else {
-    PatternPagingService::initializeEmptyPage(scene);
-    assert(PatternPagingService::savePage(target, scene));
-  }
-  assert(engine.rebuildPatternRuntimeEventBank());
-#ifdef PAGE_REHYDRATE_OLD_ORDER  // reproduces the regression for the record
-  engine.rehydrateAcceptedMaterialForPage();
-  engine.setCurrentPage(static_cast<int8_t>(target));
-#else
-  engine.setCurrentPage(static_cast<int8_t>(target));
-  engine.rehydrateAcceptedMaterialForPage();
-#endif
+  const auto guard = [](const std::function<void()>& change) { change(); };
+  const bool stored = PatternPagingService::pageExists(target);
+  const auto result = SongPages::open(engine, target, guard);
+  assert(result == (stored ? SongPages::OpenResult::Opened : SongPages::OpenResult::Created));
+  assert(engine.currentPageIndex() == target);
 }
 
 void acceptMelodyOnSlot0(MiniAcid& engine, const Buffer& melody) {
@@ -95,18 +85,13 @@ int main(int argc, char** argv) {
   namespace fs = std::filesystem;
   const fs::path repo = fs::absolute(argc > 1 ? argv[1] : "..");
 
-  // Source contract: the display path sets the page before rehydrating.
+  // Source contract: the display has no second way to open a page.
   {
     const std::string src = readFile(repo / "src/ui/miniacid_display.cpp");
-    const auto set = src.find("mini_acid_.setCurrentPage(target);\n");
-    const auto rehydrate = src.find("mini_acid_.rehydrateAcceptedMaterialForPage();");
-    CHECK(set != std::string::npos && rehydrate != std::string::npos,
-          "display page path must set page and rehydrate");
-    CHECK(set < rehydrate, "setCurrentPage(target) must precede rehydrate");
-    std::size_t n = 0;
-    for (auto at = src.find("rehydrateAcceptedMaterialForPage()"); at != std::string::npos;
-         at = src.find("rehydrateAcceptedMaterialForPage()", at + 1)) ++n;
-    CHECK(n == 2, "both Switched and Created paths rehydrate");
+    CHECK(src.find("SongPages::open(mini_acid_, target, audio_guard_)") != std::string::npos,
+          "display must open pages through SongPages::open");
+    CHECK(src.find("mini_acid_.setCurrentPage(") == std::string::npos,
+          "display must not publish a page itself");
   }
 
   const auto root = fs::temp_directory_path() / "gp-page-switch-rehydrate";

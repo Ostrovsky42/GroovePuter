@@ -103,7 +103,7 @@ require("DRUM_FX_PITCH_UP;" not in EDIT and "DRUM_FX_REVERSE;" not in EDIT,
 draw = body(LEGACY, "void DrumSequencerMainPage::draw(IGfx& gfx)")
 require("drawStepSettings(gfx)" in draw and "UI::Panel::DrumStep" in CPP,
         "step editing must use the dedicated shell panel")
-require('"UP/DN FIELD  L/R VALUE", "ENT/ESC CLOSE"' in CPP and
+require('"U/D FIELD  L/R VALUE", "ENT/ESC CLOSE"' in CPP and
         "kStepSettingsHint" not in LEGACY, "one step hint in the shell")
 for label in ('"PROB"', '"TIMING"', '"VEL"', '"FLAM/ROLL"'):
     require(label in LEGACY, "window must label %s" % label)
@@ -134,8 +134,8 @@ require("Drums Cleared" not in LEGACY, "old mixed-case toast must be gone")
 
 # Rhythm browser: one caption per meaning, Alt+G = previous group, no source label.
 browser = body(CPP, "void DrumSequencerPage::drawBrowser_")
-require('publishShellFooter("ENTER APPLY", "ESC CLOSE")' in browser,
-        "browser footer: ENTER APPLY / ESC CLOSE")
+require('publishShellFooter("ENT APPLY", "ESC CLOSE")' in browser,
+        "browser footer: ENT APPLY / ESC CLOSE")
 require('"ENT APPLY  ESC CLOSE"' in browser and "UI::Panel::Rhythms" in browser,
         "browser must publish apply and close in the shell")
 require('"TAB HEAR  G GROUP"' in browser and '"TAB STOP  M SOLO"' in browser,

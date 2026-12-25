@@ -1,5 +1,6 @@
 #pragma once
 #include "../arrangement_style.h"
+#include "relief.h"
 
 namespace TrackRow {
 struct Row {
@@ -10,7 +11,7 @@ struct Row {
   uint16_t steps{};
   int cursor{-1};
   bool active{true};
-  bool synth{};
+  IGfxColor ink{};
   const char* mute{};
   bool muted{};
 };
@@ -32,19 +33,17 @@ inline void draw(IGfx& gfx, const Rect& bounds, const Row& r, const UI::Arrangem
     gfx.drawText(bounds.x + bounds.w - gfx.textWidth(r.value), y, r.value);
   }
   if (!r.stepsKnown) return;
-  const bool clean = UI::currentStyle == VisualStyle::MINIMAL;
-  const IGfxColor off(clean ? 0x222A2D : 0x16324D);
-  const IGfxColor beat(clean ? 0x343C3E : 0x20415F);
   for (int s = 0; s < 16; ++s) {
     const int x = stepX(s);
     const bool cursor = r.selected && r.cursor == s;
     if (cursor) gfx.drawRect(x, y - 1, 9, 9, p.cursor);
     if (r.steps & (1u << s)) {
-      const auto ink = r.active ? (r.synth ? p.ink : p.text) : p.secondary;
+      const auto ink = r.active ? r.ink : p.divider;
       const int inset = cursor ? 2 : 1;
-      gfx.fillRect(x + inset, y + 1, 9 - inset * 2, 5, cursor ? p.cursor : ink);
+      if (cursor) gfx.fillRect(x + inset, y + 1, 9 - inset * 2, 5, ink);
+      else Relief::raised(gfx, x + 1, y, 8, 7, ink);
     } else if (!cursor) {
-      gfx.fillRect(x + 1, y + 2, 7, 3, s % 4 == 0 ? beat : off);
+      Relief::sunken(gfx, x + 1, y + 1, 8, 5, s % 4 == 0 ? p.cellBeat : p.cellOff);
     }
   }
 }

@@ -27,14 +27,13 @@ def between(text, start, end):
         finish = len(text)
     return text[begin:finish]
 
-hub_grid = between(hub, "bool SequencerHubPage::handleGridEdit(UIEvent& e)", "\n}")
 legacy_events = between(legacy, "bool PatternEditPage::handleEvent(UIEvent& ui_event)", "void PatternEditPage::tick()")
 
 require(
-    hub_grid.count("mini_acid_.adjustWorking303StepNote") >= 3
-    and "mini_acid_.adjust303StepNote" not in hub_grid,
+    "handleGridEdit" not in hub
+    and "mini_acid_.adjust303StepNote" not in hub,
     "UI-NOTE-A",
-    "Sequencer Hub semitone/add-note paths use transactional WORKING edit only",
+    "Sequencer Hub has no direct note edit past the transactional WORKING edit",
 )
 require(
     legacy_events.count("mini_acid_.adjustWorking303StepNote") >= 4
@@ -47,15 +46,13 @@ hub_overview = between(hub, "inline bool hubTrackHitAt", "inline void drawHubScr
 hub_te = between(hub, "void SequencerHubPage::drawTEGridStyle", "void SequencerHubPage::drawRetroClassicStyle")
 hub_retro = between(hub, "void SequencerHubPage::drawRetroClassicStyle", "void SequencerHubPage::drawAmberStyle")
 hub_amber = between(hub, "void SequencerHubPage::drawAmberStyle", "void SequencerHubPage::drawOverview")
-hub_detail = between(hub, "void SequencerHubPage::drawDetail", "bool SequencerHubPage::handleEvent")
 require(
     "currentWorking303Pattern" in hub_overview
-    and "currentWorking303Pattern" in hub_te
-    and "currentWorking303Pattern" in hub_retro
-    and "currentWorking303Pattern" in hub_amber
-    and "currentWorking303Pattern" in hub_detail,
+    and "hubTrackHitAt" in hub_te
+    and "hubTrackHitAt" in hub_retro
+    and "hubTrackHitAt" in hub_amber,
     "UI-NOTE-C",
-    "Sequencer Hub overview and every synth detail renderer prefer exact-bound WORKING",
+    "every Sequencer Hub overview renderer prefers exact-bound WORKING",
 )
 
 display_pattern = between(engine, "const SynthPattern& MiniAcid::synthPatternForDisplay", "const int8_t* MiniAcid::pattern303Steps")

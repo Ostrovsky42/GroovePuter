@@ -31,6 +31,7 @@ The main navigation model is:
 - `Fn+[` / `Fn+]`: previous / next workflow;
 - `Alt+H`: page-aware on-device help;
 - `Alt+V`: GENRE;
+- `Alt+I`: PAGES, the 16 pattern pages;
 - `Alt+P`: MIDI Player;
 - `Alt+X`: LiveMix;
 - `Fn+digit` controls local mutes inside SEQTRAK Studio. In OVERVIEW, `Alt+T` takes the selected channel to HUB. In SONG, `Alt+T` stores marker 4.
@@ -42,7 +43,7 @@ The main navigation model is:
 
 ### Screens and themes
 
-Press `Alt+\` or choose **PROJECT → DEVICE → Theme**. CLEAN highlights the selection in orange. CYBER uses cyan and pink. The examples below are SDL captures of 0.9.58-dev.
+Press `Alt+\` or choose **PROJECT → DEVICE → Theme**. In both themes the cursor is a white block. CLEAN is grey with orange for what is playing. CYBER colours Synth A cyan, Synth B pink and drums yellow, and shows what is playing in green. The examples below are SDL captures of 0.9.58-dev.
 
 | CLEAN | CYBER |
 | --- | --- |
@@ -369,7 +370,7 @@ These tabs own Synth TYPE, engine parameters and supported FX/sound editing. The
 
 - `V` switches Roll and List. `C` cycles notes at the cursor. Select the desired chord member before editing. When the local pitch is missing at that time, the linked cursor can land on an empty cell.
 - The local Roll shows 10 pitch rows with transport and numbered mutes. The linked SEQTRAK Roll uses 17 rows. Direct Studio entry and STEPS use the compact view with transport. `Alt+E` brings up the editing fields. `Esc` cancels a draft and restores the previous view.
-- In the local Roll, `J` joins notes and `Shift+J` zooms. In the SQ Roll, `J` cycles one, two and four bars. Move by one step with left/right or one bar with Ctrl+left/right. The cursor wraps at the ends.
+- In the local Roll, `J` joins notes and `Alt+J` zooms. In the SQ Roll, `J` cycles one, two and four bars. Move by one step with left/right or one bar with Ctrl+left/right. The cursor wraps at the ends.
 
 ![One D4 in linked Roll, compact Studio, pitch and velocity editing. CLEAN above, CYBER below.](docs/tests/local-seqtrak-editors/studio.png)
 
@@ -479,6 +480,12 @@ In either scope, `Tab` or `Esc` returns to the same grid cell. The new key stays
 Press `Alt+5` to open SONG. Use `Alt+M` to enable Song mode if necessary. [Walk through a row variation and JAM](docs/SONG_PAGE_QUICKSTART.md).
 
 Song rows refer to pattern/material slots. For Synth A/B, the saved slot descriptor decides whether playback uses Pattern or Melody.
+
+A cell shows the address of its slot: `2A1` is page 2, bank A, slot 1. A note after the address marks a Melody. A dimmed address names a page that does not exist yet and plays as silence. Cells of one row may come from different pages.
+
+`Alt+I` opens PAGES: which of the 16 pages hold something, which rows use them, and `Enter` open, `C` copy to an empty page, `X` clear (no Undo). Pressed on a SONG cell it puts a pattern of any page into that cell. [All keys](src/ui/docs/keys.md#pages).
+
+The page you edit and the pages Song plays are independent. Song reads the patterns of the next row ahead of time, so you can change pages with `Alt+[` / `Alt+]` while it plays, and your page stays open. When Song plays another page, the editor shows `SONG PLAYS 5A1` in the footer. `Enter` on a cell opens its pattern in SYNTH A, SYNTH B or DRUMS.
 
 ### Jam, loop and check a transition
 
@@ -657,6 +664,7 @@ In the file browser, digits never mute tracks. When renaming a file in PLAYER or
 
 Core controls include:
 
+- `Esc`: close the open panel (mutes, channels, structure, statistics); from the player itself, return to the previous page, or to SONG if there is none since power-on. In the file browser it goes up a folder, then closes the list;
 - `Space`: MIDI transport;
 - `1..9`: physical-track mute;
 - `U`: physical mute mixer;

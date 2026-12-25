@@ -22,9 +22,9 @@ for token in (
     require(token in ENGINE_H, f"missing read-model contract: {token}")
 
 for token in (
-    "SongCellMaterialKind::Pattern",
     "SongCellMaterialKind::Melody",
-    "SongCellMaterialKind::Unknown",
+    "drawMelodyMark(",
+    "songPageMissing(",
     '"PAT"',
     '"MEL"',
     '"HOLD"',

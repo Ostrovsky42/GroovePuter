@@ -1,3 +1,4 @@
+#include "../components/relief.h"
 #include "../components/dial_math.h"
 #include "src/state/scene_revision.h"
 #include "src/state/undo_receipts.h"
@@ -148,11 +149,13 @@ void upperCase(char* text) {
 
 using UI::dialSine;
 
-void drawDial(IGfx& gfx, int cx, int cy, const Parameter& parameter, bool focused) {
+void drawDial(IGfx& gfx, int cx, int cy, const Parameter& parameter, bool focused, int voice) {
   const auto p = UI::arrangementStyle();
   const bool cyber = UI::currentStyle == VisualStyle::RETRO_CLASSIC;
-  const IGfxColor muted(cyber ? 0x628099 : 0x778487);
-  const IGfxColor ink = focused ? p.cursor : p.ink;
+  const IGfxColor muted = p.divider;
+  // The focused dial is white with an inverted name; the others keep the voice
+  // colour in CYBER and step back to grey in CLEAN.
+  const IGfxColor ink = focused ? p.cursor : cyber ? p.track(voice) : p.secondary;
   const float level = std::clamp(parameter.normalized(), 0.0f, 1.0f) * 96.0f;
 
   char value[24];
@@ -160,6 +163,9 @@ void drawDial(IGfx& gfx, int cx, int cy, const Parameter& parameter, bool focuse
   if (parameter.hasOptions()) upperCase(value);
   gfx.setTextColor(focused ? p.cursor : p.text);
   gfx.drawText(cx - gfx.textWidth(value) / 2, cy - 36, value);
+
+  // A solid cap: lit from above, so the pointer sits on a knob and not on air.
+  Relief::cap(gfx, cx, cy, 15, focused, p);
 
   // The arc runs clockwise from 135 to 405 degrees. Every fourth segment
   // carries a tick, every fourth tick is a long one.
@@ -179,7 +185,10 @@ void drawDial(IGfx& gfx, int cx, int cy, const Parameter& parameter, bool focuse
     if (!cyber || t % 4 != 0) {
       segment(t, kMainKnobRadius + 1, t <= level ? ink : (focused ? muted : p.rule));
     }
-    if (t <= level) segment(t, kMainKnobRadius, ink);
+    if (t <= level) {
+      segment(t, kMainKnobRadius, ink);
+      segment(t, kMainKnobRadius - 1, ink);
+    }
   }
 
   // Interpolate between the two nearest marks for fine parameter changes.
@@ -189,8 +198,12 @@ void drawDial(IGfx& gfx, int cx, int cy, const Parameter& parameter, bool focuse
     const int b = dialSine(phase + step + 1);
     return static_cast<int>(roundf((a + (b - a) * (level - step)) * (15.0f / 16384)));
   };
-  gfx.drawLine(cx, cy, cx + needle(start + 32), cy + needle(start), ink);
-  gfx.fillRect(cx - 1, cy - 1, 3, 3, ink);
+  const int nx = needle(start + 32), ny = needle(start);
+  gfx.drawLine(cx + nx / 3, cy + ny / 3, cx + nx, cy + ny, ink);
+  if (std::abs(nx) > std::abs(ny))
+    gfx.drawLine(cx + nx / 3, cy + ny / 3 + 1, cx + nx, cy + ny + 1, ink);
+  else
+    gfx.drawLine(cx + nx / 3 + 1, cy + ny / 3, cx + nx + 1, cy + ny, ink);
 
   char label[10];
   std::snprintf(label, sizeof(label), "%s", parameter.label() ? parameter.label() : "");
@@ -268,7 +281,7 @@ class TB303ParamsPage::KnobComponent : public FocusableComponent {
 
     const int cx = bounds.x + bounds.w / 2;
     const int cy = bounds.y + bounds.h / 2;
-    drawDial(gfx, cx, cy, engine_.synthParameter(voice_index_, knob_index_), isFocused());
+    drawDial(gfx, cx, cy, engine_.synthParameter(voice_index_, knob_index_), isFocused(), voice_index_);
 
     if (UI::isHintOverlayActive()) {
       const auto p = UI::arrangementStyle();
@@ -837,7 +850,7 @@ void TB303ParamsPage::draw(IGfx& gfx) {
     UI::publishShellInfo(synthInfo, fxStatus);
     UI::drawStandardFooter(gfx,
                            "[TAB]N [U/D]ROW [L/R]CHANGE",
-                           "[ENTER]LIST [ALT+R]SOURCE");
+                           "[ENT]LIST [ALT+R]SOURCE");
   }
   if (engine_popup_ && preset_popup_.isOpen()) {
     const auto options = availableSynthEngines(mini_acid_);

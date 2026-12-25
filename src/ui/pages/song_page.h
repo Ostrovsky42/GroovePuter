@@ -50,6 +50,10 @@ class SongPage : public IPage, public IMultiHelpFramesProvider {
   void setVisualStyle(::VisualStyle style) override { visual_style_ = style; }
   ::VisualStyle getVisualStyle() const { return visual_style_; }
 
+  // The cell under the cursor for PAGES: track 0..2, or -1 when it takes no Pattern.
+  void patternCell(int& row, int& track, int& pattern) const;
+  bool putPattern(int row, int track, int globalPattern);
+
  private:
   bool handleEventLegacyUnowned(UIEvent& ui_event);
   bool undoPreparedSongState();
@@ -61,9 +65,16 @@ class SongPage : public IPage, public IMultiHelpFramesProvider {
     return commitSongWithMaterial(std::forward<PrepareFn>(prepare), slot, []() {});
   }
 
+  // For edits that insert or delete rows. `shift` is read after `prepare`.
+  template <typename PrepareFn>
+  bool commitSongRows(PrepareFn&& prepare, const GroovePuterUndo::SongRowShift& shift) {
+    return commitSongWithMaterial(std::forward<PrepareFn>(prepare), -1, []() {}, {}, shift);
+  }
+
   template <typename PrepareFn, typename PublishFn>
   bool commitSongWithMaterial(PrepareFn&& prepare, int slot, PublishFn&& publish,
-                              GroovePuterUndo::SongCopyUndo copy = {}) {
+                              GroovePuterUndo::SongCopyUndo copy = {},
+                              const GroovePuterUndo::SongRowShift& shift = {}) {
     using GroovePuterUndo::SongUndoPayload;
     using GroovePuterUndo::UndoKind;
     SceneManager& manager = mini_acid_.sceneManager();
@@ -75,6 +86,11 @@ class SongPage : public IPage, public IMultiHelpFramesProvider {
     before.copy = copy;
     Song after = before.before;
     std::forward<PrepareFn>(prepare)(after);
+    before.shift = shift;
+    int16_t marks[4];
+    std::copy(std::begin(manager.currentScene().songMarks),
+              std::end(manager.currentScene().songMarks), marks);
+    GroovePuterUndo::moveSongMarks(marks, before.shift, false);
     if (GroovePuterUndo::sameSong(before.before, after)) return false;
     if (!GroovePuterUndo::songUndoTargetAvailable(manager, before)) return false;
 
@@ -102,6 +118,8 @@ class SongPage : public IPage, public IMultiHelpFramesProvider {
         UndoKind::Song, before, [&]() {
           const auto apply = [&]() {
             manager.currentScene().songs[before.songSlot] = after;
+            std::copy(std::begin(marks), std::end(marks),
+                      std::begin(manager.currentScene().songMarks));
             publish();
           };
           if (audio_guard_) audio_guard_(apply);
@@ -215,9 +233,6 @@ class SongPage : public IPage, public IMultiHelpFramesProvider {
   struct PendingOpen {
     bool active = false;
     int page = -1;
-    int bank = 0;
-    int pattern = 0;
-    int voice = 0;
     int targetPage = 0;
     int row = -1;
     SongTrack track = SongTrack::SynthA;
@@ -255,7 +270,10 @@ class SongPage : public IPage, public IMultiHelpFramesProvider {
   bool ctrl_r_long_fired_ = false;
   LaneFocusMode lane_focus_mode_ = LaneFocusMode::AllTracks;
   int assignment_bank_index_ = 0;
-  bool split_compare_ = true;
+  enum class SplitView : uint8_t { Auto, On, Off };
+  SplitView split_view_ = SplitView::Auto;
+  bool splitShown() const;
+  void drawSongParts(IGfx& gfx, int x, int y, int w, int h);
 
   SongPatternMaterializer::Result materializeSongTracks(int row, uint8_t trackMask);
   bool generateCurrentCellPattern(bool rememberForDoubleTap = false);

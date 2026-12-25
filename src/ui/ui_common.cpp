@@ -1,3 +1,4 @@
+#include "components/relief.h"
 #include "ui_common.h"
 #include "ui_utils.h"
 #include "ui_widgets.h"
@@ -226,6 +227,8 @@ namespace UI {
     }
 
     static const char* panelTitle(UiStatusContext context) {
+        if (gPanel == Panel::Pages) return "PAGES";
+        if (gPanel == Panel::PageLink) return "LINK";
 #if defined(GROOVEPUTER_IMU_PROBE) || defined(GROOVEPUTER_TILT)
         // The probe and tilt builds reserve the PERFORM header for live readings.
         if (context == UiStatusContext::Perform) return nullptr;
@@ -236,6 +239,7 @@ namespace UI {
                 return context == UiStatusContext::SynthB ? "SYNTH B" : "SYNTH A";
             case Panel::Knobs: return context == UiStatusContext::SynthB ? "KNOBS B" : "KNOBS A";
             case Panel::More: return context == UiStatusContext::SynthB ? "MORE B" : "MORE A";
+            case Panel::SynthMidi: return context == UiStatusContext::SynthB ? "MIDI B" : "MIDI A";
             case Panel::DrumSound: return "SOUND";
             case Panel::DrumStep: return "STEP EDIT";
             case Panel::Rhythms: return "RHYTHMS";
@@ -259,12 +263,77 @@ namespace UI {
         }
     }
 
+    // The word that says the transport runs is the only live thing in the header.
+    void drawLiveStateWord(IGfx& gfx, int x, int y, const char* line,
+                           const UiStatusSnapshot& status, IGfxColor color) {
+        if (status.state != UiStatusState::Play) return;
+        const char* token = uiStatusStateToken(status.state);
+        const char* at = std::strstr(line, token);
+        if (!at) return;
+        char before[48];
+        const size_t n = std::min<size_t>(at - line, sizeof(before) - 1);
+        std::memcpy(before, line, n);
+        before[n] = '\0';
+        const int at0 = x + gfx.textWidth(before);
+        Relief::raised(gfx, at0 - 3, y - 2, gfx.textWidth(token) + 5, 11, color);
+        gfx.setTextColor(arrangementStyle().background);
+        gfx.drawText(at0, y, token);
+    }
+
+    void drawShellBand(IGfx& gfx, int x, int y, int w, int h, bool top) {
+        const auto p = arrangementStyle();
+        gfx.fillRect(x, y, w, h, p.band);
+        const int inner = top ? y + h - 1 : y;
+        gfx.fillRect(x, top ? y : y + h - 1, w, 1,
+                     top ? Relief::light(p.band, 22) : Relief::shade(p.band));
+        gfx.fillRect(x, inner, w, 1, p.frame);
+    }
+
+    // "ENT OPEN": the key stands out from what it does.
+    static bool isKeyWord(const char* word, int n, bool followed) {
+        if (n == 1)
+            return followed && ((word[0] >= 'A' && word[0] <= 'Z') || std::strchr("\\[]=", word[0]));
+        static const char* const keys[] = {"ENT", "ENTER", "ESC", "TAB", "OPT", "SPACE", "BS",
+                                           "BKSP", "U/D", "L/R", "UP/DN", "-/+", "Y/N", "ENT/ESC"};
+        for (const char* key : keys)
+            if (int(std::strlen(key)) == n && !std::strncmp(word, key, n)) return true;
+        return n > 3 && (!std::strncmp(word, "ALT+", 4) || !std::strncmp(word, "FN+", 3) ||
+                         !std::strncmp(word, "CTRL+", 5));
+    }
+    static void drawKeyHints(IGfx& gfx, int x, int y, const char* text, IGfxColor key,
+                             IGfxColor plain) {
+        const auto each = [text](auto visit) {
+            for (const char* s = text; *s;) {
+                const int n = int(std::strcspn(s, " "));
+                const char* next = s + n + std::strspn(s + n, " ");
+                if (isKeyWord(s, n, *next)) visit(s, n);
+                s = next;
+            }
+        };
+        // A line of facts has no keys to stand out from.
+        bool any = false;
+        each([&](const char*, int) { any = true; });
+        gfx.setTextColor(any ? plain : arrangementStyle().text);
+        gfx.drawText(x, y, text);
+        gfx.setTextColor(key);
+        each([&](const char* word, int n) {
+            char part[48];
+            const int before = std::min<int>(word - text, sizeof(part) - 1);
+            std::memcpy(part, text, before);
+            part[before] = '\0';
+            const int at = x + gfx.textWidth(part);
+            n = std::min<int>(n, sizeof(part) - 1);
+            std::memcpy(part, word, n);
+            part[n] = '\0';
+            gfx.drawText(at, y, part);
+        });
+    }
+
     static void drawArrangementHeader(IGfx& gfx, const UiStatusSnapshot& status,
                                       const char* title) {
         const auto p = arrangementStyle();
         const auto& r = Layout::HEADER;
-        gfx.fillRect(r.x, r.y, r.w, r.h, p.background);
-        gfx.drawLine(3, r.h - 1, r.w - 4, r.h - 1, p.divider);
+        drawShellBand(gfx, r.x, r.y, r.w, r.h, true);
 
         // Long file counters and Live Mix still need room for the clock.
         const int right = r.w - 3 - gfx.textWidth(gStatusLine);
@@ -273,8 +342,7 @@ namespace UI {
         if (start == 24) {
             for (int i = 0; i < 3; ++i) {
                 const int x = 4 + 5 * i;
-                const auto color = i == 2 && currentStyle == VisualStyle::RETRO_CLASSIC
-                                     ? p.ink : p.cursor;
+                const auto color = currentStyle == VisualStyle::RETRO_CLASSIC ? p.track(i) : p.live;
                 gfx.drawLine(x, 10, x + 5, 4, color);
                 gfx.drawLine(x + 1, 10, x + 6, 4, color);
             }
@@ -284,6 +352,7 @@ namespace UI {
         if (right - start - gfx.textWidth(title) > 9)
             gfx.drawLine(right - 6, 4, right - 6, 10, p.divider);
         gfx.drawText(right, 4, gStatusLine);
+        drawLiveStateWord(gfx, right, 4, gStatusLine, status, p.live);
     }
 
     void drawStandardHeader(IGfx& gfx, MiniAcid& mini_acid, const char* title) {
@@ -467,6 +536,21 @@ namespace UI {
     const char* publishedShellInfoLeft() { return gInfoLeft; }
     const char* publishedShellInfoRight() { return gInfoRight; }
 
+    void publishTrackInfo(const MiniAcid& engine, int track, const char* left,
+                          const char* right) {
+        const bool elsewhere = engine.isPlaying() &&
+            (track < 2 ? engine.voicePlaysOtherPage(track) : engine.drumsPlayOtherPage());
+        const int global = !elsewhere ? -1 : track < 2 ? engine.display303PatternIndex(track)
+                                                       : engine.displayDrumPatternIndex();
+        char line[24];
+        if (global >= 0) {
+            std::snprintf(line, sizeof(line), "SONG PLAYS %d%c%d", songPatternPage(global) + 1,
+                          'A' + songPatternBank(global), songPatternIndexInBank(global) + 1);
+            left = line;
+        }
+        publishShellInfo(left, right);
+    }
+
     void publishShellInfo(const char* left, const char* right) {
         if (left) {
             std::strncpy(gInfoLeft, left, sizeof(gInfoLeft) - 1);
@@ -491,18 +575,18 @@ namespace UI {
     void drawShellFooter(IGfx& gfx, const UiFooterModel& footer) {
         if (!hintOverlayActive) {
             ThemePalette p = themePalette();
-            if (panelTitle(gStatusSnapshot.context)) {
-                const auto style = arrangementStyle();
-                p.background = style.background;
-                p.panel = style.divider;
+            const auto& r = Layout::FOOTER;
+            const bool banded = panelTitle(gStatusSnapshot.context) != nullptr;
+            const auto style = arrangementStyle();
+            if (banded) {
                 p.secondary = style.ink;
+                drawShellBand(gfx, r.x, r.y, r.w, r.h, false);
+            } else {
+                gfx.fillRect(r.x, r.y, r.w, r.h, p.background);
+                gfx.drawLine(r.x, r.y, r.x + r.w - 1, r.y, p.panel);
             }
-            gfx.fillRect(Layout::FOOTER.x, Layout::FOOTER.y, Layout::FOOTER.w, Layout::FOOTER.h, p.background);
-            gfx.drawLine(Layout::FOOTER.x, Layout::FOOTER.y,
-                         Layout::FOOTER.x + Layout::FOOTER.w - 1, Layout::FOOTER.y,
-                         p.panel);
 
-            const int y = Layout::FOOTER.y + 3;
+            const int y = Layout::FOOTER.y + (banded ? 4 : 3);
             if (gInfoValid) {
                 // Oscillator shape, not a simulated audio trace. Leave other engines blank.
                 using WaveMark = UiFooterModel::WaveMark;
@@ -526,13 +610,22 @@ namespace UI {
                     if (gInfoRight[0] != '\0') {
                         maxW -= (gfx.textWidth(gInfoRight) + 8);
                     }
-                    Widgets::drawClippedText(gfx, Layout::FOOTER.x + 4, y, maxW, gInfoLeft);
+                    if (banded && gfx.textWidth(gInfoLeft) <= maxW)
+                        drawKeyHints(gfx, Layout::FOOTER.x + 4, y, gInfoLeft,
+                                     currentStyle == VisualStyle::RETRO_CLASSIC ? style.ink : p.text,
+                                     currentStyle == VisualStyle::RETRO_CLASSIC ? p.text : style.secondary);
+                    else
+                        Widgets::drawClippedText(gfx, Layout::FOOTER.x + 4, y, maxW, gInfoLeft);
                 }
                 if (gInfoRight[0] != '\0') {
-                    gfx.setTextColor(gPanel == Panel::MidiHub || gPanel == Panel::MidiGrab
-                                         ? arrangementStyle().cursor : p.secondary);
+                    gfx.setTextColor(p.secondary);
                     int tw = gfx.textWidth(gInfoRight);
-                    gfx.drawText(Layout::FOOTER.x + Layout::FOOTER.w - 4 - tw, y, gInfoRight);
+                    const int rx = Layout::FOOTER.x + Layout::FOOTER.w - 4 - tw;
+                    if (banded)
+                        drawKeyHints(gfx, rx, y, gInfoRight, p.secondary,
+                                     currentStyle == VisualStyle::RETRO_CLASSIC ? p.text : style.secondary);
+                    else
+                        gfx.drawText(rx, y, gInfoRight);
                 }
             } else {
                 if (gStatusSnapshot.dirty) {
@@ -629,7 +722,7 @@ namespace UI {
         int prev = sampleY(0);
         for (int px = 1; px < points; ++px) {
             const int next = sampleY(px);
-            drawLineColored(gfx, x + px - 1, prev, x + px, next, inTake ? palette.ink : palette.divider);
+            drawLineColored(gfx, x + px - 1, prev, x + px, next, inTake ? palette.live : palette.divider);
             prev = next;
         }
     }
@@ -649,9 +742,14 @@ namespace UI {
 #if GROOVEPUTER_ENABLE_WAVEFORM
         if (gPanel == Panel::Jam || gPanel == Panel::Take || gPanel == Panel::Join) return;
         // Leave room for the route. Mute digits are composited last.
-        const int routeWidth = panelTitle(gStatusSnapshot.context) ? 54 : 0;
-        drawTrace(gfx, mini_acid, Layout::PERFORMANCE_WAVEFORM.x + routeWidth,
-                  Layout::PERFORMANCE_WAVEFORM.y, Layout::PERFORMANCE_WAVEFORM.w - routeWidth,
+        const bool routed = panelTitle(gStatusSnapshot.context) != nullptr;
+        // The digits own the right end of the strip. A trace behind them made both unreadable.
+        constexpr int kDigitsX = Layout::SCREEN_W - 102 - 2;
+        if (routed) return;
+        constexpr int traceW = kDigitsX - Layout::PERFORMANCE_WAVEFORM.x;
+        static_assert(traceW > 32, "trace needs room left of the mute digits");
+        drawTrace(gfx, mini_acid, Layout::PERFORMANCE_WAVEFORM.x,
+                  Layout::PERFORMANCE_WAVEFORM.y, traceW,
                   Layout::PERFORMANCE_WAVEFORM.h, false);
 #else
         (void)gfx;
@@ -659,32 +757,22 @@ namespace UI {
 #endif
     }
 
+    // Text of the strip. The row above it stays empty, so page text never touches it.
+    constexpr int kHudTextY = Layout::PERFORMANCE_HUD.y + 1;
+
     void drawMutesOverlay(IGfx& gfx, MiniAcid& mini_acid) {
         // Mutes Overlay v3: Compact, Numbered, Themed
         
-        // 1. Setup Theme Colors
-        IGfxColor kActive, kMuted, kIdle;
-        
-        if (currentStyle == VisualStyle::MINIMAL) {
-            kActive = COLOR_WHITE;
-            kMuted = COLOR_RED;
-            kIdle = IGfxColor(0x404040); // Dark Gray
-        } else if (currentStyle == VisualStyle::RETRO_CLASSIC) {
-            kActive = IGfxColor(RetroTheme::NEON_CYAN);
-            kMuted = IGfxColor(RetroTheme::STATUS_ACCENT); // Red/Pink
-            kIdle = IGfxColor(RetroTheme::TEXT_DIM);
-        } else { // AMBER
-            kActive = IGfxColor(AmberTheme::NEON_CYAN);
-            kMuted = IGfxColor(AmberTheme::NEON_ORANGE);
-            kIdle = IGfxColor(AmberTheme::TEXT_DIM);
-        }
+        // Digits keep the colour of the voice they mute. Muted digits lose it
+        // and are struck through, so the state survives a greyscale photo.
+        const auto style = arrangementStyle();
 
         // 2. Position (Bottom Right)
         const int itemW = 8;     // Reduced width for numbers
         const int spacing = 2;
         const int totalW = (10 * itemW) + (9 * spacing);
         const int x = gfx.width() - totalW - 4; // Right aligned
-        const int y = Layout::PERFORMANCE_HUD.y;
+        const int y = kHudTextY;
         const bool playing = mini_acid.isPlaying();
         int step = mini_acid.currentStep();
         if (step < 0 || step >= 16) step = 0;
@@ -742,19 +830,14 @@ namespace UI {
             bool active = !muted;
             bool hitNow = playing && keyHitNow(i);
             bool blink = (millis() % 170) < 95;
-            IGfxColor color = kIdle;
-            
-            if (muted) {
-                color = kMuted;
-            } else if (active) {
-                color = kActive;
-            }
+            const IGfxColor voice = style.track(i);
+            IGfxColor color = muted ? style.divider : voice;
 
-            // Compact flash block on musical trigger, keeps palette consistent per theme.
-            if (hitNow && blink) {
-                IGfxColor flashBg = muted ? kMuted : kActive;
-                gfx.fillRect(cx - 1, y, itemW, 8, flashBg);
-                color = COLOR_BLACK;
+            // Each digit is a key: raised while it sounds, flat once muted.
+            if (!muted) Relief::raised(gfx, cx - 2, y - 1, itemW + 1, 9, style.cellOff);
+            if (hitNow && blink && !muted) {
+                gfx.fillRect(cx - 2, y - 1, itemW + 1, 9, voice);
+                color = style.background;
             }
             
             // Draw Number
@@ -765,9 +848,8 @@ namespace UI {
             gfx.drawText(cx, y, num);
             
             // Small timing tick stays inside the owned HUD strip.
-            if (active && !muted && blink) {
-                gfx.fillRect(cx + 3, y + 8, 2, 2, hitNow ? kActive : kIdle);
-            }
+            if (muted) gfx.fillRect(cx - 1, y + 3, itemW - 1, 1, style.secondary);
+            else if (playing && blink) gfx.fillRect(cx + 1, y + 8, 4, 1, hitNow ? voice : style.rule);
             
         }
     }
@@ -790,22 +872,14 @@ namespace UI {
         snprintf(buf, sizeof(buf), "%s %dBAR%s", gridStr, bars, tbStr);
 
         const int x = Layout::CONTENT_PAD_X;
-        const int y = Layout::PERFORMANCE_HUD.y;
+        const int y = kHudTextY;
 
-        IGfxColor textColor = COLOR_LABEL;
-        if (currentStyle == VisualStyle::RETRO_CLASSIC) {
-            textColor = IGfxColor(RetroTheme::TEXT_SECONDARY);
-        } else if (currentStyle == VisualStyle::AMBER) {
-            textColor = IGfxColor(AmberTheme::TEXT_SECONDARY);
-        }
+        const auto style = arrangementStyle();
 
-        if (pulse) {
-            int w = gfx.textWidth(buf);
-            gfx.fillRect(x - 2, y - 1, w + 4, 10, COLOR_ACCENT);
-            gfx.setTextColor(COLOR_BLACK);
-        } else {
-            gfx.setTextColor(textColor);
-        }
+        // A key with a beat lamp. A full block on every beat outshone the cursor.
+        Relief::raised(gfx, x - 4, y - 1, gfx.textWidth(buf) + 5, 9, style.cellOff);
+        gfx.fillRect(x - 4, y - 1, 2, 9, pulse ? style.live : style.rule);
+        gfx.setTextColor(pulse ? style.text : style.secondary);
 
         gfx.drawText(x, y, buf);
     }
@@ -815,8 +889,11 @@ namespace UI {
         const char* owner = uiTransportOwnerToken(gStatusSnapshot.routing.transportOwner());
         const char* output = uiStatusOutputToken(uiStatusCanonicalTrackOutput(gStatusSnapshot));
         gfx.setTextColor(palette.secondary);
-        gfx.drawText(Layout::PERFORMANCE_WAVEFORM.x, Layout::PERFORMANCE_HUD.y, owner);
-        gfx.drawText(Layout::PERFORMANCE_WAVEFORM.x + 28, Layout::PERFORMANCE_HUD.y, output);
+        const int outputX = Layout::SCREEN_W - 102 - 4 - gfx.textWidth(output);
+        const int ownerX = outputX - 4 - gfx.textWidth(owner);
+        // A long feel label needs the room more than the owner, which the page also shows.
+        if (ownerX >= 82) gfx.drawText(ownerX, kHudTextY, owner);
+        gfx.drawText(outputX, kHudTextY, output);
     }
 
     void drawPerformanceHud(IGfx& gfx, MiniAcid& mini_acid, bool feelPulse,

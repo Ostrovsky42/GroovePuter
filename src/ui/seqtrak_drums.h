@@ -953,7 +953,7 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
       gfx.fillRect(tx0, sbY, std::min(sbW, tx1 - tx0), 1, palette.cursor);
       if (playing_) {
         const int px = std::clamp(sbX + (playStep * (sbW - 2)) / total, sbX, sbX + sbW - 2);
-        gfx.fillRect(px, sbY - 1, 2, 3, COLOR_WHITE);
+        gfx.fillRect(px, sbY - 1, 2, 3, UI::arrangementStyle().text);
       }
     }
 
@@ -1452,14 +1452,14 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
 
   void drawPaste(IGfx& gfx) const {
     const auto& b = Layout::CONTENT;
-    const IGfxColor orange(0xFF8A3D);
+    const IGfxColor orange = UI::arrangementStyle().mark;
     UI::publishShellFeelOverlay(false);
     gfx.fillRect(b.x, b.y, b.w, b.h, IGfxColor::Black());
     char line[64];
     std::snprintf(line, sizeof(line), "PASTE BAR %u -> BAR %u",
                   unsigned(grid_->barClip.sourceBar) + 1u, unsigned(pasteBar_) + 1u);
     gfx.drawText(4, b.y, line);
-    gfx.setTextColor(COLOR_WHITE);
+    gfx.setTextColor(UI::arrangementStyle().text);
     if (paste_->phase() == SeqtrakDrumPaste::Phase::Summary) {
       const SeqtrakDrumPaste::Summary& s = paste_->summary();
       const char* title = s.stop != SeqtrakDrumPaste::Stop::None ? "PASTE STOPPED"
@@ -1478,10 +1478,10 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
       if (s.stop == SeqtrakDrumPaste::Stop::TimingNotAccepted) {
         gfx.setTextColor(orange);
         gfx.drawText(4, b.y + 66, "T OFF, PASTE AGAIN");
-        gfx.setTextColor(COLOR_WHITE);
+        gfx.setTextColor(UI::arrangementStyle().text);
       }
-      UI::publishShellInfo("ENT/ESC CLOSE", "");
-      UI::drawStandardFooter(gfx, "ENT/ESC CLOSE", "");
+      UI::publishShellInfo("", "ENT/ESC CLOSE");
+      UI::drawStandardFooter(gfx, "", "ENT/ESC CLOSE");
       return;
     }
     if (paste_->busy()) {
@@ -1509,9 +1509,9 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
       y += 11;
       p = nl ? nl + 1 : p + n;
     }
-    const char* right = paste_->plan().counts().offCentre > 0 ? "T TIMING" : "";
-    UI::publishShellInfo("ENT WRITE  ESC CANCEL", right);
-    UI::drawStandardFooter(gfx, "ENT WRITE  ESC CANCEL", right);
+    const char* left = paste_->plan().counts().offCentre > 0 ? "ENT WRITE  T TIMING" : "ENT WRITE";
+    UI::publishShellInfo(left, "ESC CANCEL");
+    UI::drawStandardFooter(gfx, left, "ESC CANCEL");
   }
 
   std::unique_ptr<GridState> grid_;

@@ -66,6 +66,15 @@ struct GrabReport {
     uint8_t bars{0};
 };
 
+// How much of a Melody of `bars` 4/4 bars the source window covers.
+inline uint16_t grabFilledPermille(const GrabWindow& window, uint8_t bars) {
+    if (window.division == 0u || bars == 0u || window.endTick <= window.startTick) return 0u;
+    const uint64_t length = static_cast<uint64_t>(window.division) * 4u * bars;
+    const uint64_t part = (static_cast<uint64_t>(window.endTick - window.startTick) * 1000u +
+                           length / 2u) / length;
+    return static_cast<uint16_t>(part > 1000u ? 1000u : part);
+}
+
 inline uint8_t melodyBarsForWindow(const GrabWindow& window) {
     if (window.division == 0u || window.endTick <= window.startTick) return 0u;
     const uint64_t span = window.endTick - window.startTick;

@@ -3,9 +3,8 @@
 void SongPage::drawJoin(IGfx& gfx) {
   UI::publishPanel(UI::Panel::Join);
   const auto p = UI::arrangementStyle();
-  const bool cyber = UI::currentStyle == VisualStyle::RETRO_CLASSIC;
-  const IGfxColor base(cyber ? 0x091830 : 0x151A1C);
-  const IGfxColor strong(cyber ? 0x0D3051 : 0x252D30);
+  const IGfxColor base = p.cellFill;
+  const IGfxColor strong = p.cellOff;
   const auto& manager = mini_acid_.sceneManager();
   const auto& scene = manager.currentScene();
   const int slot = mini_acid_.songPlaybackSlot();
@@ -46,7 +45,7 @@ void SongPage::drawJoin(IGfx& gfx) {
     gfx.setTextColor(color);
     gfx.drawText(x, y, label);
   };
-  text(4, 19, "JOIN", p.cursor);
+  text(4, 19, "JOIN", p.text);
   text(4, 38, "DRUM", p.secondary);
   text(4, 59, "BASS", p.secondary);
   text(4, 80, "LEAD", p.secondary);
@@ -55,30 +54,30 @@ void SongPage::drawJoin(IGfx& gfx) {
   for (int side = 0; side < 2; ++side) {
     const int x = 35 + side * 105, row = rows[side];
     const bool live = current == row;
-    const auto ink = live ? p.ink : p.secondary;
     std::snprintf(label, sizeof label, "ROW %02d", row + 1);
     if (live) {
-      gfx.fillRect(x, 17, 51, 11, p.ink);
-      for (int i = 0; i < 3; ++i) gfx.fillRect(x + 3 + i, 20 + i, 1, 5 - 2 * i, p.background);
+      gfx.fillRect(x, 17, 51, 11, p.chip);
+      for (int i = 0; i < 3; ++i) gfx.fillRect(x + 3 + i, 20 + i, 1, 5 - 2 * i, p.chipText);
     }
-    text(x + 9, 19, label, live ? p.background : p.secondary);
+    text(x + 9, 19, label, live ? p.chipText : p.secondary);
     const int span = std::min(34, bars * 12);
     for (int i = 0; i < bars; ++i) {
       const int left = x + 92 - span + span * i / bars;
       gfx.fillRect(left, 21, span * (i + 1) / bars - span * i / bars - 2, 3,
-                   live && bar == i ? p.cursor : p.rule);
+                   live && bar == i ? p.live : p.rule);
     }
 
     const int px = x + cell * step;
     if (live) {
-      gfx.fillRect(px, 30, 1, 64, p.cursor);
-      gfx.fillRect(px, 30, 5, 2, p.cursor);
-      gfx.fillRect(px, 92, 5, 2, p.cursor);
+      gfx.fillRect(px, 30, 1, 64, p.live);
+      gfx.fillRect(px, 30, 5, 2, p.live);
+      gfx.fillRect(px, 92, 5, 2, p.live);
     }
     for (int lane = 0; lane < 3; ++lane) {
       const int y = 32 + lane * 21;
       const int track = lane == 0 ? int(SongTrack::Drums) : lane - 1;
       const int id = song.positions[row].patterns[track];
+      const auto ink = live ? (lane ? p.track(lane - 1) : p.drums) : p.secondary;
       gfx.fillRect(x, y, width, 18, live ? strong : base);
       auto caption = [&](const char* name, IGfxColor color) {
         text(x + (width - gfx.textWidth(name)) / 2, y + 5, name, color);
@@ -101,8 +100,7 @@ void SongPage::drawJoin(IGfx& gfx) {
         }
       }
       if (songPatternPage(id) != page || (lane && !patterns[side][track])) {
-        formatSongPatternLabel(mini_acid_, static_cast<SongTrack>(track), id,
-                               label, sizeof label, row);
+        formatSongPatternLabel(id, label, sizeof label);
         caption(label, ink);
         continue;
       }
@@ -126,11 +124,11 @@ void SongPage::drawJoin(IGfx& gfx) {
         }
       }
       // Leave captions legible when the playhead crosses an address or MUTE.
-      if (live) gfx.fillRect(px, y, 1, 18, p.cursor);
+      if (live) gfx.fillRect(px, y, 1, 18, p.live);
     }
   }
   gfx.fillRect(134, 30, 1, 64, p.divider);
-  for (int i = 0; i < 4; ++i) gfx.fillRect(134 + i, 19 + i, 1, 7 - 2 * i, p.ink);
+  for (int i = 0; i < 4; ++i) gfx.fillRect(134 + i, 19 + i, 1, 7 - 2 * i, p.secondary);
   std::snprintf(label, sizeof label, "SONG %c", 'A' + slot);
   text(4, 99, label, p.text);
   UI::drawTakeWaveform(gfx, mini_acid_, {49, 95, 128, 13});

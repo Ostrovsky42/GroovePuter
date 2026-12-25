@@ -35,7 +35,7 @@ class RecordingGfx : public IGfx {
   void drawKnobFace(int, int, int, IGfxColor, IGfxColor) override {}
   void fillRect(int x, int y, int w, int h, IGfxColor) override {
     assert(x >= 0 && y >= 0 && x + w <= width() && y + h <= height());
-    if (y == 62 && w == 10 && h == 7) {
+    if (y == 61 && w == 11 && h == 8) {
       assert(playheadX == -1);
       playheadX = x;
     }

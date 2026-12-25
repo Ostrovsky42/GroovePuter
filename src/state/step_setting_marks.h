@@ -84,7 +84,7 @@ inline bool drumFieldDiffers(const DrumStep& a, const DrumStep& b, int field) {
 }
 
 // One hint line for both STEP SETTINGS windows (SYNTH and DRUMS), 36 chars.
-constexpr const char* kStepSettingsHint = "UP/DN FIELD  L/R VALUE  ENT/ESC CLOSE";
+constexpr const char* kStepSettingsHint = "U/D FIELD  L/R VALUE  ENT/ESC CLOSE";
 
 // Synth grid mark: any of PROB / VEL / CHANCE differs from a plain step. TIMING
 // is left out on purpose: it has its own corner mark on the cell.

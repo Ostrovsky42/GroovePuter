@@ -1,3 +1,4 @@
+#include "../components/relief.h"
 #include "perform_page.h"
 
 #include <algorithm>
@@ -867,7 +868,7 @@ void PerformPage::exportLooperToMelody() {
         exportBars_ = bars;
         exportMuteMask_ = loop.muteMask();
         exportNotes_ = static_cast<uint8_t>(melody->count);
-        std::snprintf(toast, sizeof(toast), "REPLACE MELODY %c WITH LOOP? ENTER", synth);
+        std::snprintf(toast, sizeof(toast), "REPLACE MELODY %c WITH LOOP? ENT", synth);
         UI::showToast(toast, kExportConfirmMs);
         return;
     }
@@ -980,31 +981,31 @@ const char* PerformPage::selectedRowHint() const {
                 case 5:
                     return keyboard_.target() == MusicalEventTarget::Dx
                         ? "N/A: DX IS MIDI ONLY"
-                        : "</> OR ENTER: INTERNAL / MIDI / LAYER";
+                        : "</> OR ENT: INTERNAL / MIDI / LAYER";
                 default: return "";
             }
 
         case PerformanceToolContext::Chord:
             switch (row) {
-                case 0: return "ENTER: LIST  </> STEP";
+                case 0: return "ENT: LIST  </> STEP";
                 case 1: return chordActive ? "</> INVERSION" : "N/A: SET CHORD MODE";
-                case 2: return chordActive ? "</> OR ENTER: CLOSE/WIDE" : "N/A: SET CHORD MODE";
+                case 2: return chordActive ? "</> OR ENT: CLOSE/WIDE" : "N/A: SET CHORD MODE";
                 case 3:
                     if (!chordActive) return "N/A: SET CHORD MODE";
                     if (arpEnabled) return "N/A: ARP PLAYS SINGLE NOTES";
-                    return "</> OR ENTER: OFF/NEAREST";
+                    return "</> OR ENT: OFF/NEAREST";
                 case 4:
-                    if (keyboard_.heldCount() >= 2) return "ENTER CAPTURE HELD NOTES";
-                    if (keyboard_.chordMemorySize() > 0) return "ENTER CLEAR MEMORY";
-                    return "HOLD 2+ NOTES, THEN ENTER";
+                    if (keyboard_.heldCount() >= 2) return "ENT CAPTURE HELD NOTES";
+                    if (keyboard_.chordMemorySize() > 0) return "ENT CLEAR MEMORY";
+                    return "HOLD 2+ NOTES, THEN ENT";
                 case 5:
                     return drums ? "N/A: DRUMS ARE ALWAYS 7 LANES"
-                                 : "</> OR ENTER: MONO/POLY RECEIVER";
+                                 : "</> OR ENT: MONO/POLY RECEIVER";
                 default: return "";
             }
 
         case PerformanceToolContext::Arp:
-            if (row == 0) return "</> OR ENTER: ON/OFF (CLEARS STRUM)";
+            if (row == 0) return "</> OR ENT: ON/OFF (CLEARS STRUM)";
             switch (row) {
                 case 1:
                     if (keyboard_.arpPitchSource() == GroovePuterPerformance::ArpPitchSource::Memory &&
@@ -1015,7 +1016,7 @@ const char* PerformPage::selectedRowHint() const {
                     return "</> ARP PITCH SOURCE";
                 case 2: return arpEnabled ? "</> NOTE ORDER" : "N/A: ENABLE ARP FIRST";
                 case 3: return arpEnabled ? "</> OCTAVE RANGE 1..4" : "N/A: ENABLE ARP FIRST";
-                case 4: return arpEnabled ? "</> OR ENTER: HOLD AFTER RELEASE" : "N/A: ENABLE ARP FIRST";
+                case 4: return arpEnabled ? "</> OR ENT: HOLD AFTER RELEASE" : "N/A: ENABLE ARP FIRST";
                 case 5: return "</> HARMONY  FOLLOW / HOLD / RESTART";
                 default: return "";
             }
@@ -1025,7 +1026,7 @@ const char* PerformPage::selectedRowHint() const {
                 case 0: return "</> STEP CLOCK, APPLIES NEXT STEP";
                 case 1: return "</> NOTE LENGTH PER STEP";
                 case 2: return "</> REPEATS PER STEP (CLEARS STRUM)";
-                case 3: return "</> PULSES  ENTER LENGTH";
+                case 3: return "</> PULSES  ENT LENGTH";
                 case 4:
                     return rotationIsAudible(keyboard_)
                         ? "</> PATTERN ROTATION"
@@ -1033,7 +1034,7 @@ const char* PerformPage::selectedRowHint() const {
                 case 5:
                     if (arpEnabled) return "N/A: ARP PLAYS SINGLE NOTES";
                     if (!chordActive) return "N/A: SET CHORD MODE";
-                    return "</> STRUM MS  ENTER DIRECTION";
+                    return "</> STRUM MS  ENT DIRECTION";
                 default: return "";
             }
 
@@ -1075,7 +1076,7 @@ const char* PerformPage::selectedRowHint() const {
                 case ir(InRow::TiltXRow): return "X AXIS CONTROL  NONE = OFF";
                 case ir(InRow::TiltYRow): return "Y AXIS CONTROL  NONE = OFF";
                 case ir(InRow::TiltZRow): return "GYRO TURN CONTROL  NONE = OFF";
-                case ir(InRow::TiltZeroRow): return "ENTER ZERO X, Y, Z AT THIS POSE";
+                case ir(InRow::TiltZeroRow): return "ENT ZERO X, Y, Z AT THIS POSE";
                 default: return "";
             }
         }
@@ -1094,14 +1095,14 @@ const char* PerformPage::selectedRowHint() const {
                 case lr(LoopRow::HoldLayer): return "B: HOLD LAYER, NO REC/UNDO/CLEAR";
                 case lr(LoopRow::Layer): return "M: LAYER FOR REC/DUB, HOLD, CLEAR";
                 case lr(LoopRow::MuteLayer): return "SILENCE THIS LAYER AT ONCE";
-                case lr(LoopRow::ToMelody): return "LOOP TO SYNTH MELODY: ENTER TWICE";
+                case lr(LoopRow::ToMelody): return "LOOP TO SYNTH MELODY: ENT TWICE";
                 default: return "";
             }
 
         case PerformanceToolContext::Macro:
-            if (row < 4) return "ARROWS +/-5%  ENTER RESET VALUE";
+            if (row < 4) return "ARROWS +/-5%  ENT RESET VALUE";
             if (row == 4) return "MACROS SEND CC  OFF / A / B / ALL";
-            if (row == 5) return "ENTER: RESET ALL FOUR MACROS";
+            if (row == 5) return "ENT: RESET ALL FOUR MACROS";
             return "";
 
         case PerformanceToolContext::Count:
@@ -1169,9 +1170,9 @@ void PerformPage::drawToolTabs(IGfx& gfx, int y) {
         const char* name = kToolContextNames[(current + offset + count) % count];
         const int w = gfx.textWidth(name);
         const int x = 99 + offset * 65 - w / 2;
-        gfx.setTextColor(offset == 0 ? p.ink : p.secondary);
+        if (offset == 0) Relief::raised(gfx, x - 5, y - 2, w + 9, 12, p.chip);
+        gfx.setTextColor(offset == 0 ? p.chipText : p.secondary);
         gfx.drawText(x, y, name);
-        if (offset == 0) gfx.drawLine(x - 4, y + 10, x + w + 3, y + 10, p.ink);
     }
     char index[8];
     std::snprintf(index, sizeof(index), "%d/%d", current + 1, count);
@@ -1231,6 +1232,7 @@ void PerformPage::drawToolsLayer(IGfx& gfx) {
         if (line < firstVisibleRow || line >= firstVisibleRow + kVisibleRows) return;
         const int y = firstY + (line - firstVisibleRow) * rowH;
         const bool isSelected = row == selected;
+        if (isSelected) Relief::row(gfx, 1, y - 2, Layout::CONTENT.w - 8, rowH, p);
         gfx.setTextColor(isSelected ? p.text : p.secondary);
         gfx.drawText(labelX, y, label);
         if (isSelected) {
@@ -1365,7 +1367,7 @@ void PerformPage::drawToolsLayer(IGfx& gfx) {
                     const bool hit = PerformKeyHeader::euclidStepHit(
                         step, keyboard_.euclideanPulses(), keyboard_.euclideanLength(),
                         keyboard_.euclideanRotation());
-                    if (hit) gfx.fillRect(cellX, stripY, 4, 5, p.ink);
+                    if (hit) gfx.fillRect(cellX, stripY, 4, 5, p.live);
                     else gfx.fillRect(cellX + 1, stripY + 2, 2, 1, p.secondary);
                     if (step == cursor) gfx.drawRect(cellX - 1, stripY - 2, 6, 9, p.divider);
                 }
@@ -1503,7 +1505,7 @@ void PerformPage::drawToolsLayer(IGfx& gfx) {
             drawRow(4, "CC LINK", GroovePuterPerformance::MacroCc::linkName(
                         static_cast<GroovePuterPerformance::MacroCc::Link>(
                             GroovePuterPerformance::MacroCc::gLinkMode)), true);
-            drawRow(5, "RESET ALL", "ENTER", true);
+            drawRow(5, "RESET ALL", "ENT", true);
             break;
         }
 
@@ -1834,9 +1836,9 @@ void PerformPage::drawContent(IGfx& gfx) {
 void PerformPage::drawFooter(IGfx& gfx) {
     if (toolsLayerVisible_) {
         if (chordModePopup_.isOpen()) {
-            UI::publishShellInfo("ENTER SELECT", "ESC BACK");
+            UI::publishShellInfo("ENT SELECT", "ESC BACK");
         } else {
-            UI::publishShellInfo("TAB NEXT  BS PREV", "ESC LIVE");
+            UI::publishShellInfo("TAB NEXT  BKSP PREV", "ESC LIVE");
         }
         UI::drawStandardFooter(gfx,
                                "[TAB]CTX [U/D]ROW [L/R]VAL",
@@ -1930,8 +1932,8 @@ void PerformPage::drawLooperStrip(IGfx& gfx, int y) {
             label = loop.holdArmed() ? "REC>H" : "REC";
             color = p.warning;
             break;
-        case Looper::State::Overdub: label = "DUB"; color = p.warning; break;
-        case Looper::State::Play: label = "PLAY"; color = p.ink; break;
+        case Looper::State::Overdub: label = "DUB"; color = p.live; break;
+        case Looper::State::Play: label = "PLAY"; color = p.live; break;
         case Looper::State::Stopped: label = "STOP"; break;
     }
     gfx.setTextColor(color);
@@ -1969,7 +1971,7 @@ void PerformPage::drawLooperStrip(IGfx& gfx, int y) {
                           static_cast<unsigned>(loop.noteCount()),
                           static_cast<unsigned>(GroovePuterLooper::kLoopCapacity));
             // Something to undo (V): the counter is brighter, no letter.
-            if (loop.canUndo()) counterColor = COLOR_TEXT;
+            if (loop.canUndo()) counterColor = UI::arrangementStyle().text;
         }
         if (loop.layer().slotCount() + 4u >= GroovePuterLooper::kLoopCapacity) counterColor = p.warning;
     }
@@ -2017,5 +2019,5 @@ void PerformPage::drawLooperStrip(IGfx& gfx, int y) {
         gfx.fillRect(stepX(static_cast<double>(note.onsetTicks()) / GroovePuterLooper::kTicksPerStep),
                      y + 2 + lane * 3, 1, 2, tick);
     }
-    if (position >= 0.0) gfx.fillRect(stepX(position), y, 1, barH, p.ink);
+    if (position >= 0.0) gfx.fillRect(stepX(position), y, 1, barH, p.live);
 }

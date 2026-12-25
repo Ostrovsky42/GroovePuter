@@ -1,6 +1,15 @@
 #pragma once
 #include "../ui_theme.h"
 #include "../ui_status_chrome.h"
+#include "../arrangement_style.h"
+#include "relief.h"
+
+namespace UI {
+// The header (top) or footer strip: raised, with the theme's frame line at its inner edge.
+void drawShellBand(IGfx& gfx, int x, int y, int w, int h, bool top);
+void drawLiveStateWord(IGfx& gfx, int x, int y, const char* line,
+                       const UiStatusSnapshot& status, IGfxColor color);
+}
 
 namespace EditorHeader {
 
@@ -24,7 +33,6 @@ inline void draw(IGfx& gfx, const Rect& bounds, const char* address, const char*
 template<class Bounds>
 inline void transport(IGfx& gfx, const Bounds& bounds, const UI::UiStatusSnapshot& status,
                       const char* address) {
-  const auto p = UI::themePalette();
   char line[48];
   std::snprintf(line, sizeof(line), "%u/%u %s %u %s%s%s",
                 status.bar, status.totalBars, UI::uiStatusStateToken(status.state),
@@ -36,9 +44,22 @@ inline void transport(IGfx& gfx, const Bounds& bounds, const UI::UiStatusSnapsho
                   UI::uiStatusStateToken(status.state), status.bpm, UI::uiStatusClockToken(status.clock),
                   status.liveMixLocked ? " LM" : "", status.dirty ? "*" : "");
   }
-  gfx.fillRect(bounds.x, bounds.y, bounds.w, bounds.h, p.background);
-  draw(gfx, {bounds.x, bounds.y, bounds.w, bounds.h}, address, line, p);
-  gfx.drawLine(bounds.x + 3, bounds.y + bounds.h - 1, bounds.x + bounds.w - 4,
-               bounds.y + bounds.h - 1, p.grid);
+  // Same skeleton as the other pages: mark, name, transport, frame line.
+  const auto skin = UI::arrangementStyle();
+  UI::drawShellBand(gfx, bounds.x, bounds.y, bounds.w, bounds.h, true);
+  const int right = bounds.x + bounds.w - 3 - gfx.textWidth(line);
+  const bool marked = right >= 28 + gfx.textWidth(address);
+  if (marked) {
+    for (int i = 0; i < 3; ++i) {
+      const int x = bounds.x + 4 + 5 * i;
+      const auto color = UI::currentStyle == VisualStyle::RETRO_CLASSIC ? skin.track(i) : skin.live;
+      gfx.drawLine(x, bounds.y + 10, x + 5, bounds.y + 4, color);
+      gfx.drawLine(x + 1, bounds.y + 10, x + 6, bounds.y + 4, color);
+    }
+  }
+  gfx.setTextColor(skin.text);
+  gfx.drawText(bounds.x + (marked ? 24 : 3), bounds.y + 4, address);
+  gfx.drawText(right, bounds.y + 4, line);
+  UI::drawLiveStateWord(gfx, right, bounds.y + 4, line, status, skin.live);
 }
 }  // namespace EditorHeader

@@ -100,7 +100,7 @@ for needle in (
     "preset_index_ = wrapIndex",
 ):
     require(FEEL, needle, f"FEEL contract missing: {needle}")
-for repeat_value in ("1, 2, 4, 8", '"LOCAL CYCLE: repeat 1/2/4/8 bars"'):
+for repeat_value in ("1, 2, 4, 8", '"PATTERN REPEATS EVERY 1/2/4/8 BARS"'):
     require(FEEL, repeat_value, f"FEEL repeat contract missing: {repeat_value}")
 forbid(
     FEEL,

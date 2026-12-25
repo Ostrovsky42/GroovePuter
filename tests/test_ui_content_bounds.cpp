@@ -302,6 +302,18 @@ void checkArrangementViews() {
       for (const auto& text : gfx.texts) {
         if (text.text == "08") ++eighthRows;
       }
+      // An untouched Song B leaves its half to the PARTS list of Song A.
+      assert(eighthRows == 1);
+      checkBottomBound("SONG PARTS", gfx);
+      checkRightBound("SONG PARTS", gfx);
+      UIEvent split{};
+      split.event_type = GROOVEPUTER_KEY_DOWN;
+      split.key = 'x';
+      view.handleEvent(split);
+      gfx.texts.clear();
+      view.draw(gfx);
+      eighthRows = 0;
+      for (const auto& text : gfx.texts) eighthRows += text.text == "08";
       assert(eighthRows == 2);
       checkBottomBound("SONG A/B", gfx);
       checkRightBound("SONG A/B", gfx);
@@ -332,7 +344,7 @@ void checkArrangementViews() {
           assert(mark.x >= 0 && mark.x + mark.w <= gfx.width());
           assert(mark.y + mark.h <= Layout::PERFORMANCE_HUD.y);
           if (mark.y < drumRow) {
-            assert(mark.h == 1);
+            assert(mark.h == 2);
             ++notes;
           } else {
             assert(mark.w == 1 && mark.x > prev.x);

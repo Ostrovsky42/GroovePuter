@@ -49,10 +49,10 @@ for token in (
     assert token not in genre_manager, f"Removed TextureMode path returned: {token}"
 
 for token in (
-    "LIVE: offbeat playback delay",
-    "NEXT GEN: bounded role timing",
-    "NEXT GEN: profile intensity",
-    "NEXT GEN: note velocity spread",
+    "HEARD AT ONCE  DELAYS OFFBEATS",
+    "HEARD AFTER NEXT G  GROOVE TYPE",
+    "HEARD AFTER NEXT G  GROOVE DEPTH",
+    "HEARD AFTER NEXT G  SOFT AND LOUD",
     "HOLD L/R:ACCEL",
 ):
     assert token in feel, f"FEEL causality contract missing: {token}"

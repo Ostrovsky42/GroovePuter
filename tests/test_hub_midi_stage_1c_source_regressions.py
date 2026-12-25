@@ -367,8 +367,8 @@ def main() -> None:
         )
 
     require(
-        "mode_ == Mode::OVERVIEW" in page,
-        "MIDI projection must only replace the Hub overview, not detail editing",
+        "mode_" not in page and "handleGridEdit" not in page,
+        "MIDI projection replaces the Hub overview; the Hub has no second editor",
     )
     require(
         "SequencerHubPageBase::draw(gfx)" in page

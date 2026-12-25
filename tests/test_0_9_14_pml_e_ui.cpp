@@ -214,7 +214,7 @@ void testOpenAndKeys() {
   CHECK(press(page, key('S')));                   // S opens the slot-by-slot grid
   drawView(page, gfx);
   CHECK(gfx.shows("SLOT SPACE") && !gfx.shows("LENGTH"));
-  CHECK(g_footerLeft.find("[ENTER]ALLOW") != std::string::npos);
+  CHECK(g_footerLeft.find("[ENT]ALLOW") != std::string::npos);
   CHECK(press(page, escapeScancode()));           // Esc as a scancode leaves the grid
   drawView(page, gfx);
   CHECK(gfx.shows("LENGTH") && !gfx.shows("SLOT SPACE"));
@@ -251,7 +251,7 @@ void testGridHoldersAndResults() {
   CHECK(gfx.shows("GROW 4B  NO / NO     8B  NO / NO"));
   CHECK(gfx.shows("BLOCKED BY"));
   CHECK(gfx.shows("LIVE UNDO 3"));
-  CHECK(gfx.shows("SLOT 1: UNUSED  ENTER: ALLOW"));
+  CHECK(gfx.shows("SLOT 1: UNUSED  ENT: ALLOW"));
   std::puts("PML-E: grid shows holders (Undo, CURRENT) and unused slots; results start at NO/NO: PASS");
 }
 
@@ -392,7 +392,7 @@ void testMakeRoomQuestion() {
   CHECK(gfx.shows("NOT IN SONG, NOT EDITED BY YOU."));
   CHECK(gfx.shows("AFTER THAT UNDO WILL NOT"));
   CHECK(gfx.shows("RESTORE THEIR OLD CONTENT."));
-  CHECK(g_footerLeft.find("[ENTER]YES") != std::string::npos);
+  CHECK(g_footerLeft.find("[ENT]YES") != std::string::npos);
   CHECK(f.engine.reuseMarks().count() == 0);              // asking changes nothing
 
   CHECK(press(page, escapeScancode()));                    // NO (Esc as a scancode)

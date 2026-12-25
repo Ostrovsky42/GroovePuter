@@ -836,7 +836,7 @@ void GenrePage::draw(IGfx& gfx) {
     } else if (focus_ == FocusRow::Key) {
       UI::publishShellInfo("L/R ROOT  ENT SCALE  H HARM", "N PRESET");
     } else if (focus_ == FocusRow::Variant) {
-      UI::publishShellInfo("ENTER RECIPES", "L/R STEP");
+      UI::publishShellInfo("ENT RECIPES", "L/R STEP");
     } else if (focus_ == FocusRow::Apply) {
       UI::publishShellInfo(hasSoundPreset(genre_index_) ? "ENT APPLY + SOUND" : "ENT APPLY", "M MODE");
     } else if (focus_ == FocusRow::Rhythm && GenreCatalog::recipeListedFirst(selectedRecipe)) {
@@ -868,11 +868,11 @@ void GenrePage::draw(IGfx& gfx) {
     std::snprintf(keyHint, sizeof(keyHint), "ENT:SCALE H:HARM L/R:ROOT");
     UI::drawStandardFooter(gfx, "[TAB]GEN U/D:FIELD L/R:CHANGE",
         focus_ == FocusRow::Key ? keyHint
-        : focus_ == FocusRow::Variant ? "ENTER:LIST L/R:STEP"
+        : focus_ == FocusRow::Variant ? "ENT:LIST L/R:STEP"
         : focus_ == FocusRow::Depth ? "L/R:STYLE P:STYLE"
-        : target == GroovePuterState::GenerationTarget::Melody ? "ENTER:APPLY G:MELODY"
-        : target == GroovePuterState::GenerationTarget::Steps ? "ENTER:APPLY G:STEPS"
-                                      : "ENTER:APPLY G:TAKE");
+        : target == GroovePuterState::GenerationTarget::Melody ? "ENT:APPLY G:MELODY"
+        : target == GroovePuterState::GenerationTarget::Steps ? "ENT:APPLY G:STEPS"
+                                      : "ENT:APPLY G:TAKE");
   }
   if (popupKind_ == PopupKind::Recipe) {
     selectionPopup_.draw(gfx, recipePopupLabels_);

@@ -297,7 +297,38 @@ void testAutomationAndGrooveRoundTrip() {
 
 }  // namespace
 
+// Alt+Left/Right step through the 16 pattern pages, not the UI screens: both
+// ends must wrap instead of asking the engine for a page it refuses.
+void checkPatternPageWrap(MiniAcid& engine, DrumSequencerPage& page) {
+  const struct { int from; KeyScanCode arrow; int to; } cases[] = {
+      {0, GROOVEPUTER_LEFT, kMaxPages - 1},
+      {kMaxPages - 1, GROOVEPUTER_RIGHT, 0},
+      {3, GROOVEPUTER_LEFT, 2},
+      {3, GROOVEPUTER_RIGHT, 4}};
+  for (const auto& c : cases) {
+    engine.setCurrentPage(c.from);
+    engine.setTargetPage(-1);
+    engine.setPageLoading(false);
+    UIEvent e = navEvent(c.arrow);
+    e.alt = true;
+    assert(page.handleEvent(e));
+    assert(engine.targetPageIndex() == c.to);
+  }
+}
+
+void testPatternPageWrap() {
+  MiniAcid engine(44100.0f, nullptr);
+  SoundGfx gfx;
+  DrumSequencerPage drums(gfx, engine, AudioGuard{});
+  drums.setBoundaries(Rect{Layout::CONTENT.x, Layout::CONTENT.y,
+                           Layout::CONTENT.w, Layout::CONTENT.h});
+  drums.onEnter(0);
+  checkPatternPageWrap(engine, drums);
+  std::puts("DRUMS Alt+Left/Right wrap over 16 pattern pages PASS");
+}
+
 int main() {
+  testPatternPageWrap();
   testTabCycleHasNoAutoStop();
   testGrooveRowsKeepAutoSemantics();
   for (auto style : {VisualStyle::MINIMAL, VisualStyle::RETRO_CLASSIC}) {

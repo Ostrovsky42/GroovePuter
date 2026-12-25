@@ -12,7 +12,7 @@ void seqtrak::Editor::draw(IGfx& gfx) {
   };
   const auto& b = Layout::CONTENT;
   const auto skin = UI::arrangementStyle();
-  const auto orange = list_ ? skin.cursor : IGfxColor(0xFF8A3D);
+  const auto orange = skin.text;
   const int y = b.y;
   UI::publishShellFeelOverlay(false);
   gfx.fillRect(b.x, y, b.w, b.h, list_ ? skin.background : IGfxColor::Black());
@@ -76,7 +76,7 @@ void seqtrak::Editor::draw(IGfx& gfx) {
                     unsigned(reader.unknownSlot()) + 1);
       gfx.drawText(4, y + 40, text);
       gfx.drawText(4, y + 54, "RESULT UNKNOWN");
-      showKeys("ENTER READ", "CHECK SEQTRAK");
+      showKeys("ENT READ", "CHECK SEQTRAK");
     } else
 #endif
     showKeys("R RETRY", "ESC BACK");
@@ -92,14 +92,14 @@ void seqtrak::Editor::draw(IGfx& gfx) {
     gfx.drawText(4, y + 12, text);
     const char* why = lengthProposalError_ == LengthPreviewError::Ok
         ? ((!originKnown_ && s->count) ? "K ALIGN GRID FIRST" :
-           lengthProposalSteps_ == s->steps ? "LENGTH UNCHANGED" : "ENTER WRITE")
+           lengthProposalSteps_ == s->steps ? "LENGTH UNCHANGED" : "ENT WRITE")
         : lengthProposalError_ == LengthPreviewError::NoteOutsidePattern
             ? "NOTE OUTSIDE LENGTH" : "INVALID PATTERN";
     gfx.drawText(4, y + 32, why);
     gfx.drawText(4, y + 48, "L/ALT+L CHANGE  ESC CANCEL");
     showKeys(lengthProposalError_ == LengthPreviewError::Ok &&
                      (originKnown_ || !s->count) && lengthProposalSteps_ != s->steps
-                 ? "ENTER WRITE" : "L CHANGE", "ESC CANCEL");
+                 ? "ENT WRITE" : "L CHANGE", "ESC CANCEL");
     lengthProposalShown_ = true;
     return;
   }
@@ -108,14 +108,14 @@ void seqtrak::Editor::draw(IGfx& gfx) {
   const char* state = "READ ONLY";
 #endif
   const char* left = list_ ? "V ROLL  1-3 PART" : "V LIST  1-3 PART";
-  const char* right = "C NOTE  ENTER READ";
+  const char* right = "C NOTE  ENT READ";
 #ifdef SEQTRAK_EDIT_SIMULATOR
   state = delta_ ? "DRAFT" : "SIM";
   if (apply_) state = edit_->state() == EditState::Checking ? "CHECK" : "VERIFY";
   left = list_ ? "V ROLL  C NOTE" : "V LIST  C NOTE";
   right = "F FIELD  I IMPORT";
   if (delta_) {
-    left = "ENTER APPLY";
+    left = "ENT APPLY";
     right = "ESC CANCEL";
   }
 #endif
@@ -123,7 +123,7 @@ void seqtrak::Editor::draw(IGfx& gfx) {
   left = "1-3 PART 4 DRUM";
   right = "R READ  ALT+E";
   if (hardwareDelta_ || insertDraft_ || noteSettingsOpen_) {
-    left = "ENTER WRITE";
+    left = "ENT WRITE";
     right = "ESC CANCEL";
   }
   if (refreshPending_ && !hardwareDelta_ && !insertDraft_ && !noteSettingsOpen_) {
@@ -131,10 +131,10 @@ void seqtrak::Editor::draw(IGfx& gfx) {
     right = "R REFRESH";
   }
   if (retained) {
-    left = syncing ? (hardwareApplying_ ? "VERIFY" : "SYNC") : "R RETRY  ESC BACK";
-    right = syncing ? "ESC CANCEL" : "READ ONLY";
+    left = syncing ? (hardwareApplying_ ? "VERIFY" : "SYNC") : "R RETRY  READ ONLY";
+    right = syncing ? "ESC CANCEL" : "ESC BACK";
   }
-  if (hardwareConfirm_) { left = "ENTER WRITE"; right = "ESC BACK"; }
+  if (hardwareConfirm_) { left = "ENT WRITE"; right = "ESC BACK"; }
 #endif
   const char* partLabel = part_ == 3 ? "SAMPLER" : part_ == 2 ? "DX" : part_ ? "S2" : "S1";
   if (list_) {
@@ -146,10 +146,10 @@ void seqtrak::Editor::draw(IGfx& gfx) {
   }
   gfx.drawText(4, y, text);
 #ifdef SEQTRAK_EDIT_SIMULATOR
-  gfx.setTextColor(COLOR_WHITE);
+  gfx.setTextColor(UI::arrangementStyle().text);
   gfx.drawText(list_ ? 236 - gfx.textWidth(state) : 166, y, state);
 #else
-  gfx.setTextColor(COLOR_WHITE);
+  gfx.setTextColor(UI::arrangementStyle().text);
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
   const char* tag = insertDraft_ ? "NEW" : hardwareDelta_ ? "DRAFT" : refreshPending_ ? "CHANGED" :
                     originKnown_ ? "GRID" : estimated_ ? "AUTO?" : "RAW";
@@ -174,11 +174,11 @@ void seqtrak::Editor::draw(IGfx& gfx) {
     std::snprintf(text, sizeof(text), "IMPORT %u NOTES TO %c / %c%d?", unsigned(s->count),
                   'A' + voice_, 'A' + state_->import_->slot / size, 1 + state_->import_->slot % size);
     gfx.drawText(4, y + 17, text);
-    gfx.setTextColor(COLOR_WHITE);
+    gfx.setTextColor(UI::arrangementStyle().text);
     gfx.drawText(4, y + 34, "FREE SLOT  /  LOCAL COPY");
     gfx.drawText(4, y + 48, "NOTE-OFF VELOCITY OMITTED");
     gfx.drawText(4, y + 62, "LOCAL SOUND MAY DIFFER");
-    showKeys("ENTER IMPORT", "ESC BACK");
+    showKeys("ENT IMPORT", "ESC BACK");
     return;
   }
 #endif
@@ -188,7 +188,7 @@ void seqtrak::Editor::draw(IGfx& gfx) {
     std::snprintf(text, sizeof(text), "GRID OFFSET %d TICKS", calibrationOrigin_);
     gfx.drawText(4, y + 34, text);
     gfx.drawText(4, y + 50, "CONFIRM ONLY IF ON GRID");
-    showKeys("ENTER ALIGN", "ESC BACK");
+    showKeys("ENT ALIGN", "ESC BACK");
     return;
   }
 #endif
@@ -230,7 +230,7 @@ void seqtrak::Editor::draw(IGfx& gfx) {
     const auto win = windowPlace(mw, mh);
     const int mx = win.x, my = win.y;
     if (list_) gfx.fillRect(mx, my, mw, mh, panelColor);
-    TimingWindow::frame(gfx, mx, my, mw, mh, orange);
+    TimingWindow::frame(gfx, mx, my, mw, mh, skin.frame);
     char name[8];
     formatNoteName(raw[3], name, sizeof(name));
     std::snprintf(text, sizeof(text), "NOTE SETTINGS  %s", name);
@@ -245,14 +245,14 @@ void seqtrak::Editor::draw(IGfx& gfx) {
       const int ry = my + 13 + i * 9;
       const bool sel = i == noteSettingsField_;
       if (sel) {
-        gfx.fillRect(mx + 3, ry - 1, mw - 6, 10, orange);
+        gfx.fillRect(mx + 3, ry - 1, mw - 6, 10, skin.cursor);
         gfx.setTextColor(IGfxColor::Black());
         gfx.drawText(mx + 6, ry, kLabels[i]);
         gfx.drawText(mx + mw - 6 - gfx.textWidth(vals[i]), ry, vals[i]);
       } else {
-        TimingWindow::chipText(gfx, mx + 6, ry, kLabels[i], COLOR_WHITE, chipBg);
+        TimingWindow::chipText(gfx, mx + 6, ry, kLabels[i], UI::arrangementStyle().text, chipBg);
         TimingWindow::chipText(gfx, mx + mw - 6 - gfx.textWidth(vals[i]), ry, vals[i],
-                               COLOR_WHITE, chipBg);
+                               UI::arrangementStyle().text, chipBg);
       }
     }
 #endif
@@ -268,7 +268,7 @@ void seqtrak::Editor::draw(IGfx& gfx) {
     const auto win = windowPlace(mw, mh);
     const int mx = win.x, my = win.y;
     if (list_) gfx.fillRect(mx, my, mw, mh, panelColor);
-    TimingWindow::frame(gfx, mx, my, mw, mh, orange);
+    TimingWindow::frame(gfx, mx, my, mw, mh, skin.frame);
     char name[8];
     formatNoteName(d.pitch, name, sizeof(name));
     std::snprintf(text, sizeof(text), "NEW NOTE  %s", name);
@@ -282,14 +282,14 @@ void seqtrak::Editor::draw(IGfx& gfx) {
       const int ry = my + 13 + i * 9;
       const bool sel = i == noteSettingsField_;
       if (sel) {
-        gfx.fillRect(mx + 3, ry - 1, mw - 6, 10, orange);
+        gfx.fillRect(mx + 3, ry - 1, mw - 6, 10, skin.cursor);
         gfx.setTextColor(IGfxColor::Black());
         gfx.drawText(mx + 6, ry, kLabels[i]);
         gfx.drawText(mx + mw - 6 - gfx.textWidth(vals[i]), ry, vals[i]);
       } else {
-        TimingWindow::chipText(gfx, mx + 6, ry, kLabels[i], COLOR_WHITE, chipBg);
+        TimingWindow::chipText(gfx, mx + 6, ry, kLabels[i], UI::arrangementStyle().text, chipBg);
         TimingWindow::chipText(gfx, mx + mw - 6 - gfx.textWidth(vals[i]), ry, vals[i],
-                               COLOR_WHITE, chipBg);
+                               UI::arrangementStyle().text, chipBg);
       }
     }
 #endif
@@ -568,14 +568,14 @@ void seqtrak::Editor::draw(IGfx& gfx) {
       const uint16_t gate = part_ < 4 ? state_->insertDefaults_[part_].gate : 120;
       const char* label = newNoteLengthName(gate);
       if (label) {
-        std::snprintf(text, sizeof(text), "B%d.%02d  ENTER ADD  NEW %s", focus.step / 16 + 1,
+        std::snprintf(text, sizeof(text), "B%d.%02d  ENT ADD  NEW %s", focus.step / 16 + 1,
                       focus.step % 16 + 1, label);
       } else {
-        std::snprintf(text, sizeof(text), "B%d.%02d  ENTER ADD  NEW %uT", focus.step / 16 + 1,
+        std::snprintf(text, sizeof(text), "B%d.%02d  ENT ADD  NEW %uT", focus.step / 16 + 1,
                       focus.step % 16 + 1, unsigned(gate));
       }
 #else
-      std::snprintf(text, sizeof(text), "B%d.%02d  ENTER ADD", focus.step / 16 + 1, focus.step % 16 + 1);
+      std::snprintf(text, sizeof(text), "B%d.%02d  ENT ADD", focus.step / 16 + 1, focus.step % 16 + 1);
 #endif
       gfx.drawText(4, detailY, text);
     }
@@ -589,7 +589,7 @@ void seqtrak::Editor::draw(IGfx& gfx) {
         gfx.drawText(4, detailY, left);
         gfx.drawText(236 - gfx.textWidth(right), detailY, right);
       } else {
-        gfx.drawText(4, detailY, state_->pasteWriting_ ? "WRITING... ESC STOP" : "ENTER WRITE  ESC CANCEL");
+        gfx.drawText(4, detailY, state_->pasteWriting_ ? "WRITING... ESC STOP" : "ENT WRITE  ESC CANCEL");
       }
     } else if (hardwareConfirm_) {
       clearDetail();
@@ -612,7 +612,7 @@ void seqtrak::Editor::draw(IGfx& gfx) {
     } else if (lengthProposalSteps()) {
       clearDetail();
       const char* proposal = lengthProposalError() == LengthPreviewError::Ok
-          ? "ENTER TO APPLY" : lengthProposalError() == LengthPreviewError::NoteOutsidePattern
+          ? "ENT TO APPLY" : lengthProposalError() == LengthPreviewError::NoteOutsidePattern
           ? "NOTE OUTSIDE" : "INVALID PATTERN";
       std::snprintf(text, sizeof(text), "%u STEPS  %s", unsigned(lengthProposalSteps()), proposal);
       gfx.drawText(4, detailY, text);
@@ -632,7 +632,7 @@ void seqtrak::Editor::draw(IGfx& gfx) {
 #endif
     return;
   }
-  gfx.setTextColor(COLOR_WHITE);
+  gfx.setTextColor(UI::arrangementStyle().text);
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
   if (insertDraft_) {
     char name[8];
@@ -645,7 +645,7 @@ void seqtrak::Editor::draw(IGfx& gfx) {
     return;
   }
 #endif
-  if (!s->count) gfx.drawText(4,y+72,"EMPTY  ENTER ADD");
+  if (!s->count) gfx.drawText(4,y+72,"EMPTY  ENT ADD");
   else if (notice_
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
       && !hardwareDelta_

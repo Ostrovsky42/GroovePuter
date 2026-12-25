@@ -533,7 +533,7 @@ class Editor {
           notice_ = "PREVIEW CANCELLED";
         }
       } else {
-        notice_ = "ENTER WRITE ESC CANCEL";
+        notice_ = "ENT WRITE ESC CANCEL";
       }
       return true;
     }
@@ -642,7 +642,7 @@ class Editor {
         state_->pasteTotal_ = static_cast<uint16_t>(preview->get()->count - s->count);
         state_->barPaste_ = std::move(preview);
         list_ = false;
-        notice_ = "ENTER WRITE ESC CANCEL";
+        notice_ = "ENT WRITE ESC CANCEL";
       }
       return true;
     }
@@ -967,7 +967,7 @@ class Editor {
         return true;
       }
       if (fresh && !e.alt && focus.chord(*s,pos)>0) {
-        notice_="ALT+ENTER ADD CHORD"; return true;
+        notice_="ALT+ENT ADD CHORD"; return true;
       }
       if (!fresh && !list_ && focus.index >= 0 &&
           PhraseNotesView::event(*s, focus.index, origin_).start >=
@@ -1876,7 +1876,7 @@ class Editor {
     // Left: progress and the S/D counts. Right: the key hint, always.
     formatMelodyPasteFooter(left, leftSize, st.pasteWriting_, base, news, pasteDone(),
                             st.pasteShortened_, st.pasteDropped_, cuts);
-    std::snprintf(right, rightSize, "%s", st.pasteWriting_ ? "ESC STOP" : "ENTER WRITE");
+    std::snprintf(right, rightSize, "%s", st.pasteWriting_ ? "ESC STOP" : "ENT WRITE");
   }
   // Writes done so far: deletes, Gate edits and adds, in that order.
   unsigned pasteDone() const { return state_->pasteIndex_; }
@@ -1917,8 +1917,8 @@ class Editor {
     state_->pasteTotal_ = static_cast<uint16_t>(dels + gates + adds);
     state_->barPaste_ = std::move(preview);
     list_ = false;
-    notice_ = "ENTER WRITE  ESC CANCEL";
-    UI::showToast("PASTE MELODY: REPLACE BARS  ENTER", 2000);
+    notice_ = "ENT WRITE  ESC CANCEL";
+    UI::showToast("PASTE MELODY: REPLACE BARS  ENT", 2000);
   }
   // Every melody summary carries the counts: "PASTE OK 12/12 S1 D0", a stopped
   // partial "MELODY PARTIAL 3/12 S1 D0". Bar summaries keep their old text.

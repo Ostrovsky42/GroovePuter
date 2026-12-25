@@ -284,9 +284,10 @@ void GenrePage::drawTakeGrid(IGfx& gfx) {
   const auto& take = ui.take_session_;
   const auto& scene = mini_acid_.sceneManager().currentScene();
   const auto p = UI::arrangementStyle();
-  const bool cyber = UI::currentStyle == VisualStyle::RETRO_CLASSIC;
-  const IGfxColor base = cyber ? IGfxColor(0x091830) : IGfxColor(0x141a1c);
-  const IGfxColor strong = cyber ? IGfxColor(0x103057) : IGfxColor(0x293236);
+  const IGfxColor base = p.cellFill;
+  const IGfxColor strong = p.cellBeat;
+  // Rows run DRUM, BASS, LEAD.
+  const auto partInk = [&p](int part) { return part == 1 ? p.drums : p.track(part - 2); };
   const int col = ui.take_grid_col_, row = ui.take_grid_row_;
   const bool playing = mini_acid_.isPlaying();
   const int current = playing ? mini_acid_.draftBar() : -1;
@@ -356,7 +357,7 @@ void GenrePage::drawTakeGrid(IGfx& gfx) {
 
   if (ui.take_confirm_exit_) {
     const int active = __builtin_popcount(take.onBars);
-    text(4, 20, "PLACE IN SONG", p.cursor);
+    text(4, 20, "PLACE IN SONG", p.text);
     std::snprintf(line, sizeof line, "%d ROWS   %d BAR/ROW", active,
                   ui.jam ? scene.feel.patternBars : 1);
     text(236 - gfx.textWidth(line), 20, line, p.text);
@@ -375,7 +376,7 @@ void GenrePage::drawTakeGrid(IGfx& gfx) {
       }
       for (int part = 1; part <= 3; ++part) {
         const int y = 47 + (part - 1) * 11;
-        if (visible & (1 << (4 * (part - 1) + bar))) mini(bar, part, x, y, 9, p.ink);
+        if (visible & (1 << (4 * (part - 1) + bar))) mini(bar, part, x, y, 9, partInk(part));
         else gfx.fillRect(x + 12, y + 4, 11, 1, p.rule);
       }
       if (target < Song::kMaxPositions) {
@@ -394,7 +395,7 @@ void GenrePage::drawTakeGrid(IGfx& gfx) {
     text(4, 100, ui.jam ? "ALL ON PARTS" : "OPEN = EMPTY", p.secondary);
     if (target > Song::kMaxPositions) text(112, 100, "PAST SONG END", p.warning);
     else if (occupied) text(112, 100, "! ROW IN USE", p.warning);
-    else text(112, 100, "ENTER TO REVIEW", p.secondary);
+    else text(112, 100, "ENT TO REVIEW", p.secondary);
     footer("ENT NEXT   X DISCARD", "ESC BACK");
     return;
   }
@@ -419,13 +420,13 @@ void GenrePage::drawTakeGrid(IGfx& gfx) {
   text(236 - gfx.textWidth(line), labelY, line, p.secondary);
   gfx.fillRect(4, 37, 232, 1, p.rule);
 
-  constexpr int top = 39, headH = 9, firstRow = top + headH + 2, h = 16;
+  constexpr int top = 39, headH = 9, firstRow = top + headH + 2, h = 19;
   const auto& clip = take.clipboard;
   for (int part = 0; part <= 3; ++part) {
     const int y = part ? firstRow + (part - 1) * h : top;
     const bool all = row == part && !col;
     if (all) gfx.fillRect(2, y, 35, part ? h - 2 : headH, p.cursor);
-    text(4, y + (part ? 4 : 1), names[part],
+    text(4, y + (part ? 6 : 1), names[part],
          all ? p.background : row == part ? p.cursor : part ? p.text : p.secondary);
   }
   for (int bar = 0; bar < 4; ++bar) {
@@ -433,7 +434,7 @@ void GenrePage::drawTakeGrid(IGfx& gfx) {
     const bool on = take.onBars & (1 << bar);
     const bool head = on && bar == current;
     if (head) {
-      gfx.fillRect(x, top, 46, headH, p.ink);
+      gfx.fillRect(x, top, 46, headH, p.live);
       for (int i = 0; i < 3; ++i) gfx.fillRect(x + 2 + i, top + 2 + i, 1, 5 - 2 * i, p.background);
     }
     const auto& local = take.bars[bar];
@@ -450,37 +451,35 @@ void GenrePage::drawTakeGrid(IGfx& gfx) {
     for (int part = 1; part <= 3; ++part) {
       const int y = firstRow + (part - 1) * h;
       if (!on) {
-        if (part == 2) text(x + 14, y + 4, "OFF", p.secondary);
-        else gfx.fillRect(x + 17, y + 6, 12, 1, p.rule);
+        if (part == 2) text(x + 14, y + 6, "OFF", p.secondary);
+        else gfx.fillRect(x + 17, y + 8, 12, 1, p.rule);
       } else {
-        gfx.fillRect(x, y, 46, h - 2, head ? strong : base);
+        Relief::raised(gfx, x, y, 46, h - 2, head ? strong : base);
         if (kept & (1 << (4 * (part - 1) + bar))) {
           gfx.drawRect(x + 2, y + 4, 5, 5, p.cursor);
           gfx.fillRect(x + 1, y + 7, 7, 5, p.cursor);
           gfx.fillRect(x + 4, y + 8, 1, 2, p.background);
         }
-        for (int i = 0; i < 4; ++i) gfx.fillRect(x + 9 + i * 9, y + 12, 1, 1, p.rule);
+        for (int i = 0; i < 4; ++i) gfx.fillRect(x + 9 + i * 9, y + h - 4, 1, 1, p.rule);
         const int playX = x + 9 + stepX(step);
-        if (head) gfx.fillRect(playX, y + 1, 1, h - 4, p.divider);
-        mini(bar, part, x + 9, y + 2, 11, head ? p.ink : p.text);
-        if (head) gfx.fillRect(playX, y + h - 4, 2, 2, p.text);
+        if (head) gfx.fillRect(playX, y + 1, 1, h - 4, p.live);
+        mini(bar, part, x + 9, y + 2, h - 5, partInk(part));
+        if (head) gfx.fillRect(playX, y + h - 4, 2, 2, p.live);
       }
       if (row == part && col == bar + 1) gfx.drawRect(x - 1, y - 1, 48, h, p.cursor);
     }
   }
+  // One line of keys, in the footer like on every other page.
   if (clip.armed) {
-    std::snprintf(line, sizeof line, "PASTE  %s  BAR %d -> %d", clip.row ? names[clip.row] : "FULL",
-                  clip.source + 1, col);
-    text(4, 100, line, p.cursor);
-    footer("L/R TARGET", "CTRL+V PASTE  ESC BACK");
+    std::snprintf(line, sizeof line, "PASTE %s %d > %d  CTRL+V",
+                  clip.row ? names[clip.row] : "BAR", clip.source + 1, col);
+    footer(line, "ESC BACK");
     return;
   }
   const uint16_t selected = enabled & (col ? 0x111 << (col - 1) : 0xfff) &
                             (row ? 15 << (4 * (row - 1)) : 0xfff);
-  text(4, 100, !selected ? "BAR OFF" : (kept & selected) == selected ? "ENT FREE" : "ENT KEEP",
-       selected ? p.cursor : p.secondary);
-  text(72, 100, "G ROLL", p.text);
-  if (col) text(127, 100, selected ? "O OFF" : "O ON", p.secondary);
-  text(181, 100, "TAB GENRE", p.secondary);
-  footer(ui.jam ? "J PLACE ALL" : "CTRL+C COPY", playing ? "SPACE STOP   ESC DONE" : "SPACE PLAY   ESC DONE");
+  std::snprintf(line, sizeof line, "%sG ROLL%s%s",
+                !selected ? "" : (kept & selected) == selected ? "ENT FREE  " : "ENT KEEP  ",
+                !col ? "" : selected ? "  O OFF" : "  O ON", ui.jam ? "  J SONG" : "");
+  footer(line, "ESC DONE");
 }

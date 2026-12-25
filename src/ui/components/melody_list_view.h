@@ -26,9 +26,9 @@ inline void highlight(IGfx& gfx, const Rect& bounds, int y, bool selected, bool 
     if (selected) {
       gfx.fillRect(bounds.x + 2, y - 1, bounds.w - 6, kRowH - 1,
                    UI::themePalette().panel);
-      gfx.drawRect(bounds.x + 2, y - 1, bounds.w - 6, kRowH - 1, COLOR_WHITE);
+      gfx.drawRect(bounds.x + 2, y - 1, bounds.w - 6, kRowH - 1, UI::arrangementStyle().text);
     } else if (inBarSelection) {
-      gfx.drawRect(bounds.x + 2, y - 1, bounds.w - 6, kRowH - 1, COLOR_WHITE);
+      gfx.drawRect(bounds.x + 2, y - 1, bounds.w - 6, kRowH - 1, UI::arrangementStyle().text);
     }
 
 }
@@ -49,7 +49,7 @@ void draw(IGfx& gfx, const Layout& layout, const Index* order, Top top,
 
   for (int beat = 0; beat < 4; ++beat) {
     const int beatX = laneX + (laneW * beat) / 4;
-    gfx.fillRect(beatX, listTop - 2, 1, kRows * kRowH + 2, skin ? skin->rule : COLOR_LABEL);
+    gfx.fillRect(beatX, listTop - 2, 1, kRows * kRowH + 2, skin ? skin->rule : UI::arrangementStyle().secondary);
   }
 
   for (int row = 0; row < kRows; ++row) {
@@ -74,7 +74,7 @@ void draw(IGfx& gfx, const Layout& layout, const Index* order, Top top,
     std::snprintf(label, sizeof(label), "%02u %s",
                   static_cast<unsigned>(index) + 1u, name);
     gfx.setTextColor(skin ? (selected ? skin->background : skin->text)
-                          : (selected ? COLOR_WHITE : COLOR_LABEL));
+                          : (selected ? UI::arrangementStyle().text : UI::arrangementStyle().secondary));
     gfx.drawText(bounds.x + 5, y + 1, label);
 
     const uint32_t barTicks = PhraseNotesView::bar;
@@ -99,11 +99,11 @@ void draw(IGfx& gfx, const Layout& layout, const Index* order, Top top,
                                  : audibleEnd - (event.start - start));
     const int xEnd = toX(storedEnd - (event.start - start));
     const bool accented = accent(eventIndex);
-    const IGfxColor fill = selected ? (skin ? skin->cursor : COLOR_WHITE) : (accented ? COLOR_WARN : color);
-    if (xAudible > x0) gfx.fillRect(x0, y + (skin ? 3 : 2), xAudible - x0, skin ? 3 : 5, fill);
+    const IGfxColor fill = selected ? (skin ? skin->cursor : UI::arrangementStyle().text) : (accented ? UI::arrangementStyle().mark : color);
+    if (xAudible > x0) gfx.fillRect(x0, y + 2, xAudible - x0, 5, fill);
     drawMutedTail(gfx, xAudible, xEnd, y + 2, 5, fill);
     if (accented && selected) {
-      gfx.fillRect(x0, y + 1, std::max(1, xEnd - x0), 1, COLOR_WARN);
+      gfx.fillRect(x0, y + 1, std::max(1, xEnd - x0), 1, UI::arrangementStyle().mark);
     }
   }
 
@@ -114,7 +114,7 @@ void draw(IGfx& gfx, const Layout& layout, const Index* order, Top top,
     const int thumb = std::max(6, kRows * height / count);
     const int offset = std::min<int>(top, count - kRows) * (height - thumb) / (count - kRows);
     gfx.fillRect(x, listTop, 2, height, p.grid);
-    gfx.fillRect(x, listTop + offset, 2, thumb, p.accent);
+    gfx.fillRect(x, listTop + offset, 2, thumb, p.secondary);
   }
   if (cycle <= 0) return;
   const int x = bounds.x + 4, width = bounds.w - 8, y = layout.overview;
@@ -129,12 +129,12 @@ void draw(IGfx& gfx, const Layout& layout, const Index* order, Top top,
     const int start = (n.start % cycle + cycle) % cycle;
     const int end = start + std::max(1, int(n.length));
     const bool sounding = playPos >= 0 && (playPos - start + cycle) % cycle < n.length;
-    const auto ink = sounding ? p.text : i == selectedIndex ? p.accent : color;
+    const auto ink = sounding ? UI::arrangementStyle().live : i == selectedIndex ? p.text : color;
     gfx.fillRect(position(start), y, std::max(1, position(std::min(end, cycle)) - position(start)), 2, ink);
     if (end > cycle)
       gfx.fillRect(x, y, std::max(1, position(std::min(end - cycle, cycle)) - x), 2, ink);
   }
   if (playPos >= 0)
-    gfx.fillRect(std::min(x + width - 2, position(playPos % cycle)), y - 1, 2, 4, p.text);
+    gfx.fillRect(std::min(x + width - 2, position(playPos % cycle)), y - 1, 2, 4, UI::arrangementStyle().live);
 }
 }  // namespace MelodyListView

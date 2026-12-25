@@ -64,6 +64,20 @@ int main() {
   assert(engine.songCellMaterialKind(0, kY, 0) == MiniAcid::SongCellMaterialKind::Melody);
   assert(engine.songCellMaterialKind(0, kY, 1) == MiniAcid::SongCellMaterialKind::Pattern);
   assert(engine.songCellMaterialKind(0, kY, 4) == MiniAcid::SongCellMaterialKind::Pattern);
+  // Opt holds the steps of the slot it was pressed on. A SONG edit or Undo that
+  // puts another slot in the cell must move the editor along with the cell.
+  engine.stop();
+  engine.setSongPosition(0);
+  uiFrame(engine);
+  assert(engine.currentSequencedSource(0) == MiniAcid::SequencedSource::Phrase);
+  engine.selectStepsForEditing(0);
+  uiFrame(engine);
+  assert(engine.currentSequencedSource(0) == MiniAcid::SequencedSource::Pattern);
+  assert(engine.current303GlobalSlot_(0) == kY);
+  song.positions[0].patterns[0] = kX;
+  uiFrame(engine);
+  assert(engine.display303PatternIndex(0) == kX);
+  assert(engine.editSynthPattern(0).steps[0].note == 40);
   std::puts("test_song_cell_source_playback PASS");
   return 0;
 }

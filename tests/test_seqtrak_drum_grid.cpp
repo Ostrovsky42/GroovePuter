@@ -944,7 +944,7 @@ int main() {
         DrumGridView::computeMetrics(cb.x + 2, cb.y + 10, cb.w - 4, 72, 34, 7, m);
         const int cellX = m.gridX + 5 * m.cellW + 4;  // one gap between beats
         const int laneY = m.gridY + m.stripeH;
-        const uint32_t focus = 0xff4894;
+        const uint32_t focus = UI::arrangementStyle().cursor.color24();
         const int cellW = m.cellW - 1, cellH = m.stripeH - 1;
         bool outlined = false, frameSeen = false, frameClear = true;
         for (const auto& o : gfx.outlines) {
@@ -977,7 +977,7 @@ int main() {
         drawNow();
         bool cellOutline = false;
         for (const auto& o : gfx.outlines) {
-          if (o.rgb == 0xff4894 && o.w == m.cellW - 1 && o.h == m.stripeH - 1) cellOutline = true;
+          if (o.rgb == UI::arrangementStyle().cursor.color24() && o.w == m.cellW - 1 && o.h == m.stripeH - 1) cellOutline = true;
         }
         assert(!cellOutline);
         // Stopping rescans the lane; let it settle before the next step opens the window.

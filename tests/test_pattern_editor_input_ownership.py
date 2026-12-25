@@ -102,7 +102,9 @@ require("event.meta && (event.key == ']' || event.key == '}')" in DISPLAY and
 # independent of the pattern editor
 require('#include "pattern_edit_page.h"' not in DRUM_SOUND,
         "DRUM SOUND must remain independent of pattern editor")
-require("kMaxPages" not in DRUM_SOUND and "requestPageSwitch" not in DRUM_SOUND,
+# The file also holds the grid page, whose Alt+Left/Right wrap by pattern pages.
+require(DRUM_SOUND.count("kMaxPages") == 2 and "UI::kPageCount" not in DRUM_SOUND and
+        "requestPageSwitch" not in DRUM_SOUND,
         "DRUM SOUND must not gain pattern-page bindings")
 require("Ctrl+1" not in DRUM_SOUND and "Bank: Ctrl+1" not in DRUM_SOUND,
         "DRUM SOUND must not reference pattern bank shortcuts")

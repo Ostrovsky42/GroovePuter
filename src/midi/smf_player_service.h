@@ -106,6 +106,9 @@ struct SmfGrabResult {
     SmfGrabState state{SmfGrabState::Idle};
     uint16_t notes{0};
     uint8_t bars{0};
+    // Length of the source bars as a share of the Melody, in 1/1000. A 3/4 or
+    // 2/4 file fills less of its 4/4 bars. 0 = unknown, treat as 4/4.
+    uint16_t filledPermille{0};
     uint16_t cutAtEnd{0};
     uint16_t startedBefore{0};
     char message[24]{};
@@ -130,6 +133,8 @@ struct SmfPlayerSnapshot {
     SmfLoopMode loopMode{SmfLoopMode::Off};
     uint32_t loopStartBar{0};
     uint32_t loopEndBar{0};
+    // Set when A-B fits a Melody (8 bars of 4/4); file bars may be shorter or longer.
+    bool loopFitsMelody{false};
     uint32_t loopCount{0};
     SmfPlayerPerformanceSnapshot performance{};
     SmfMidiVisualSnapshot midiVisual{};

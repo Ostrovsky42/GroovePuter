@@ -50,7 +50,13 @@ namespace UI {
     void publishPanel(Panel panel);
     void publishKnobWave(UiFooterModel::WaveMark wave);
     void publishShellFooter(const char* left, const char* right = nullptr);
+    // Raised strip of the header (top) or the footer, with the frame line inside.
+    void drawShellBand(IGfx& gfx, int x, int y, int w, int h, bool top);
     void publishShellInfo(const char* left, const char* right = nullptr);
+    // While Song plays this track from a page that is not open, the editor has
+    // no playhead. Name what sounds instead of `left`. track: 0 A, 1 B, 2 drums.
+    void publishTrackInfo(const MiniAcid& engine, int track, const char* left,
+                          const char* right = nullptr);
     // The info line last published (tests and diagnostics; empty when none).
     const char* publishedShellInfoLeft();
     const char* publishedShellInfoRight();

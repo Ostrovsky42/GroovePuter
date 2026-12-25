@@ -89,13 +89,19 @@ bool SongPage::undoPreparedSongState() {
         const auto exchange = [&]() {
           if (material) material->publish(mini_acid_, !redo);
           const int start = mini_acid_.loopStartRow(), end = mini_acid_.loopEndRow();
+          const int before = mini_acid_.songLength(), row = receipt.copy.row;
           GroovePuterUndo::exchangeSongUndo(
               mini_acid_.sceneManager(), receipt);
-          if (receipt.copy.active() && receipt.before.length != mini_acid_.songLength() &&
+          // Shift the loop as it is now: it may have been set after the copy.
+          if (receipt.copy.active() && mini_acid_.loopModeEnabled() &&
               receipt.songSlot == mini_acid_.songPlaybackSlot()) {
-            mini_acid_.setLoopRange(receipt.copy.loopStart, receipt.copy.loopEnd);
-            receipt.copy.loopStart = start;
-            receipt.copy.loopEnd = end;
+            const int after = mini_acid_.songLength();
+            if (after < before) {
+              const int last = std::max(0, end - (row <= end));
+              mini_acid_.setLoopRange(std::min(last, start - (row < start)), last);
+            } else if (after > before && row - 1 <= end && end < before) {
+              mini_acid_.setLoopRange(start + (row - 1 < start), end + 1);
+            }
           }
         };
         if (audio_guard_) audio_guard_(exchange);
@@ -186,8 +192,12 @@ bool SongPage::handleEvent(UIEvent& ui_event) {
       }
       const auto kind =
           mini_acid_.songCellMaterialKind(voice, static_cast<int16_t>(pattern));
-      if (kind == MiniAcid::SongCellMaterialKind::Unknown) {
-        std::snprintf(toast, sizeof(toast), "%c: CELL ON OTHER PAGE", label);
+      if (kind == MiniAcid::SongCellMaterialKind::Unknown ||
+          kind == MiniAcid::SongCellMaterialKind::Missing) {
+        std::snprintf(toast, sizeof(toast),
+                      kind == MiniAcid::SongCellMaterialKind::Missing
+                          ? "%c: PAGE %d IS EMPTY" : "%c: READING PAGE %d",
+                      label, songPatternPage(pattern) + 1);
         showToast(toast, 900);
         return true;
       }
@@ -464,7 +474,7 @@ bool SongPage::handleEvent(UIEvent& ui_event) {
 
   if (ui_event.ctrl && !ui_event.alt && keyM) {
     const int row = cursorRow();
-    if (!commitSongMutation([&](Song& song) { SongEdit::deleteRow(song, row); })) {
+    if (!commitSongRows([&](Song& song) { SongEdit::deleteRow(song, row); }, songRowDeleted(row))) {
       return true;  // refusal already showed its toast (SONG BUSY) or nothing changed
     }
     cursor_row_ = clampCursorRow(cursor_row_);
@@ -475,7 +485,7 @@ bool SongPage::handleEvent(UIEvent& ui_event) {
   }
   if (ui_event.ctrl && !ui_event.alt && keyN) {
     const int row = cursorRow();
-    commitSongMutation([&](Song& song) { SongEdit::insertRow(song, row); });
+    commitSongRows([&](Song& song) { SongEdit::insertRow(song, row); }, songRowsInserted(row, 1));
     char toast[32];
     std::snprintf(toast, sizeof(toast), "INS row %d", row + 1);
     showToast(toast, 900);

@@ -85,6 +85,15 @@ int stagedIndex = -1;
 uint32_t stagedHash = 0;
 int residentIndex = -1;
 uint32_t residentHash = 0;
+// Name hash of the project whose rollback could not finish in this session.
+uint32_t pendingRollback = 0;
+// See PatternPagingService::storageEpoch(). Control side only.
+uint32_t pageEpochs[kMaxPages]{};
+uint32_t projectEpoch = 1;
+void touchPage(int pageIndex) {
+    if (pageIndex >= 0 && pageIndex < kMaxPages) ++pageEpochs[pageIndex];
+}
+void touchAllPages() { projectEpoch += 0x10000u; }
 
 std::string& activeProjectNameStorage() {
     static std::string projectName = kDefaultProjectName;
@@ -98,6 +107,12 @@ std::atomic<int>& activePageIndexStorage() {
 
 std::string normalizeProjectName(const std::string& projectName) {
     return projectName.empty() ? std::string(kDefaultProjectName) : projectName;
+}
+
+uint32_t projectNameHash(const std::string& projectName) {
+    uint32_t hash = 2166136261u;
+    for (unsigned char ch : normalizeProjectName(projectName)) hash = (hash ^ ch) * 16777619u;
+    return hash ? hash : 1u;
 }
 
 std::string encodeProjectName(const std::string& projectName) {
@@ -756,9 +771,24 @@ bool headerIsValid(const PageFileHeader& header, size_t fileSize) {
     return false;
 }
 
+// Banks are stored back to back; copy the part of this chunk a pick asks for.
+void copyPicked(const PatternPagingService::PatternPick& pick, size_t offset,
+                const uint8_t* chunk, size_t count) {
+    const bool drums = pick.track == 2;
+    const size_t size = drums ? sizeof(DrumPatternSet) : sizeof(SynthPattern);
+    const size_t base = pick.track * kSynthBanksSize + pick.slot * size;
+    const size_t from = std::max(base, offset);
+    const size_t to = std::min(base + size, offset + count);
+    if (from < to) {
+        std::memcpy(static_cast<uint8_t*>(pick.target) + (from - base),
+                    chunk + (from - offset), to - from);
+    }
+}
+
 bool readAndValidatePageData(const std::string& path, Scene* staging,
     PatternPagingService::PageMaterialDescriptors* descriptors,
-    uint32_t* outGeneration) {
+    uint32_t* outGeneration,
+    const PatternPagingService::PatternPick* picks = nullptr, int pickCount = 0) {
     File file = SD.open(path.c_str(), FILE_READ);
     if (!file) return false;
 
@@ -816,12 +846,15 @@ bool readAndValidatePageData(const std::string& path, Scene* staging,
     } else {
         // Validate banks without retaining them: the parsed resident candidate
         // must stay intact while another page's material is inspected.
-        uint8_t chunk[64];
-        size_t remaining = kSynthBanksSize * 2 + kDrumBanksSize;
+        uint8_t chunk[256];
+        const size_t total = kSynthBanksSize * 2 + kDrumBanksSize;
+        size_t remaining = total;
         while (remaining) {
             const size_t count = std::min(remaining, sizeof(chunk));
             if (!readAll(file, chunk, count)) return false;
             crc = crc32Update(crc, chunk, count);
+            for (int i = 0; i < pickCount; ++i)
+                copyPicked(picks[i], total - remaining, chunk, count);
             remaining -= count;
         }
     }
@@ -967,6 +1000,7 @@ bool PatternPagingService::validPageIndex(int pageIndex) {
 }
 
 bool PatternPagingService::setProjectName(const std::string& projectName) {
+    touchAllPages();
     invalidateResidentPage();
     const std::string normalized = normalizeProjectName(projectName);
     std::string& active = activeProjectNameStorage();
@@ -985,6 +1019,7 @@ const std::string& PatternPagingService::currentProjectName() {
 }
 
 void PatternPagingService::restoreProjectNameInMemory(const std::string& projectName) {
+    touchAllPages();
     invalidateResidentPage();
     activeProjectNameStorage() = normalizeProjectName(projectName);
 }
@@ -1131,6 +1166,9 @@ void PatternPagingService::discardInitialProjectPage() {
 bool PatternPagingService::writePage(int pageIndex, const Scene& scene, bool newProject,
                                      bool deferPublication, uint32_t initialGeneration, bool generationKnown) {
     invalidateResidentPage();
+    touchPage(pageIndex);
+    // Only the journalled save itself may fill names that a rollback restores.
+    if (!deferPublication && rollbackPending()) return false;
     if (!validPageIndex(pageIndex) || !ensureDirectory()) return false;
 
     const std::string& proj = activeProjectNameStorage();
@@ -1206,6 +1244,34 @@ bool PatternPagingService::readPageMaterialDescriptors(int pageIndex, PageMateri
         })) return false;
     out = candidate;
     return true;
+}
+
+bool PatternPagingService::readPagePatterns(int pageIndex, const PatternPick* picks, int count,
+                                            PageMaterialDescriptors& descriptors) {
+    if (!validPageIndex(pageIndex)) return false;
+    for (int i = 0; i < count; ++i) {
+        if (!picks[i].target || picks[i].track > 2 || picks[i].slot >= kPatternsPerPage) return false;
+    }
+    return readPageCandidate(pageIndex, [&](const std::string& path, uint32_t* generation) {
+        return readAndValidatePageData(path, nullptr, &descriptors, generation, picks, count);
+    });
+}
+
+uint32_t PatternPagingService::storageEpoch(int pageIndex) {
+    return validPageIndex(pageIndex) ? projectEpoch + pageEpochs[pageIndex] : 0;
+}
+
+bool PatternPagingService::saveClosedPage(int pageIndex, const Scene& scene,
+                                          uint32_t previousGeneration) {
+    const int active = activePageIndexStorage();
+    if (pageIndex == active) return false;
+    const int resident = residentIndex;
+    const uint32_t hash = residentHash;
+    const bool saved = savePageSnapshot(pageIndex, scene, previousGeneration);
+    activePageIndexStorage() = active;
+    residentIndex = resident;
+    residentHash = hash;
+    return saved;
 }
 
 bool PatternPagingService::preparePage(int pageIndex, uint32_t& ticket) {
@@ -1288,8 +1354,9 @@ bool PatternPagingService::commitPageCandidate(
     GroovePuterMaterial::MaterialKind candidateKind,
     GroovePuterMaterial::MaterialId candidateId,
     bool publishResident) {
+    touchPage(pageIndex);
     invalidateResidentPage();
-    if (!validPageIndex(pageIndex) || !ensureDirectory()) return false;
+    if (rollbackPending() || !validPageIndex(pageIndex) || !ensureDirectory()) return false;
     if (voice < 0 || voice >= Scene::kMaterialVoices) return false;
     if (bank < 0 || bank >= kBankCount) return false;
     if (pattern < 0 || pattern >= Bank<SynthPattern>::kPatterns) return false;
@@ -1666,6 +1733,7 @@ SongHarmonicStorageStatus PatternPagingService::removeSongHarmonicState(
 
 
 bool PatternPagingService::restoreBackup(int pageIndex) {
+    touchPage(pageIndex);
     invalidateResidentPage();
     if (!validPageIndex(pageIndex)) return false;
     const std::string mainPath = pagePath(pageIndex);
@@ -1694,6 +1762,7 @@ bool PatternPagingService::pageExists(int pageIndex) {
 }
 
 bool PatternPagingService::removePage(int pageIndex) {
+    touchPage(pageIndex);
     invalidateResidentPage();
     if (!validPageIndex(pageIndex)) return false;
     const std::string mainPath = pagePath(pageIndex);
@@ -1725,6 +1794,7 @@ bool PatternPagingService::removePage(int pageIndex) {
 bool PatternPagingService::copyProjectPages(
     const std::string& sourceProject,
     const std::string& targetProject) {
+    touchAllPages();
     invalidateResidentPage();
     const std::string source = normalizeProjectName(sourceProject);
     const std::string target = normalizeProjectName(targetProject);
@@ -1959,6 +2029,17 @@ struct ClearJournal {
     }
 
     bool recover(SceneStorage& storage) const {
+        const bool recovered = replay(storage);
+        const uint32_t name = projectNameHash(project);
+        if (recovered) {
+            if (pendingRollback == name) pendingRollback = 0;
+        } else if (!SD.exists(done.c_str())) {
+            pendingRollback = name;
+        }
+        return recovered;
+    }
+
+    bool replay(SceneStorage& storage) const {
         const bool saved = SD.exists(done.c_str());
         int scope = kClear;
         if (SD.exists(writing.c_str())) {
@@ -1997,11 +2078,31 @@ struct ClearJournal {
 }  // namespace
 
 bool PatternPagingService::recoverClear(SceneStorage& storage) {
+    touchAllPages();
     return ClearJournal(storage.getCurrentSceneName()).recover(storage);
+}
+
+bool PatternPagingService::rollbackPending() {
+    return pendingRollback && pendingRollback == projectNameHash(activeProjectNameStorage());
+}
+
+bool PatternPagingService::projectStored() {
+    return SD.exists(projectDirectoryFor(activeProjectNameStorage()).c_str());
+}
+
+bool PatternPagingService::createEmptyPage(int pageIndex) {
+    // A missing project folder means an absent card, not an unused page.
+    if (!validPageIndex(pageIndex) || pageExists(pageIndex) ||
+        !projectStored()) return false;
+    SD.remove(tempPath(pageIndex).c_str());
+    Scene& blank = sceneTransactionScratch();
+    initializeEmptyPage(blank);
+    return writePage(pageIndex, blank, true);
 }
 
 bool PatternPagingService::saveProject(SceneStorage& storage, const SceneManager& manager,
                                       int page, const std::string& source) {
+    touchAllPages();
     const auto project = storage.getCurrentSceneName();
     const bool copy = source != project;
     if (!validPageIndex(page) || project != currentProjectName() ||
@@ -2026,6 +2127,7 @@ bool PatternPagingService::saveProject(SceneStorage& storage, const SceneManager
 }
 
 bool PatternPagingService::replaceWithBlank(SceneStorage& storage, const SceneManager& blank) {
+    touchAllPages();
     const auto& project = activeProjectNameStorage();
     if (storage.getCurrentSceneName() != project || !ensureDirectory()) return false;
     const ClearJournal journal(project);
@@ -2049,6 +2151,7 @@ bool PatternPagingService::replaceWithBlank(SceneStorage& storage, const SceneMa
 }
 
 bool PatternPagingService::clearProjectPages() {
+    touchAllPages();
     invalidateResidentPage();
     if (!ensureDirectory()) return false;
     const bool cleared = clearProjectPagesFor(activeProjectNameStorage());
@@ -2057,6 +2160,7 @@ bool PatternPagingService::clearProjectPages() {
 }
 
 bool PatternPagingService::clearProjectPages(const std::string& projectName) {
+    touchAllPages();
     invalidateResidentPage();
     const std::string project = normalizeProjectName(projectName);
     if (!ensureProjectDirectory(project)) return false;

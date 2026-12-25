@@ -85,7 +85,7 @@ inline bool handleDevelop(
                GroovePuterMaterial::IdeaClassification::Variation) {
       // Say what the next take does (the operation), not the classifier word.
       char msg[40];
-      std::snprintf(msg, sizeof(msg), "NEXT: %s%s  ENTER GO",
+      std::snprintf(msg, sizeof(msg), "NEXT: %s%s  ENT GO",
                     GroovePuterDevelopment::transformationName(transformation),
                     revoice ? (req.octaveShift > 0 ? " UP" : " DOWN") : "");
       UI::showToast(msg, 1400);

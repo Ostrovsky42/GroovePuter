@@ -11,6 +11,13 @@ class SaveFaultStorage final : public SceneStorageSdl {
 public:
  struct Interrupted {};
  bool failWrite=false, failCleanup=false, failRollback=false, interrupt=false;
+ bool failStage=false, cardLost=false;
+ // The card answers again only after both the save and its rollback failed.
+ bool clearSceneFiles(ClearPhase phase) override {
+  if (phase != ClearPhase::Stage && cardLost) return false;
+  return SceneStorageSdl::clearSceneFiles(phase) &&
+      !(phase == ClearPhase::Stage && failStage);
+ }
  bool setCurrentSceneName(const std::string& name) override {
   if(failRollback && name=="source" && getCurrentSceneName()!="source") return false;
   return SceneStorageSdl::setCurrentSceneName(name);
@@ -121,6 +128,39 @@ int main() {
    const auto* notes = engine.readableWorkingMelody(v);
    assert(notes && MelodyPromotion::sameMelody(*notes, cellsrc::makeMelody(48 + v * 12)));
  }
+ // The rollback itself can fail with the card. Whatever is written before the
+ // next Save must neither block the parked files nor be thrown away by them.
+ auto& scene = engine.sceneManager().currentScene();
+ auto& live = scene.synthABanks[0].patterns[1].steps[0].note;
+ for (int stage=0; stage<2; ++stage) {
+   assert(engine.saveSceneToStorage());
+   assert(engine.autoSaveSceneRecovery());
+   live = 70 + stage;
+   storage.cardLost = true;
+   storage.failWrite = stage == 0;
+   storage.failStage = stage == 1;
+   assert(!engine.saveSceneToStorage());
+   storage.cardLost = storage.failWrite = storage.failStage = false;
+   // Leaving the page without a heal would fill the names the rollback needs.
+   assert(!PatternPagingService::savePage(0, scene));
+   assert(engine.autoSaveSceneRecovery());
+   {
+     SceneStorageSdl coldStorage;
+     auto cold = std::make_unique<MiniAcid>(kSampleRate, &coldStorage);
+     cold->init();
+     assert(cold->lastSceneLoadRecoveredAutosave());
+     assert(cold->sceneManager().currentScene().synthABanks[0].patterns[1].steps[0].note == 70 + stage);
+   }
+   assert(PatternPagingService::savePage(0, scene));
+   assert(engine.saveSceneToStorage());
+   assert(engine.loadSceneByName("source"));
+   assert(live == 70 + stage);
+ }
+ // Storage normalises the typed name; it still is the open project, as before.
+ live = 75;
+ assert(engine.saveSceneAs("source.json"));
+ assert(storage.getCurrentSceneName()=="source");
+ assert(engine.loadSceneByName("source") && live == 75);
  puts("G6 write refusal, failed Save As rollback, cleanup refusal and recovery: PASS");
  return 0;
 }

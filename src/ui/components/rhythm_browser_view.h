@@ -129,7 +129,7 @@ inline void draw(IGfx& gfx, const Rect& b, const RhythmBrowser::Selection& sel,
   // The state line keeps the colour of the last line drawn above.
   if (options.state) gfx.drawText(b.x + 3, b.y + kStateY, options.state);
   gfx.setTextColor(palette.muted);
-  gfx.drawText(b.x + 3, b.y + kHintY, "UP/DN RHYTHM L/R VAR G/Alt+G GRP");
+  gfx.drawText(b.x + 3, b.y + kHintY, "U/D RHYTHM L/R VAR G/Alt+G GRP");
   drawMiniature(gfx, b, palette, mini);
   if (options.destination) {
     gfx.setTextColor(palette.text);
