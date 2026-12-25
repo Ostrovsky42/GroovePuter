@@ -121,9 +121,11 @@ void invariantsOverTheMatrix() {
     for (uint32_t seed : kSeeds)
       for (uint8_t bar : kBars)
         for (uint8_t live = 0; live < 3; ++live)
-          for (uint8_t level = 0; level < 3; ++level)
+          for (uint8_t depth = 0; depth < 3; ++depth)
             for (int h = -1; h < 3; ++h) {
-              auto r = request(kCorpusPlus, press, seed, bar, 4, live, level);
+              auto r = request(kCorpusPlus, press, seed, bar, 4, live,
+                               live == 0 ? 2 : live == 2 || depth ? 1 : 0);
+              r.realizationDepth = depth;
               if (h >= 0) r.chords = &harmonies[h];
               const GenreIdiom::StepChords fallback = [&] {
                 GenreIdiom::StepChords f{};
@@ -210,9 +212,9 @@ void slideNeverEatsAnAttack() {
   check(seen > 0, "U-B2 is dealt");
 }
 
-void leadIsNeverSilenced() {
+void leadRespectsKeptBass() {
   // Synth B alone over a bass the user keeps: around its attacks, but a bass on every step leaves
-  // no room, and then the figure is played as it is.
+  // no room. Faithful keeps its legacy figure, P2 and P3 leave a rest.
   for (uint32_t press = 0; press < 32; ++press) {
     auto r = request(kCorpusPlus, press, 0, 0, 4, 1, 1);
     r.keptKickMask = 0x0401;
@@ -222,8 +224,12 @@ void leadIsNeverSilenced() {
     GenreIdiom::apply(r, bass, lead, nullptr, nullptr);
     check(onsets(lead) != 0 && (onsets(lead) & 0x1249) == 0, "Synth B goes around the kept bass");
     r.keptBassMask = 0xFFFF;
-    GenreIdiom::apply(r, bass, lead, nullptr, nullptr);
-    check(onsets(lead) != 0, "a bass on every step does not silence Synth B");
+    for (uint8_t depth : {0, 1, 2}) {
+      r.realizationDepth = depth;
+      r.level = depth ? 1 : 0;
+      GenreIdiom::apply(r, bass, lead, nullptr, nullptr);
+      check((onsets(lead) != 0) == (depth == 0), "a full bass leaves a rest except in P1");
+    }
   }
 }
 
@@ -306,7 +312,7 @@ int main() {
   invariantsOverTheMatrix();
   keptKick();
   canonicalCells();
-  leadIsNeverSilenced();
+  leadRespectsKeptBass();
   slideNeverEatsAnAttack();
   reachabilityAndVariety();
   otherRecipesUntouched();

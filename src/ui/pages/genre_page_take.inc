@@ -264,12 +264,12 @@ bool GenrePage::handleTakeGridEvent(UIEvent& event) {
   return true;
 }
 
-// The shell owns y=0..15 and y=119..134. Keep the grid legible in monochrome.
+// Keep the grid and its command hint above the performance HUD.
 void GenrePage::drawTakeGrid(IGfx& gfx) {
   const auto& ui = TakeUi::grid;
   const auto p = UI::themePalette();
   gfx.setFont(GfxFont::kFont5x7);
-  gfx.fillRect(0, 16, 240, 103, p.background);
+  LayoutManager::clearContent(gfx);
   auto text = [&](int x, int y, const char* label, bool inverse = false) {
     gfx.setTextColor(inverse ? p.background : p.text);
     gfx.drawText(x, y, label);
@@ -305,9 +305,12 @@ void GenrePage::drawTakeGrid(IGfx& gfx) {
     footer("ENT SAVE   X DISCARD   ESC BACK");
     return;
   }
+  constexpr int kFirstTrackY = 56;
+  constexpr int kTrackPitch = 13;
+  constexpr int kUnderlineY = kFirstTrackY + 3 * kTrackPitch;
   const char* rows[] = {"ALL", "DRUM", "BASS", "LEAD"};
   for (int row = 0; row < 4; ++row) {
-    const int y = row ? 47 + row * 13 : 31;
+    const int y = row ? kFirstTrackY + (row - 1) * kTrackPitch : 31;
     const bool sourceRow = grid.clipboard.armed && row == grid.clipboard.row;
     if (sourceRow) {
       gfx.fillRect(1, y, 34, 12, p.text);
@@ -318,19 +321,23 @@ void GenrePage::drawTakeGrid(IGfx& gfx) {
       const int x = 36 + col * 40;
       const int bar = col - 1;
       const bool off = col && !(grid.onBars & (1 << bar));
+      const bool focus = row == ui.take_grid_row_ && col == ui.take_grid_col_;
+      // Keep the playhead and the inverse KEEP marker visible inside the cursor.
+      if (focus) {
+        gfx.fillRect(x, y, 38, 12, p.selectBg);
+        gfx.drawRect(x, y - 1, 38, 14, p.focus);
+      }
       const bool head = col && playing && bar == current && !row;
       if (head) {
         gfx.fillRect(x + 2, y, 34, 12, p.text);
-        gfx.fillRect(x + 2, 99, 34, 2, p.text);
+        gfx.fillRect(x + 2, kUnderlineY, 34, 2, p.text);
       }
       if (playing && bar == current && row) {
         gfx.drawLine(x + 2, y, x + 2, y + 10, p.text);
         gfx.drawLine(x + 35, y, x + 35, y + 10, p.text);
       }
-      const bool focus = row == ui.take_grid_row_ && col == ui.take_grid_col_;
-      if (focus) gfx.drawRect(x, y - 1, 38, 14, p.text);
       if (sourceRow && bar == grid.clipboard.source)
-        text(x + 3, y + 2, ">", head);
+        text(x + 2, y + 2, ">", head);
       const char* label = "ALL";
       if (!row && col) {
         std::snprintf(line, sizeof line, "BAR%d", col);
@@ -347,17 +354,18 @@ void GenrePage::drawTakeGrid(IGfx& gfx) {
       text(x + (38 - gfx.textWidth(label)) / 2, y + 2, label, head);
       if (!row && col) {
         std::snprintf(line, sizeof line, "%s %c", levels[grid.bars[bar].level], "=CNL"[grid.bars[bar].lively]);
-        text(x + 7, 47, off ? "OFF" : line);
+        text(x + 7, 45, off ? "OFF" : line);
       }
     }
   }
+  const int hintY = LayoutManager::lastLineY(gfx) - 1;
   if (grid.clipboard.armed) {
     std::snprintf(line, sizeof line, "PASTE  %s  BAR %d -> %d", grid.clipboard.row ?
         rows[grid.clipboard.row] : "FULL", grid.clipboard.source + 1, ui.take_grid_col_);
-    text(4, 106, line);
+    text(4, hintY, line);
     footer("L/R TARGET   CTRL+V PASTE   ESC BACK");
   } else {
-    text(4, 106, "ENT KEEP   G ROLL   O OFF   TAB GENRE");
+    text(4, hintY, "ENT KEEP   G ROLL   O OFF   TAB GENRE");
     footer("CTRL+C COPY  SPACE PLAY  ESC DONE");
   }
 }

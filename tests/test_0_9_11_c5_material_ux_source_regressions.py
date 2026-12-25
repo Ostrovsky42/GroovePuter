@@ -39,12 +39,12 @@ def main() -> None:
             "empty Material state must teach the musical action")
 
     # Genre application is a musical decision about the current/new take.
-    require('return "STYLE ONLY";' in genre,
-            "genre profile-only mode must be named STYLE ONLY")
-    require('return "NEW TAKE";' in genre,
-            "genre regeneration must be named NEW TAKE")
-    require('return "NEW TAKE + TEMPO";' in genre,
-            "genre regeneration+tempo must be named NEW TAKE + TEMPO")
+    require('return "PROFILE ONLY";' in genre,
+            "genre profile-only mode must be named PROFILE ONLY")
+    require('return "NEW STEPS";' in genre,
+            "genre regeneration must be named NEW STEPS")
+    require('return "NEW STEPS + TEMPO";' in genre,
+            "genre regeneration+tempo must be named NEW STEPS + TEMPO")
 
     # Local editor may reveal the sounding representation, but not Pattern/Phrase
     # as competing user entities and not a MAKE PHRASE conversion command.

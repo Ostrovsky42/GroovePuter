@@ -42,6 +42,7 @@
 #include "src/platform/cardputer_material_publication_session.h"
 #include "src/state/generation_request_state.h"
 #include "src/state/generation_shape_state.h"
+#include "src/state/generated_phrase_product_state.h"
 #include "src/state/phrase_generation_request_state.h"
 #include "src/generation/migration/quantized_generation_commit_impl.h"
 #include <memory>
@@ -326,6 +327,8 @@ const char* const kFamilyName[16] = {
 
 struct Options {
   std::string out;
+  std::string tracePath;
+  std::ostream* trace = nullptr;
   int mode = -1;
   std::vector<int> recipes;
   int takes = 8;
@@ -343,12 +346,17 @@ struct Options {
   std::string gPath = "material";
   // --g-address: physical slot address of GENRE G; -1 = the device's address on a fresh boot.
   int gAddress = -1;
+  int manualRhythm = -1;
+  int tonic = -1, scale = -1, bpm = -1;
+  int workingSlot = -1;  // Select a physical slot before checking --g-address.
   // --print-grid: ASCII grid of every emitted bar (for comparison with the device screen).
   bool printGrid = false;
   // --graph: HARMONY=GRAPH (scene.genre.harmonicStrategy = 1) for A/B listening.
   // Without it HARMONY is pinned to LEGACY (strategy 0, AUTO off), not the new-project
   // default AUTO, so the default output stays byte-identical across builds.
   bool graph = false;
+  // Optional nonzero decimal seed shared by all projects, including undo warmups.
+  uint32_t projectSeed = 0;
   // warmup: modes whose BASE is pressed once in this process before the measured
   // recipes (checks state that survives a genre change).
   std::vector<int> warmup;
@@ -501,6 +509,33 @@ bool parseArgs(int argc, char** argv, Options& o, std::string& err) {
         return false;
       }
       o.gPath = v;
+    } else if (a == "--rhythm-id") {
+      if (!value() || v.empty() || v.find_first_not_of("0123456789") != std::string::npos ||
+          std::strtoull(v.c_str(), nullptr, 10) > 65534 || std::atoi(v.c_str()) == 0) {
+        err = "invalid rhythm id";
+        return false;
+      }
+      o.manualRhythm = std::atoi(v.c_str());
+    } else if (a == "--tonic-pc" || a == "--scale-id" || a == "--bpm") {
+      const int lo = a == "--bpm" ? 40 : 0;
+      const int hi = a == "--bpm" ? 300 : a == "--scale-id" ? 9 : 11;
+      if (!value() || v.empty() || v.find_first_not_of("0123456789") != std::string::npos ||
+          std::strtoull(v.c_str(), nullptr, 10) > static_cast<unsigned>(hi) ||
+          std::atoi(v.c_str()) < lo) {
+        err = "out of range: " + a;
+        return false;
+      }
+      (a == "--bpm" ? o.bpm : a == "--scale-id" ? o.scale : o.tonic) = std::atoi(v.c_str());
+    } else if (a == "--trace-jsonl") {
+      if (!value() || v.empty()) return false;
+      o.tracePath = v;
+    } else if (a == "--working-slot") {
+      if (!value() || v.empty() || v.find_first_not_of("0123456789") != std::string::npos ||
+          std::strtoull(v.c_str(), nullptr, 10) >= Bank<SynthPattern>::kPatterns) {
+        err = "--working-slot must be a slot in the first bank";
+        return false;
+      }
+      o.workingSlot = std::atoi(v.c_str());
     } else if (a == "--g-address") {
       if (!value() || !parseInt(v, o.gAddress) || o.gAddress < 0) {
         err = "bad --g-address";
@@ -508,6 +543,15 @@ bool parseArgs(int argc, char** argv, Options& o, std::string& err) {
       }
     } else if (a == "--print-grid") {
       o.printGrid = true;
+    } else if (a == "--project-seed") {
+      if (!value()) return false;
+      const auto seed = std::strtoull(v.c_str(), nullptr, 10);
+      if (v.find_first_not_of("0123456789") != std::string::npos ||
+          seed == 0 || seed > UINT32_MAX) {
+        err = "--project-seed must be a decimal integer from 1 to 4294967295";
+        return false;
+      }
+      o.projectSeed = static_cast<uint32_t>(seed);
     } else if (a == "--graph") {
       o.graph = true;
     } else if (a == "--variant-name") {
@@ -533,7 +577,8 @@ bool parseArgs(int argc, char** argv, Options& o, std::string& err) {
       return false;
     }
   }
-  if (o.out.empty()) err = "--emit-takes-jsonl <out> is required";
+  if (o.workingSlot >= 0 && o.gPath != "genre") err = "--working-slot requires --g-path genre";
+  else if (o.out.empty()) err = "--emit-takes-jsonl <out> is required";
   else if (o.mode < 0) err = "--mode is required";
   else if (o.recipes.empty()) err = "--recipes is required";
   return err.empty();
@@ -663,8 +708,96 @@ std::string eventsJsonFromPatterns(const DrumPatternSet* d, const SynthPattern* 
   return out + "}";
 }
 
+void applyProbeSettings(MiniAcid& engine, const Options& o) {
+  auto& params = engine.sceneManager().currentScene().generatorParams;
+  if (o.manualRhythm >= 0) {
+    auto& genre = engine.sceneManager().currentScene().genre;
+    genre.rhythmSelectionMode = static_cast<uint8_t>(GroovePuterRhythm::RhythmSelectionMode::Manual);
+    genre.rhythmArchetypeId = o.manualRhythm;
+  }
+  if (o.tonic >= 0) params.scaleRoot = o.tonic;
+  if (o.scale >= 0) params.scale = static_cast<ScaleType>(o.scale);
+  if (o.bpm > 0) engine.setBpm(o.bpm);
+}
+
+// Host-only sidecar. Timing is engine projection before transport scheduling.
+// Empty lanes stay distinguishable from missing song references.
+void traceBar(const Options& o, MiniAcid& engine, int recipe, int take, int bar,
+              const DrumPatternSet* drums, const SynthPattern* a, const SynthPattern* b) {
+  if (!o.trace) return;
+  auto& out = *o.trace;
+  out << "{\"recipe_id\":" << recipe << ",\"mode\":" << o.mode
+      << ",\"take\":" << take << ",\"bar_idx\":" << bar
+      << ",\"g_path\":\"" << o.gPath << "\",\"graph\":" << o.graph
+      << ",\"rhythm_id\":" << +engine.sceneManager().currentScene().genre.rhythmArchetypeId
+      << ",\"rhythm_mode\":" << +engine.sceneManager().currentScene().genre.rhythmSelectionMode
+      << ",\"depth\":" << 1 + int(o.level)
+      << ",\"seed\":" << engine.modeManager().generationSeed()
+      << ",\"ticks_per_bar\":" << PhraseRuntime::kTicksPerBar
+      << ",\"subticks_per_tick\":" << PhraseRuntime::kSubticksPerTick
+      << ",\"drum_hits\":[";
+  bool comma = false;
+  if (drums) for (int v = 0; v < DrumPatternSet::kVoices; ++v) {
+    for (int step = 0; step < DrumPattern::kSteps; ++step) {
+      const auto& d = drums->voices[v].steps[step];
+      if (!d.hit) continue;
+      if (comma) out << ',';
+      comma = true;
+      out << '[' << v << ',' << step << ',' << int(d.timing) << ',' << int(d.velocity)
+          << ',' << int(d.accent) << ',' << int(d.probability) << ',' << int(d.fx)
+          << ',' << int(d.fxParam) << ']';
+    }
+  }
+  out << "],\"drums_present\":" << (drums != nullptr);
+  for (int voice = 0; voice < 2; ++voice) {
+    const SynthPattern* pattern = voice ? b : a;
+    out << (voice ? ",\"lead\":" : ",\"bass\":");
+    if (!pattern) { out << "null"; continue; }
+    PhraseRuntime::RuntimePatternEventBuffer runtime{};
+    if (!engine.preparePatternRuntimeEvents(voice, *pattern, runtime)) {
+      out.setstate(std::ios::failbit);
+      return;
+    }
+    out << '[';
+    comma = false;
+    for (int step = 0; step < SynthPattern::kSteps; ++step) {
+      const auto* e = runtime.eventForSourceStep(step);
+      if (!e) continue;
+      if (comma) out << ',';
+      comma = true;
+      out << '[' << step << ',' << e->startTick << ',' << e->durationSubticks
+          << ',' << int(e->note) << ',' << int(e->velocity) << ',' << int(e->flags)
+          << ',' << int(e->probability) << ',' << int(e->fx) << ',' << int(e->fxParam) << ']';
+    }
+    out << ']';
+  }
+  auto harmony = [&](int mask, int id, int root, int scale, const auto& events, int count) {
+    out << ",\"harmonic_onsets\":" << mask << ",\"idiom_template\":" << id
+        << ",\"root\":" << root << ",\"scale\":" << scale << ",\"source_chords\":[";
+    for (int i = 0; i < count; ++i) {
+      const auto& e = events[i];
+      if (i) out << ',';
+      out << '[' << int(e.degree) << ',' << int(e.quality) << ',' << int(e.rootOffsetSemitones) << ']';
+    }
+    out << ']';
+  };
+  if (o.gPath == "material") {
+    const auto* origin = engine.generatedSynthAOrigin();
+    if (origin && bar < origin->common.barCount) {
+      const auto& c = origin->common;
+      const auto& r = origin->bars[bar].harmonicRhythm;
+      out << ",\"harmonic_position\":" << int(r.phraseHarmonicPosition);
+      harmony(r.onsets, c.idiomTemplate, c.rootPitchClass, c.scaleTypeValue,
+              c.progressionSource.events, c.progressionSource.period);
+    }
+  } else if (const auto* p = engine.generatedPatternHarmonyOrigin()) {
+    harmony(p->onsets, p->idiomTemplate, p->rootPitchClass, p->scaleTypeValue, p->events, p->eventCount);
+  }
+  out << "}\n";
+}
+
 // MATERIAL: the bar at `row` of the active Song.
-std::string barEventsJson(const Scene& scene, int row, bool withLead) {
+std::string barEventsJson(const Scene& scene, int row, const Options& o, MiniAcid& engine, int recipe, int k, int bar) {
   const int songSlot = std::clamp(scene.activeSongSlot, 0, 1);
   const SongPosition& pos = scene.songs[songSlot].positions[row];
   const DrumPatternSet* d = nullptr;
@@ -676,10 +809,11 @@ std::string barEventsJson(const Scene& scene, int row, bool withLead) {
   if (bassCell >= 0)
     p = &scene.synthABanks[songPatternBank(bassCell)].patterns[songPatternIndexInBank(bassCell)];
   const SynthPattern* l = nullptr;
-  const int leadCell = withLead ? pos.patterns[static_cast<int>(SongTrack::SynthB)] : -1;
+  const int leadCell = (o.withLead || o.trace) ? pos.patterns[static_cast<int>(SongTrack::SynthB)] : -1;
   if (leadCell >= 0)
     l = &scene.synthBBanks[songPatternBank(leadCell)].patterns[songPatternIndexInBank(leadCell)];
-  return eventsJsonFromPatterns(d, p, l);
+  traceBar(o, engine, recipe, k, bar, d, p, l);
+  return eventsJsonFromPatterns(d, p, o.withLead ? l : nullptr);
 }
 
 // ASCII grid of one bar: drums as x/., bass as note name + octave per step.
@@ -737,7 +871,7 @@ std::string rowGridText(const Scene& scene, int row) {
 }
 
 // Writes the rows of take k: the last o.phraseBars rows up to afterG.
-void appendTakeLines(const Options& o, int recipe, int k, const Scene& scene, float bpm,
+void appendTakeLines(const Options& o, MiniAcid& engine, int recipe, int k, const Scene& scene, float bpm,
                      int afterG, std::vector<std::string>& lines) {
   const std::string variant = variantFor(o, recipe);
   const std::string modeName = kFamilyName[o.mode];
@@ -750,7 +884,7 @@ void appendTakeLines(const Options& o, int recipe, int k, const Scene& scene, fl
     lines.push_back("{\"src\":\"take:" + variant + ":" + std::to_string(k) + "\",\"variant\":\"" +
                     variant + "\",\"bar_idx\":" + std::to_string(b) + ",\"take\":" +
                     std::to_string(k) + ",\"bpm\":" + num(bpm) + ",\"events\":" +
-                    barEventsJson(scene, row, o.withLead) + ",\"recipe_id\":" + std::to_string(recipe) +
+                    barEventsJson(scene, row, o, engine, recipe, k, b) + ",\"recipe_id\":" + std::to_string(recipe) +
                     ",\"mode\":\"" + modeName + "\",\"p_level\":\"" + levelCode +
                     "\",\"pattern_address\":" + std::to_string(o.patternAddress) +
                     ",\"g_path\":\"material\",\"build_sha\":\"" + GP_BUILD_SHA + "\",\"timing\":\"grid\"}");
@@ -811,6 +945,7 @@ bool sequentialRecipe(const Options& o, int recipe, std::vector<std::string>& li
   storage.setCurrentSceneName("default");
   MiniAcid engine(44100, &storage);
   engine.init();
+  if (o.projectSeed) engine.modeManager().setGenerationSeed(o.projectSeed);
   engine.setSongMode(false);
   engine.genreManager().setGenerativeMode(static_cast<GenerativeMode>(o.mode));
   engine.genreManager().setRecipe(static_cast<GenreRecipeId>(recipe));
@@ -819,6 +954,7 @@ bool sequentialRecipe(const Options& o, int recipe, std::vector<std::string>& li
   scene.genre.harmonicStrategy = o.graph ? 1 : 0;
   const auto profile = GroovePuterRhythm::generationProfileFor(scene.genre);
   if (profile.corridor.suggestedBpm > 0) engine.setBpm(profile.corridor.suggestedBpm);
+  applyProbeSettings(engine, o);
 
   NullGfx gfx;
   MusicalEventRouter router;
@@ -851,7 +987,7 @@ bool sequentialRecipe(const Options& o, int recipe, std::vector<std::string>& li
             "); the Song has no room for more takes in this order";
       return false;
     }
-    appendTakeLines(o, recipe, k, scene, engine.bpm(), afterG, lines);
+    appendTakeLines(o, engine, recipe, k, scene, engine.bpm(), afterG, lines);
     if (o.clearBetween) {
       clearTakeRows(scene, songSlot, previousLength, afterG);
     } else {
@@ -891,6 +1027,7 @@ bool pressTake(const Options& o, int recipe, int k, std::vector<std::string>& li
   storage.setCurrentSceneName("default");
   MiniAcid engine(44100, &storage);
   engine.init();
+  if (o.projectSeed) engine.modeManager().setGenerationSeed(o.projectSeed);
   engine.setSongMode(false);
   engine.genreManager().setGenerativeMode(static_cast<GenerativeMode>(o.mode));
   engine.genreManager().setRecipe(static_cast<GenreRecipeId>(recipe));
@@ -899,6 +1036,7 @@ bool pressTake(const Options& o, int recipe, int k, std::vector<std::string>& li
   scene.genre.harmonicStrategy = o.graph ? 1 : 0;
   const auto profile = GroovePuterRhythm::generationProfileFor(scene.genre);
   if (profile.corridor.suggestedBpm > 0) engine.setBpm(profile.corridor.suggestedBpm);
+  applyProbeSettings(engine, o);
 
   NullGfx gfx;
   MusicalEventRouter router;
@@ -916,6 +1054,7 @@ bool pressTake(const Options& o, int recipe, int k, std::vector<std::string>& li
     display.handleEvent(z);
     for (int i = 0; i < 2; ++i) display.update();
   }
+  GroovePuterState::resetGeneratedPhraseProductState();
   auto g = key('g');  // the measured press
   display.handleEvent(g);
   for (int i = 0; i < 3; ++i) display.update();
@@ -931,12 +1070,23 @@ bool pressTake(const Options& o, int recipe, int k, std::vector<std::string>& li
 
   const int songSlot = std::clamp(scene.activeSongSlot, 0, 1);
   const int afterG = scene.songs[songSlot].length;
-  if (afterG < o.phraseBars) {
-    err = "G wrote no phrase of " + std::to_string(o.phraseBars) + " bars";
+  // A rejected request can still advance the attempt counter. Never
+  // report pre-existing Song rows as a freshly generated phrase.
+  const auto& receipt = GroovePuterState::generatedPhraseProductState();
+  if (receipt.lastOutcome != GroovePuterState::GeneratedPhraseOutcome::Accepted) {
+    err = "PHRASE LENGTH " + std::string(GroovePuterState::generatedPhraseOutcomeName(receipt.lastOutcome)) +
+          " (" + std::to_string(o.phraseBars) + " bars)";
+    return false;
+  }
+  const auto& accepted = receipt.accepted;
+  if (!accepted.valid || accepted.pendingNextBar || accepted.songSlot != songSlot ||
+      accepted.bars != o.phraseBars || accepted.songStart < 0 ||
+      accepted.songStart + accepted.bars != afterG) {
+    err = "G did not commit the requested phrase at the end of the Song";
     return false;
   }
 
-  appendTakeLines(o, recipe, k, scene, engine.bpm(), afterG, lines);
+  appendTakeLines(o, engine, recipe, k, scene, engine.bpm(), afterG, lines);
   return true;
 }
 
@@ -986,13 +1136,20 @@ std::unique_ptr<World> makeWorld(const Options& o, int recipe, int k, bool fresh
   w->storage->setCurrentSceneName("default");
   w->engine = std::make_unique<MiniAcid>(44100, w->storage.get());
   w->engine->init();
+  if (o.projectSeed) w->engine->modeManager().setGenerationSeed(o.projectSeed);
   w->engine->setSongMode(false);
+  if (o.workingSlot >= 0) {
+    w->engine->setDrumPatternIndex(o.workingSlot);
+    for (int voice = 0; voice < 2; ++voice)
+      w->engine->set303PatternIndex(voice, o.workingSlot);
+  }
   w->engine->genreManager().setGenerativeMode(static_cast<GenerativeMode>(o.mode));
   w->engine->genreManager().setRecipe(static_cast<GenreRecipeId>(recipe));
   w->engine->sceneManager().currentScene().genre.harmonicAuto = false;
   w->engine->sceneManager().currentScene().genre.harmonicStrategy = o.graph ? 1 : 0;
   const auto profile = GroovePuterRhythm::generationProfileFor(w->engine->sceneManager().currentScene().genre);
   if (profile.corridor.suggestedBpm > 0) w->engine->setBpm(profile.corridor.suggestedBpm);
+  applyProbeSettings(*w->engine, o);
   w->keyboard = std::make_unique<PerformanceKeyboard>(w->router);
   w->display = std::make_unique<MiniAcidDisplay>(w->gfx, *w->engine, *w->keyboard);
   w->display->dismissSplash();
@@ -1028,6 +1185,7 @@ void appendGenreLine(const Options& o, int recipe, int k, World& w, int address,
   const auto t = QD::captureTarget(w.engine->sceneManager());
   const SynthPattern& bass = scene.synthABanks[t.synthBank[0]].patterns[t.synthSlot[0]];
   const DrumPatternSet& drums = scene.drumBanks[t.drumBank].patterns[t.drumSlot];
+  if (o.trace) traceBar(o, *w.engine, recipe, k, 0, &drums, &bass, leadSlot(scene, t));
   const std::string variant = variantFor(o, recipe);
   const char* levelCode = o.level == GroovePuterRhythm::RealizationLevel::P1Canonical ? "P1"
                         : o.level == GroovePuterRhythm::RealizationLevel::P3Transformation ? "P3"
@@ -1061,6 +1219,14 @@ bool run(const Options& o, int recipe, bool freshPerTake, std::vector<std::strin
       if (freshPerTake) GroovePuterState::resetGenerationAttemptState();
       w = makeWorld(o, recipe, k, true);
       address = deviceAddress(*w->engine);
+      if (o.workingSlot >= 0) {
+        const auto t = GroovePuterRhythm::QuantizedGenerationDetail::captureTarget(w->engine->sceneManager());
+        if (address != o.workingSlot || t.synthBank[0] || t.synthBank[1] ||
+            t.synthSlot[0] != address || t.synthSlot[1] != address) {
+          err = "the three lanes did not select the requested working slot";
+          return false;
+        }
+      }
       if (o.gAddress >= 0 && o.gAddress != address) {
         err = "--g-address " + std::to_string(o.gAddress) + " is not the device working slot (" +
               std::to_string(address) + ")";
@@ -1108,6 +1274,16 @@ int emitTakesJsonl(int argc, char** argv) {
       return 3;
     }
   }
+  std::ofstream trace;
+  if (!o.tracePath.empty()) {
+    if (std::filesystem::weakly_canonical(std::filesystem::absolute(o.tracePath)) ==
+        std::filesystem::weakly_canonical(std::filesystem::absolute(o.out))) {
+      std::fprintf(stderr, "trace and grid outputs must be different\n");
+      return 2;
+    }
+    trace.open(o.tracePath);
+    if (!trace) return 5;
+  }
   for (int m : o.warmup) {
     // One BASE press in a fresh project of mode m; its takes are discarded.
     Options w = o;
@@ -1128,6 +1304,7 @@ int emitTakesJsonl(int argc, char** argv) {
     std::fprintf(stderr, "gen_probe --emit-takes-jsonl: --sequence clear is MATERIAL only (GENRE G overwrites its slot)\n");
     return 2;
   }
+  if (trace.is_open()) o.trace = &trace;
   std::vector<std::string> lines;
   for (int recipe : o.recipes) {
     if (o.gPath == "genre") {
@@ -1153,6 +1330,7 @@ int emitTakesJsonl(int argc, char** argv) {
       }
     }
   }
+  if (o.trace) { trace.close(); if (!trace) return 5; }
   std::ofstream file(o.out, std::ios::binary | std::ios::trunc);
   if (!file) {
     std::fprintf(stderr, "gen_probe --emit-takes-jsonl: cannot write %s\n", o.out.c_str());

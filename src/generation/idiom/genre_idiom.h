@@ -7,6 +7,8 @@
 #include "../../../scenes.h"
 #include "../tonal/scale_catalog.h"
 #include "genre_idiom_tables.h"
+#include "../rhythm/rhythm_types.h"
+#include "paired_groove_ideas.h"
 
 // 0.9.18 genre idioms (prototype: Acid, LoFi, HipHop, UK garage, House).
 //
@@ -47,10 +49,18 @@ constexpr bool writesMotifSynths(uint8_t generativeMode, uint8_t recipe) {
          (generativeMode == 11 && recipe == 42) || (generativeMode == 1 && recipe == 43);
 }
 
+constexpr bool writesOstinato(uint8_t mode, uint8_t recipe) {
+  return mode == 10 && (recipe == 0 || recipe == 23);
+}
+
+constexpr bool writesPairedGroove(uint8_t mode, uint8_t recipe) {
+  return mode == 9 && (recipe == 0 || recipe == 22);
+}
+
 // The recipes whose bass and Synth B are written as chord functions of each step (they read
 // Request::chords and Request::keptKickMask).
 constexpr bool writesStepChordSynths(uint8_t generativeMode, uint8_t recipe) {
-  return (generativeMode == 13 && recipe == 38) || (generativeMode == 8 && recipe == 39) ||
+  return writesPairedGroove(generativeMode, recipe) || (generativeMode == 13 && recipe == 38) || (generativeMode == 8 && recipe == 39) ||
          writesMotifSynths(generativeMode, recipe);
 }
 
@@ -66,7 +76,7 @@ struct Request {
   uint32_t salt = 0;
   uint32_t press = 0;     // successive presses walk the idea deck
   uint32_t deckSeed = 0;  // the deck's order (stable for one slot / one Melody)
-  // Genre-lab "Corpus+" (38..43) only: the harmony of each step (nullptr = the key's tonic);
+  // House and Genre-lab "Corpus+" (38..43): the harmony of each step (nullptr = the key's tonic);
   // the kick of the drums this G keeps (bit s = step s), read when no drums are written or when
   // kickFromKept says the written drums are thrown away (Melody); the onsets of the bass that
   // keeps playing when only Synth B is regenerated (hasKeptBass).
@@ -75,6 +85,9 @@ struct Request {
   bool kickFromKept = false;
   bool hasKeptBass = false;
   uint16_t keptBassMask = 0;
+  bool draftReroll = false;
+  uint8_t realizationDepth = 1;  // 0 faithful, 1 variant, 2 rework; independent of density
+  GroovePuterRhythm::BarFunction barFunction = GroovePuterRhythm::BarFunction::Statement;
   uint8_t nextRootPc = kNoPc;  // motif recipes: the root of the next bar, when it is known
 };
 
@@ -185,14 +198,9 @@ inline void connectSlides(SynthPattern& pattern, const uint8_t (&slideOut)[16]) 
 }  // namespace detail
 
 // The template for a genre/recipe, or nullptr where the genre keeps the
-// regular generator. press = Request::press (the G attempt count): House takes its
-// variant from the parity of press, so consecutive G presses alternate; a press
-// undone with Ctrl+Z and retried takes the same attempt number, and so the same variant.
+// regular generator. House walks the same phrase deck for both recipes.
 inline const IdiomVariant* variantFor(uint8_t generativeMode, uint8_t recipe,
                                       uint32_t salt, uint32_t press = 0) {
-  // Every genre now picks its variant by press (H2 and the House choice); the salt is kept
-  // in the signature for the callers.
-  (void)salt;
   switch (generativeMode) {
     case 0:  // Acid
       // recipe 25 (genre-lab Corpus) keeps the same bass/Synth B idioms as BASE.
@@ -230,10 +238,18 @@ inline const IdiomVariant* variantFor(uint8_t generativeMode, uint8_t recipe,
         case 27: return &k_dnb_dance;  // genre-lab Corpus: bass/Synth B of BASE
         default: return nullptr;
       }
-    case 9:  // House: the two hand-written variants, alternating per press
+    case 9:  // House: one family per phrase, shared by Original and Club Groove
       // recipe 22 (genre-lab Corpus) keeps the same bass/Synth B idioms as BASE.
       if (recipe != 0 && recipe != 22) return nullptr;
-      return (press & 1u) ? &k_house_organ_stab : &k_house_piano_bass;
+      {
+        Request choice{};
+        choice.press = press;
+        switch (chooseGrooveIdea(choice).bass / 2) {
+          case 1: return &k_house_organ_stab;
+          case 2: return &k_house_deep_offbeat;
+          default: return &k_house_piano_bass;
+        }
+      }
     case 11:  // HipHop
       // recipe 34 (genre-lab Corpus) keeps the HipHop bass/Synth B idiom of BASE.
       if (recipe == 0 || recipe == 16 || recipe == 34) return &k_boombap_golden_era;
@@ -471,7 +487,10 @@ inline Idea ideaFromDeck(uint8_t generativeMode, uint8_t liveliness, uint32_t de
 inline IdeaPlan ideaPlanFor(const Request& request, const IdiomLevel& level) {
   IdeaPlan plan{};
   bool repeat = false;
-  plan.idea = ideaFromDeck(request.generativeMode, request.liveliness, request.deckSeed,
+  // A density adjustment must preserve which bar answers and which rests.
+  const auto planDensity = writesPairedGroove(request.generativeMode, request.recipe)
+      ? 1u : request.liveliness;
+  plan.idea = ideaFromDeck(request.generativeMode, planDensity, request.deckSeed,
                            request.press, &repeat);
   plan.interactionShape = interactionShapeForIdea(plan.idea);
   // One voice keeps the space, the other keeps the groove: the upper voice
@@ -675,6 +694,13 @@ inline int barDegreeShift(const IdiomVariant& variant, uint8_t barOrdinal, uint8
   return degreeShift;
 }
 
+namespace two_step {
+inline void varyTemplate(const Request&, const IdeaPlan&, SynthPattern&, SynthPattern&);
+}
+inline void writeOstinato(const Request&, const IdeaPlan&, SynthPattern&, SynthPattern&);
+inline void writePairedGroove(const Request&, uint8_t, SynthPattern&, SynthPattern&,
+                              const IdeaPlan*, const DrumPatternSet* = nullptr);
+
 inline bool apply(const Request& request, SynthPattern& bass, SynthPattern& lead,
                   IdeaPlan* planOut = nullptr, DrumPatternSet* drums = nullptr) {
   // Genre-lab "Corpus+" UK garage 38 and Chip 39: drums first (the Corpus drums of the same
@@ -744,6 +770,20 @@ inline bool apply(const Request& request, SynthPattern& bass, SynthPattern& lead
       case Idea::RegisterArc: role = plan.arcRises ? 2 : 1; break;
       default: role = 0; break;
     }
+  }
+  if (request.generativeMode == 10 && request.recipe == 23 && drums != nullptr)
+    genre_lab::applyRecipe23Drums(request, *drums);
+  if (writesOstinato(request.generativeMode, request.recipe) && request.realizationDepth != 0) {
+    writeOstinato(request, plan, bass, lead);
+    return true;
+  }
+  if (writesPairedGroove(request.generativeMode, request.recipe)) {
+    // Keep the same pitched parts across the two kits. Both see the base
+    // kick before the Club drum writer replaces it.
+    writePairedGroove(request, request.realizationDepth, bass, lead, &plan, drums);
+    if (request.generativeMode == 9 && request.recipe == 22 && drums != nullptr)
+      genre_lab::applyRecipe22Drums(request, plan, role, singleBar, *drums);
+    return true;
   }
   const int root = request.rootPitchClass % 12;
   const int shift = root >= 6 ? root - 12 : root;  // keep registers near C
@@ -969,10 +1009,6 @@ inline bool apply(const Request& request, SynthPattern& bass, SynthPattern& lead
     applyTwoStepBreakDrums(request, plan, role, singleBar, *drums);
   if (dnb && request.recipe == 27 && drums != nullptr)
     genre_lab::applyRecipe27Drums(request, *drums);
-  if (request.generativeMode == 9 && request.recipe == 22 && drums != nullptr)
-    genre_lab::applyRecipe22Drums(request, plan, role, singleBar, *drums);
-  if (request.generativeMode == 10 && request.recipe == 23 && drums != nullptr)
-    genre_lab::applyRecipe23Drums(request, *drums);
   if (request.generativeMode == 0 && request.recipe == 25 && drums != nullptr)
     genre_lab::applyRecipe25Drums(request, *drums);
   if (request.generativeMode == 3 && request.recipe == 26 && drums != nullptr)
@@ -989,6 +1025,8 @@ inline bool apply(const Request& request, SynthPattern& bass, SynthPattern& lead
     genre_lab::applyRecipe34Drums(request, *drums);
   if (request.generativeMode == 12 && request.recipe == 35 && drums != nullptr)
     genre_lab::applyRecipe35Drums(request, *drums);
+  if (request.generativeMode == 13 && (request.recipe == 0 || request.recipe == 36))
+    two_step::varyTemplate(request, plan, bass, lead);
   if (request.generativeMode == 13 && request.recipe == 36 && drums != nullptr)
     genre_lab::applyRecipe36Drums(request, *drums);
   if (request.generativeMode == 15 && request.recipe == 37 && drums != nullptr)
@@ -1195,11 +1233,14 @@ inline bool idiomChordAt(const IdiomVariant& variant, uint8_t level, uint8_t roo
 #include "genre_lab_recipe35_drums.h"
 #include "genre_lab_recipe36_drums.h"
 #include "genre_lab_recipe37_drums.h"
+#include "two_step_replies.h"
 #include "genre_lab_recipe38_synths.h"
 #include "genre_lab_recipe39_synths.h"
 #include "genre_lab_recipe40_synths.h"
 #include "genre_lab_recipe41_synths.h"
 #include "genre_lab_recipe42_synths.h"
 #include "genre_lab_recipe43_synths.h"
+#include "paired_groove_writer.h"
+#include "ostinato_development.h"
 
 #endif  // GROOVEPUTER_GENERATION_IDIOM_GENRE_IDIOM_H

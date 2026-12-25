@@ -118,7 +118,19 @@ int main() {
     assert(sectionContains(WorkflowPages::kPattern, "saved per-file route"));
 
     assert(sectionContains(WorkflowPages::kGenre, "GENRE 1/3"));
-    assert(sectionContains(WorkflowPages::kGenre, "Generate full material"));
+    assert(sectionContains(WorkflowPages::kGenre, "Generate shown target"));
+    assert(sectionContains(WorkflowPages::kGenre, "GEN, then FEEL"));
+    assert(sectionContains(WorkflowPages::kGenre, "RECIPE list or KEY scale"));
+    assert(sectionContains(WorkflowPages::kGenre, "Enter runs APPLY"));
+    assert(sectionContains(WorkflowPages::kGenre, "Enter also runs APPLY"));
+    assert(sectionContains(WorkflowPages::kGenre, "1 bar even in Profile only"));
+    assert(sectionContains(WorkflowPages::kGenre, "APPLY KEEP DR"));
+    assert(sectionContains(WorkflowPages::kGenre, "Length read on load"));
+    assert(sectionContains(WorkflowPages::kGenre, "KEEP DRUMS"));
+    assert(sectionContains(WorkflowPages::kGenre, "QUEUED"));
+    assert(sectionContains(WorkflowPages::kGenre, "Draft 4 bars when stopped"));
+    assert(!sectionContains(WorkflowPages::kGenre, "Generate full material"));
+    assert(!sectionContains(WorkflowPages::kGenre, "Tab/Up/Dn"));
     assert(sectionContains(WorkflowPages::kGenre, "No texture or feel changes"));
     assert(sectionContains(WorkflowPages::kFeel, "FEEL 3/3"));
     assert(sectionContains(WorkflowPages::kFeel, "Profile     Straight/Swing/Laid/Push"));

@@ -92,6 +92,10 @@ class GenrePage : public IPage {
   void applyPreset(int index);
   void applyPendingProfile();
   bool generateFromG();
+  static bool hasSoundPreset(const GenreSettings& selected);
+  void publishEnterHint(const GenreSettings& selected) const;
+  void drawProfile(IGfx& gfx);
+  void drawTakeSettings(IGfx& gfx);
   void drawGenPanel(IGfx& gfx);
   bool handleGenPanelNav(int nav);
   void openRecipePopup();

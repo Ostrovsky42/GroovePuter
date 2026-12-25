@@ -39,4 +39,5 @@ if [[ "${SANITIZE:-0}" == "1" ]]; then
 else
   isolated_run "$BUILD/test_0_9_40_take_reroll"
 fi
+isolated_run "$BUILD/test_0_9_40_take_reroll" --house-matrix
 echo "0.9.40 TAKE reroll: GREEN"

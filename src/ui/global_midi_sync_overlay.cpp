@@ -7,7 +7,7 @@
 #include "src/midi/transport_clock_runtime.h"
 #include "ui_input.h"
 #include "ui_theme.h"
-#include "fonts/Adafruit5x7.h"
+#include "double_text.h"
 
 namespace {
 bool followsMidiClock(const GroovePuterMidi::TransportClockRuntime& runtime) {
@@ -78,24 +78,6 @@ bool GlobalMidiSyncOverlay::handleEvent(UIEvent& event) {
     return true;
 }
 
-namespace {
-// The same bitmap as the standard UI font, doubled only for the tempo readout.
-// Keep the rest of the panel on the instrument's normal 6x8 text grid.
-void drawTempo(IGfx& gfx, int x, int y, const char* text, IGfxColor color) {
-    for (; *text; ++text, x += 12) {
-        const unsigned char c = static_cast<unsigned char>(*text);
-        if (c < 32 || c > 127) continue;
-        const auto& glyph = adafruit_5x7::kFont5x7[c - 32];
-        for (int col = 0; col < 5; ++col) {
-            for (int row = 0; row < 7; ++row) {
-                if (glyph[col] & (1u << row))
-                    gfx.fillRect(x + col * 2, y + row * 2, 2, 2, color);
-            }
-        }
-    }
-}
-}
-
 void GlobalMidiSyncOverlay::draw(IGfx& gfx, const MiniAcid& miniAcid) const {
     if (!visible_) return;
 
@@ -127,7 +109,7 @@ void GlobalMidiSyncOverlay::draw(IGfx& gfx, const MiniAcid& miniAcid) const {
         std::snprintf(tempo, sizeof(tempo), "%.1f", following
             ? clock.externalBpm() : static_cast<double>(miniAcid.projectBpm()));
     if (selectedRow_ == 0) gfx.drawRect(6, 23, w - 12, 40, p.focus);
-    drawTempo(gfx, 14, 29, tempo, following ? p.secondary : p.text);
+    UI::drawDoubleText(gfx, 14, 29, tempo, following ? p.secondary : p.text);
     gfx.setTextColor(p.secondary);
     gfx.drawText(14 + static_cast<int>(std::strlen(tempo)) * 12 + 4, 36,
                  following ? (held && clock.externalTempoValid ? "LAST BPM" : "BPM IN")
