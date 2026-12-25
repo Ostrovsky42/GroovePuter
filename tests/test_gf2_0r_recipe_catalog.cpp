@@ -84,6 +84,7 @@ int main() {
   // Only the drums-only recipes and Corpus+ seed like BASE, each in its own mode: Rave 24,
   // Corpus 29..37 and Corpus+ 38..43.
   // Every other (mode, recipe) seeds as itself.
+  static_assert(GenreCatalog::generationSeedRecipe(9, 22) == kBaseRecipeId, "Club Groove shares House harmonic rhythm");
   static_assert(GenreCatalog::generationSeedRecipe(4, 24) == kBaseRecipeId, "Rave 24 seeds like BASE");
   constexpr uint8_t kCorpusSeedMode[15] = {1, 5, 6, 7, 8, 11, 12, 13, 15, 13, 8, 15, 6, 11, 1};  // recipes 29..43
   static_assert(GenreCatalog::generationSeedRecipe(1, 29) == kBaseRecipeId, "Outrun 29 seeds like BASE");
@@ -97,7 +98,7 @@ int main() {
     for (uint8_t recipe = 0; recipe < 45; ++recipe) {
       const bool corpus = recipe >= 29 && recipe <= 43 && kCorpusSeedMode[recipe - 29] == mode;
       assert(GenreCatalog::generationSeedRecipe(mode, recipe) ==
-             (((mode == 4 && recipe == 24) || corpus) ? kBaseRecipeId : recipe));
+             (((mode == 4 && recipe == 24) || (mode == 9 && recipe == 22) || corpus) ? kBaseRecipeId : recipe));
     }
   assert(nonBaseCount == 43);
 

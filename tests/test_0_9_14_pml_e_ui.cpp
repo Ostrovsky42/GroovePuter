@@ -333,15 +333,35 @@ void testAdmissibilityAndGenerate() {
 }
 
 void testDistinctGrowMessages() {
+  for (int recipe : {0,22}) {
+    Fixture f("pmle-house-eight", GenerativeMode::House, recipe);
+    UiGfx gfx;
+    PhrasePage page(gfx, f.engine, AudioGuard{}, false);
+    GroovePuterState::setRequestedPhraseBars(8);
+    const auto before = f.scene().songs[0].length;
+    CHECK(press(page, key('g')));
+    CHECK(toastText(page, gfx) == "HOUSE 8B: SET 4B P3, G THEN D");
+    CHECK(f.scene().songs[0].length == before);
+    CHECK(GroovePuterState::requestedPhraseBars() == 8);
+  }
   {
     Fixture f("pmle-msg-house", GenerativeMode::House, 0);
     UiGfx gfx;
     PhrasePage page(gfx, f.engine, AudioGuard{}, false);
     CHECK(f.take(4, 0));
     CHECK(press(page, key('d')));
-    // NotAdmitted: another TAKE in House is refused the same way, so the
-    // message names the genre and points to where it can be changed.
-    CHECK(toastText(page, gfx) == "HOUSE CAN'T GROW: SONG F FORM");
+    const auto message = toastText(page, gfx);
+    CHECK(message == "DEVELOP + BREAK 8B IN SONG" || message == "BREAK ONLY 4B IN SONG" ||
+          message == "DEVELOP ONLY 4B IN SONG");
+    CHECK(f.scene().songs[0].length == (message == "DEVELOP + BREAK 8B IN SONG" ? 12 : 8));
+  }
+  {
+    Fixture f("pmle-msg-acid", GenerativeMode::Acid, 0);
+    UiGfx gfx;
+    PhrasePage page(gfx, f.engine, AudioGuard{}, false);
+    CHECK(f.take(4, 0));
+    CHECK(press(page, key('d')));
+    CHECK(toastText(page, gfx) == "ACID CAN'T GROW: SONG F FORM");
   }
   for (const uint8_t strategy : {uint8_t{0}, uint8_t{1}}) {   // LEGACY, then GRAPH
     Fixture f(strategy ? "pmle-msg-edit-graph" : "pmle-msg-edit", GenerativeMode::Techno, 404);

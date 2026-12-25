@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""0.9.18 P0-B golden: the per-bar dump (every lane, hashed) must equal the golden captured at the
-0.9.18 release candidate exactly. No bar may change, appear or disappear.
+"""0.9.18 P0-B golden: the per-bar dump (every lane, hashed) must equal the supplied 0.9.65 fixtures exactly. No bar may change, appear or disappear.
 
 The historical goldens (pre_b1, b1, b2_steppers) stay in tests/golden/ as the record of the P0-B
 steps. 0.9.18 changed generation on purpose (genre idioms, idea deck, DnB), so they no longer gate.
@@ -30,4 +29,4 @@ if fail:
     for f in fail[:20]:
         print("FAIL:", f)
     sys.exit(1)
-print("0.9.18 P0-B golden: PASS")
+print("P0-B per-bar golden: PASS")

@@ -338,7 +338,7 @@ def test_genre_page_uses_recipe_mode_and_tempo_order() -> None:
     page = (ROOT / "src/ui/pages/genre_page.cpp").read_text(encoding="utf-8")
 
     link_start = page.index("const char* linkStateShort")
-    link_end = page.index("void drawRecipeOverlay", link_start)
+    link_end = page.index("\n}", link_start)
     link_block = page[link_start:link_end]
     require("grooveboxModeForRecipe" in link_block,
             "Genre page LINK state must account for the active recipe")
@@ -394,12 +394,12 @@ def test_atlas_compiler_matches_manifest_contract() -> None:
 def test_recipe_selector_is_visible_and_navigable() -> None:
     page = (ROOT / "src/ui/pages/genre_page.cpp").read_text(encoding="utf-8")
     header = (ROOT / "src/ui/pages/genre_page.h").read_text(encoding="utf-8")
-    require("void drawRecipeOverlay" in page,
+    require("void GenrePage::openRecipePopup" in page,
             "recipe selection must be visible instead of Fn-only hidden state")
     require("RECIPE SELECT" in page,
             "recipe overlay needs an explicit title")
-    require("drawRecipeOverlay(gfx, recipeIndex_)" in page,
-            "Apply focus must render the recipe list")
+    require("selectionPopup_.draw(gfx, recipePopupLabels_)" in page,
+            "The recipe list must actually render when opened")
 
     left_right_start = page.index(
         "if (nav == GROOVEPUTER_LEFT || nav == GROOVEPUTER_RIGHT)"
@@ -446,13 +446,11 @@ def test_enter_applies_selected_recipe() -> None:
     require("cycleApplyMode" not in command_block,
             "Enter/G generation commands must not cycle the apply mode")
 
-    # Anchor on the normal GENRE footer ("[TAB]GEN ..."); draw() also has the TAKE grid footer first.
-    footer_start = page.index('UI::drawStandardFooter(gfx, "[TAB]GEN U/D:FIELD L/R:CHANGE"',
-                              page.index("void GenrePage::draw(IGfx& gfx)"))
-    footer_end = page.index(");", footer_start)
-    footer_block = page[footer_start:footer_end]
-    require('"ENTER:APPLY G:TAKE"' in footer_block,
-            "Genre footer must show how to apply the selected profile and generate a take")
+    body = page.split("void GenrePage::drawProfile(", 1)[1].split("void GenrePage::drawTakeSettings(", 1)[0]
+    require('GenreActionText::formatAction(' in body and 'publishEnterHint(selected)' in body,
+            "GENRE must show distinct actions for Enter and the selected G target")
+    require('"G 1 BAR' not in body and 'G:TAKE' not in body,
+            "GENRE must not imply every target is a one-bar TAKE")
     require('case FocusRow::Key: (void)cycleProjectKeyRoot(delta); return true;' in page,
             "Genre KEY selector must be editable from the selected row")
     require('"KEY"' in page and '"SCALE SELECT"' in page and

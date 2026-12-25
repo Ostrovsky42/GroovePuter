@@ -107,9 +107,9 @@ int main() {
   GenrePage page(gfx, engine, AudioGuard{});
   for(int i=0;i<4;++i) { auto e=scan(GROOVEPUTER_DOWN); assert(page.handleEvent(e)); }
   gfx.text.clear(); page.draw(gfx);
-  assert(gfx.has("C CHR  H:LEGACY"));
+  assert(gfx.has("C CHR") && gfx.has("H:LEGACY"));
   assert(!gfx.has("H:GENRE"));
-  assert(gfx.has("GENRE"));
+  assert(gfx.has("STEPS 1B") && gfx.has("TAB GEN"));
   GenrePage recipePage(gfx, engine, AudioGuard{});
   auto recipeFocus = scan(GROOVEPUTER_DOWN);
   assert(recipePage.handleEvent(recipeFocus));
@@ -117,6 +117,11 @@ int main() {
   assert(recipePage.handleEvent(recipePopup));
   gfx.text.clear(); recipePage.draw(gfx);
   assert(gfx.has("RECIPE SELECT"));
+  auto escScan = scan(GROOVEPUTER_ESCAPE);
+  assert(recipePage.handleEvent(escScan));
+  gfx.text.clear(); recipePage.draw(gfx);
+  assert(!gfx.has("RECIPE SELECT") && gfx.has("ENT LIST"));
+  assert(recipePage.handleEvent(recipePopup));
   auto cancelPopup = key(0x1B);
   assert(recipePage.handleEvent(cancelPopup));
   auto scalePopup = key('\n');
@@ -158,7 +163,7 @@ int main() {
   assert(!scene.genre.harmonicAuto);
   gfx.text.clear(); UI::drawToast(gfx); assert(gfx.has("AUTO ON NEXT PHRASE"));
   gfx.text.clear(); page.draw(gfx);
-  assert(gfx.has("D MIN  H:AUTO"));
+  assert(gfx.has("D MIN") && gfx.has("H:AUTO"));
   auto applyFocus = scan(GROOVEPUTER_DOWN);
   assert(page.handleEvent(applyFocus));
   assert(page.handleEvent(enter));

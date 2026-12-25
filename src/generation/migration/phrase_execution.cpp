@@ -1,4 +1,5 @@
 #include "phrase_execution.h"
+#include "../../dsp/mini_drumvoices.h"
 
 #include "../composition/phrase_evolution_admission.h"
 #include "../idiom/genre_idiom.h"
@@ -37,9 +38,9 @@ StrongRhythmMigrationContext makeExecutionContext(
       prepared.materialization.tonalMaterializationEnabled;
   context.rootPitchClass = prepared.materialization.rootPitchClass;
   context.scaleTypeValue = prepared.materialization.scaleTypeValue;
-  // Motif recipes shape the whole phrase (two and eight bars have their own form). Every other
-  // recipe keeps reading 0 here: its roles are ordinal % 4.
-  if (GenreIdiom::writesMotifSynths(prepared.settings.generativeMode, prepared.settings.recipe))
+  // House and motif recipes distinguish a two-bar answer from a longer phrase.
+  if (prepared.settings.generativeMode == static_cast<uint8_t>(GenerativeMode::House) ||
+      GenreIdiom::writesMotifSynths(prepared.settings.generativeMode, prepared.settings.recipe))
     context.ideaPhraseBars = prepared.length.effectivePhraseBars;
   return context;
 }
@@ -97,6 +98,64 @@ TrajectoryId admittedPhraseTrajectory(const GenreSettings& genre,
     return kNoTrajectoryId;
   }
   return kNoTrajectoryId;
+}
+
+// Retain the exact one-bar anchor masks validated for this rhythm. Only the
+// final House writers interpret the section's functions, so a break cannot
+// silently lose its shape when Club Groove replaces the generic kit.
+PhraseLawApplyStatus prepareAnchoredCycle(PreparedPhraseExecution& execution,
+                                      PhraseEvolutionLawId law) {
+  if (execution.length.effectivePhraseBars != 4 ||
+      execution.materialization.level != RealizationLevel::P3Transformation ||
+      (law != PhraseEvolutionLawId::DevelopReturn && law != PhraseEvolutionLawId::SparseDrift))
+    return PhraseLawApplyStatus::NotAdmitted;
+  const auto id = phraseTrajectoryForLaw(law, execution.materialization.level);
+  const auto& catalog = ReferenceVocabulary::phraseEvolutionCatalog();
+  for (uint8_t i = 0; i < catalog.trajectoryCount; ++i) {
+    const auto& trajectory = catalog.trajectories[i];
+    if (trajectory.id != id || trajectory.barCount != 4) continue;
+    RhythmRealizationRequest request{};
+    request.catalog = &ReferenceVocabulary::catalog();
+    request.archetypeId = execution.selection.composition.rhythmArchetypeId;
+    request.phraseBars = 1;
+    request.level = execution.materialization.level;
+    request.generation = execution.selection.realizationGeneration;
+    request.structuralDensityTarget = execution.selection.structuralDensityTarget;
+    const auto base = realizeRhythmPhrase(request);
+    if (base.status != RealizationStatus::Ok && base.status != RealizationStatus::ValidButSparse)
+      return PhraseLawApplyStatus::NoEligibleTrajectory;
+    execution.phrasePlan = base.plan;
+    execution.phrasePlan.barCount = trajectory.barCount;
+    execution.phrasePlan.trajectoryId = id;
+    for (uint8_t bar = 0; bar < trajectory.barCount; ++bar) {
+      execution.phrasePlan.bars[bar] = base.plan.bars[0];
+      execution.phrasePlan.bars[bar].function = trajectory.bars[bar];
+    }
+    execution.phraseTrajectory = id;
+    execution.selection.composition.phraseLaw = law;
+    return PhraseLawApplyStatus::Applied;
+  }
+  return PhraseLawApplyStatus::NoEligibleTrajectory;
+}
+
+void shapeAnchoredCycleDrums(BarFunction function, DrumPatternSet& drums) {
+  // Leave the quarter pulse and backbeat intact. The break clears the upper
+  // voices, with one quiet pickup before the return.
+  if (function == BarFunction::Break) {
+    for (int voice = 0; voice < DrumPatternSet::kVoices; ++voice) {
+      if (voice == KICK || voice == SNARE || voice == CLAP) continue;
+      for (auto& step : drums.voices[voice].steps) step = DrumStep{};
+    }
+  } else if (function != BarFunction::Build && function != BarFunction::Turnaround) {
+    return;
+  }
+  const int pickup = function == BarFunction::Build ? 11 : 15;
+  drums.voices[OPEN_HAT].steps[pickup] = DrumStep{};
+  auto& hit = drums.voices[CLOSED_HAT].steps[pickup];
+  hit = DrumStep{};
+  hit.hit = 1;
+  hit.velocity = function == BarFunction::Break ? 68 : 84;
+  hit.probability = 100;
 }
 
 StrongRhythmMigrationResult invalidMaterializationResult() {
@@ -304,6 +363,9 @@ PhraseLawApplyStatus applyPhraseLawToExecution(PreparedPhraseExecution& executio
   execution.selection.composition.phraseLaw = PhraseEvolutionLawId::Loop;
   if (law == PhraseEvolutionLawId::Loop) return PhraseLawApplyStatus::Applied;
 
+  if (anchoredCycleAdmitted(execution.settings, definition->key))
+    return prepareAnchoredCycle(execution, law);
+
   const uint8_t bars = execution.length.effectivePhraseBars;
   const TrajectoryId requested = admittedPhraseTrajectory(
       execution.settings, execution.selection.composition.rhythmArchetypeId,
@@ -421,8 +483,13 @@ StrongRhythmMigrationResult materializePreparedPhraseBar(
   }
   context.phraseExecutionOverride = &execution;
 
-  return migrateStrongRhythmFrozenMaterial(
+  const auto result = migrateStrongRhythmFrozenMaterial(
       prepared.settings, *context.frozenSelection, context, drums, synthA, synthB);
+  if (result.status == StrongRhythmMigrationStatus::Applied &&
+      prepared.settings.generativeMode == static_cast<uint8_t>(GenerativeMode::House) &&
+      execution.barPlan != nullptr)
+    shapeAnchoredCycleDrums(execution.barPlan->function, drums);
+  return result;
 }
 
 }  // namespace GroovePuterRhythm

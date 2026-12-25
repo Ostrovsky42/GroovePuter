@@ -13,6 +13,7 @@
 #include "platform_sdl/scene_storage_sdl.h"
 #include "src/audio/pattern_paging.h"
 #include "src/dsp/generated_phrase_song.h"
+#include "src/generation/composition/phrase_evolution_admission.h"
 #include "src/state/generation_request_state.h"
 #include "src/ui/pages/phrase_page.h"
 #include "src/ui/ui_common.h"
@@ -457,13 +458,12 @@ void testRefusals() {
     CHECK(f.engine.generatedPhraseRecipe() == nullptr);
     CHECK(f.cycle() == CycleStatus::NoRecipe);
   }
-  // Acid and House: excluded at scenario level. Each must reach a kept phrase WITH a recipe
+  // Acid: excluded at scenario level. Each must reach a kept phrase WITH a recipe
   // (otherwise NoRecipe would mask the exclusion) and then be refused as NotAdmitted, with
   // nothing published.
   struct Excluded { GenerativeMode mode; GenreRecipeId recipe; const char* project; };
   for (const Excluded& e : {Excluded{GenerativeMode::Acid, 6, "p0-cycle-acid"},
-                            Excluded{GenerativeMode::Acid, 7, "p0-cycle-acid-rolling"},
-                            Excluded{GenerativeMode::House, 0, "p0-cycle-house"}}) {
+                            Excluded{GenerativeMode::Acid, 7, "p0-cycle-acid-rolling"}}) {
     Fixture f(e.project, R::RealizationLevel::P3Transformation);
     Scene& s = f.scene();
     s.genre.generativeMode = static_cast<uint8_t>(e.mode);
@@ -478,7 +478,7 @@ void testRefusals() {
     CHECK(f.scene().songs[0].length == 4);
     CHECK(f.engine.generatedPhraseRecipe()->cycleSongStart == -1);
   }
-  std::puts("P0 cycle: typed refusals (P2, edited, context, genre, bpm, rows, undo, Acid, AcidRolling, House): PASS");
+  std::puts("P0 cycle: typed refusals (P2, edited, context, genre, bpm, rows, undo, Acid, AcidRolling): PASS");
 }
 
 
@@ -760,7 +760,90 @@ void testSaveKeepsCycleUndo() {
   std::puts("P0 cycle: Save keeps the cycle Undo (engine level): PASS");
 }
 
+void testHouseCycle() {
+  using A = R::ReferenceVocabulary::Archetype;
+  GenreSettings other{};
+  for (uint8_t mode = 0; mode < kGenerativeModeCount; ++mode) {
+    other.generativeMode = mode;
+    other.recipe = 0;
+    for (auto key : {A::StraightDrive, A::OffbeatOpenHat, A::StackedQuarters,
+                     A::ShuffledFourFour}) {
+      CHECK(R::anchoredCycleAdmitted(other, key) ==
+            (mode == static_cast<uint8_t>(GenerativeMode::House)));
+      CHECK(!R::phraseEvolutionAdmitted(other, key));
+    }
+  }
+  other.generativeMode = static_cast<uint8_t>(GenerativeMode::House);
+  CHECK(!R::anchoredCycleAdmitted(other, A::BrokenTechno));
+  other.recipe = kTechnoCorpusRecipeId;
+  CHECK(!R::anchoredCycleAdmitted(other, A::StraightDrive));
+
+  for (GenreRecipeId recipe : {GenreRecipeId{0}, kHouseCorpusRecipeId}) {
+    for (int harmony = 0; harmony < 3; ++harmony) {
+      unsigned committed = 0;
+      for (uint32_t seed = 1; seed <= 64; ++seed) {
+        Fixture f("p0-cycle-house", R::RealizationLevel::P3Transformation, true);
+        auto& genre = f.scene().genre;
+        genre.generativeMode = static_cast<uint8_t>(GenerativeMode::House);
+        genre.recipe = recipe;
+        genre.harmonicStrategy = harmony == 1;
+        genre.harmonicAuto = harmony == 2;
+        f.engine.genreManager().setGenerativeMode(GenerativeMode::House);
+        f.engine.genreManager().setRecipe(recipe);
+        f.engine.setBpm(122.0f);
+        f.engine.modeManager().setGenerationSeed(seed);
+        CHECK(f.generateKept());
+        uint64_t kept[4]{};
+        for (int bar = 0; bar < 4; ++bar) kept[bar] = f.rowHash(bar);
+        auto& occupied = f.scene().songs[0].positions[5].patterns[static_cast<int>(SongTrack::Drums)];
+        const auto empty = occupied;
+        occupied = 0;
+        CHECK(f.cycle() == CycleStatus::RowsOccupied);
+        CHECK(occupied == 0 && f.scene().songs[0].length == 4);
+        occupied = empty;
+        const auto result = GeneratedPhraseSong::generateCycle(f.engine, kGuard);
+        for (int bar = 0; bar < 4; ++bar) CHECK(kept[bar] == f.rowHash(bar));
+        if (result.status != CycleStatus::CommittedNow) {
+          std::fprintf(stderr, "House recipe=%u harmony=%d seed=%u status=%d\n",
+                       recipe, harmony, seed, static_cast<int>(result.status));
+          CHECK(f.scene().songs[0].length == 4);
+          continue;
+        }
+        ++committed;
+        CHECK(result.bars == 4 || result.bars == 8);
+        CHECK(f.scene().songs[0].length == 4 + result.bars);
+        auto kit = [&](int row) -> const DrumPatternSet& {
+          const auto slot = f.scene().songs[0].positions[row]
+                                .patterns[static_cast<int>(SongTrack::Drums)] % kPatternsPerPage;
+          CHECK(slot >= 0);
+          return f.scene().drumBanks[slot / Bank<SynthPattern>::kPatterns]
+                            .patterns[slot % Bank<SynthPattern>::kPatterns];
+        };
+        if (!result.breakSkipped) {
+          const auto& sparse = kit(4 + result.bars - 2);
+          for (int step = 0; step < 16; ++step) {
+            CHECK(!sparse.voices[OPEN_HAT].steps[step].hit);
+            CHECK(sparse.voices[CLOSED_HAT].steps[step].hit == (step == 15));
+            if (step % 4 == 0) CHECK(sparse.voices[KICK].steps[step].hit);
+          }
+        }
+        if (!result.developSkipped) {
+          CHECK(kit(5).voices[CLOSED_HAT].steps[11].hit);
+          CHECK(kit(7).voices[CLOSED_HAT].steps[15].hit);
+        }
+        CHECK(GeneratedPhraseSong::undoLastGeneratedPhrase(f.engine, kGuard) ==
+              GroovePuterUndo::UndoResult::Restored);
+        CHECK(f.scene().songs[0].length == 4);
+        for (int bar = 0; bar < 4; ++bar) CHECK(kept[bar] == f.rowHash(bar));
+      }
+      std::printf("House GROW recipe=%u harmony=%d committed=%u/64\n", recipe, harmony, committed);
+      CHECK(committed >= 61);
+    }
+  }
+}
+
 int main() {
+  testHouseCycle();
   testNoRecipe();
   testGraphHarmonyCycleContinuesAndUndoes();
   testGraphCycleBreakSectionInIdiomGenres();

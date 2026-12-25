@@ -1430,7 +1430,15 @@ MaterialTakeOutcome generateMaterialTakeAtRow(MiniAcid& mini_acid,
     }
     LOG_WARN_UI("Generated Phrase -> Song failed at TO=%d: %s",
                 songStart + 1, GeneratedPhraseSong::statusText(result));
-    // Lack of a consecutive run is the one refusal the musician can act on from here.
+    // House can grow a fresh 4B take even though direct 8B is unavailable.
+    // Keep the requested length and the existing Song intact on refusal.
+    const auto& genre = mini_acid.sceneManager().currentScene().genre;
+    if (typedRejection && requestedBars == 8 &&
+        genre.generativeMode == static_cast<uint8_t>(GenerativeMode::House)) {
+      std::snprintf(out.message, sizeof(out.message), "HOUSE 8B: SET 4B P3, G THEN D");
+      out.toastMs = 3000;
+      return out;
+    }
     if (result.phrase.error == PhraseGenerator::PhraseError::NoContiguousPatternSlots) {
       std::snprintf(out.message, sizeof(out.message), "NO ROOM: R MAKES ROOM");
       out.toastMs = 1800;

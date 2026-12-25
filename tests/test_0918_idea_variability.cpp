@@ -165,8 +165,24 @@ void testOriginalPhraseTopologyBaseline() {
 
     // Bass and upper voice share the same A / A' / A placement decision.
     assert(onsetMask(phrase.bass[0]) == onsetMask(phrase.bass[2]));
+    if (genre.mode == 9) {
+      // House returns to the low riff, with a new upper answer and a split cadence.
+      assert(onsetMask(phrase.lead[0]) != onsetMask(phrase.lead[2]));
+      assert(onsetMask(phrase.lead[3]) & 0x4800u);
+      assert(onsetMask(phrase.bass[3]) & 0x4800u);
+      assert(!(onsetMask(phrase.bass[3]) & onsetMask(phrase.lead[3])));
+      continue;
+    }
     assert(onsetMask(phrase.lead[0]) == onsetMask(phrase.lead[2]));
     assert(onsetMask(phrase.bass[0]) == onsetMask(phrase.bass[1]));
+    if (genre.mode == 13) {
+      // Two-step answers the opening stab, repeats it in bar three, then closes.
+      assert(onsetMask(phrase.lead[0]) != onsetMask(phrase.lead[1]));
+      assert(onsetMask(phrase.lead[3]) != onsetMask(phrase.lead[1]));
+      assert(onsetMask(phrase.lead[3]) & 0xf000u);
+      assert(onsetMask(phrase.bass[3]));
+      continue;
+    }
     assert(onsetMask(phrase.lead[0]) == onsetMask(phrase.lead[1]));
 
     // B carries the genre-aware cadence; the paired bass remains active.
@@ -392,6 +408,30 @@ void testCalmIsNotBusierThanLively() {
 
 // T7: bar 4 answers: the lead ends on the tonic or the fifth, or turns back
 // into bar 1 (RUN UP).
+void testSpecialistCadences() {
+  for (int mode : {10, 13}) {
+    for (int depth : {1, 2}) {
+      for (int bars : {2, 4}) {
+        for (int press = 1; press <= 32; ++press) {
+          auto request = requestFor(mode, press, 1);
+          request.realizationDepth = depth;
+          request.phraseBars = bars;
+          request.barOrdinal = bars - 1;
+          SynthPattern bass{}, lead{};
+          IdeaPlan plan{};
+          assert(GenreIdiom::apply(request, bass, lead, &plan));
+          int last = -1;
+          for (int step = 0; step < 16; ++step)
+            if (lead.steps[step].note >= 0) last = lead.steps[step].note;
+          assert(last >= 0);
+          const int degree = (last - kRoot + 120) % 12;
+          assert(degree == 0 || degree == 7 || plan.ending == Ending::RunUp);
+        }
+      }
+    }
+  }
+}
+
 void testBarFourAnswers() {
   for (const Genre& genre : kGenres) {
     for (uint32_t press = 1; press <= 32; ++press) {
@@ -459,6 +499,7 @@ int main() {
   testAcidSlideTopology();
   testCalmIsNotBusierThanLively();
   testBarFourAnswers();
+  testSpecialistCadences();
   testNoDominantIdea();
   testSingleBarPressesDiffer();
   std::printf("0.9.18 idea variability: OK\n");
