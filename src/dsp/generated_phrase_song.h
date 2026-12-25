@@ -2373,15 +2373,23 @@ TakeRerollStatus rerollOpenTakeCells(
           // Derive the same variation during the publication replay.
           variation = lane ? DraftVariation::Template : DraftVariation::Drums;
         }
+        // The old bass belongs to a kept lane only when generating another
+        // part. Pass the real kit but let Electro P3 answer its own new bass.
+        const auto& genre = execution.settings;
+        const bool electroAnswer =
+            genre.generativeMode == static_cast<uint8_t>(GenerativeMode::Electro) &&
+            (genre.recipe == kBaseRecipeId || genre.recipe == kElectroCorpusRecipeId) &&
+            execution.materialization.level == GroovePuterRhythm::RealizationLevel::P3Transformation &&
+            variation != DraftVariation::Profile;
+        const bool writeBass = lane == 1 &&
+            (electroAnswer || GenreIdiom::writesPairedGroove(genre.generativeMode, genre.recipe) ||
+             GenreIdiom::writesOstinato(genre.generativeMode, genre.recipe));
         return GroovePuterRhythm::materializePreparedPhraseBar(
             execution, bar,
             static_cast<int16_t>(songPatternFromPageBankIndex(recipe.pageIndex, bank, index)),
             laneScratch.drums, laneScratch.synthA, laneScratch.synthB, graphSource,
             ordinal, &scratch.drums,
-            lane == 1 && (GenreIdiom::writesPairedGroove(execution.settings.generativeMode,
-                                                         execution.settings.recipe) ||
-                          GenreIdiom::writesOstinato(execution.settings.generativeMode,
-                                                     execution.settings.recipe)) ? nullptr : &bassMask,
+            writeBass ? nullptr : &bassMask,
             session.bars[bar].lively,
             variation).status ==
                 GroovePuterRhythm::StrongRhythmMigrationStatus::Applied;

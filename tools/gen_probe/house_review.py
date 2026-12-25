@@ -95,7 +95,8 @@ def load(path, mode, route, style, address, n=16):
         key = row["recipe_id"], row["take"], row["bar_idx"]
         if (key in bars or row["mode"] != MODES[mode] or row["g_path"] != route
                 or row["p_level"] != style or row["timing"] != "grid"
-                or row["pattern_address"] != address or (mode == 9 and row["bpm"] != 122)):
+                or row["pattern_address"] != address or (mode == 9 and row["bpm"] != 122)
+                or (mode == 3 and row["bpm"] != 116)):
             raise ValueError(f"{path}: duplicate or inconsistent row {key}")
         bars[key] = row["events"]
     count = 1 if route == "genre" else 4
@@ -118,6 +119,8 @@ def capture(binary, path, mode, route, graph, style, history, project_seed):
              else ["--phrase-bars", "4", "--pattern-address", "0xFFFF"])
     if history == "slot1":
         args += ["--working-slot", "1"]
+    if mode in (3, 9):
+        args += ["--trace-jsonl", path.with_suffix(".trace")]
     if project_seed is not None:
         args += ["--project-seed", str(project_seed)]
     if graph:
@@ -138,12 +141,15 @@ def review(root, binary, all_genres, histories, slot1=False, project_seed=None):
                 runs.append("slot1")
             cache = {}
             for history in runs:
-                for level in ([1, 2, 3] if mode == 9 else [2, 3]):
+                for level in ([1, 2, 3] if mode in (3, 9) else [2, 3]):
                     style = f"P{level}"
                     stem = f"{route}-{graph}-p{level}.jsonl"
                     prefix = "" if history == "undo" else history + "-"
                     path = (root / (prefix + stem) if mode == 9 else
                             root / "other-genres" / f"{mode}-{route}-{graph}-{level}.jsonl")
+                    # Archived M0 grids omitted Electro P1. New runs always emit it.
+                    if mode == 3 and level == 1 and not binary and not path.exists():
+                        continue
                     if binary:
                         capture(binary, path, mode, route, graph, style, history, project_seed)
                     elif not path.exists() and history != "undo":

@@ -85,6 +85,8 @@ inline uint16_t writeVoice(const Request& r, const GrooveBar& bar, uint16_t mask
     uint8_t tone = bass
         ? (pickup ? synth::kFifth : (count && (s == 6 || s == 10) ? synth::kOctave : synth::kRoot))
         : (count % 2 ? synth::kFifth : synth::kThird);
+    if (!bass && bar.exchange && count)
+      tone = count == 1 ? synth::kOctave : synth::kFifth;
     // Without a progression the closing reply resolves on the tonic or fifth.
     if (!bass && !r.chords && synth::roleOf(r) == 3 && !(mask >> (s + 1)))
       tone = synth::kFifth;
@@ -94,7 +96,8 @@ inline uint16_t writeVoice(const Request& r, const GrooveBar& bar, uint16_t mask
       const auto idea = chooseGrooveIdea(r);
       if (bass && (idea.answer != idea.accents) && !pickup)
         tone = (tone == synth::kOctave) ? synth::kRoot : synth::kOctave;
-      if (!bass && idea.accents) tone = synth::kRoot;
+      // A kept kick can change the resolution without flattening the P3 peak.
+      if (!bass && idea.accents && !(bar.exchange && count == 1)) tone = synth::kRoot;
     }
     // Echo the alternate response one octave up on the opening root.
     if (r.draftReroll && r.keptKickMask && r.kickFromKept && r.realizationDepth && r.liveliness && bass && !count &&
@@ -114,7 +117,11 @@ inline void writePairedGroove(const Request& r, uint8_t depth, SynthPattern& bas
                              SynthPattern& lead, const IdeaPlan* plan, const DrumPatternSet* drums) {
   const auto idea = chooseGrooveIdea(r);
   const bool reprise = r.barFunction == GroovePuterRhythm::BarFunction::Return;
-  GrooveBar bar = grooveBar(idea, reprise ? 0 : r.barOrdinal, r.phraseBars, depth, r.liveliness);
+  // Reserve retained kicks before picking the LIVELY ornament. A blocked
+  // pickup with two occupied neighbours would disappear during fitBass.
+  const uint16_t keptKicks = depth && r.kickFromKept ? r.keptKickMask : 0;
+  GrooveBar bar = grooveBar(idea, reprise ? 0 : r.barOrdinal, r.phraseBars, depth,
+                            r.liveliness, keptKicks);
   // In a drum-locked reroll the deck's repeated piano card leaves beat
   // three open. The bass re-enters on its offbeat for the turnaround.
   if (r.draftReroll && r.keptKickMask && r.kickFromKept && !r.hasKeptBass && depth && r.liveliness && r.press % 13u == 12u) {
@@ -145,7 +152,15 @@ inline void writePairedGroove(const Request& r, uint8_t depth, SynthPattern& bas
     const unsigned bit = 1u << s;
     if (!(bar.answer & actual & bit) || (restB & bit)) continue;
     const unsigned free = 0xffffu & ~(restB | actual | replies);
-    replies |= free & (bit << 1) ? bit << 1 : free & (bit >> 1);
+    const auto adjacent = free & (bit << 1) ? bit << 1 : free & (bit >> 1);
+    if (adjacent) {
+      replies |= adjacent;
+    } else if (depth && r.liveliness && r.hasKeptBass) {
+      // A held bass can cover both neighbouring steps. Keep the reply
+      // in its own half of the bar and resolve it on the destination chord.
+      const uint16_t space = free & (s < 8 ? 0x00eeu : 0x6e00u) & ~keptKicks;
+      replies |= space & -space;
+    }
   }
   // If the retained bass crowds a short reply, give it a second stab
   // before the cadence. Never fill an intentional full-bar rest.

@@ -38,13 +38,12 @@ inline bool apply(const GenreIdiom::Request& r, StepMask harmony,
     gate |= bit;
   }
   if (!free) return false;
-  // Single bars stand alone. In a phrase retain the theme on odd-numbered
-  // bars and reuse the same response on even bars. Only the final response
-  // may reverse the displacement, so an eight-bar form can return at bar 5.
+  // A loop and the opening / reprise of a phrase share the octave hook.
+  // Even bars keep their own answer, with a possible turn at the ending.
   const bool single = r.barOrdinal == GenreIdiom::kNoBarOrdinal || r.phraseBars == 1;
   const unsigned length = r.phraseBars ? r.phraseBars : 4;
   const bool ending = close && length >= 4 && r.barOrdinal + 1u == length;
-  if (rework && (single || answer || close)) {
+  if (rework) {
     // Each pair of bits represents the earlier/later destinations of one
     // interior attack. Exclude held notes and repeated-pitch pulses.
     uint32_t moves = 0;
@@ -63,6 +62,17 @@ inline bool apply(const GenreIdiom::Request& r, StepMask harmony,
         moves |= 1u << (2*i + (dir > 0));
       }
     }
+    // The Electro riff jumps an octave on the last sixteenth of beat one.
+    // Answer it just before or after beat four, leaving the snare exposed.
+    // Require both the original call and an eligible tonic to displace.
+    constexpr int call = 3, reply = 12;
+    constexpr uint16_t hook = 1u | (1u << call);
+    const uint32_t offbeat = moves & (3u << (2 * reply));
+    const bool echo = !answer && !close && offbeat && (attacks & hook) == hook &&
+        bass.steps[call].note == bass.steps[0].note + 12 &&
+        bass.steps[reply].note == bass.steps[0].note;
+    if (echo) moves = offbeat;
+    else if (!single && !answer && !close) moves = 0;
     if (moves) {
       const unsigned count = __builtin_popcount(moves);
       const bool vary = ending && (r.press & 1u);
@@ -78,7 +88,10 @@ inline bool apply(const GenreIdiom::Request& r, StepMask harmony,
         // The same press keeps the response at bar six aligned with bar two.
         const bool breath = answer && length >= 4 && !single &&
             __builtin_popcount(attacks) >= 6 && (r.press % 4u == 2u + unsigned(corpus));
-        if (!breath) bass.steps[to] = bass.steps[from];
+        if (!breath) {
+          bass.steps[to] = bass.steps[from];
+          if (echo) bass.steps[to].note = bass.steps[call].note;
+        }
         bass.steps[from] = SynthStep{};
         return true;
       }

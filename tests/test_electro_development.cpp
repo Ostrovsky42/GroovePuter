@@ -37,6 +37,61 @@ void check(Request r, uint16_t blocked, const SynthPattern& input, StepMask cloc
     }
   }
 }
+// The looping bass and a phrase's opening both need a response that can
+// be heard before bar two. Echo the opening octave across the snare on four.
+void octaveAnswer(int recipe) {
+  Request r{};
+  r.generativeMode = 3;
+  r.recipe = recipe;
+  r.keptKickMask = 0x0441;  // Kick at 0, 6 and 10.
+  const uint16_t lead = 0x4454;
+  const auto clock = stepBit(0) | stepBit(8);
+  SynthPattern riff{};
+  for (const auto& n : GenreIdiom::k_electro_machine_P2_bass) {
+    riff.steps[n.step].note = 36 + n.semi;
+    riff.steps[n.step].velocity = n.velocity;
+  }
+  riff.steps[12].timing = -2;
+  const auto attacks = cells::onsetMask(riff);
+  for (int bars : {1, 4}) {
+    r.phraseBars = bars;
+    r.barOrdinal = bars == 1 ? GenreIdiom::kNoBarOrdinal : 0;
+    for (int press = 0; press < 8; ++press) {
+      r.press = press;
+      r.realizationDepth = 1;
+      auto p2 = riff;
+      machine_development::apply(r, clock, lead, p2);
+      assert(cells::onsetMask(p2) == attacks);
+      assert(p2.steps[12].note == 36);
+      r.realizationDepth = 2;
+      auto p3 = riff;
+      assert(machine_development::apply(r, clock, lead, p3));
+      assert(p3.steps[12].note < 0);
+      const int to = p3.steps[11].note >= 0 ? 11 : 13;
+      auto expected = riff;
+      expected.steps[to] = riff.steps[12];
+      expected.steps[to].note = 48;
+      expected.steps[12] = SynthStep{};
+      assert(same(p3, expected));  // No new attacks, no change to timing or velocity.
+      if (bars == 4) {
+        r.barOrdinal = 2;
+        auto reprise = riff;
+        machine_development::apply(r, clock, lead, reprise);
+        assert(same(reprise, p3));
+        r.barOrdinal = 0;
+      }
+      auto guarded = riff;
+      machine_development::apply(r, clock, lead | (1u << to), guarded);
+      assert(guarded.steps[to].note < 0);
+      assert(guarded.steps[to == 11 ? 13 : 11].note == 48);
+      auto boundary = riff;
+      machine_development::apply(r, clock | stepBit(12), lead, boundary);
+      assert(boundary.steps[12].note == 36);
+      assert(!(cells::onsetMask(boundary) & ((1u << 11) | (1u << 13))));
+    }
+  }
+}
+
 void cycles(Request r, SynthPattern input) {
   r.realizationDepth = 2;
   input.steps[3].note = 54;
@@ -160,6 +215,7 @@ int main() {
   for (int recipe : {0, 26}) {
     r.recipe = recipe;
     cycles(r, p);
+    octaveAnswer(recipe);
     int contrast = 0, gates = 0, answers = 0;
     for (unsigned press = 0; press < 32; ++press) {
       r.press = press;

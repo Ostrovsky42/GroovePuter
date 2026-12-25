@@ -28,6 +28,7 @@ constexpr GrooveIdea chooseGrooveIdea(const RequestLike& request) {
 struct GrooveBar {
   uint16_t bass, answer, pickups, accents; // bit 0 is the first sixteenth
   uint8_t bassLength; // nominal gate in steps, pickups are always short
+  bool exchange; // P3 statement and reprise
 };
 
 namespace groove_detail {
@@ -38,27 +39,34 @@ constexpr uint16_t steps(const char (&grid)[17]) {
   return mask;
 }
 
+// Positions in the gaps of the matching bass line. P2 plays call → answer.
+// P3 keeps the call and moves the answer around a higher middle note.
+struct Reply {
+  uint8_t call, answer, lift, close;
+};
+
 struct Cell {
   uint16_t anchors, variant, rework, extra;
   uint16_t reply[2];
   uint8_t length;
+  Reply hook[2];
 };
 
 // Author-written rhythmic complements to the three House idioms. Anchors
 // survive every depth. P3 redistributes the syncopation around those anchors.
 inline constexpr Cell cells[] = {
-  {steps("x.......x......."), steps(".....xx......xx."), steps("...x..x...x..x.."), steps(".......x.......x"),
-   {steps("...x.....x.x...."), steps("..x....x.......x")}, 2},
+  {steps("x.......x......."), steps(".....xx....x..x."), steps("...x..x...x..x.."), steps(".......x.......x"),
+   {steps("...x.....x.x...."), steps("..x....x.......x")}, 2, {{1, 10, 7, 11}, {2, 9, 5, 11}}},
   {steps("x.....x........."), steps("...x....x.x..x.."), steps(".....x...x.x..x."), steps(".......x.......x"),
-   {steps("..x....x...x...."), steps(".....x...x....x.")}, 2},
+   {steps("..x....x...x...."), steps(".....x...x....x.")}, 2, {{7, 14, 10, 13}, {2, 11, 7, 13}}},
   {steps("x.......x......."), steps(".......x......x."), steps("......x....x...."), steps("...x...........x"),
-   {steps(".x...x.......x.."), steps("...x.....x.....x")}, 4},
+   {steps(".x...x.......x.."), steps("...x.....x.....x")}, 4, {{5, 10, 9, 13}, {3, 9, 5, 10}}},
   {steps("x...........x..."), steps("......x..x......"), steps("...x...x........"), steps(".....x........x."),
-   {steps(".x.....x..x....."), steps("...x.x.......x..")}, 4},
-  {steps("..x.......x....."), steps("......x.......x."), steps(".......x.....x.."), steps("...x...........x"),
-   {steps(".......x.......x"), steps("...x.......x....")}, 1},
+   {steps(".x.....x..x....."), steps("...x.x.......x..")}, 4, {{1, 10, 6, 11}, {2, 13, 9, 14}}},
+  {steps("..x.......x....."), steps("......x........x"), steps(".......x.....x.."), steps("...x...........x"),
+   {steps(".......x.......x"), steps("...x.......x....")}, 1, {{5, 13, 9, 14}, {3, 11, 6, 9}}},
   {steps("..x...x........."), steps("...x......x....."), steps(".........x....x."), steps(".......x.......x"),
-   {steps(".....x.....x...."), steps(".......x.....x..")}, 1},
+   {steps(".....x.....x...."), steps(".......x.....x..")}, 1, {{7, 13, 10, 15}, {5, 11, 10, 13}}},
 };
 // Preserve the three P1 bass grids from genre_idiom_tables.h. Organ's
 // third downbeat is sustained, Deep's four notes are short offbeats.
@@ -72,7 +80,7 @@ inline constexpr uint16_t faithful[] = {
 // The writer resolves pitches from each step's harmony, clips gates at
 // attacks/chord changes, and reconciles the masks with actual KEEP tracks.
 constexpr GrooveBar grooveBar(GrooveIdea idea, uint8_t bar, uint8_t bars,
-                            uint8_t depth, uint8_t liveliness) {
+                            uint8_t depth, uint8_t liveliness, uint16_t keptKicks = 0) {
   using namespace groove_detail;
   const Cell& cell = cells[depth ? idea.bass : idea.bass & ~1u];
   const unsigned role = bar == 255 || bars == 1 ? 0 :
@@ -87,6 +95,14 @@ constexpr GrooveBar grooveBar(GrooveIdea idea, uint8_t bar, uint8_t bars,
     if (!depth) a = faithful[idea.bass / 2];
     else a |= (rework ^ (second && role != 2)) ? cell.rework : cell.variant;
     if (answer && depth) a = (a & 0x0fffu) | cell.anchors;
+  }
+  // The statement comes back in bar three, subject to the plan's rests.
+  // The second half of an extended phrase swaps the two bass patterns.
+  const bool hook = depth && liveliness && !second && (role == 0 || role == 2);
+  if (hook) {
+    const auto& reply = cell.hook[idea.answer];
+    b = (1u << reply.call) | (rework ? (1u << reply.lift) | (1u << reply.close)
+                                     : (1u << reply.answer));
   }
   // The alternate reply leaves the low voice a pickup before beat three.
   if (depth && liveliness && idea.answer && role != 3) {
@@ -117,7 +133,7 @@ constexpr GrooveBar grooveBar(GrooveIdea idea, uint8_t bar, uint8_t bars,
   // Reserve the response before adding density. Prefer the cell's own
   // upbeat, then an unoccupied sixteenth. Leave the cadence alone.
   if (liveliness == 2 && role != 3) {
-    const uint16_t free = 0xaaaau & ~(a | b);
+    const uint16_t free = 0xaaaau & ~(a | b | keptKicks);
     const uint16_t preferred = free & cell.extra;
     const uint16_t room = preferred ? preferred : free;
     a |= room & -room;
@@ -125,7 +141,7 @@ constexpr GrooveBar grooveBar(GrooveIdea idea, uint8_t bar, uint8_t bars,
   const uint16_t anchors = cell.anchors;
   const uint16_t accents = idea.accents ? anchors : anchors & -anchors;
   const uint16_t pickups = a & ~anchors & 0xaaaau;
-  return {a, b, pickups, accents, cell.length};
+  return {a, b, pickups, accents, cell.length, hook && rework};
 }
 } // namespace GenreIdiom
 

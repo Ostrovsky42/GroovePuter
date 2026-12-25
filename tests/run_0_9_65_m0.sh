@@ -21,7 +21,7 @@ done
 # in the same Makefile as the normal SDL build.
 cases=(genre_page_usability performance_boundary_ui tempo_sync_ui ui_content_bounds
        0_9_14_pml_e_ui 0_9_40_take_reroll_ui 0_9_40_take_reroll
-       house_activation house_controls genre_take_protection)
+       house_activation house_controls electro_take genre_take_protection)
 make -C platform_sdl -j"${JOBS:-4}" -f - OUT="$out" CASES="${cases[*]}" check-m0 <<'MAKE'
 SEQTRAK_FLAGS :=
 include ../tests/seqtrak_sdl.mk

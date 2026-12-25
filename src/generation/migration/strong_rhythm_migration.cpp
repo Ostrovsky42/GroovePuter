@@ -1568,8 +1568,16 @@ StrongRhythmMigrationResult migrateStrongRhythmMaterial(
         glideBlocked = blocked;
       if (idiom.generativeMode == 2)
         subChanged |= pulse_development::apply(idiom, harmonic.plan.onsets, blocked, nextSynthA);
-      if (idiom.generativeMode == 3)
-        subChanged |= machine_development::apply(idiom, harmonic.plan.onsets, blocked, nextSynthA);
+      if (idiom.generativeMode == 3 && idiomApplied) {
+        // TAKE draws the bass separately. The candidate lead may be discarded,
+        // so keep its reply off the actual upper voice, including tied cells.
+        uint16_t avoid = blocked;
+        if (context.rerollOrdinal && context.idiomKickSource && idiom.realizationDepth == 2) {
+          for (int i = 0; i < SynthPattern::kSteps; ++i)
+            if (synthB.steps[i].note >= 0) avoid |= 1u << i;
+        }
+        subChanged |= machine_development::apply(idiom, harmonic.plan.onsets, avoid, nextSynthA);
+      }
       if (idiom.generativeMode == 7) {
         // Keep a pickup placed by the previous pass. Moving it again can
         // collapse two distinct responses into the same bass figure.

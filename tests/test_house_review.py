@@ -83,3 +83,26 @@ def test_gate_keeps_replay_separate_from_clear_and_cross_slot_changes():
     failed = review.gate_failures(report)
     assert len(failed) == 6
     assert not any("clear" in f or "slot1" in f for f in failed)
+
+
+def test_review_collects_all_three_electro_levels(tmp_path, monkeypatch):
+    calls = []
+    def load(path, mode, route, style, address, n):
+        calls.append((mode, style))
+        return 'test', {recipe: [({},)] * n for recipe in (0, *review.RECIPES[mode])}
+    monkeypatch.setattr(review, "load", load)
+    monkeypatch.setattr(review, "capture", lambda *args: None)
+    review.review(tmp_path, "probe", True, False)
+    assert calls.count((3, "P1")) == 4
+    assert calls.count((9, "P1")) == 4
+    assert (2, "P1") not in calls
+
+
+def test_electro_trace_is_beside_grid(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(review.subprocess, "run", lambda args, **kw: calls.append(args))
+    for mode in (3, 9, 12):
+        review.capture("probe", tmp_path / "bar.jsonl", mode, "genre", 0, "P1", "undo", 1)
+    for args in calls[:2]:
+        assert args[args.index("--trace-jsonl")+1] == tmp_path / "bar.trace"
+    assert "--trace-jsonl" not in calls[2]

@@ -34,6 +34,7 @@
 #include <vector>
 
 #include "src/dsp/miniacid_engine.h"
+#include "src/dsp/wav_header.h"
 #include "platform_sdl/scene_storage_sdl.h"
 #include "src/audio/pattern_paging.h"
 #include "src/generation/composition/generation_profile.h"
@@ -328,6 +329,7 @@ const char* const kFamilyName[16] = {
 struct Options {
   std::string out;
   std::string tracePath;
+  std::string listenPath;
   std::ostream* trace = nullptr;
   int mode = -1;
   std::vector<int> recipes;
@@ -407,6 +409,9 @@ bool parseArgs(int argc, char** argv, Options& o, std::string& err) {
     if (a == "--emit-takes-jsonl") {
       if (!value()) return false;
       o.out = v;
+    } else if (a == "--listen-wav") {
+      if (!value()) return false;
+      o.listenPath = std::filesystem::absolute(v).string();
     } else if (a == "--mode") {
       if (!value()) return false;
       const std::string lv = lowerCopy(v);
@@ -581,6 +586,17 @@ bool parseArgs(int argc, char** argv, Options& o, std::string& err) {
   else if (o.out.empty()) err = "--emit-takes-jsonl <out> is required";
   else if (o.mode < 0) err = "--mode is required";
   else if (o.recipes.empty()) err = "--recipes is required";
+  else if (!o.listenPath.empty()) {
+    if (o.takes != 1 || o.recipes.size() != 1 || o.sequential || !o.warmup.empty() ||
+        (o.gPath == "material" && o.phraseBars != 4)) {
+      err = "--listen-wav needs one recipe and one fresh take (GENRE or MATERIAL 4B)";
+    } else {
+      auto path = std::filesystem::weakly_canonical(o.listenPath);
+      for (const auto& other : {o.out, o.tracePath})
+        if (!other.empty() && path == std::filesystem::weakly_canonical(std::filesystem::absolute(other)))
+          err = "WAV, trace and grid outputs must be different";
+    }
+  }
   return err.empty();
 }
 
@@ -997,6 +1013,45 @@ bool sequentialRecipe(const Options& o, int recipe, std::vector<std::string>& li
   return true;
 }
 
+// Render the very same accepted take after exporting its events. A one-bar
+// GENRE loop plays four times. MATERIAL plays each of its four rows once.
+bool listen(const Options& o, MiniAcid& engine, int startRow, std::string& err) {
+  if (o.listenPath.empty()) return true;
+  std::ofstream out(o.listenPath, std::ios::binary);
+  if (!out) { err = "cannot open WAV output"; return false; }
+  WavHeader header;
+  static_assert(sizeof(header) == 44);
+  header.sample_rate = kSampleRate;
+  header.byterate = header.sample_rate * header.block_align;
+  const size_t samples = std::lround(960.0 * header.sample_rate / engine.bpm());
+  header.data_size = samples * header.block_align;
+  header.overall_size = 36 + header.data_size;
+  out.write(reinterpret_cast<const char*>(&header), sizeof(header));
+  engine.setSongMode(startRow >= 0);
+  if (startRow >= 0) {
+    engine.setLoopMode(true);
+    engine.setLoopRange(startRow, startRow + 3);
+    engine.setSongPosition(startRow);
+  }
+  engine.start();
+  int16_t buf[128];
+  std::set<int> rows;
+  for (size_t at = 0; at < samples; at += 128) {
+    const size_t n = std::min<size_t>(128, samples - at);
+    engine.generateAudioBuffer(buf, n);
+    if (startRow >= 0) rows.insert(engine.currentSongPosition());
+    out.write(reinterpret_cast<const char*>(buf), n * sizeof(*buf));
+  }
+  engine.stop();
+  out.close();
+  if (!out) { err = "incomplete WAV output"; return false; }
+  if (startRow >= 0 && (rows.size() != 4 || *rows.begin() != startRow || *rows.rbegin() != startRow + 3)) {
+    err = "playback did not visit the four accepted Song rows";
+    return false;
+  }
+  return true;
+}
+
 // The k-th press of MATERIAL G for one recipe, from a reset attempt table.
 bool pressTake(const Options& o, int recipe, int k, std::vector<std::string>& lines,
                std::string& err) {
@@ -1025,7 +1080,7 @@ bool pressTake(const Options& o, int recipe, int k, std::vector<std::string>& li
   PatternPagingService::setProjectName("gen_probe_takes");
   SceneStorageSdl storage;
   storage.setCurrentSceneName("default");
-  MiniAcid engine(44100, &storage);
+  MiniAcid engine(o.listenPath.empty() ? 44100 : kSampleRate, &storage);
   engine.init();
   if (o.projectSeed) engine.modeManager().setGenerationSeed(o.projectSeed);
   engine.setSongMode(false);
@@ -1087,7 +1142,7 @@ bool pressTake(const Options& o, int recipe, int k, std::vector<std::string>& li
   }
 
   appendTakeLines(o, engine, recipe, k, scene, engine.bpm(), afterG, lines);
-  return true;
+  return listen(o, engine, accepted.songStart, err);
 }
 
 // ---------------------------------------------------------------------------
@@ -1134,7 +1189,7 @@ std::unique_ptr<World> makeWorld(const Options& o, int recipe, int k, bool fresh
   PatternPagingService::setProjectName("gen_probe_genre");
   w->storage = std::make_unique<SceneStorageSdl>();
   w->storage->setCurrentSceneName("default");
-  w->engine = std::make_unique<MiniAcid>(44100, w->storage.get());
+  w->engine = std::make_unique<MiniAcid>(o.listenPath.empty() ? 44100 : kSampleRate, w->storage.get());
   w->engine->init();
   if (o.projectSeed) w->engine->modeManager().setGenerationSeed(o.projectSeed);
   w->engine->setSongMode(false);
@@ -1249,6 +1304,7 @@ bool run(const Options& o, int recipe, bool freshPerTake, std::vector<std::strin
       return false;
     }
     appendGenreLine(o, recipe, k, *w, address, lines);
+    if (!listen(o, *w->engine, -1, err)) return false;
   }
   return true;
 }
