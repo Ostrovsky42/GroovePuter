@@ -4,7 +4,7 @@ The latest packaged GitHub Release is **v0.9.38**. For that version use the [ins
 
 ## Start here
 
-### Playing 0.9.65-dev M0
+### Playing 0.9.65-dev
 
 This branch contains an unpublished integration candidate. The screenshots show the SDL simulator.
 
@@ -19,6 +19,7 @@ This branch contains an unpublished integration candidate. The screenshots show 
 
 ### Release and verification
 
+- [0.9.65-dev M1 · House and Electro levels](releases/0_9_65_M1.md)
 - [0.9.65-dev M0 integration checks](releases/0_9_65_M0.md)
 
 - [Changes since v0.9.38](releases/0_9_58_RELEASE.md) and [release checklist](releases/0_9_58_READINESS.md)
