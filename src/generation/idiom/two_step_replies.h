@@ -20,8 +20,7 @@ inline Reply reply(const Request& r) {
 }
 
 // Turn the last attack into a short pickup. Keep the earlier notes, never
-// overwrite an occupied step or a phrase rest. Pitch stays in the same
-// template chord (Original and 2-Step have one chord per bar).
+// overwrite an occupied step or a phrase rest.
 inline void moveTail(SynthPattern& pattern, uint8_t target, uint16_t avoid) {
   const uint16_t attacks = cells::onsetMask(pattern);
   if (!attacks || !(attacks & (attacks - 1))) return;
@@ -40,6 +39,40 @@ inline void moveTail(SynthPattern& pattern, uint8_t target, uint16_t avoid) {
   for (int i = last; i < 16; ++i) pattern.steps[i] = SynthStep{};
   pattern.steps[target] = note;
   pattern.steps[target].slide = false;
+}
+
+// In TAKE the whole held bass blocks the template. If it leaves only one
+// pitch, let one displaced short stab answer in a gap of the same chord.
+// Both NORMAL templates change chord on steps 2, 6, 10 and 14.
+inline uint16_t rescueReply(const Request& r, Reply card, uint16_t attacks, uint16_t rests,
+                            SynthPattern& b) {
+  const uint16_t kept = attacks & ~r.keptBassMask;
+  if (!kept || __builtin_popcount(kept) > 2) return 0;
+  const int pitch = b.steps[__builtin_ctz(kept)].note;
+  const uint16_t second = kept & (kept - 1);
+  if (second && b.steps[__builtin_ctz(second)].note != pitch) return 0;
+
+  const bool rework = r.realizationDepth == 2;
+  const unsigned turn = rework ? card.low : card.high;
+  for (unsigned i = 0; i < 3; ++i) {
+    const int start = 2 + 4 * ((turn + i) % 3);
+    for (int s = start; s < start + 4; ++s) {
+      const auto& note = b.steps[s];
+      if (!(attacks & r.keptBassMask & (1u << s)) || note.slide || note.accent ||
+          b.steps[s + 1].slide || note.note == pitch || std::abs(note.note - pitch) > 7)
+        continue;
+      // Prefer the early gap at P2 and the late pickup at P3.
+      for (int offset = 1; offset <= 3; ++offset) {
+        const int target = rework ? start + 4 - offset : start + offset;
+        if (((r.keptBassMask | rests) & (1u << target)) || b.steps[target].note != -1 ||
+            b.steps[target + 1].slide)
+          continue;
+        b.steps[target] = note;
+        return 1u << target;
+      }
+    }
+  }
+  return 0;
 }
 
 inline void varyTemplate(const Request& r, const IdeaPlan& plan, SynthPattern& a, SynthPattern& b) {
@@ -63,9 +96,16 @@ inline void varyTemplate(const Request& r, const IdeaPlan& plan, SynthPattern& a
   if (!phrase || role != 3)
     moveTail(b, rework ? card.low : card.high, restB | bass);
   if (r.hasKeptBass) {
+    uint16_t attacks = cells::onsetMask(b);
+    // Keep late-answer cards sparse. Only a new phrase owns the reprise:
+    // scoring a new B3 in an open draft can select a silent bar instead.
+    const bool statement = r.barOrdinal == 0 || (r.barOrdinal == 2 && !r.draftReroll);
+    if (r.takeReply && statement && r.phraseBars == 4 && r.liveliness == 1 && r.level == 1 &&
+        r.realizationDepth <= 2 && card.high != 15 &&
+        r.barFunction != GroovePuterRhythm::BarFunction::Break)
+      attacks |= rescueReply(r, card, attacks, restB, b);
     // Trim a stab and its ties together. Do not leave a new attack halfway
     // through a sustained note after removing its onset.
-    const uint16_t attacks = cells::onsetMask(b);
     bool mute = false;
     for (unsigned s = 0; s < 16; ++s) {
       if (attacks & (1u << s)) mute = bass & (1u << s);
