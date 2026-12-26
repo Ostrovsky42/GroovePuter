@@ -23,6 +23,7 @@ constexpr int width = Bank<SynthPattern>::kPatterns;
 struct Result {
   SynthPattern a, b;
   uint32_t ordinalA, ordinalB;
+  uint8_t leadVoicing;
   uint16_t attacks(int voice) const {
     return GenreIdiom::genre_lab::cells::onsetMask(voice ? b : a);
   }
@@ -124,15 +125,22 @@ void checkTrial(int recipe, int graph, Statistics& stats) {
       const unsigned open = target < 4 ? (0x110u << target) : 0xff0u;
       if (scope == offLast) session.onBars = 7;
       const unsigned active = open & session.enabledCells();
-      // B3 can prefer a return to the actual B1. When comparing to ALL,
-      // give it the same opening ALL just selected, without rolling B1 again.
-      const auto& opening = scope == 2 ? results[depth][density][0].b :
-          original.synthBBanks[session.recipe.firstLocalSlot / width]
-                              .patterns[session.recipe.firstLocalSlot % width];
+      // B3 consults the opening, and B2/B4 fit their register between
+      // the sounding neighbours. Compare single bars to ALL with the same
+      // neighbours, including the opposite bar across a rest. The KEEP
+      // trials still compare local and global controls on the original take.
+      const auto& reference = results[depth][density];
+      auto fromAll = [&](int bar) { return scope < 4 && bar != scope; };
+      auto initialLead = [&](int bar) -> const SynthPattern& {
+        const int slot = session.recipe.firstLocalSlot + bar;
+        return fromAll(bar) ? reference[bar].b :
+            original.synthBBanks[slot / width].patterns[slot % width];
+      };
       for (int bar = 0; bar < 4; ++bar) {
         const int slot = session.recipe.firstLocalSlot + bar, b = slot / width, i = slot % width;
         scene.synthABanks[b].patterns[i] = original.synthABanks[b].patterns[i];
-        scene.synthBBanks[b].patterns[i] = bar == 0 ? opening : original.synthBBanks[b].patterns[i];
+        scene.synthBBanks[b].patterns[i] = initialLead(bar);
+        if (fromAll(bar)) session.bars[bar].leadVoicing = reference[bar].leadVoicing;
       }
       // Deliberately disagree with both global controls in the local case.
       setGenerationLevel(static_cast<RealizationLevel>(local ? (depth + 1) % 3 : depth));
@@ -155,8 +163,9 @@ void checkTrial(int recipe, int graph, Statistics& stats) {
         }
         if (!(active & (16u << bar))) {
           assert(!std::memcmp(&a, &original.synthABanks[b].patterns[i], sizeof a));
-          const auto& expected = bar == 0 ? opening : original.synthBBanks[b].patterns[i];
-          assert(!std::memcmp(&lead, &expected, sizeof lead));
+          assert(!std::memcmp(&lead, &initialLead(bar), sizeof lead));
+          assert(session.bars[bar].leadVoicing ==
+              (fromAll(bar) ? reference[bar].leadVoicing : draft.bars[bar].leadVoicing));
           continue;
         }
         ++stats.activeBars;
@@ -164,11 +173,13 @@ void checkTrial(int recipe, int graph, Statistics& stats) {
         checkNotes(lead, chords[bar]);
         auto& ref = kept ? keptReturn[depth][density] : results[depth][density][bar];
         if (scope == all || scope == keptGlobal) {
-          ref = {a, lead, session.rerollOrdinal[bar+4], session.rerollOrdinal[bar+8]};
+          ref = {a, lead, session.rerollOrdinal[bar+4], session.rerollOrdinal[bar+8],
+                 session.bars[bar].leadVoicing};
         } else {
           assert(!std::memcmp(&a, &ref.a, sizeof a) && !std::memcmp(&lead, &ref.b, sizeof lead));
           assert(ref.ordinalA == session.rerollOrdinal[bar+4]);
           assert(ref.ordinalB == session.rerollOrdinal[bar+8]);
+          assert(ref.leadVoicing == session.bars[bar].leadVoicing);
         }
       }
     }
