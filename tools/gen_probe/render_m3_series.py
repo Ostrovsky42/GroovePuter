@@ -124,7 +124,8 @@ def main(argv=None):
     parser.add_argument("--level", type=int, choices=(1, 2, 3), default=3)
     parser.add_argument("--route", type=int, choices=(0, 3, 4, 5), default=0,
                         help="0 STEPS, 3 open TAKE, 4 fresh TAKE, 5 KEEP B1")
-    parser.add_argument("--count", type=int, choices=range(1, 9), default=8)
+    parser.add_argument("--count", type=int, choices=range(1, 33), default=8,
+                        help="consecutive presses in one session (default 8, maximum 32)")
     parser.add_argument("--graph", type=int, choices=(0, 1), default=0)
     parser.add_argument("--seed", type=int, default=123456)
     parser.add_argument("--density", type=int, choices=(0, 1, 2), default=1)

@@ -194,7 +194,7 @@ void renderClip(MiniAcid& engine, unsigned press, int first, bool draft, bool so
   const size_t frames = std::lround(960.0 * kSampleRate / engine.bpm());
   header.data_size = frames * header.block_align;
   header.overall_size = header.data_size + 36;
-  const auto prefix = "G0" + std::to_string(press);
+  const auto prefix = (press < 10 ? "G0" : "G") + std::to_string(press);
   const auto name = prefix + (solo ? "-solo.wav" : "-mix.wav");
   require(!std::filesystem::exists(name), "audio file already exists");
   std::ofstream file(name, std::ios::binary);
@@ -281,7 +281,7 @@ int main(int argc, char** argv) try {
   const auto level = static_cast<GroovePuterRhythm::RealizationLevel>(number(argv[3], 1, 3) - 1);
   const auto route = number(argv[4], 0, Keep);
   require(route == Steps || route >= Open, "unknown route");
-  const auto count = number(argv[5], 1, audio ? 8 : 65535);
+  const auto count = number(argv[5], 1, audio ? 32 : 65535);
   const auto graph = number(argv[6], 0, 1);
   const auto seed = number(argv[7], 0, UINT32_MAX);
   const auto density = static_cast<GenerationLiveliness>(number(argv[8], 0, 2));

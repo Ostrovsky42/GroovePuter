@@ -98,6 +98,18 @@ class AudioTest(unittest.TestCase):
                 self.assertTrue(all(t["last_tick"] == 16 * 1536 for t in smf["track_info"]))
 
     @unittest.skipUnless(os.environ.get("M3_SERIES_BIN"), "requires SDL m3_series")
+    def test_continuous_series_after_single_digit_press(self):
+        binary = str(Path(os.environ["M3_SERIES_BIN"]).resolve())
+        args = ["--bin", binary, "--mode", "10", "--route", "0", "--count", "10"]
+        ref, out = self.folder / "reference", self.folder / "long"
+        main([*args, "--capture-only", "--out", str(ref)])
+        main([*args, "--reference", str(ref), "--out", str(out), "--midi-events"])
+        self.assertEqual(len(list(out.glob("*.wav"))), 20)
+        for suffix in ("mix.wav", "solo.wav", "mix.mid", "solo.mid", "midi.tsv"):
+            self.assertTrue((out / f"G10-{suffix}").is_file())
+        self.assertEqual((ref / "out.tsv").read_bytes(), (out / "out.tsv").read_bytes())
+
+    @unittest.skipUnless(os.environ.get("M3_SERIES_BIN"), "requires SDL m3_series")
     def test_second_session_uses_the_requested_slots_and_key(self):
         binary = str(Path(os.environ["M3_SERIES_BIN"]).resolve())
         for route in (0, 3, 4, 5):
