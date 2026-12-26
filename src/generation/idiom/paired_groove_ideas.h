@@ -73,6 +73,9 @@ constexpr uint16_t placeReply(GrooveIdea idea, uint32_t press, bool club, bool r
   const auto turn = press % 7u;
   if (turn == 0 || turn == 5) return original;
   const bool early = turn == 1 || turn == 6;
+  // The alternate bass pickup takes step 5 or 7 in at least one of the
+  // two levels. Reserve both entry positions before choosing a late call.
+  if (idea.answer && !early) return original;
   const auto full = replyMask(early ? choices.early : turn == 3 ? choices.compact : choices.late,
                               rework);
   const auto shortReply = early ? full : replyMask(choices.compact, rework);

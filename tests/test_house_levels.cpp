@@ -44,6 +44,9 @@ bool checkOpening(Request r) {
     assert(!(v.reply & 0x1111u));
   }
   assert(house_test::developsCall(p[1].b, p[2].b));
+  // A pickup reserved by either bass part must not split the shared entry.
+  if (!r.draftReroll)
+    assert(__builtin_ctz(p[1].reply) == __builtin_ctz(p[2].reply));
   return house_test::isM2Lift(p[1].b, p[2].b, r.recipe);
 }
 
