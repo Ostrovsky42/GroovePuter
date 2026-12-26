@@ -64,9 +64,7 @@ int kit(const DrumPatternSet& d){
   for(int i=0;i<p.hatKitCount;i++)if(c==p.hatKits[i].closedMask && o==p.hatKits[i].openMask)return i;
   return 9;
 }
-void audit(int recipe, int graph, int depth, int seed, unsigned open, bool placed) {
-  Fixture f;
-  auto& e=f.engine;
+static void configureHouse(MiniAcid& e, int recipe, int graph, int depth, int seed) {
   auto& scene=e.sceneManager().currentScene();
   scene.genre={};
   e.genreManager().setGenerativeMode(GenerativeMode::House);
@@ -81,6 +79,69 @@ void audit(int recipe, int graph, int depth, int seed, unsigned open, bool place
   scene.generatorParams.scale=static_cast<ScaleType>(kScaleMinor);
   GroovePuterState::setGenerationLevel(static_cast<RealizationLevel>(depth));
   GroovePuterState::setGenerationLiveliness(GroovePuterState::GenerationLiveliness::Normal);
+}
+
+static void growAfterDraft(int graph) {
+  Fixture f;
+  auto& e = f.engine;
+  auto& scene = e.sceneManager().currentScene();
+  configureHouse(e, kHouseCorpusRecipeId, graph, int(RealizationLevel::P3Transformation), 1);
+  // Reserve room for the P3 source, the scratch draft and both GROW sections.
+  for (int b = 0; b < kBankCount; ++b) {
+    scene.synthABanks[b] = {};
+    scene.synthBBanks[b] = {};
+    scene.drumBanks[b] = {};
+  }
+  for (auto& voice : scene.materialSlots)
+    for (auto& slot : voice) slot = {};
+  e.setBpm(122.0f);
+  GroovePuterState::resetGenerationAttemptState();
+  assert(GeneratedPhraseSong::generate(e, 4, 0, kGuard).status == LifecycleStatus::CommittedNow);
+  assert(e.generatedPhraseRecipe());
+  const int source = e.generatedPhraseRecipe()->firstLocalSlot;
+  const auto original = scene;
+  GroovePuterMaterial::TakeRerollSession draft{};
+  assert(beginTakeDraft(e, draft, scene.genre, kGuard) == S::Applied);
+  assert(rerollOpenTakeCells(e, draft, 0xfff, kGuard) == S::Applied);
+
+  // Reject the final bar after the earlier bars have already been auditioned.
+  // No partial publish or consumed draw may survive a failed request.
+  draft.bars[3].recipe = kTechnoCorpusRecipeId + 1;
+  const auto before = draft;
+  const auto staged = scene;
+  assert(rerollOpenTakeCells(e, draft, 0xfff, kGuard) == S::IncompatibleRecipe);
+  assert(!memcmp(before.rerollOrdinal, draft.rerollOrdinal, sizeof before.rerollOrdinal));
+  assert(draft.sceneRevision == before.sceneRevision);
+  for (int bar = 0; bar < 4; ++bar) {
+    const int slot = before.recipe.firstLocalSlot + bar;
+    assert(GroovePuterMaterial::slotContentToken(staged, slot) ==
+           GroovePuterMaterial::slotContentToken(scene, slot));
+  }
+  discardTakeDraft(e, draft, kGuard);
+  assert(!draft.active && e.draftFirstSlot() < 0);
+  assert(!memcmp(&original.songs[0], &scene.songs[0], sizeof(Song)));
+
+  // GROW consumes the verified P3 source in SONG, never the scratch draft.
+  const auto cycle = generateCycle(e, kGuard);
+  if (cycle.status != CycleStatus::CommittedNow)
+    fprintf(stderr, "GROW graph=%d status=%d\n", graph, int(cycle.status));
+  assert(cycle.status == CycleStatus::CommittedNow);
+  assert((cycle.bars == 4 || cycle.bars == 8) && scene.songs[0].length == 4 + cycle.bars);
+  for (int bar = 0; bar < 4; ++bar) {
+    assert(GroovePuterMaterial::slotContentToken(original, source + bar) ==
+           GroovePuterMaterial::slotContentToken(scene, source + bar));
+    assert(!memcmp(&original.songs[0].positions[bar], &scene.songs[0].positions[bar],
+                   sizeof(SongPosition)));
+  }
+  assert(undoLastGeneratedPhrase(e, kGuard) == GroovePuterUndo::UndoResult::Restored);
+  assert(!memcmp(&original.songs[0], &scene.songs[0], sizeof(Song)));
+}
+
+void audit(int recipe, int graph, int depth, int seed, unsigned open, bool placed) {
+  Fixture f;
+  auto& e=f.engine;
+  auto& scene=e.sceneManager().currentScene();
+  configureHouse(e, recipe, graph, depth, seed);
   GroovePuterMaterial::TakeRerollSession draft{};
   if(placed){
     auto result=GeneratedPhraseSong::generate(e,4,0,kGuard);
@@ -119,6 +180,7 @@ void audit(int recipe, int graph, int depth, int seed, unsigned open, bool place
   unsigned active=open&draft.enabledCells();
   printf("placed%d r%d g%d p%d seed%d open%x ",placed,recipe,graph,depth+1,seed,open);
   for(int draw=0;draw<25;draw++){
+    const auto previous = draft;
     if(draw){
       auto st=rerollOpenTakeCells(e,draft,open,kGuard);
       if(st==S::NoVariation)no++;
@@ -129,6 +191,22 @@ void audit(int recipe, int graph, int depth, int seed, unsigned open, bool place
       auto& d=scene.drumBanks[b].patterns[i];
       const auto& a=scene.synthABanks[b].patterns[i];
       const auto& z=scene.synthBBanks[b].patterns[i];
+      // Rebuild B from the published draw number and the actual rhythm
+      // section. The last candidate auditioned need not be the winner.
+      const uint32_t ordinal = draft.rerollOrdinal[8 + bar];
+      if (!placed && ordinal != previous.rerollOrdinal[8 + bar]) {
+        uint16_t bass = 0;
+        for (int step = 0; step < SynthPattern::kSteps; ++step)
+          if (a.steps[step].note >= 0) bass |= 1u << step;
+        const auto variation = (ordinal + bar) % 4
+            ? DraftVariation::Profile : DraftVariation::Template;
+        const auto replay = materializePreparedPhraseBar(
+            exe, bar, songPatternFromPageBankIndex(rec.pageIndex, b, i),
+            scratch.drums, scratch.synthA, scratch.synthB, graph ? &harmony : nullptr,
+            ordinal, &d, &bass, draft.bars[bar].lively, variation);
+        assert(replay.status == StrongRhythmMigrationStatus::Applied);
+        assert(!memcmp(&scratch.synthB, &z, sizeof z));
+      }
       if(!(active&(1u<<bar)))assert(!memcmp(&d,&initial.drumBanks[b].patterns[i],sizeof d));
       if(!(active&(16u<<bar)))assert(!memcmp(&a,&initial.synthABanks[b].patterns[i],sizeof a));
       if(!(active&(256u<<bar)))assert(!memcmp(&z,&initial.synthBBanks[b].patterns[i],sizeof z));
@@ -171,4 +249,6 @@ int main(){
 for(bool placed:{true,false})for(int seed:{654321,1,42})for(int g:{0,1})for(int depth:{1,2})for(unsigned open:{0xfffu,0xfu,0xf00u,0xf0u}){
   audit(22,g,depth,seed,open,placed);
   if(open!=0xf)audit(0,g,depth,seed,open,placed);
-}}
+}
+for (int graph : {0, 1}) growAfterDraft(graph);
+}

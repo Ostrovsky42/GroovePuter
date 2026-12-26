@@ -63,6 +63,8 @@ static void audit(int mode, int recipe, int strategy, int depth, bool placed) {
       else if (status == Status::DrumsFixed) { assert(open == 15); ++fixed; }
       else { assert(status == Status::NoVariation); ++unchanged; }
       const unsigned allowed = status == Status::Applied ? open & previous.enabledCells() : 0;
+      assert(session.onBars == previous.onBars);
+      if (status != Status::Applied) assert(session.sceneRevision == previous.sceneRevision);
       bool changed = false;
       for (int bar = 0; bar < 4; ++bar) {
         const int slot = previous.recipe.firstLocalSlot + bar;
@@ -75,10 +77,10 @@ static void audit(int mode, int recipe, int strategy, int depth, bool placed) {
             assert(!different);
             assert(previous.rerollOrdinal[cell] == session.rerollOrdinal[cell]);
           }
-          if (placed) {
-            const uint32_t advance = session.rerollOrdinal[cell] - previous.rerollOrdinal[cell];
-            assert(advance <= 20 && (advance != 0) == different);
-          }
+          // A draft may audition several candidates. Only a published change
+          // consumes a draw, including when another lane in the bar changed.
+          const uint32_t advance = session.rerollOrdinal[cell] - previous.rerollOrdinal[cell];
+          assert(advance <= 20 && (advance != 0) == different);
           changed |= different;
         };
         if (placed && status == Status::Applied && (recipe == 38 || recipe == 39)) {

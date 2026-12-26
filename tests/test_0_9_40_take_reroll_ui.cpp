@@ -110,6 +110,93 @@ static void scan(MiniAcidDisplay& d, KeyScanCode code) {
   UIEvent e{}; e.event_type = GROOVEPUTER_KEY_DOWN; e.scancode = code;
   assert(d.handleEvent(e));
 }
+
+static void checkHouseLeadKeep() {
+  assert(PatternPagingService::setProjectName("take-house-ui"));
+  SceneStorageSdl storage;
+  MiniAcid engine(44100, &storage);
+  engine.init();
+  engine.setSongMode(false);
+  engine.genreManager().setGenerativeMode(GenerativeMode::House);
+  engine.genreManager().setRecipe(kHouseCorpusRecipeId);
+  engine.modeManager().setGenerationSeed(654321);
+  GroovePuterState::resetGenerationAttemptState();
+  GroovePuterState::selectTakeTarget();
+  GroovePuterState::setGenerationLevel(GroovePuterRhythm::RealizationLevel::P3Transformation);
+  auto& scene = engine.sceneManager().currentScene();
+  scene.feel.patternBars = 1;
+  scene.songs[0] = Song{};
+  scene.songs[1] = Song{};
+  const auto before = scene;
+  TextGfx gfx;
+  MusicalEventRouter router;
+  PerformanceKeyboard keyboard(router);
+  MiniAcidDisplay display(gfx, engine, keyboard);
+  display.dismissSplash();
+  display.goToPage(WorkflowPages::kGenre);
+  display.update();
+  press(display, 'g');
+  const auto& grid = TakeUi::grid;
+  const auto& draft = grid.take_session_;
+  assert(draft.active && draft.draft && draft.recipe.genre.recipe == kHouseCorpusRecipeId);
+  const int first = draft.recipe.firstLocalSlot;
+  constexpr int n = Bank<SynthPattern>::kPatterns;
+  assert(!scene.synthBBanks[first / n].patterns[first % n].isEmpty());
+  scan(display, GROOVEPUTER_DOWN);
+  scan(display, GROOVEPUTER_DOWN);
+  press(display, '\n');  // KEEP the opening lead.
+  scan(display, GROOVEPUTER_LEFT);
+  scan(display, GROOVEPUTER_UP);
+  press(display, '\n');  // KEEP all bass.
+  scan(display, GROOVEPUTER_UP);
+  press(display, '\n');  // KEEP all drums.
+  assert(grid.take_kept_mask_ == 0x1ff);
+  for (int i = 0; i < 4; ++i) scan(display, GROOVEPUTER_RIGHT);
+  press(display, 'o');
+  assert(draft.onBars == 7);
+
+  auto checkRoll = [&](unsigned open) {
+    const auto previous = draft;
+    const auto prior = scene;
+    press(display, 'g');
+    unsigned changed = 0;
+    for (int bar = 0; bar < 4; ++bar) {
+      const int slot = first + bar, b = slot / n, i = slot % n;
+      assert(!memcmp(&prior.drumBanks[b].patterns[i], &scene.drumBanks[b].patterns[i],
+                     sizeof(DrumPatternSet)));
+      assert(!memcmp(&prior.synthABanks[b].patterns[i], &scene.synthABanks[b].patterns[i],
+                     sizeof(SynthPattern)));
+      if (memcmp(&prior.synthBBanks[b].patterns[i], &scene.synthBBanks[b].patterns[i],
+                 sizeof(SynthPattern))) changed |= 0x100u << bar;
+    }
+    assert(!(changed & ~open) && bool(changed) == bool(open));
+    for (int cell = 0; cell < 12; ++cell)
+      assert((previous.rerollOrdinal[cell] != draft.rerollOrdinal[cell]) ==
+             bool(changed & (1u << cell)));
+  };
+  checkRoll(0x600); // Grid G covers ALL enabled bars even with the cursor on OFF.
+  scan(display, GROOVEPUTER_LEFT);
+  scan(display, GROOVEPUTER_TAB);
+  assert(grid.scopedBar() == 2);
+  checkRoll(0x400);
+  scan(display, GROOVEPUTER_TAB);
+  scan(display, GROOVEPUTER_RIGHT);
+  press(display, 'o');
+  assert(draft.onBars == 15);
+  for (int i = 0; i < 4; ++i) scan(display, GROOVEPUTER_LEFT);
+  scan(display, GROOVEPUTER_UP);
+  press(display, '\n');
+  assert(grid.take_confirm_exit_ && grid.take_kept_mask_ == 0xfff);
+  scan(display, GROOVEPUTER_ESCAPE);
+  checkRoll(0); // ALL kept, no publication.
+  ctrl(display, 'z');
+  assert(!draft.active && engine.draftFirstSlot() < 0);
+  assert(!memcmp(before.songs, scene.songs, sizeof before.songs));
+  for (int bar = 0; bar < 4; ++bar)
+    assert(GroovePuterMaterial::slotContentToken(before, first + bar) ==
+           GroovePuterMaterial::slotContentToken(scene, first + bar));
+}
+
 int main() {
   SD.setRoot(std::filesystem::current_path());
   PatternPagingService::setProjectName("take-ui");
@@ -638,5 +725,6 @@ int main() {
   ctrl(display, 'z');
   assert(!memcmp(&beforeForm, &scene.songs[0], sizeof(Song)));
   std::puts("JAM / section loop / transition preview / FORM: PASS");
+  checkHouseLeadKeep();
   return 0;
 }
