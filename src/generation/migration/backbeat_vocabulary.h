@@ -46,15 +46,18 @@ inline void skank(const GenreIdiom::Request& r, StepMask harmony, uint16_t block
   for (int i = 0; i < 16; ++i) {
     if (i == anchor || !(attacks & (1u << i))) continue;
     const bool interior = (offbeats & (1u << i)) && i != answer;
-    const bool dry = shape == 2 || shape == 4;
+    const bool dry = rework ? shape == 2 || shape == 4 : shape == 5;
     if (i == answer && early == late) continue;
-    if ((i == answer && dry) || (interior && shape != 0) ||
-        (!(offbeats & (1u << i)) && (shape == 1 || shape == 3 || shape == 6)))
+    if ((i == answer && dry) || (rework && interior && shape != 0) ||
+        (rework && !(offbeats & (1u << i)) && (shape == 1 || shape == 3 || shape == 6)))
       lead.steps[i] = SynthStep{};
   }
   if (answer != anchor && lead.steps[answer].note >= 0) {
     const uint8_t tones[] = {cells::kRoot, cells::kThird, cells::kFifth, cells::kSeventh};
-    lead.steps[answer].note = chordPitch(r, answer, tones[turn % 4], lead.steps[anchor].note);
+    // P2 stays near the root and fifth, leaving the gaps to the player.
+    // P3 can thin the backbeat and answer with the third or seventh.
+    const uint8_t tone = rework ? tones[turn % 4] : (turn & 1u ? cells::kRoot : cells::kFifth);
+    lead.steps[answer].note = chordPitch(r, answer, tone, lead.steps[anchor].note);
   }
   if (shape == 1 || shape == 3 || shape == 6) {
     const int delay = shape == 6 ? 6 : rework ? 3 : 4;

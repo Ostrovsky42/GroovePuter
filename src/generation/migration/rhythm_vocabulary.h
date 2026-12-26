@@ -7,7 +7,7 @@ namespace GroovePuterRhythm::rhythm_vocabulary {
 
 // The 303 can sing through two attacks or hold a stab for an extra sixteenth.
 // Both preserve the attack sequence, including repeated pitches.
-inline void acid(unsigned draw, StepMask harmony, SynthPattern& b) {
+inline void glideOrHold(unsigned draw, StepMask harmony, SynthPattern& b) {
   uint16_t slides = 0, holds = 0;
   for (int i = 1; i < 16; ++i) {
     const auto& from = b.steps[i-1];
@@ -27,7 +27,7 @@ inline void acid(unsigned draw, StepMask harmony, SynthPattern& b) {
 
 // Push one two-step chord stab a sixteenth ahead of the break. A clipped
 // anticipation leaves a whole eighth for the drums. Never move the melody.
-inline void breaks(unsigned draw, StepMask harmony, uint16_t blocked, SynthPattern& b) {
+inline void anticipateStab(unsigned draw, StepMask harmony, uint16_t blocked, SynthPattern& b) {
   uint16_t stabs = 0;
   for (int i = 1; i < 15; ++i) {
     const auto& n = b.steps[i];
@@ -68,7 +68,7 @@ inline void sampleChop(unsigned draw, StepMask harmony, uint16_t blocked, SynthP
 
 // A guitar upstroke can ring on, or be answered by a muted stroke in the
 // same space. The accented bass pops and the kick keep their own slots.
-inline void funk(unsigned draw, StepMask harmony, uint16_t blocked, SynthPattern& b) {
+inline void mutedUpstroke(unsigned draw, StepMask harmony, uint16_t blocked, SynthPattern& b) {
   uint16_t gaps = 0;
   for (int i = 1; i < 16; ++i) {
     const auto& n = b.steps[i-1];
@@ -120,17 +120,17 @@ inline void apply(const GenreIdiom::Request& r, StepMask harmony, uint16_t rest,
   const uint16_t blocked = low | GenreIdiom::genre_lab::cells::kickMaskOf(kit);
   switch (r.generativeMode) {
     case 0:
-      if (r.recipe == 0 || r.recipe == 25) acid(draw, harmony, b);
+      if (r.recipe == 0 || r.recipe == 25) glideOrHold(draw, harmony, b);
       break;
     case 7:
-      if (r.recipe == 0 || r.recipe == 32) breaks(draw, harmony, blocked, b);
+      if (r.recipe == 0 || r.recipe == 32) anticipateStab(draw, harmony, blocked, b);
       break;
     case 11:
       if (r.recipe == 0 || r.recipe == 16 || r.recipe == 34)
         sampleChop(draw, harmony, blocked, b);
       break;
     case 12:
-      if (r.recipe == 0 || r.recipe == 35) funk(draw, harmony, blocked, b);
+      if (r.recipe == 0 || r.recipe == 35) mutedUpstroke(draw, harmony, blocked, b);
       break;
     case 14:
       if (r.recipe == 0 || r.recipe == 20 || r.recipe == 27)
