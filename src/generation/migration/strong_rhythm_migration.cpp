@@ -1475,6 +1475,8 @@ StrongRhythmMigrationResult migrateStrongRhythmMaterial(
     const bool phraseExecution =
         context.ideaPress == 0 &&
         context.phraseGenerationIdentity != kUnspecifiedPhraseGenerationIdentity;
+    idiom.takeReply = phraseExecution && context.phraseExecutionOverride &&
+                      context.rerollOrdinal && context.idiomBassMask;
     const uint32_t place = phraseExecution
         ? static_cast<uint32_t>(context.phraseGenerationIdentity)
         : static_cast<uint32_t>(context.patternAddress);

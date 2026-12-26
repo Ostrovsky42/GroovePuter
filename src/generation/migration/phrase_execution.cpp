@@ -463,6 +463,14 @@ StrongRhythmMigrationResult materializePreparedPhraseBar(
   }
   context.idiomKickSource = idiomKickSource;
   context.idiomBassMask = idiomBassMask;
+  // These replies use the actual retained bass in a four-bar TAKE. Keep
+  // other phrase lengths on the existing ordinal-based role assignment.
+  const auto mode = static_cast<GenerativeMode>(prepared.settings.generativeMode);
+  const auto recipe = prepared.settings.recipe;
+  if (idiomBassMask && rerollOrdinal && prepared.length.effectivePhraseBars == 4 &&
+      ((mode == GenerativeMode::Techno && (recipe == kBaseRecipeId || recipe == kTechnoCorpusRecipeId)) ||
+       (mode == GenerativeMode::UkGarage && (recipe == kBaseRecipeId || recipe == kUkGarageCorpusRecipeId))))
+    context.ideaPhraseBars = 4;
   StrongRhythmPhraseExecutionOverride execution{};
   execution.harmonicRhythm =
       &prepared.harmonicClock.bars[phraseBarOrdinal].harmonicRhythm;

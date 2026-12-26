@@ -89,6 +89,7 @@ struct Request {
   uint8_t realizationDepth = 1;  // 0 faithful, 1 variant, 2 rework; independent of density
   GroovePuterRhythm::BarFunction barFunction = GroovePuterRhythm::BarFunction::Statement;
   uint8_t nextRootPc = kNoPc;  // motif approach or House voicing, when a next root is known
+  bool takeReply = false;  // a prepared TAKE draw against the actual A, never Melody
 };
 
 namespace detail {
