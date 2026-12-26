@@ -1,7 +1,7 @@
 genre	ordinal	level	law	bar	function	hash
-House	0	P2	0	0	Statement	3343651d442f437e
+House	0	P2	0	0	Statement	c3ee52d119b29b9a
 House	0	P2	0	1	Statement	e5477f6425ae7009
-House	0	P2	0	2	Statement	3343651d442f437e
+House	0	P2	0	2	Statement	c3ee52d119b29b9a
 House	0	P2	0	3	Statement	1e8e3898ce9052d6
 House	1	P2	0	0	Statement	d65799de740d5908
 House	1	P2	0	1	Statement	c212881e7cff498a
@@ -23,9 +23,9 @@ House	5	P2	0	0	Statement	e372c82198665110
 House	5	P2	0	1	Statement	8ed394b7ffe46b30
 House	5	P2	0	2	Statement	e372c82198665110
 House	5	P2	0	3	Statement	6aa4b514b1bd99ab
-House	6	P2	0	0	Statement	74a40d9875dd72ea
+House	6	P2	0	0	Statement	bb221a547b02d037
 House	6	P2	0	1	Statement	c28f3dc6f7dd7985
-House	6	P2	0	2	Statement	74a40d9875dd72ea
+House	6	P2	0	2	Statement	bb221a547b02d037
 House	6	P2	0	3	Statement	f72c87cf2ccec2fc
 House	7	P2	0	0	Statement	b3126aece332e0b
 House	7	P2	0	1	Statement	a6eedfcb65625b2d
