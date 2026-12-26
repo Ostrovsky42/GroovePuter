@@ -45,6 +45,42 @@ struct Reply {
   uint8_t call, answer, lift, close;
 };
 
+constexpr uint16_t replyMask(Reply r, bool rework) {
+  return (1u << r.call) | (rework ? (1u << r.lift) | (1u << r.close) : (1u << r.answer));
+}
+
+// The first reply leaves a long space, the second starts late, and the
+// third lets the floor breathe after a compact syncopated answer. Each
+// row fits the P2 and P3 bass of one cell before optional pickups.
+struct Placement {
+  Reply early, late, compact;
+};
+
+inline constexpr Placement placements[] = {
+    {{1, 13, 9, 14}, {7, 13, 11, 14}, {7, 10, 9, 11}},
+    {{1, 15, 10, 13}, {7, 11, 10, 15}, {7, 9, 10, 13}},
+    {{1, 11, 10, 13}, {5, 15, 9, 13}, {5, 9, 7, 10}},
+    {{1, 15, 10, 13}, {5, 14, 10, 13}, {5, 10, 9, 11}},
+    {{1, 11, 9, 14}, {5, 14, 11, 15}, {5, 9, 6, 11}},
+    {{1, 15, 10, 13}, {7, 14, 10, 15}, {7, 9, 10, 13}},
+};
+
+// Placement happens after bass fitting. Never feed the new reply mask
+// back into the bass pickup or the kick collision search.
+constexpr uint16_t placeReply(GrooveIdea idea, uint32_t press, bool club, bool rework,
+                              uint16_t occupied, uint16_t original) {
+  const auto& choices = placements[idea.bass];
+  const auto turn = press % 7u;
+  if (turn == 0 || turn == 5) return original;
+  const bool early = turn == 1 || turn == 6;
+  const auto full = replyMask(early ? choices.early : turn == 3 ? choices.compact : choices.late,
+                              rework);
+  const auto shortReply = early ? full : replyMask(choices.compact, rework);
+  // On a crowded grid keep the existing call in both recipes. Otherwise
+  // Club closes the late figure early without moving the shared entry.
+  return ((full | shortReply) & occupied) ? original : club ? shortReply : full;
+}
+
 struct Cell {
   uint16_t anchors, variant, rework, extra;
   uint16_t reply[2];
@@ -100,9 +136,7 @@ constexpr GrooveBar grooveBar(GrooveIdea idea, uint8_t bar, uint8_t bars,
   // The second half of an extended phrase swaps the two bass patterns.
   const bool hook = depth && liveliness && !second && (role == 0 || role == 2);
   if (hook) {
-    const auto& reply = cell.hook[idea.answer];
-    b = (1u << reply.call) | (rework ? (1u << reply.lift) | (1u << reply.close)
-                                     : (1u << reply.answer));
+    b = replyMask(cell.hook[idea.answer], rework);
   }
   // The alternate reply leaves the low voice a pickup before beat three.
   if (depth && liveliness && idea.answer && role != 3) {

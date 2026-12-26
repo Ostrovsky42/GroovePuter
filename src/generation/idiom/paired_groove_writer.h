@@ -275,6 +275,12 @@ inline void writePairedGroove(const Request& r, uint8_t depth, SynthPattern& bas
     const uint16_t mask = groove_detail::fitBass(bar, r.kickFromKept ? r.keptKickMask : 0, restA);
     actual = groove_detail::writeVoice(r, bar, mask, restA, true, bass);
   }
+  const bool opening = reprise || ((role == 0 || role == 2) &&
+      (r.barOrdinal == kNoBarOrdinal || r.phraseBars < 8 || !(r.barOrdinal & 4u)));
+  if (depth && r.liveliness == 1 && opening && bar.answer && !restB) {
+    bar.answer = groove_detail::placeReply(idea, r.press, r.recipe == 22, depth == 2,
+                                           bar.bass | actual, bar.answer);
+  }
   // Resolve collisions before projection so a moved reply uses its new chord.
   uint16_t replies = bar.answer & ~(restB | actual);
   for (unsigned s = 0; s < 16; ++s) {

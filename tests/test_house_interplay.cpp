@@ -27,6 +27,7 @@ void verify(int key) {
   }
   r.chords = &chords;
   unsigned held = 0, accented = 0, adapted = 0, revoiced = 0;
+  unsigned shorter[3]{};
   std::set<uint16_t> replies;
   for (int press = 0; press < 26; ++press) {
     r.press = press;
@@ -44,7 +45,8 @@ void verify(int key) {
           for (auto p : {&a, &b}) {
             const auto& n = p->steps[i];
             if (n.note < 0) continue;
-            assert(n.note >= (p == &a ? 33 : 60) && n.note <= (p == &a ? 52 : 79));
+            const int low = 60;
+            assert(n.note >= (p == &a ? 33 : low) && n.note <= (p == &a ? 52 : 79));
             assert(chords.steps[i].chordPcs & (1u << (n.note % 12)));
             if (n.slide) {
               ++held;
@@ -57,16 +59,31 @@ void verify(int key) {
         r.keptKickMask = 0xffff;
         SynthPattern aa{}, bb{};
         writePairedGroove(r, depth, aa, bb, nullptr);
-        assert(cells::onsetMask(aa) == mask && cells::onsetMask(bb) == answer);
+        const auto clubAnswer = cells::onsetMask(bb);
+        assert(!std::memcmp(&aa, &a, sizeof a));
+        assert(clubAnswer && !(clubAnswer & mask));
+        if (clubAnswer != answer) {
+          assert(depth && density == 1);
+          assert(__builtin_popcount(answer) == __builtin_popcount(clubAnswer));
+          assert(__builtin_ctz(answer) == __builtin_ctz(clubAnswer));
+          assert(__builtin_clz(clubAnswer) > __builtin_clz(answer));
+          ++shorter[depth];
+        }
         for (int s = 0; s < 16; ++s) {
           assert(aa.steps[s].note == a.steps[s].note && aa.steps[s].velocity == a.steps[s].velocity);
           const auto& club = bb.steps[s];
           if (!depth || !density) {
             assert(club.note == b.steps[s].note && club.velocity == b.steps[s].velocity);
           } else {
-            assert(club.slide == b.steps[s].slide && club.accent == b.steps[s].accent);
-            if (club.note >= 0) assert(chords.steps[s].chordPcs & (1u << (club.note % 12)));
-            revoiced += club.note != b.steps[s].note;
+            if (clubAnswer == answer)
+              assert(club.slide == b.steps[s].slide && club.accent == b.steps[s].accent);
+            if (club.note >= 0) {
+              assert(club.note >= 60 && club.note <= 79);
+              assert(chords.steps[s].chordPcs & (1u << (club.note % 12)));
+              if (club.slide)
+                assert(s && s != 2 && s != 9 && !club.accent && bb.steps[s-1].note == club.note);
+              revoiced += b.steps[s].note >= 0 && club.note != b.steps[s].note;
+            }
           }
         }
         r.kickFromKept = true;
@@ -85,7 +102,7 @@ void verify(int key) {
         if (depth == 1 && density == 1 && cells::onsetMask(bb)) replies.insert(cells::onsetMask(bb));
         r.keptBassMask = 0;
         writePairedGroove(r, depth, aa, bb, nullptr);
-        assert(aa.steps[0].note == 93 && cells::onsetMask(bb) == answer);
+        assert(aa.steps[0].note == 93 && cells::onsetMask(bb) == clubAnswer);
         r.hasKeptBass = false;
         writePairedGroove(r, depth, aa, bb, nullptr);
         assert(aa.steps[0].note != 93 && cells::onsetMask(aa));
@@ -97,6 +114,7 @@ void verify(int key) {
     }
   }
   assert(held && accented && adapted && revoiced && replies.size() >= 3);
+  assert(!shorter[0] && shorter[1] && shorter[2]);
   r.hasKeptBass = r.kickFromKept = false;
   r.phraseBars = 4;
   r.barOrdinal = 2;
