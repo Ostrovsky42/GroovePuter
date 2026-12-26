@@ -73,6 +73,20 @@ void octaveAnswer(int recipe) {
       expected.steps[to].note = 48;
       expected.steps[12] = SynthStep{};
       assert(same(p3, expected));  // No new attacks, no change to timing or velocity.
+      // A new opening must leave both destinations available to the
+      // following TAKE, even when the previous reply used the other side.
+      GenreIdiom::IdeaPlan plan{};
+      SynthPattern hook{};
+      hook.steps[2].note = 67;
+      machine_development::writeHook(r, plan, clock, cells::onsetMask(p3), hook);
+      assert(cells::onsetMask(hook));
+      for (int i : {11, 12, 13}) assert(hook.steps[i].note == -1);
+      // Only the existing material at step zero is playable. Do not erase it.
+      SynthPattern reserved{};
+      reserved.steps[0].note = 63;
+      auto kept = reserved;
+      machine_development::writeHook(r, plan, clock, 0xfffe, kept);
+      assert(same(kept, reserved));
       if (bars == 4) {
         r.barOrdinal = 2;
         auto reprise = riff;

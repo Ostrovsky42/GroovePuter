@@ -36,26 +36,98 @@ inline void writeHook(const GenreIdiom::Request& r, const GenreIdiom::IdeaPlan& 
   const int base = 60 + (root >= 6 ? root - 12 : root);
   const int shift = barDegreeShift(k_electro_machine, r.barOrdinal, r.phraseBars) +
                     barShapeFor(plan, role, base - 24).leadRank;
-  // The two levels share the attack and leap. P2 clips the response
-  // before the bass octave. P3 displaces the turn and plays across it.
-  const int start = bool(draw & 1u) != funk ? 1 : 2;
-  const int leap = draw & 2u ? 4 : 5;
-  const int land = bool(draw & 4u) != rework ? 8 : 7;
-  const int reply = rework != (role == 1) ? 15 : 9;
-  // KEEP can reserve every attack of the cell. Leave the previous idiom
-  // intact in that case so that a sounding loop stays audible.
   const bool pickup = rest == 0x00ffu;
   const bool shortened = role == 2 && plan.idea == Idea::ReducedMotif;
+  // In an open draft, changing a template can select a different Profile
+  // instead. Its pitches can block the next press's bass octave (11..13).
+  const bool develop = r.liveliness == 1 && !r.draftReroll;
+  const bool opening = develop && !(role & 1u) && !pickup && !shortened;
+  // Use the same opening on the reprise. Different starting pitches on
+  // the two levels can meet on the leap, their shared second attack.
+  enum Entry { Spring, Repeat, Space, Pivot, Reverse, Scoop };
+  // Weight the familiar spring twice. Seven entries advance independently
+  // of the four pitch cells and eight original rhythms.
+  static constexpr Entry entries[] = {Spring, Repeat, Space, Pivot, Reverse, Spring, Scoop};
+  constexpr unsigned cycle = sizeof(entries) / sizeof(entries[0]);
+  const auto entry = opening ? entries[r.press % cycle] : Spring;
+  const int neighbor = rework ? cell.land : cell.turn;
+  int first = cell.start, second = cell.leap, third = rework ? cell.turn : cell.land;
+  switch (entry) {
+    case Repeat: second = first; third = cell.leap; break;
+    case Space: second = cell.land; third = cell.leap; break;
+    case Pivot: first = rework ? cell.land : cell.start; break;
+    case Reverse: first = cell.leap; second = cell.start; break;
+    case Scoop: first = cell.turn; second = cell.start; third = cell.leap; break;
+    case Spring: break;
+  }
+  // P2 clips its reply before the octave, P3 answers across the bass.
+  // Keep 11..13 entirely free, including the gate of a held note.
+  int start = bool(draw & 1u) != funk ? 1 : 2;
+  int leap = draw & 2u ? 4 : 5;
+  int land = bool(draw & 4u) != rework ? 8 : 7;
+  const int reply = rework != (role == 1) ? 15 : 9;
+  if (entry == Repeat) {
+    start = 1;
+    leap = 2;
+  } else if (entry == Space) {
+    if (rework) start = 3 - start;
+    leap = 7;
+    land = 8;
+  } else if (entry == Reverse) {
+    start = 4;
+    leap = 5;
+  }
+  int last = role == 1 ? neighbor : cell.start;
+  if (opening) {
+    switch ((r.press / cycle) % 3u) {
+      case 1: last = neighbor; break;
+      case 2: last = cell.leap == third ? cell.land : cell.leap; break;
+    }
+  }
+  // KEEP can reserve every attack of the cell. Leave the previous idiom
+  // intact in that case so that a sounding loop stays audible.
   const uint16_t attacks = pickup ? (1u << 9) | (1u << 15) :
       (1u << start) | (1u << leap) | (shortened ? 0u : (1u << land) | (1u << reply));
-  if (!(attacks & ~blocked)) return;
   const int until = close ? 11 : 16;
+  const bool minimal = close && plan.ending == Ending::Minimal;
+  const uint16_t writable = attacks & ~blocked &
+      (minimal ? (1u << start) : close ? ~(1u << reply) : 0xffffu);
+  if (!(attacks & ~blocked) || (develop && !writable)) return;
+  auto pitchOf = [&](int semi, int degree) {
+    return base + GenreIdiom::detail::mapSemi(
+        GenreIdiom::detail::transposeDegrees(semi, degree), r.scale);
+  };
+  // Voice the whole call and its responses together. In this progression
+  // the answer may rise above the call, and the final bar sits lowest.
+  // If the full shape cannot fit the Electro corridor (48..71), keep the
+  // written octave. The idiom still owns the cadence from step 11.
+  int octave = 0;
+  if (develop) {
+    const bool single = r.barOrdinal == kNoBarOrdinal || r.phraseBars == 1;
+    const int lift = barShapeFor(plan, 1, base - 24).leadRank;
+    const int closeShift = barDegreeShift(k_electro_machine, 3, r.phraseBars);
+    const int high = pitchOf(funk ? cell.start : cell.leap, single ? shift : (lift > 0 ? lift : 0));
+    const int low = pitchOf(funk ? cell.leap : cell.start, single ? shift : closeShift);
+    if (high > 71 && low >= 60 && high <= 83) octave = -12;
+    if (low < 48 && low >= 36 && high <= 59) octave = 12;
+    // Resolve an exposed leap into the closing bar from the opening tone.
+    if (role == 2 && opening &&
+        std::abs(pitchOf(last, shift) - pitchOf(cell.start, closeShift)) > 12)
+      last = cell.start;
+  }
   auto place = [&](int s, int semi, int velocity, bool stretch = false) {
     if (s >= until || (blocked & (1u << s))) return;
     const bool hold = stretch && s + 1 < until &&
                       !(blocked & (1u << (s + 1))) && !(harmony & stepBit(s + 1));
-    const int pitch = base + GenreIdiom::detail::mapSemi(
-        GenreIdiom::detail::transposeDegrees(semi, shift), r.scale);
+    int pitch = pitchOf(semi, shift) + octave;
+    // Approach a fixed cadence from the tonic if the final new attack
+    // would otherwise jump more than an octave. Leave its gate intact.
+    if (develop && close && !(writable >> (s + 1))) {
+      int cadence = until;
+      while (cadence < 16 && lead.steps[cadence].note < 0) ++cadence;
+      if (cadence < 16 && std::abs(pitch - lead.steps[cadence].note) > 12)
+        pitch = base;
+    }
     GenreIdiom::detail::place(lead, s, pitch, hold ? 2 : 1, velocity, false);
   };
   // Preserve the planned tonic, fifth, run-up or delayed held note, including
@@ -66,16 +138,15 @@ inline void writeHook(const GenreIdiom::Request& r, const GenreIdiom::IdeaPlan& 
     place(15, cell.land, 91);
     return;
   }
-  place(start, cell.start, 88, start == 1);
-  if (close && plan.ending == Ending::Minimal) return;
-  place(leap, cell.leap, 100);
+  place(start, first, 88, start == 1 && leap != 2);
+  if (minimal) return;
+  place(leap, second, entry == Repeat ? 76 : 100);
   if (shortened) return;
-  place(land, rework ? cell.turn : cell.land, 82, rework && reply == 15 && r.liveliness == 1);
+  place(land, third, entry == Repeat ? 100 : 82, rework && reply == 15 && r.liveliness == 1);
   if (close) return;
   // Answer by step on the second bar. A second leap here can send the
   // transition back to the opening across more than an octave.
-  const int neighbor = rework ? cell.land : cell.turn;
-  place(reply, role == 1 ? neighbor : cell.start, 74);
+  place(reply, last, 74);
   if (r.liveliness == 2)
     place(reply == 15 ? 9 : 15, role == 1 ? cell.start : neighbor, 65);
 }
