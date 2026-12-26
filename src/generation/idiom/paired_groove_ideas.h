@@ -67,21 +67,21 @@ inline constexpr Placement placements[] = {
 
 // Placement happens after bass fitting. Never feed the new reply mask
 // back into the bass pickup or the kick collision search.
-constexpr uint16_t placeReply(GrooveIdea idea, uint32_t press, bool club, bool rework,
-                              uint16_t occupied, uint16_t original) {
+constexpr const Reply* placeReply(GrooveIdea idea, uint32_t press, bool club, bool rework,
+                                  uint16_t occupied) {
   const auto& choices = placements[idea.bass];
   const auto turn = press % 7u;
-  if (turn == 0 || turn == 5) return original;
+  if (turn == 0 || turn == 5) return nullptr;
   const bool early = turn == 1 || turn == 6;
   // The alternate bass pickup takes step 5 or 7 in at least one of the
   // two levels. Reserve both entry positions before choosing a late call.
-  if (idea.answer && !early) return original;
-  const auto full = replyMask(early ? choices.early : turn == 3 ? choices.compact : choices.late,
-                              rework);
-  const auto shortReply = early ? full : replyMask(choices.compact, rework);
+  if (idea.answer && !early) return nullptr;
+  const auto& full = early ? choices.early : turn == 3 ? choices.compact : choices.late;
+  const auto& shortReply = early ? full : choices.compact;
   // On a crowded grid keep the existing call in both recipes. Otherwise
   // Club closes the late figure early without moving the shared entry.
-  return ((full | shortReply) & occupied) ? original : club ? shortReply : full;
+  if ((replyMask(full, rework) | replyMask(shortReply, rework)) & occupied) return nullptr;
+  return club ? &shortReply : &full;
 }
 
 struct Cell {

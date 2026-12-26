@@ -132,9 +132,10 @@ inline int turnPitch(const StepChord& chord, Turn turn, int bottom, int top) {
   return hookPitch(chord, bottom + 7, top + 1, bottom + 9);
 }
 
-// Return a register guide for a two-note call on a single chord.
+// Estimate the middle pitch of the three-note version on its own chord.
 inline int writeHook(const Request& r, GrooveIdea idea, const GrooveBar& bar,
-                      uint16_t mask, uint16_t silence, uint16_t sustain, SynthPattern& out) {
+                     uint16_t mask, uint16_t silence, uint16_t sustain, SynthPattern& out,
+                     uint8_t guideStep = kNoBarOrdinal) {
   detail::clear(out);
   if (!mask) return -1;
   const auto fallback = synth::tonicChord(r);
@@ -205,9 +206,8 @@ inline int writeHook(const Request& r, GrooveIdea idea, const GrooveBar& bar,
     const uint8_t len = gate(r, fallback, s, (sustain & (1u << s)) ? 2 : 1, silence | mask);
     detail::place(out, s, pitch, len, velocity, false);
   }
-  if (r.liveliness == 1 && __builtin_popcount(mask) == 2 &&
-      at(first).chordPcs == at(last).chordPcs)
-    return turnPitch(at(first), line.turn, bottom, top);
+  if (guideStep < 16 && __builtin_popcount(mask) == 2)
+    return turnPitch(at(guideStep), line.turn, bottom, top);
   return -1;
 }
 
@@ -283,9 +283,13 @@ inline void writePairedGroove(const Request& r, uint8_t depth, SynthPattern& bas
   }
   const bool opening = reprise || ((role == 0 || role == 2) &&
       (r.barOrdinal == kNoBarOrdinal || r.phraseBars < 8 || !(r.barOrdinal & 4u)));
+  uint8_t guideStep = kNoBarOrdinal;
   if (depth && r.liveliness == 1 && opening && bar.answer && !restB) {
-    bar.answer = groove_detail::placeReply(idea, r.press, r.recipe == 22, depth == 2,
-                                           bar.bass | actual, bar.answer);
+    const auto* moved = groove_detail::placeReply(idea, r.press, r.recipe == 22, depth == 2,
+                                                 bar.bass | actual);
+    if (moved) bar.answer = groove_detail::replyMask(*moved, depth == 2);
+    if (depth == 1)
+      guideStep = moved ? moved->lift : groove_detail::cells[idea.bass].hook[idea.answer].lift;
   }
   // Resolve collisions before projection so a moved reply uses its new chord.
   uint16_t replies = bar.answer & ~(restB | actual);
@@ -339,12 +343,12 @@ inline void writePairedGroove(const Request& r, uint8_t depth, SynthPattern& bas
     }
   }
   if (depth && r.liveliness) {
-    const int guide = groove_detail::writeHook(r, idea, bar, replies, restB, sustain, lead);
+    const int guide = groove_detail::writeHook(r, idea, bar, replies, restB, sustain, lead, guideStep);
     // The statement and its return must agree even when different chords
     // follow them. Only a reply or cadence may use that chord as a tie-break.
     if (r.liveliness == 1)
       house_register::voice(lead, (reprise || !(role & 1u)) ? kNoPc : r.nextRootPc,
-                            false, depth == 1 && opening ? guide : -1);
+                            false, guide);
   } else {
     groove_detail::writeVoice(r, bar, replies, restB, false, lead);
   }

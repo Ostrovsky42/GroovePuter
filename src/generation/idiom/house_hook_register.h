@@ -77,7 +77,7 @@ inline Result voice(SynthPattern& lead, uint8_t nextRootPc = 0xff, bool allowWid
       offset[i] = n;
     }
     const int tail = offset[count - 1];
-    // Leave space in P2 for the P3 turn on the same chord. A third note
+    // Leave space in P2 for the corresponding P3 turn. A third note
     // should develop the phrase without displacing both shared anchors.
     if (guide >= 0 && count == 2) {
       const int middle = guide - call;

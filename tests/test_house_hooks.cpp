@@ -192,6 +192,9 @@ void checkHooks(int key, int scale) {
     const auto generated = phraseBar(r, 0, 2);
     const auto notes = cells::onsetMask(generated);
     assert((notes & 0xffu) && (notes & 0xff00u));
+    const auto pair = phraseBar(r, 0, 1);
+    const int first = __builtin_ctz(notes);
+    assert(pair.steps[first].note == generated.steps[first].note);
     auto kept = r;
     kept.hasKeptBass = true;
     kept.keptBassMask = 0x0102;
