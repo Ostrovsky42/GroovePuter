@@ -28,6 +28,7 @@
 #include "../key_normalize.h"
 #include "../phrase_chord_focus.h"
 #include "../project_key.h"
+#include "src/audio/pattern_paging.h"
 #include "src/phrase/melody_bar_vary.h"
 #include "src/phrase/melody_bar_clipboard.h"
 #include "src/phrase/shared_melody_bar_clipboard.h"
@@ -768,99 +769,120 @@ bool SynthSequencerPage::handleMelodyBarKey(UIEvent& ui_event) {
   return true;
 }
 
-// D on MELODY: ANSWER, SEQUENCE, SYNCOPATE, CONTOUR, OCTAVE, then the ORIGINAL
-// bar again. Each press derives the next variant from the bar's original (kept
-// while the focus stays on the bar) and commits it in place as one undo step.
-// Ctrl+Z needs no bookkeeping here: the stage is re-read from the live bar on
-// every press.
+// D auditions one variation of the original bar at a time. Keep the working
+// phrase outside the bar live, even if edits there changed the event indices.
 bool SynthSequencerPage::varyMelodyBar() {
   using Buffer = PhraseRuntime::RuntimeSynthEventBuffer;
   const auto& phrase = mini_acid_.currentPhraseBuffer(voice_index_);
-  const int bar = PhraseNotesCursor::focusBar(phrase_cursor_);
+  const uint8_t bar = PhraseNotesCursor::focusBar(phrase_cursor_);
   char msg[32];
-  if (!MelodyBarVary::barHasEvents(phrase, static_cast<uint8_t>(bar))) {
+  if (!MelodyBarVary::barHasEvents(phrase, bar)) {
     std::snprintf(msg, sizeof(msg), "BAR %d EMPTY", bar + 1);
     UI::showToast(msg, 900);
+    return true;
+  }
+
+  std::unique_ptr<Buffer> before(new (std::nothrow) Buffer(phrase));
+  std::unique_ptr<Buffer> variant(new (std::nothrow) Buffer());
+  if (!before || !variant) {
+    UI::showToast("NO MEMORY", 900);
     return true;
   }
   const auto& key = mini_acid_.sceneManager().currentScene().generatorParams;
   const uint8_t root = ProjectKey::pitchClass(key.scaleRoot);
   const auto scale = static_cast<ProjectKey::ScaleTypeValue>(key.scale);
+  const bool guardDownbeat = mini_acid_.genreManager().generativeMode() == GenerativeMode::FunkSoul;
+  const auto sameOwner = [&]() {
+    return vary_slot_ == mini_acid_.display303PatternIndex(voice_index_) &&
+           vary_project_ == PatternPagingService::currentProjectName() &&
+           vary_generation_ == SceneManager::replaceGeneration() &&
+           mini_acid_.currentSequencedSource(voice_index_) == MiniAcid::SequencedSource::Phrase;
+  };
   const uint32_t lo = static_cast<uint32_t>(bar) * PhraseRuntime::kTicksPerBar;
   const uint32_t hi = lo + PhraseRuntime::kTicksPerBar;
-  const auto sameBar = [&](const Buffer& a, const Buffer& b) {
-    uint16_t i = 0, j = 0;
-    for (;;) {
-      while (i < a.count && !(a.events[i].startTick >= lo && a.events[i].startTick < hi)) ++i;
-      while (j < b.count && !(b.events[j].startTick >= lo && b.events[j].startTick < hi)) ++j;
-      if (i >= a.count || j >= b.count) return i >= a.count && j >= b.count;
-      if (std::memcmp(&a.events[i], &b.events[j], sizeof(a.events[i])) != 0) return false;
-      ++i;
-      ++j;
+  const auto nextInBar = [&](const Buffer& buf, uint16_t i) {
+    while (i < buf.count && (buf.events[i].startTick < lo || buf.events[i].startTick >= hi)) ++i;
+    return i;
+  };
+  const auto matches = [&](uint8_t kind) {
+    MelodyBarVary::varyBarInto(*variant, *vary_original_, bar, kind, root, scale, guardDownbeat);
+    uint16_t i = nextInBar(*before, 0), j = nextInBar(*variant, 0);
+    while (i < before->count && j < variant->count) {
+      if (std::memcmp(&before->events[i], &variant->events[j], sizeof(before->events[i])) != 0) {
+        return false;
+      }
+      i = nextInBar(*before, i + 1);
+      j = nextInBar(*variant, j + 1);
     }
+    return i == before->count && j == variant->count;
   };
 
-  std::unique_ptr<Buffer> variant(new (std::nothrow) Buffer());
-  std::unique_ptr<Buffer> after(new (std::nothrow) Buffer());
-  if (!variant || !after) {
-    UI::showToast("NO MEMORY", 900);
-    return true;
-  }
-  bool known = vary_original_ && vary_bar_ == bar;
-  if (known) {
-    // Which variant is on screen now (hint first, then 0..kVariants-1).
-    int found = -1;
-    for (int n = 0; n < MelodyBarVary::kVariants && found < 0; ++n) {
-      const int k = (vary_stage_ + n) % MelodyBarVary::kVariants;
-      *variant = MelodyBarVary::varyBar(*vary_original_, static_cast<uint8_t>(bar),
-                                        static_cast<uint8_t>(k), root, scale);
-      if (sameBar(phrase, *variant)) found = k;
+  // Runtime Undo toggles a single pair. Only those two stages can be live.
+  // Recognising arbitrary other variations would mistake a manual edit for D.
+  uint8_t stage = MelodyBarVary::Original;
+  if (vary_original_ && vary_bar_ == bar && sameOwner()) {
+    if (matches(vary_stage_)) {
+      stage = vary_stage_;
+    } else if (GroovePuterUndo::undoOwner().nextIsRedo() && matches(vary_previous_stage_)) {
+      stage = vary_previous_stage_;
     }
-    if (found < 0) known = false;  // the bar was edited by hand: new original
-    else vary_stage_ = static_cast<uint8_t>(found);
   }
-  if (!known) {
-    vary_original_.reset(new (std::nothrow) Buffer(phrase));
+  if (!vary_original_) {
+    vary_original_.reset(new (std::nothrow) Buffer());
     if (!vary_original_) {
       UI::showToast("NO MEMORY", 900);
       return true;
     }
-    vary_bar_ = bar;
-    vary_stage_ = 0;
   }
 
-  const uint8_t next = static_cast<uint8_t>((vary_stage_ + 1) % MelodyBarVary::kVariants);
-  *variant = MelodyBarVary::varyBar(*vary_original_, static_cast<uint8_t>(bar), next, root, scale);
-  // Live buffer with only this bar's events replaced (same slots, same order).
-  *after = phrase;
-  uint16_t j = 0;
-  for (uint16_t i = 0; i < after->count; ++i) {
-    if (!(after->events[i].startTick >= lo && after->events[i].startTick < hi)) continue;
-    while (j < variant->count &&
-           !(variant->events[j].startTick >= lo && variant->events[j].startTick < hi)) {
-      ++j;
+  // Rebuild the input before varying. A neighbouring note may now sustain
+  // into this bar and block an earlier attack, or leave more room for one.
+  *variant = *before;
+  if (stage != MelodyBarVary::Original) {
+    uint16_t j = nextInBar(*vary_original_, 0);
+    for (uint16_t i = nextInBar(*variant, 0); i < variant->count; i = nextInBar(*variant, i + 1)) {
+      variant->events[i] = vary_original_->events[j];
+      j = nextInBar(*vary_original_, j + 1);
     }
-    if (j >= variant->count) break;
-    after->events[i] = variant->events[j++];
   }
-  vary_stage_ = next;
-  if (next == MelodyBarVary::Original) {
-    std::snprintf(msg, sizeof(msg), "BAR %d VARY ORIGINAL", bar + 1);
-  } else {
-    std::snprintf(msg, sizeof(msg), "BAR %d VARY %d/%d %s", bar + 1, next,
-                  static_cast<int>(MelodyBarVary::kVariants) - 1,
-                  MelodyBarVary::name(next));
-  }
-  if (RuntimePhraseEdit::same(phrase, *after)) {
-    UI::showToast(msg, 900);  // this variant equals the bar: nothing to undo
+  vary_original_.swap(variant);
+  vary_bar_ = bar;
+  vary_slot_ = mini_acid_.display303PatternIndex(voice_index_);
+  vary_project_ = PatternPagingService::currentProjectName();
+  vary_generation_ = SceneManager::replaceGeneration();
+
+  for (uint8_t offset = 1; offset <= MelodyBarVary::kVariants; ++offset) {
+    const uint8_t next = (stage + offset) % MelodyBarVary::kVariants;
+    MelodyBarVary::varyBarInto(*variant, *vary_original_, bar, next, root, scale, guardDownbeat);
+    if (RuntimePhraseEdit::same(*variant, *before) ||
+        (next != MelodyBarVary::Original && RuntimePhraseEdit::same(*variant, *vary_original_)) ||
+        !RuntimePhraseEdit::validate(*variant)) continue;
+    // Check the slot under the same guard as the commit. Identical phrases
+    // in two slots would otherwise pass the before-image check.
+    bool committed = false;
+    audio_guard_([&]() {
+      if (!sameOwner()) return;
+      committed = commitRuntimePhraseEditWithUndo(
+          mini_acid_, AudioGuard{}, voice_index_, *before, *variant);
+    });
+    if (!committed) {
+      vary_original_.reset();
+      UI::showToast("CHANGED MEANWHILE, TRY AGAIN", 1000);
+      return true;
+    }
+    vary_previous_stage_ = stage;
+    vary_stage_ = next;
+    if (next == MelodyBarVary::Original) {
+      std::snprintf(msg, sizeof(msg), "BAR %d VARY ORIGINAL", bar + 1);
+    } else {
+      std::snprintf(msg, sizeof(msg), "BAR %d VARY %d/%d %s", bar + 1, next,
+                    static_cast<int>(MelodyBarVary::kVariants) - 1, MelodyBarVary::name(next));
+    }
+    UI::showToast(msg, 1000);
     return true;
   }
-  if (!RuntimePhraseEdit::validate(*after) ||
-      !commitRuntimePhraseEditWithUndo(mini_acid_, audio_guard_, voice_index_, phrase, *after)) {
-    UI::showToast("CHANGED MEANWHILE, TRY AGAIN", 1000);
-    return true;
-  }
-  UI::showToast(msg, 1000);
+  vary_original_.reset();
+  UI::showToast("NO CHANGE", 900);
   return true;
 }
 
@@ -934,6 +956,7 @@ bool SynthSequencerPage::switchToMelodySlot(int bank, int pattern) {
   };
   if (audio_guard_) audio_guard_(apply);
   else apply();
+  if (activated) vary_original_.reset();
   melody_bar_selected_ = false;
   note_settings_open_ = false;
   phrase_cursor_ = PhraseNotesCursor::clamp(
@@ -1229,6 +1252,7 @@ bool SynthSequencerPage::newEmptyMelody() {
   note_settings_open_ = false;
   phrase_cursor_ = PhraseNotesCursor::clamp(
       phrase_cursor_, mini_acid_.currentPhraseBuffer(voice_index_).lengthTicks);
+  vary_original_.reset();
   char toast[40];
   std::snprintf(toast, sizeof(toast), "NEW MELODY %c%d  ALT+ENTER SAVE",
                 static_cast<char>('A' + mini_acid_.current303BankIndex(voice_index_)),
@@ -2706,6 +2730,7 @@ bool SynthSequencerPage::toggleSource() {
   if (synth_tab_ != SynthTab::Notes) setSynthTab(SynthTab::Notes);
   const auto result = PhraseSourceToggle::switchSource(mini_acid_, audio_guard_, voice_index_);
   if (result == PhraseSourceToggle::Result::MadePhrase) {
+    vary_original_.reset();
     UI::showToast("MELODY <- STEPS", 1500);
   } else if (result == PhraseSourceToggle::Result::Rejected) {
     UI::showToast("MELODY FAILED", 1500);
@@ -2809,6 +2834,9 @@ bool SynthSequencerPage::handleEvent(UIEvent& ui_event) {
   if (!midiTab && GroovePuterMaterialDevelopmentUx::isCancelEvent(ui_event, mini_acid_, voice_index_)) {
     return GroovePuterMaterialDevelopmentUx::handleCancel(mini_acid_, voice_index_);
   }
+  if (synth_tab_ == SynthTab::Notes && pattern_page_ &&
+      mini_acid_.currentSequencedSource(voice_index_) != MiniAcid::SequencedSource::Phrase &&
+      pattern_page_->blockOtherSlotDevelopment(ui_event)) return true;
   if (!midiTab && GroovePuterMaterialDevelopmentUx::isGoEvent(ui_event, mini_acid_, voice_index_)) {
     return GroovePuterMaterialDevelopmentUx::handleGo(mini_acid_, voice_index_);
   }
@@ -2822,8 +2850,7 @@ bool SynthSequencerPage::handleEvent(UIEvent& ui_event) {
           MiniAcid::SequencedSource::Phrase;
   const bool developOwnsPlainD =
       synth_tab_ == SynthTab::Notes && !noteEntryOnSteps;
-  // On MELODY plain D varies the focused bar in place (the octave move of the
-  // whole melody stays on STEPS only).
+  // MELODY edits one bar in place. STEPS prepares a variation in NEXT.
   if (developOwnsPlainD &&
       mini_acid_.currentSequencedSource(voice_index_) ==
           MiniAcid::SequencedSource::Phrase &&

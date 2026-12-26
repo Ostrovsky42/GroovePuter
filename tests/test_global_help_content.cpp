@@ -60,6 +60,13 @@ int main() {
     // The synth help also covers the Melody editor, with the STEPS letters.
     assert(sectionContains(WorkflowPages::kSynthA, "--- MELODY (Alt+R / Opt) ---"));
     assert(sectionContains(WorkflowPages::kSynthB, "Alt+C       Chord -> arpeggio"));
+    for (int page : {WorkflowPages::kSynthA, WorkflowPages::kSynthB}) {
+        assert(sectionContains(page, "Vary NEXT"));
+        assert(sectionContains(page, "SHIFT +/-1"));
+        assert(sectionContains(page, "SHIFT +/-2"));
+        assert(sectionContains(page, "STACC/LEG"));
+        assert(sectionContains(page, "REVERSE"));
+    }
 
     // Alt/Fn+1..0 (final): 1 SYNTH A, 2 SYNTH B, 3 DRUMS, 4 OVERVIEW, 5 SONG,
     // 6 PERFORM, 7 TEMPO (not a page), 8 MIDI PLAYER, 9 GENRE, 0 PROJECT.

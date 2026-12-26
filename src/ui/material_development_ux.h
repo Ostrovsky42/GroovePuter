@@ -7,6 +7,7 @@
 #include <cctype>
 #include "ui_core.h"
 #include "ui_widgets.h"
+#include "project_key.h"
 #include "src/dsp/miniacid_engine.h"
 #include "src/dsp/musical_development.h"
 
@@ -60,41 +61,31 @@ inline bool handleDevelop(
     int voiceIndex,
     GroovePuterDevelopment::TransformationKind transformation =
         GroovePuterDevelopment::TransformationKind::Revoice) {
-  GroovePuterDevelopment::DevelopmentRequest req{};
-  req.transformation = transformation;
-  req.genreId = static_cast<uint8_t>(engine.genreManager().generativeMode());
-  req.rootKey = 0; // Default C root reference
-  // Repeated Revoice alternates octave up and down (existing octaveShift parameter).
-  static int8_t nextOctave[2] = {1, 1};
-  const int slot = voiceIndex == 0 ? 0 : 1;
-  const bool revoice =
-      transformation == GroovePuterDevelopment::TransformationKind::Revoice;
-  if (revoice) req.octaveShift = nextOctave[slot];
-
-  GroovePuterDevelopment::DevelopmentResult result{};
-  const auto prepareResult =
-      engine.developWorkingMaterial(voiceIndex, req, &result);
+  if (engine.currentSequencedSource(voiceIndex) == MiniAcid::SequencedSource::Pattern &&
+      engine.retainedWorkingMelody(voiceIndex)) {
+    UI::showToast("MELODY KEPT: ALT+R TO RETURN", 1600);
+    return true;
+  }
+  const char* action = nullptr;
+  MiniAcid::NextPrepareResult prepareResult;
+  if (transformation == GroovePuterDevelopment::TransformationKind::Revoice) {
+    prepareResult = engine.developStepVariation(voiceIndex, action);
+  } else {
+    const auto& key = engine.sceneManager().currentScene().generatorParams;
+    GroovePuterDevelopment::DevelopmentRequest req{};
+    req.transformation = transformation;
+    req.genreId = static_cast<uint8_t>(engine.genreManager().generativeMode());
+    req.rootKey = ProjectKey::pitchClass(key.scaleRoot);
+    req.scaleType = static_cast<ProjectKey::ScaleTypeValue>(key.scale);
+    prepareResult = engine.developWorkingMaterial(voiceIndex, req);
+    action = GroovePuterDevelopment::transformationName(transformation);
+  }
 
   if (prepareResult == MiniAcid::NextPrepareResult::Prepared ||
       prepareResult == MiniAcid::NextPrepareResult::Replaced) {
-    if (revoice) nextOctave[slot] = static_cast<int8_t>(-nextOctave[slot]);
-    if (result.classification.idea ==
-        GroovePuterMaterial::IdeaClassification::NewIdea) {
-      UI::showToast("NEXT READY: NEW MATERIAL", 1400);
-    } else if (result.classification.idea ==
-               GroovePuterMaterial::IdeaClassification::Variation) {
-      // Say what the next take does (the operation), not the classifier word.
-      char msg[40];
-      std::snprintf(msg, sizeof(msg), "NEXT: %s%s  ENTER GO",
-                    GroovePuterDevelopment::transformationName(transformation),
-                    revoice ? (req.octaveShift > 0 ? " UP" : " DOWN") : "");
-      UI::showToast(msg, 1400);
-    } else if (result.classification.idea ==
-               GroovePuterMaterial::IdeaClassification::Preserved) {
-      UI::showToast("NEXT READY: REFINED", 1400);
-    } else {
-      UI::showToast("NEXT READY", 1400);
-    }
+    char msg[40];
+    std::snprintf(msg, sizeof(msg), "NEXT: %s  ENTER GO", action);
+    UI::showToast(msg, 1400);
     return true;
   }
 

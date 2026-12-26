@@ -1,5 +1,7 @@
 #pragma once
 
+#include <string>
+
 #include "../ui_core.h"
 #include "../ui_view_continuity.h"
 #include "../phrase_notes_cursor.h"
@@ -174,8 +176,12 @@ class SynthSequencerPage : public MultiPage, public IMultiHelpFramesProvider {
   // D on MELODY: next variant of the focused bar, in place, one undo step.
   bool varyMelodyBar();
   std::unique_ptr<PhraseRuntime::RuntimeSynthEventBuffer> vary_original_;
+  std::string vary_project_;
+  int16_t vary_slot_ = -1;
+  uint8_t vary_generation_ = 0;
   int vary_bar_ = -1;
   uint8_t vary_stage_ = 0;
+  uint8_t vary_previous_stage_ = 0;
   bool melody_bar_selected_ = false;
   bool note_settings_open_ = false;
   uint8_t note_settings_field_ = 0;
