@@ -1950,7 +1950,11 @@ constexpr int kLeadBand = 101;
 constexpr int kNewLead = 3 * kLeadBand;
 inline int leadContrast(const LeadFigure& prior, const LeadFigure& next,
                         const LeadFigure& opening, uint8_t bar, int movement) {
-  if (!movement || !next.count) return 0;
+  if (!next.count) return 0;
+  // Grid contrast only compares pitch. An independent attack in place of
+  // a same-pitch slide changes the rhythm even with an identical pitch grid.
+  if (!movement && prior.count == next.count &&
+      std::equal(next.onset, next.onset + next.count, prior.onset)) return 0;
   if (!prior.count) return kNewLead + movement;
   if (next.count == 1) {
     const bool changed = prior.count == 1 && next.pitch[0] != prior.pitch[0];

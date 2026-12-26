@@ -812,9 +812,15 @@ static void checkLeadChoice() {
   repeated.steps[2].note = 60;
   repeated.steps[2].slide = true;
   repeated.steps[3].note = -2;
-  assert(leadFigure(repeated).count == 3);
+  const auto held = leadFigure(repeated);
+  assert(held.count == 3);
   repeated.steps[2].slide = false;
-  assert(leadFigure(repeated).count == 4);
+  const auto retrigger = leadFigure(repeated);
+  assert(retrigger.count == 4);
+  // The pitch grid itself is identical. Removing the tie adds an attack.
+  assert(leadContrast(held, retrigger, {}, 0, 0) > 0);
+  assert(leadContrast(retrigger, held, {}, 0, 0) > 0);
+  assert(!leadContrast(held, held, {}, 0, 0));
   const auto one = leadFigure(make(60, -1, -1));
   const auto fresh = leadFigure(make(64, -1, -1));
   const auto shifted = leadFigure(make(60, -1, -1, 3));
