@@ -252,6 +252,13 @@ int main(int argc, char** argv) try {
 
   std::ofstream out("out.tsv");
   out.exceptions(std::ios::failbit | std::ios::badbit);
+  // Keep the original event format comparable to M2. A separate record
+  // identifies each published TAKE draw, including all unchanged lanes.
+  std::ofstream draws;
+  if (route != Steps) {
+    draws.exceptions(std::ios::failbit | std::ios::badbit);
+    draws.open("draws.tsv");
+  }
   const auto& grid = TakeUi::grid;
   const auto& session = grid.take_session_;
   for (unsigned press = 1; press <= count; ++press) {
@@ -297,6 +304,11 @@ int main(int argc, char** argv) try {
             std::memcmp(session.rerollOrdinal, previous.rerollOrdinal, sizeof session.rerollOrdinal) != 0;
       }
     }
+    if (route != Steps) {
+      draws << press;
+      for (uint32_t ordinal : session.rerollOrdinal) draws << '\t' << ordinal;
+      draws << '\n';
+    }
     if (!applied)
       std::cerr << "G " << press << " rejected: " << (gfx.toasts.empty() ? "no status" : gfx.toasts.back()) << '\n';
     for (int j = 0; j < (route == Steps ? 1 : 4); ++j)
@@ -308,6 +320,7 @@ int main(int argc, char** argv) try {
     }
   }
   out.close();
+  if (draws.is_open()) draws.close();
   return 0;
 } catch (const std::exception& error) {
   std::cerr << error.what() << '\n';

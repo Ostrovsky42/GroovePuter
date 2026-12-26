@@ -78,10 +78,19 @@ def main(argv=None):
                                 SDL_VIDEODRIVER="offscreen", TMPDIR=tmp),
                        stdout=subprocess.DEVNULL, timeout=180)
         validate(work, reference, args.count, 4 if args.route else 1)
+        draws = work / "draws.tsv"
+        saved = args.reference / name.replace(".tsv.gz", ".draws.gz")
+        if args.route and saved.exists():
+            expected = gzip.decompress(saved.read_bytes()).splitlines()[:args.count]
+            if (len(expected) != args.count or not draws.exists()
+                    or draws.read_bytes().splitlines() != expected):
+                raise ValueError("recording differs from selected TAKE draws")
         args.out.mkdir(parents=True)
         for clip in work.glob("*.wav"):
             shutil.copyfile(clip, args.out / clip.name)
         shutil.copyfile(work / "out.tsv", args.out / "out.tsv")
+        if args.route and draws.exists():
+            shutil.copyfile(draws, args.out / "draws.tsv")
     print(f"{name} · {args.count} verified mix/solo pairs in {args.out}")
 
 

@@ -44,12 +44,17 @@ void assertRuntimeMatches(MiniAcid& engine, int voice) {
 }
 
 int main(int argc, char** argv) {
-  const bool playing = argc == 1;
-  assert(playing || (argc == 2 && !strcmp(argv[1],"stop")));
-  std::ofstream out(playing ? "play.events" : "stop.events");
+  const bool electro = argc > 1 && !strcmp(argv[1], "electro");
+  const int next = electro ? 2 : 1;
+  const bool playing = argc == next;
+  assert(playing || (argc == next + 1 && !strcmp(argv[next], "stop")));
+  const auto mode = electro ? GenerativeMode::Electro : GenerativeMode::House;
+  std::ofstream out(electro ? (playing ? "electro-play.events" : "electro-stop.events")
+                            : (playing ? "play.events" : "stop.events"));
+  assert(out.good());
   SceneStorageSdl storage;
   MiniAcid e(44100, &storage);
-  assert(PatternPagingService::setProjectName("house-play"));
+  assert(PatternPagingService::setProjectName(electro ? "electro-play" : "house-play"));
   assert(PatternPagingService::clearProjectPages());
   e.init();
   e.setSongMode(false);
@@ -59,9 +64,9 @@ int main(int argc, char** argv) {
   scene.feel.patternBars = 1;
   scene.generatorParams.scale = MINOR;
   scene.genre = {};
-  scene.genre.generativeMode = static_cast<uint8_t>(GenerativeMode::House);
+  scene.genre.generativeMode = static_cast<uint8_t>(mode);
   scene.genre.rhythmSelectionMode = static_cast<uint8_t>(RhythmSelectionMode::Auto);
-  e.genreManager().setGenerativeMode(GenerativeMode::House);
+  e.genreManager().setGenerativeMode(mode);
   e.genreManager().setRecipe(0);
   scene.genre.recipe = 0;
   assert(regenerateWithQuantizedCommit(e, scene.genre, e.grooveboxMode(), false, 128) ==
@@ -77,7 +82,7 @@ int main(int argc, char** argv) {
       e.generateAudioBuffer(block,64);
     }
     auto request = scene.genre;
-    request.recipe = i % 2 ? 22 : 0;
+    request.recipe = i % 2 ? (electro ? 26 : 22) : 0;
     request.harmonicAuto = false;
     request.harmonicStrategy = (i / 2) % 2;
     GroovePuterState::setGenerationLevel((i / 4) % 2 ?
@@ -97,6 +102,7 @@ int main(int argc, char** argv) {
     }
     if (playing) assert(quantizedGenerationStatus() == QuantizedGenerationStatus::Activated);
     assert(e.transportPhaseSteps() < 0.06f);
+    assert(scene.genre.generativeMode == static_cast<uint8_t>(mode));
     assert(scene.genre.recipe == request.recipe);
     out << i << ' ' << GroovePuterMaterial::slotContentToken(scene,0);
     for (int v : {0,1}) {

@@ -55,11 +55,17 @@ class AudioTest(unittest.TestCase):
             subprocess.run([binary, str(mode), "0", "3", str(route), "8", "0", "123456", "1"],
                            cwd=project, check=True, stdout=subprocess.DEVNULL, timeout=60)
             raw = (project / "out.tsv").read_bytes()
+            if route:
+                draws = (project / "draws.tsv").read_bytes()
+                path = self.folder / f"{mode:02}-00-3-{route}-0-123456-1.draws.gz"
+                path.write_bytes(gzip.compress(draws))
             (self.folder / f"{mode:02}-00-3-{route}-0-123456-1.tsv.gz").write_bytes(gzip.compress(raw))
             out = self.folder / f"audio-{mode}-{route}"
             main(["--bin", binary, "--reference", str(self.folder), "--mode", str(mode), "--route", str(route),
                   "--out", str(out)])
             self.assertEqual((out / "out.tsv").read_bytes(), raw)
+            if route:
+                self.assertEqual((out / "draws.tsv").read_bytes(), draws)
             self.assertEqual(len(list(out.glob("*.wav"))), 16)
             self.assertGreater(len({f.read_bytes() for f in out.glob("*-solo.wav")}), 1)
 

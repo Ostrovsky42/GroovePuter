@@ -34,6 +34,21 @@ def capture(binary, output, reference, case):
             (output / name.replace('.tsv.gz', '.log')).write_bytes(proc.stderr)
         proc.check_returncode()
         data = (Path(tmp) / 'out.tsv').read_bytes()
+        draws = Path(tmp) / 'draws.tsv'
+        draw_name = name.replace('.tsv.gz', '.draws.gz')
+        compare_draws = target and reference and (reference / draw_name).exists()
+        if compare_draws and not draws.exists():
+            raise ValueError(f'{name}: missing TAKE draw history')
+        if target and draws.exists():  # earlier M3 probes only exported the grid
+            records = draws.read_bytes()
+            lines = records.splitlines()
+            if len(lines) != count or any(line.count(b'\t') != 12 or
+                    line.split(b'\t', 1)[0] != str(i).encode() for i, line in enumerate(lines, 1)):
+                raise ValueError(f'{name}: incomplete TAKE draw history')
+            if compare_draws and gzip.decompress((reference / draw_name).read_bytes()) != records:
+                raise ValueError(f'{name}: selected TAKE draws differ from reference')
+            (output / draw_name).write_bytes(
+                gzip.compress(records, compresslevel=3, mtime=0))
 
     rows = data.splitlines()
     width = 4 if target else 1

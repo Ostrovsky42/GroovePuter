@@ -50,4 +50,8 @@ run_case 0_9_40_take_reroll --house-matrix
 run_case house_activation stop
 cmp "$GP_WORK/house_activation/"{play,stop}.events
 echo "House STOP and PLAY events match"
+run_case house_activation electro
+run_case house_activation electro stop
+cmp "$GP_WORK/house_activation/"{electro-play,electro-stop}.events
+echo "Electro STOP and PLAY events match"
 bash tests/run_0_9_14_p0b_tests.sh
