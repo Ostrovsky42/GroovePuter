@@ -1,11 +1,11 @@
-#ifndef GROOVEPUTER_GENERATION_IDIOM_HOUSE_HOOK_REGISTER_H
-#define GROOVEPUTER_GENERATION_IDIOM_HOUSE_HOOK_REGISTER_H
+#ifndef GROOVEPUTER_GENERATION_IDIOM_PAIRED_GROOVE_REGISTER_H
+#define GROOVEPUTER_GENERATION_IDIOM_PAIRED_GROOVE_REGISTER_H
 
 #include "../../../scenes.h"
 #include <cstdlib>
 
 namespace GenreIdiom {
-namespace house_register {
+namespace paired_register {
 
 // House A ends at 52. Above 71 the internal voice folds by octaves, while
 // MIDI plays the written pitch. Keep both readings of a new B in agreement.
@@ -100,7 +100,7 @@ inline Result voice(SynthPattern& lead, uint8_t nextRootPc = 0xff, bool allowWid
   return wide ? Result::Wide : changed ? Result::Revoiced : Result::Unchanged;
 }
 
-}  // namespace house_register
+}  // namespace paired_register
 }  // namespace GenreIdiom
 
-#endif  // GROOVEPUTER_GENERATION_IDIOM_HOUSE_HOOK_REGISTER_H
+#endif  // GROOVEPUTER_GENERATION_IDIOM_PAIRED_GROOVE_REGISTER_H

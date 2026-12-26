@@ -1,7 +1,7 @@
 #include "arduino_compat.h"
 #include "src/dsp/miniacid_engine.h"
 #include "src/generation/idiom/genre_idiom.h"
-#include "src/generation/idiom/house_hook_register.h"
+#include "src/generation/idiom/paired_groove_register.h"
 
 #include <cassert>
 #include <cstdio>
@@ -13,8 +13,8 @@ SDMock SD;
 
 namespace {
 using namespace GenreIdiom;
-using house_register::Result;
-using house_register::voice;
+using paired_register::Result;
+using paired_register::voice;
 namespace cells = GenreIdiom::genre_lab::cells;
 
 SynthPattern line(std::initializer_list<int> pitches) {

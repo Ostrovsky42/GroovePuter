@@ -3,7 +3,7 @@
 
 // Included after genre_lab_cell_synths.h in genre_idiom.h.
 #include "paired_groove_ideas.h"
-#include "house_hook_register.h"
+#include "paired_groove_register.h"
 
 namespace GenreIdiom {
 namespace groove_detail {
@@ -347,7 +347,7 @@ inline void writePairedGroove(const Request& r, uint8_t depth, SynthPattern& bas
     // The statement and its return must agree even when different chords
     // follow them. Only a reply or cadence may use that chord as a tie-break.
     if (r.liveliness == 1)
-      house_register::voice(lead, (reprise || !(role & 1u)) ? kNoPc : r.nextRootPc,
+      paired_register::voice(lead, (reprise || !(role & 1u)) ? kNoPc : r.nextRootPc,
                             false, guide);
   } else {
     groove_detail::writeVoice(r, bar, replies, restB, false, lead);
