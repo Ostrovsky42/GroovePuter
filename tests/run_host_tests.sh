@@ -7,6 +7,7 @@ CXX="${CXX:-g++}"
 
 mkdir -p "${BUILD_DIR}"
 python3 "${ROOT_DIR}/tests/test_m3_motifs.py"
+python3 "${ROOT_DIR}/tests/test_m36_recipes.py"
 bash "${ROOT_DIR}/tests/run_genre_development_tests.sh"
 
 python3 "${ROOT_DIR}/tests/test_source_regressions.py"

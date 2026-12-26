@@ -161,7 +161,7 @@ At P3 with NORMAL or LIVELY, one Synth B reply can ring for an extra step.
 The two kits reserve room for both kick patterns. KEEP drums uses the retained kick.
 Compare the openings and the replies with A locked. CALM skips this extension.
 
-With `G` on MATERIAL, `G` on GENRE and the TAKE grid, its bass and Synth B are the same as `Original` and only the drums differ:
+`Club Groove` starts with the same bass and Synth B patterns as `Original`. The two kits can lead to different replies from Synth B, especially at P2 and P3. Listen for these changes in the drums when you press `G` on MATERIAL, GENRE or the TAKE grid.
 
 - the kick plays four on the floor in every bar; a take may add a few extra kicks taken from a corpus of real House tracks;
 - the clap (sometimes clap with snare, rarely snare alone) sits on beats 2 and 4, sometimes with a pickup; some phrase ideas end a 4-bar phrase with a short snare roll (never in `CALM`);
@@ -195,7 +195,7 @@ In House and Electro, compare two- and four-bar takes with `G` on MATERIAL. For 
 
 ### Techno: `Warehouse`
 
-With `G` on MATERIAL, `G` on GENRE and the TAKE grid, its bass and Synth B are the same as `Original` and only the drums differ:
+`Warehouse` starts with the same bass and Synth B patterns as `Original`. The ostinato can answer the bass with different notes or timing at P2 and P3. Listen for these changes in the drums when you press `G` on MATERIAL, GENRE or the TAKE grid.
 
 - the kick plays four on the floor in every bar; a take sometimes adds a pickup on one of the last two sixteenths (steps 15 or 16) or a double kick on the third beat;
 - the clap is not always there: a take plays it on 2 and 4, on 4 only, on 2 and 4 with a pickup, or leaves it out; mostly clap, sometimes clap with snare or snare alone; no fills;
