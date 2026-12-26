@@ -1,5 +1,6 @@
 #include "arduino_compat.h"
 #include "src/generation/idiom/genre_idiom.h"
+#include "hook_checks.h"
 #include <cassert>
 #include <cstdio>
 #include <cstring>
@@ -11,6 +12,71 @@ SDMock SD;
 namespace {
 using namespace GenreIdiom;
 namespace cells = GenreIdiom::genre_lab::cells;
+using house_test::developsCall;
+using house_test::isM2Lift;
+using house_test::validLead;
+
+// Exercise the piano figure explicitly, independently of the order of G.
+void checkM2Figure() {
+  Request r{};
+  r.generativeMode = 9;
+  r.scale = GroovePuterRhythm::kScaleMajor;
+  r.phraseBars = 4;
+  const GrooveIdea piano{0, 0, 0, 0};
+  const auto play = [&](int bar, int depth) {
+    auto request = r;
+    request.barOrdinal = bar;
+    request.realizationDepth = depth;
+    const auto part = grooveBar(piano, bar, 4, depth, r.liveliness);
+    SynthPattern lead{};
+    groove_detail::writeHook(request, piano, part, part.answer, 0, 0, lead);
+    assert(validLead(request, lead, part.bass));
+    return lead;
+  };
+  const auto p2 = play(0, 1);
+  const auto lift = play(0, 2);
+  const auto reprise = play(2, 2);
+  assert(!memcmp(&lift, &reprise, sizeof lift));
+  assert(lift.steps[1].note == 67 && lift.steps[7].note == 72 && lift.steps[11].note == 71);
+  assert(lift.steps[1].velocity == 86 && lift.steps[7].velocity == 80 && lift.steps[11].velocity == 72);
+  assert(developsCall(p2, lift) && isM2Lift(p2, lift, r.recipe));
+
+  const auto bass = grooveBar(piano, 0, 4, 2, r.liveliness).bass;
+  auto dip = lift;
+  dip.steps[7].note = 64;
+  assert(validLead(r, dip, bass) && developsCall(p2, dip));
+  assert(!isM2Lift(p2, dip, r.recipe));
+
+  auto outsideChord = lift;
+  outsideChord.steps[7].note = 65;  // F is in the scale, outside Cmaj7.
+  assert(!validLead(r, outsideChord, bass));
+  assert(!validLead(r, SynthPattern{}, bass));  // mandatory reply
+
+  auto sameRhythm = p2;
+  sameRhythm.steps[1].velocity = 100;
+  assert(!developsCall(p2, sameRhythm));
+  sameRhythm.steps[1].note = 64;
+  assert(validLead(r, sameRhythm, grooveBar(piano, 0, 4, 1, r.liveliness).bass));
+  assert(developsCall(p2, sameRhythm));
+
+  auto held = lift;
+  held.steps[2] = held.steps[1];
+  held.steps[2].slide = true;
+  assert(cells::onsetMask(held) == cells::onsetMask(lift));
+  assert(validLead(r, held, bass));
+  assert(developsCall(lift, held));
+  assert(!validLead(r, held, bass, 1u << 2));
+
+  auto tied = lift;
+  tied.steps[2].note = -2;
+  assert(validLead(r, tied, bass));
+  assert(!validLead(r, tied, bass, 1u << 2));
+  assert(developsCall(lift, tied));
+  assert(!developsCall(held, tied));  // two encodings of the same grid duration
+  tied.steps[2] = SynthStep{};
+  tied.steps[3].note = -2;
+  assert(!developsCall(lift, tied));  // a TIE cannot carry a note across a rest
+}
 
 SynthPattern phraseBar(Request r, int bar, int depth, uint16_t silence = 0) {
   r.realizationDepth = depth;
@@ -20,14 +86,7 @@ SynthPattern phraseBar(Request r, int bar, int depth, uint16_t silence = 0) {
   plan.protectedLeadSilence[bar] = silence;
   SynthPattern bass{}, lead{};
   writePairedGroove(r, depth, bass, lead, &plan);
-  assert(!(cells::onsetMask(bass) & cells::onsetMask(lead)));
-  for (uint8_t s = 0; s < 16; ++s) {
-    const int pitch = lead.steps[s].note;
-    if (pitch < 0) continue;
-    assert(!(silence & (1u << s)));
-    assert(pitch >= 60 && pitch <= 79);
-    assert(r.chords->steps[s].chordPcs & (1u << (pitch % 12)));
-  }
+  assert(validLead(r, lead, r.hasKeptBass ? r.keptBassMask : cells::onsetMask(bass), silence));
   return lead;
 }
 
@@ -43,31 +102,25 @@ void checkHooks(int key, int scale) {
   for (int recipe : {0, 22}) {
     r.recipe = recipe;
     std::set<int> calls;
-    unsigned replies = 0, openEnds = 0;
+    unsigned m2Replies = 0, openEnds = 0;
     for (r.press = 0; r.press < 26; ++r.press) {
       auto p2 = phraseBar(r, 0, 1);
       auto p3 = phraseBar(r, 0, 2);
       const auto returned = phraseBar(r, 2, 2);
-      assert(!memcmp(&p3, &returned, sizeof p3));
+      assert(developsCall(p2, p3));
       const auto a = cells::onsetMask(p2), b = cells::onsetMask(p3);
-      assert(__builtin_popcount(a) == 2 && __builtin_popcount(b) == 3);
       const int call = p2.steps[__builtin_ctz(a)].note;
-      const int tail = p2.steps[31 - __builtin_clz(a)].note;
-      const int peak = p3.steps[__builtin_ctz(b & (b-1))].note;
-      assert(call == p3.steps[__builtin_ctz(b)].note);
-      assert(tail == p3.steps[31 - __builtin_clz(b)].note);
-      assert(recipe == 0 ? call < tail : call > tail);
-      assert(peak > call && peak > tail && peak - call <= 9 && peak - tail <= 9);
       calls.insert(call);
-      // The second bar mirrors the opening interval where the plan allows
-      // two or more notes. A deliberately short answer need not grow.
+      // The old lift, contrary reply and exact return must remain reachable
+      // together. Other replies may be short or use another contour.
       const auto reply = phraseBar(r, 1, 2);
       const auto notes = cells::onsetMask(reply);
-      if (__builtin_popcount(notes) >= 2) {
+      if (isM2Lift(p2, p3, recipe) && !memcmp(&p3, &returned, sizeof p3) &&
+          __builtin_popcount(notes) >= 2) {
+        const int tail = p3.steps[31 - __builtin_clz(b)].note;
         const int start = reply.steps[__builtin_ctz(notes)].note;
         const int finish = reply.steps[31 - __builtin_clz(notes)].note;
-        assert((finish - start) * (tail - call) < 0);
-        ++replies;
+        m2Replies += (finish - start) * (tail - call) < 0;
       }
       const auto end = phraseBar(r, 3, 2);
       const auto close = cells::onsetMask(end);
@@ -85,7 +138,7 @@ void checkHooks(int key, int scale) {
       openEnds += pc != key;
       assert(!cells::onsetMask(phraseBar(r, 2, 2, 0xffff)));
     }
-    assert(calls.size() >= 2 && replies >= 13 && openEnds > 0 && openEnds < 26);
+    assert(calls.size() >= 2 && m2Replies && openEnds > 0 && openEnds < 26);
   }
 
   // A new chord can lie between the call and its lift. Each projected note
@@ -96,7 +149,8 @@ void checkHooks(int key, int scale) {
   for (int recipe : {0, 22}) for (r.press = 0; r.press < 13; ++r.press) {
     r.recipe = recipe;
     const auto generated = phraseBar(r, 0, 2);
-    assert(__builtin_popcount(cells::onsetMask(generated)) == 3);
+    const auto notes = cells::onsetMask(generated);
+    assert((notes & 0xffu) && (notes & 0xff00u));
     auto kept = r;
     kept.hasKeptBass = true;
     kept.keptBassMask = 0x0102;
@@ -109,6 +163,7 @@ void checkHooks(int key, int scale) {
 } // namespace
 
 int main() {
+  checkM2Figure();
   for (int key = 0; key < 12; ++key)
     for (int scale : {GroovePuterRhythm::kScaleMajor, GroovePuterRhythm::kScaleMinor})
       checkHooks(key, scale);

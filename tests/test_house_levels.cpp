@@ -1,5 +1,6 @@
 #include "arduino_compat.h"
 #include "src/generation/idiom/genre_idiom.h"
+#include "hook_checks.h"
 
 #include <cassert>
 #include <cstdio>
@@ -18,7 +19,7 @@ struct Parts {
   uint16_t bass, reply;
 };
 
-void checkOpening(Request r) {
+bool checkOpening(Request r) {
   Parts p[3]{};
   for (unsigned depth = 0; depth < 3; ++depth) {
     r.realizationDepth = depth;
@@ -27,7 +28,7 @@ void checkOpening(Request r) {
     assert(GenreIdiom::apply(r, v.a, v.b));
     v.bass = onsetMask(v.a);
     v.reply = onsetMask(v.b);
-    assert(v.bass && v.reply && !(v.bass & v.reply));
+    assert(v.bass && house_test::validLead(r, v.b, v.bass));
     if (!depth) continue;
     const auto& previous = p[depth - 1];
     const int first = __builtin_ctz(previous.bass);
@@ -35,29 +36,14 @@ void checkOpening(Request r) {
     assert(__builtin_popcount(previous.bass & v.bass) >= 2);
     // An explicit drum-locked reroll can transpose the first bass note.
     if (!r.draftReroll) assert(previous.a.steps[first].note == v.a.steps[first].note);
-    // A displaced pickup and a new answer must survive actual note writing.
+    // The bass changes its pickup. P2 develops P1's rhythm, while P3
+    // can also develop the call by changing pitch on the same attacks.
     assert(__builtin_popcount(previous.bass ^ v.bass) >= 2);
-    assert(__builtin_popcount(previous.reply ^ v.reply) >= 2);
+    if (depth == 1) assert(__builtin_popcount(previous.reply ^ v.reply) >= 2);
     assert(!(v.reply & 0x1111u));
   }
-  // Two short stabs become a three-note figure. Keep the call, displace
-  // the reply, and put the high point between them, on the same chord.
-  assert(__builtin_popcount(p[1].reply) == 2 && __builtin_popcount(p[2].reply) == 3);
-  const auto call = __builtin_ctz(p[1].reply);
-  assert(__builtin_ctz(p[2].reply) == call && (p[1].reply & p[2].reply) == (1u << call));
-  const auto answer = __builtin_ctz(p[1].reply & ~(1u << call));
-  const auto lift = __builtin_ctz(p[2].reply & ~(1u << call));
-  const auto end = __builtin_ctz(p[2].reply & ~(1u << call) & ~(1u << lift));
-  assert(call < 8 && answer >= 8 && end >= 8);
-  assert(p[1].b.steps[call].note == p[2].b.steps[call].note);
-  assert(p[1].b.steps[answer].note == p[2].b.steps[end].note);
-  const int peak = p[2].b.steps[lift].note;
-  const auto chord = genre_lab::cells::tonicChord(r);
-  assert(chord.chordPcs & (1u << (peak % 12)));
-  for (int s : {call, end}) {
-    const int rise = peak - p[2].b.steps[s].note;
-    assert(rise > 0 && rise <= 9);
-  }
+  assert(house_test::developsCall(p[1].b, p[2].b));
+  return house_test::isM2Lift(p[1].b, p[2].b, r.recipe);
 }
 
 void checkKeptTracks() {
@@ -101,7 +87,9 @@ int main() {
     r.barOrdinal = path == Path::Genre ? kNoBarOrdinal : 0;
     r.draftReroll = r.kickFromKept = path == Path::Take;
     r.keptKickMask = r.kickFromKept ? 0x1111u : 0;
-    for (r.press = 0; r.press < 52; ++r.press) checkOpening(r);
+    unsigned lifts = 0;
+    for (r.press = 0; r.press < 52; ++r.press) lifts += checkOpening(r);
+    assert(lifts);  // The M2 figure remains available on every path.
   }
   std::puts("House P1/P2/P3 openings: 624 same-idea comparisons passed");
 }

@@ -10,8 +10,10 @@
 #include <map>
 #include <set>
 #include <string>
+#include <utility>
 
 #include "../src/generation/idiom/genre_idiom.h"
+#include "hook_checks.h"
 
 bool SynthPattern::isEmpty() const {
   for (const auto& step : steps) {
@@ -145,13 +147,126 @@ uint16_t onsetMask(const SynthPattern& pattern) {
   return mask;
 }
 
-// Characterization: the existing REPEAT topology is A | A' | A | B.
-// This catches a production change that moves the return away from bar 3,
-// changes the paired A rhythm, or stops bar 4 from closing the phrase.
+bool houseAnswersAndReturns(const Phrase& phrase) {
+  const auto opening = onsetMask(phrase.lead[0]);
+  const auto answer = onsetMask(phrase.lead[1]);
+  if (__builtin_popcount(opening) < 2 || !answer || answer == opening ||
+      onsetMask(phrase.lead[2]) != opening) return false;
+  // M2's reprise criterion on stable harmony: same direction, with each
+  // interval within two semitones of the original. Transposition is fine.
+  int previous = __builtin_ctz(opening);
+  for (int s = previous + 1; s < SynthPattern::kSteps; ++s) {
+    if (!(opening & (1u << s))) continue;
+    const int call = phrase.lead[0].steps[s].note - phrase.lead[0].steps[previous].note;
+    const int reprise = phrase.lead[2].steps[s].note - phrase.lead[2].steps[previous].note;
+    if ((call > 0) != (reprise > 0) || (call < 0) != (reprise < 0) ||
+        std::abs(call - reprise) > 2) return false;
+    previous = s;
+  }
+  return true;
+}
+
+bool houseSplitCadence(const Phrase& phrase) {
+  const auto a = onsetMask(phrase.bass[3]);
+  const auto b = onsetMask(phrase.lead[3]);
+  // The voices trade steps 12 and 15. No new attacks on step 16.
+  return (a & 0x4800u) && (b & 0x4800u) && !(a & b) && !((a | b) & 0x8000u);
+}
+
+void checkHouseOriginal(const Phrase& phrase, GenreIdiom::Request request) {
+  assert(phrase.plan.idea == Idea::Original);
+  const auto bass = onsetMask(phrase.bass[0]);
+  assert(bass && bass == onsetMask(phrase.bass[2]));
+  for (int bar = 0; bar < 4; ++bar)
+    assert(house_test::validLead(request, phrase.lead[bar], onsetMask(phrase.bass[bar])));
+  assert(houseAnswersAndReturns(phrase));
+  assert(houseSplitCadence(phrase));
+
+  auto broken = phrase;
+  broken.lead[1] = SynthPattern{};
+  assert(!houseAnswersAndReturns(broken));
+  broken.lead[1] = phrase.lead[0];
+  assert(!houseAnswersAndReturns(broken));
+  broken = phrase;
+  broken.lead[2] = phrase.lead[1];
+  assert(!houseAnswersAndReturns(broken));
+  // Same rhythm and legal chord tones, but an inverted melodic direction.
+  broken = phrase;
+  const auto opening = onsetMask(phrase.lead[0]);
+  auto& reprise = broken.lead[2];
+  std::swap(reprise.steps[__builtin_ctz(opening)].note,
+            reprise.steps[31 - __builtin_clz(opening)].note);
+  assert(onsetMask(reprise) == opening);
+  assert(house_test::validLead(request, reprise, onsetMask(phrase.bass[2])));
+  assert(!houseAnswersAndReturns(broken));
+  broken = phrase;
+  broken.lead[3] = SynthPattern{};
+  assert(!houseSplitCadence(broken));
+  broken.lead[3] = phrase.bass[3];
+  assert(!houseSplitCadence(broken));
+
+  // A changed chord can revoice the reprise without moving its attacks.
+  request.phraseBars = 4;
+  request.barOrdinal = 2;
+  GenreIdiom::StepChords chords{};
+  chords.valid = true;
+  auto next = request;
+  next.rootPitchClass = 1;  // C# minor seventh shares no tones with C minor seventh.
+  for (int s = 0; s < 16; ++s)
+    chords.steps[s] = GenreIdiom::genre_lab::cells::tonicChord(s < 8 ? request : next);
+  request.chords = &chords;
+  SynthPattern a{}, b{};
+  assert(GenreIdiom::apply(request, a, b));
+  assert(onsetMask(b) == opening && (opening & 0xff00u));
+  assert(house_test::validLead(request, b, onsetMask(a)));
+  assert(!house_test::validLead(request, phrase.lead[0], onsetMask(a)));
+
+  // The kept bass occupies the call, but an adjacent step is free.
+  request.chords = nullptr;
+  request.hasKeptBass = true;
+  request.keptBassMask = opening & -opening;
+  assert(!house_test::validLead(request, phrase.lead[0], request.keptBassMask));
+  assert(GenreIdiom::apply(request, a, b));
+  assert(house_test::validLead(request, b, request.keptBassMask));
+  assert(__builtin_popcount(onsetMask(b)) == __builtin_popcount(opening));
+}
+
+void checkHouseRest(GenreIdiom::Request request) {
+  request.phraseBars = 4;
+  request.barOrdinal = 2;
+  SynthPattern a{}, b{};
+  IdeaPlan plan{};
+  assert(GenreIdiom::apply(request, a, b, &plan));
+  assert(plan.protectedLeadSilence[2] == 0xffffu && onsetMask(a));
+  assert(house_test::validLead(request, b, onsetMask(a), plan.protectedLeadSilence[2]));
+  assert(onsetMask(a) != 0xffffu);
+  b.steps[__builtin_ctz(~onsetMask(a) & 0xffffu)].note = 67;
+  assert(!house_test::validLead(request, b, onsetMask(a), plan.protectedLeadSilence[2]));
+}
+
+// The REPEAT topology is A | A' | A | B. House places its answer in bar
+// two. A different plan can own bar three as silence instead of a reprise.
 void testOriginalPhraseTopologyBaseline() {
   // Characterize the existing repeat topology across the five target genres.
   for (std::size_t genreIndex = 0; genreIndex < 5; ++genreIndex) {
     const Genre& genre = kGenres[genreIndex];
+    if (genre.mode == 9) {
+      unsigned originals = 0, rests = 0;
+      for (uint32_t press = 1; press <= 32; ++press) {
+        const auto request = requestFor(genre.mode, press, 1);
+        const auto idea = GenreIdiom::ideaFromDeck(genre.mode, 1, kAddress, press);
+        if (idea == Idea::Original) {
+          checkHouseOriginal(phraseFor(genre.mode, press), request);
+          ++originals;
+        } else if (idea == Idea::CallResponse) {
+          checkHouseRest(request);
+          ++rests;
+        }
+      }
+      assert(originals && rests);
+      std::printf("House: %u Original reprises, %u protected rests: OK\n", originals, rests);
+      continue;
+    }
     uint32_t originalPress = 0;
     for (uint32_t press = 1; press <= 32; ++press) {
       if (GenreIdiom::ideaFromDeck(genre.mode, 1, kAddress, press) == Idea::Original) {
@@ -163,16 +278,7 @@ void testOriginalPhraseTopologyBaseline() {
     const Phrase phrase = phraseFor(genre.mode, originalPress);
     assert(phrase.plan.idea == Idea::Original);
 
-    // Bass and upper voice share the same A / A' / A placement decision.
     assert(onsetMask(phrase.bass[0]) == onsetMask(phrase.bass[2]));
-    if (genre.mode == 9) {
-      // House returns to the low riff, with a new upper answer and a split cadence.
-      assert(onsetMask(phrase.lead[0]) != onsetMask(phrase.lead[2]));
-      assert(onsetMask(phrase.lead[3]) & 0x4800u);
-      assert(onsetMask(phrase.bass[3]) & 0x4800u);
-      assert(!(onsetMask(phrase.bass[3]) & onsetMask(phrase.lead[3])));
-      continue;
-    }
     assert(onsetMask(phrase.lead[0]) == onsetMask(phrase.lead[2]));
     assert(onsetMask(phrase.bass[0]) == onsetMask(phrase.bass[1]));
     if (genre.mode == 13) {
@@ -181,6 +287,7 @@ void testOriginalPhraseTopologyBaseline() {
       assert(onsetMask(phrase.lead[3]) != onsetMask(phrase.lead[1]));
       assert(onsetMask(phrase.lead[3]) & 0xf000u);
       assert(onsetMask(phrase.bass[3]));
+      std::printf("%s A A' A B baseline: OK\n", genre.name);
       continue;
     }
     assert(onsetMask(phrase.lead[0]) == onsetMask(phrase.lead[1]));
