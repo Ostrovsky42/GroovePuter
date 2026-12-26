@@ -90,6 +90,47 @@ SynthPattern phraseBar(Request r, int bar, int depth, uint16_t silence = 0) {
   return lead;
 }
 
+// Advance by the complete bass/answer/ending/accent cycle. Different
+// contours must be possible on the very same accompaniment and harmony.
+void checkAlternateCalls(int recipe) {
+  Request r{};
+  r.generativeMode = 9;
+  r.recipe = recipe;
+  r.scale = GroovePuterRhythm::kScaleMajor;
+  r.phraseBars = 4;
+  r.barOrdinal = 0;
+  SynthPattern reference[2]{};
+  bool arch = false, dip = false, walk = false;
+  std::set<int> intervals;
+  for (r.press = 0; r.press < 52 * 13; r.press += 52) {
+    for (uint8_t depth : {1, 2}) {
+      r.realizationDepth = depth;
+      SynthPattern bass{}, lead{};
+      writePairedGroove(r, depth, bass, lead, nullptr);
+      if (!r.press) reference[depth - 1] = bass;
+      assert(!memcmp(&bass, &reference[depth - 1], sizeof bass));
+      assert(validLead(r, lead, cells::onsetMask(bass)));
+      const auto reprise = phraseBar(r, 2, depth);
+      assert(!memcmp(&lead, &reprise, sizeof lead));
+      const unsigned mask = cells::onsetMask(lead);
+      assert(__builtin_popcount(mask) == depth + 1);
+      const int first = lead.steps[__builtin_ctz(mask)].note;
+      const int last = lead.steps[31 - __builtin_clz(mask)].note;
+      if (depth == 1) {
+        intervals.insert(last - first);
+        continue;
+      }
+      const int middle = lead.steps[__builtin_ctz(mask & (mask - 1))].note;
+      arch |= middle > first && middle > last;
+      dip |= middle < first && middle < last;
+      walk |= (middle - first) * (last - middle) > 0 &&
+              std::abs(middle - first) <= 5 && std::abs(last - middle) <= 5;
+    }
+  }
+  assert(arch && dip && walk);
+  assert(intervals.size() >= 3 && *intervals.begin() < 0 && *intervals.rbegin() > 0);
+}
+
 void checkHooks(int key, int scale) {
   Request r{};
   r.generativeMode = 9;
@@ -164,6 +205,8 @@ void checkHooks(int key, int scale) {
 
 int main() {
   checkM2Figure();
+  checkAlternateCalls(0);
+  checkAlternateCalls(22);
   for (int key = 0; key < 12; ++key)
     for (int scale : {GroovePuterRhythm::kScaleMajor, GroovePuterRhythm::kScaleMinor})
       checkHooks(key, scale);

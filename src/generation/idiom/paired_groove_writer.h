@@ -88,9 +88,49 @@ inline int hookPitch(const StepChord& chord, int target, int low, int high) {
   return best;
 }
 
-// The same rhythm card carries an upward piano question in Original and a
-// falling answer in Club. Voice both ends before the P3 lift: the middle
-// chord may have changed, and blindly taking its octave can miss the peak.
+enum class Turn : uint8_t { Lift, Dip, Walk };
+
+struct HookLine {
+  Turn turn;
+  int8_t distance;  // Signed target in semitones, before chord projection.
+};
+
+inline HookLine chooseLine(const Request& r, int role) {
+  const bool club = r.recipe == 22;
+  const bool falling = club != (role == 1);
+  const HookLine original{Turn::Lift, static_cast<int8_t>(falling ? -3 : 4)};
+  if (r.liveliness != 1 || role == 3 || r.barFunction == GroovePuterRhythm::BarFunction::Break)
+    return original;
+  // This cycle runs across the 13 rhythm cards. The same press gives the
+  // same outer pitches to P2, P3 and the reprise, even on a different slot.
+  constexpr HookLine lines[] = {
+      {Turn::Lift, 4}, {Turn::Dip, 4}, {Turn::Walk, 7}, {Turn::Lift, -2},
+      {Turn::Walk, -7}, {Turn::Dip, 2}, {Turn::Lift, 5}, {Turn::Dip, -4},
+      {Turn::Walk, 6}, {Turn::Lift, 3}, {Turn::Walk, -5}};
+  const auto index = r.press % (sizeof lines / sizeof *lines);
+  if (!index) return original;
+  auto line = lines[index];
+  // Club answers from the other end of the chord. Keep its first motion
+  // distinct even on a returning figure with the same two endpoints.
+  if (club) {
+    line.distance = -line.distance;
+    if (line.turn == Turn::Lift) line.turn = Turn::Dip;
+    else if (line.turn == Turn::Dip) line.turn = Turn::Lift;
+  }
+  if (role == 1) {
+    line.distance = line.distance > 0 ? -3 : 4;
+    line.turn = Turn::Lift;
+  }
+  return line;
+}
+
+inline int turnPitch(const StepChord& chord, Turn turn, int bottom, int top) {
+  if (turn == Turn::Dip) return hookPitch(chord, top - 7, top - 9, bottom - 1);
+  if (turn == Turn::Walk)
+    return hookPitch(chord, (bottom + top) / 2, bottom + 1, top - 1);
+  return hookPitch(chord, bottom + 7, top + 1, bottom + 9);
+}
+
 inline void writeHook(const Request& r, GrooveIdea idea, const GrooveBar& bar,
                       uint16_t mask, uint16_t silence, uint16_t sustain, SynthPattern& out) {
   detail::clear(out);
@@ -105,17 +145,21 @@ inline void writeHook(const Request& r, GrooveIdea idea, const GrooveBar& bar,
   // keyboard. An alternate reply changes the voicing, not the drum pattern.
   constexpr int8_t offset[] = {0, 3, -4};
   const auto shift = offset[(idea.bass / 2 + idea.answer) % 3];
-  const bool falling = club != (role == 1);
+  const auto line = chooseLine(r, role);
+  const bool falling = line.distance < 0;
   // Choose the pair together. At the reprise a new chord can put the
   // nearest opening note in the wrong inversion for the original interval.
   const int target = (falling ? 70 : 65) + shift;
+  const int reach = line.turn == Turn::Walk ? 8 : 6;
   int call = 0, end = 0, best = 1000;
   for (int pitch = falling ? 64 : 60; pitch <= (falling ? 73 : 68); ++pitch) {
     if (!(at(first).chordPcs & (1u << (pitch % 12)))) continue;
-    const int destination = pitch + (falling ? -3 : 4);
-    const int next = falling ? hookPitch(at(last), destination, pitch - 6, pitch - 1)
-                             : hookPitch(at(last), destination, pitch + 1, pitch + 6);
-    const int cost = std::abs(target - pitch) + 3 * std::abs(next - destination);
+    const int destination = pitch + line.distance;
+    const int next = falling ? hookPitch(at(last), destination, pitch - reach, pitch - 1)
+                             : hookPitch(at(last), destination, pitch + 1, pitch + reach);
+    // Leave a chord tone below both ends for a downward turn.
+    const int room = line.turn == Turn::Dip && (falling ? next : pitch) < 64 ? 9 : 0;
+    const int cost = std::abs(target - pitch) + 3 * std::abs(next - destination) + room;
     if (cost < best) {
       best = cost;
       call = pitch;
@@ -124,7 +168,7 @@ inline void writeHook(const Request& r, GrooveIdea idea, const GrooveBar& bar,
   }
   if (!call) {
     call = hookPitch(at(first), target, 60, 79);
-    end = hookPitch(at(last), call + (falling ? -3 : 4), 60, 79);
+    end = hookPitch(at(last), call + line.distance, 60, 79);
   }
   if (role == 3) {
     // Resolve to the local root. When auditioning over a kept groove,
@@ -146,7 +190,7 @@ inline void writeHook(const Request& r, GrooveIdea idea, const GrooveBar& bar,
       pitch = hookPitch(at(s), end + 3, end + 1, end + 7);
     } else if (s != first) {
       if (bar.exchange) {
-        pitch = hookPitch(at(s), bottom + 7, top + 1, bottom + 9);
+        pitch = turnPitch(at(s), line.turn, bottom, top);
         velocity = club ? 90 : 80;
       } else {
         const bool echo = __builtin_popcount(mask & ((1u << s) - 1)) % 2 == 0;
