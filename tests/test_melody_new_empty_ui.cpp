@@ -17,6 +17,7 @@
 #include "src/input/performance_keyboard.h"
 #include "src/platform/cardputer_material_publication_session.h"
 #include "src/ui/miniacid_display.h"
+#include "src/ui/ui_common.h"
 #include "src/ui/workflow_mode.h"
 #include "src/phrase/runtime_phrase_edit.h"
 #include "src/ui/phrase_chord_focus.h"
@@ -379,17 +380,20 @@ int main() {
     assert(engine.currentSequencedSource(1) == MiniAcid::SequencedSource::Pattern);
     assert(!display.handleEvent(aa));  // SYNTH B shows steps: no Melody grid to step
     display.goToPage(WorkflowPages::kDrums);
-    gfx.texts.clear();
-    display.update();
-    assert(!gfx.has("RHYTHMS ["));
+    // The shell draws the panel name separately from the group. Check the
+    // browser's actual destination and the grid's own hint on return.
+    const auto checkDrumView = [&](bool browsing) {
+      gfx.texts.clear();
+      display.update();
+      assert(gfx.has("  ALL 8 VOICES") == browsing);
+      if (browsing) assert(gfx.has("VAR "));
+      else assert(std::strstr(UI::publishedShellInfoLeft(), "ALT+R RHYTHMS"));
+    };
+    checkDrumView(false);
     assert(display.handleEvent(aa));  // Aa opens the browser on the DRUMS grid
-    gfx.texts.clear();
-    display.update();
-    assert(gfx.has("RHYTHMS ["));
+    checkDrumView(true);
     assert(display.handleEvent(aa));  // and closes it again
-    gfx.texts.clear();
-    display.update();
-    assert(!gfx.has("RHYTHMS ["));
+    checkDrumView(false);
     display.goToPage(WorkflowPages::kSynthA);
   }
 
