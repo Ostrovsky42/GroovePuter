@@ -778,8 +778,8 @@ inline bool apply(const Request& request, SynthPattern& bass, SynthPattern& lead
     return true;
   }
   if (writesPairedGroove(request.generativeMode, request.recipe)) {
-    // The two kits share the bass and reply rhythm. Both see the base
-    // kick before the Club drum writer replaces it.
+    // Both kits share the bass and see the base kick before Club replaces it.
+    // Club can shorten its late reply after the bass positions are fixed.
     writePairedGroove(request, request.realizationDepth, bass, lead, &plan, drums);
     if (request.generativeMode == 9 && request.recipe == 22 && drums != nullptr)
       genre_lab::applyRecipe22Drums(request, plan, role, singleBar, *drums);
