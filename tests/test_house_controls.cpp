@@ -110,26 +110,36 @@ void checkTrial(int recipe, int graph, Statistics& stats) {
   baseline(engine, draft, chords, stats);
   const auto original = scene;
   Result results[3][3][4]{};
+  Result keptReturn[3][3]{};
   // Compare the very same draft and starting ordinals each time. All drums
   // stay KEEP. Test all four bars, each single bar, then all but bar 4 (OFF).
-  for (int scope : {4, 0, 1, 2, 3, 5}) {
+  // Repeat bar 3 with the original B1 under both global and local controls.
+  constexpr int all = 4, offLast = 5, keptGlobal = 6, keptLocal = 7;
+  for (int scope : {all, 0, 1, 2, 3, offLast, keptGlobal, keptLocal}) {
     for (int depth = 0; depth < 3; ++depth) for (int density = 0; density < 3; ++density) {
       auto session = draft;
-      const bool local = scope < 4;
-      const unsigned open = local ? (0x110u << scope) : 0xff0u;
-      if (scope == 5) session.onBars = 7;
+      const bool kept = scope == keptGlobal || scope == keptLocal;
+      const bool local = scope < 4 || scope == keptLocal;
+      const int target = kept ? 2 : scope;
+      const unsigned open = target < 4 ? (0x110u << target) : 0xff0u;
+      if (scope == offLast) session.onBars = 7;
       const unsigned active = open & session.enabledCells();
+      // B3 can prefer a return to the actual B1. When comparing to ALL,
+      // give it the same opening ALL just selected, without rolling B1 again.
+      const auto& opening = scope == 2 ? results[depth][density][0].b :
+          original.synthBBanks[session.recipe.firstLocalSlot / width]
+                              .patterns[session.recipe.firstLocalSlot % width];
       for (int bar = 0; bar < 4; ++bar) {
         const int slot = session.recipe.firstLocalSlot + bar, b = slot / width, i = slot % width;
         scene.synthABanks[b].patterns[i] = original.synthABanks[b].patterns[i];
-        scene.synthBBanks[b].patterns[i] = original.synthBBanks[b].patterns[i];
+        scene.synthBBanks[b].patterns[i] = bar == 0 ? opening : original.synthBBanks[b].patterns[i];
       }
       // Deliberately disagree with both global controls in the local case.
       setGenerationLevel(static_cast<RealizationLevel>(local ? (depth + 1) % 3 : depth));
       setGenerationLiveliness(static_cast<GenerationLiveliness>(local ? (density + 1) % 3 : density));
       if (local) {
-        session.bars[scope].level = depth + 1;
-        session.bars[scope].lively = density + 1;
+        session.bars[target].level = depth + 1;
+        session.bars[target].lively = density + 1;
       }
       assert(rerollOpenTakeCells(engine, session, open, guard) == TakeRerollStatus::Applied);
       ++stats.calls;
@@ -145,14 +155,15 @@ void checkTrial(int recipe, int graph, Statistics& stats) {
         }
         if (!(active & (16u << bar))) {
           assert(!std::memcmp(&a, &original.synthABanks[b].patterns[i], sizeof a));
-          assert(!std::memcmp(&lead, &original.synthBBanks[b].patterns[i], sizeof lead));
+          const auto& expected = bar == 0 ? opening : original.synthBBanks[b].patterns[i];
+          assert(!std::memcmp(&lead, &expected, sizeof lead));
           continue;
         }
         ++stats.activeBars;
         checkNotes(a, chords[bar]);
         checkNotes(lead, chords[bar]);
-        auto& ref = results[depth][density][bar];
-        if (scope == 4) {
+        auto& ref = kept ? keptReturn[depth][density] : results[depth][density][bar];
+        if (scope == all || scope == keptGlobal) {
           ref = {a, lead, session.rerollOrdinal[bar+4], session.rerollOrdinal[bar+8]};
         } else {
           assert(!std::memcmp(&a, &ref.a, sizeof a) && !std::memcmp(&lead, &ref.b, sizeof lead));
@@ -192,7 +203,7 @@ int main() {
   for (int recipe : {0, 22}) for (int graph : {0, 1}) {
     Statistics stats{};
     for (int trial = 0; trial < 16; ++trial) checkTrial(recipe, graph, stats);
-    assert(stats.calls == 864 && stats.activeBars == 1584 && stats.boundaryCount > 0);
+    assert(stats.calls == 1152 && stats.activeBars == 1872 && stats.boundaryCount > 0);
     std::printf("House recipe=%d graph=%d calls=%d active-bars=%d chord-changes=%d\n",
                 recipe, graph, stats.calls, stats.activeBars, stats.boundaryCount);
     for (int d = 0; d < 3; ++d) {
