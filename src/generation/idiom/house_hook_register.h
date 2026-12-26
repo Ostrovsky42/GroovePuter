@@ -1,4 +1,5 @@
-#pragma once
+#ifndef GROOVEPUTER_GENERATION_IDIOM_HOUSE_HOOK_REGISTER_H
+#define GROOVEPUTER_GENERATION_IDIOM_HOUSE_HOOK_REGISTER_H
 
 #include "../../../scenes.h"
 #include <cstdlib>
@@ -101,3 +102,5 @@ inline Result voice(SynthPattern& lead, uint8_t nextRootPc = 0xff, bool allowWid
 
 }  // namespace house_register
 }  // namespace GenreIdiom
+
+#endif  // GROOVEPUTER_GENERATION_IDIOM_HOUSE_HOOK_REGISTER_H
