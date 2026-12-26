@@ -3,6 +3,7 @@
 
 // Included after genre_lab_cell_synths.h in genre_idiom.h.
 #include "paired_groove_ideas.h"
+#include "house_hook_register.h"
 
 namespace GenreIdiom {
 namespace groove_detail {
@@ -131,10 +132,11 @@ inline int turnPitch(const StepChord& chord, Turn turn, int bottom, int top) {
   return hookPitch(chord, bottom + 7, top + 1, bottom + 9);
 }
 
-inline void writeHook(const Request& r, GrooveIdea idea, const GrooveBar& bar,
+// Return a register guide for a two-note call on a single chord.
+inline int writeHook(const Request& r, GrooveIdea idea, const GrooveBar& bar,
                       uint16_t mask, uint16_t silence, uint16_t sustain, SynthPattern& out) {
   detail::clear(out);
-  if (!mask) return;
+  if (!mask) return -1;
   const auto fallback = synth::tonicChord(r);
   const auto at = [&](uint8_t s) -> const StepChord& { return synth::chordAt(r, fallback, s); };
   const uint8_t first = __builtin_ctz(mask);
@@ -203,6 +205,10 @@ inline void writeHook(const Request& r, GrooveIdea idea, const GrooveBar& bar,
     const uint8_t len = gate(r, fallback, s, (sustain & (1u << s)) ? 2 : 1, silence | mask);
     detail::place(out, s, pitch, len, velocity, false);
   }
+  if (r.liveliness == 1 && __builtin_popcount(mask) == 2 &&
+      at(first).chordPcs == at(last).chordPcs)
+    return turnPitch(at(first), line.turn, bottom, top);
+  return -1;
 }
 
 inline uint16_t writeVoice(const Request& r, const GrooveBar& bar, uint16_t mask,
@@ -332,10 +338,16 @@ inline void writePairedGroove(const Request& r, uint8_t depth, SynthPattern& bas
       sustain = second & -second;
     }
   }
-  if (depth && r.liveliness)
-    groove_detail::writeHook(r, idea, bar, replies, restB, sustain, lead);
-  else
+  if (depth && r.liveliness) {
+    const int guide = groove_detail::writeHook(r, idea, bar, replies, restB, sustain, lead);
+    // The statement and its return must agree even when different chords
+    // follow them. Only a reply or cadence may use that chord as a tie-break.
+    if (r.liveliness == 1)
+      house_register::voice(lead, (reprise || !(role & 1u)) ? kNoPc : r.nextRootPc,
+                            false, depth == 1 && opening ? guide : -1);
+  } else {
     groove_detail::writeVoice(r, bar, replies, restB, false, lead);
+  }
 }
 } // namespace GenreIdiom
 

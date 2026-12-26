@@ -45,7 +45,7 @@ void verify(int key) {
           for (auto p : {&a, &b}) {
             const auto& n = p->steps[i];
             if (n.note < 0) continue;
-            const int low = 60;
+            const int low = depth && density == 1 ? 53 : 60;
             assert(n.note >= (p == &a ? 33 : low) && n.note <= (p == &a ? 52 : 79));
             assert(chords.steps[i].chordPcs & (1u << (n.note % 12)));
             if (n.slide) {
@@ -78,7 +78,7 @@ void verify(int key) {
             if (clubAnswer == answer)
               assert(club.slide == b.steps[s].slide && club.accent == b.steps[s].accent);
             if (club.note >= 0) {
-              assert(club.note >= 60 && club.note <= 79);
+              assert(club.note >= (density == 1 ? 53 : 60) && club.note <= 79);
               assert(chords.steps[s].chordPcs & (1u << (club.note % 12)));
               if (club.slide)
                 assert(s && s != 2 && s != 9 && !club.accent && bb.steps[s-1].note == club.note);

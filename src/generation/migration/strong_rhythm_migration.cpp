@@ -1498,7 +1498,9 @@ StrongRhythmMigrationResult migrateStrongRhythmMaterial(
       if (buildStepChords(context, harmonicStrategy, harmonic.plan, progression.plan,
                           idiom.rootPitchClass, idiom.scale, stepChords))
         idiom.chords = &stepChords;
-      if (GenreIdiom::writesMotifSynths(idiom.generativeMode, idiom.recipe) &&
+      const bool motif = GenreIdiom::writesMotifSynths(idiom.generativeMode, idiom.recipe);
+      const bool paired = GenreIdiom::writesPairedGroove(idiom.generativeMode, idiom.recipe);
+      if ((motif || paired) &&
           harmonicStrategy == GroovePuterHarmony::HarmonicStrategy::Graph) {
         const auto& execution = *context.phraseExecutionOverride;
         const auto& graph = *execution.harmonicSourceView->graphSource;
@@ -1506,8 +1508,9 @@ StrongRhythmMigrationResult migrateStrongRhythmMaterial(
                               harmonic.plan.eventCount;
         if (next < graph.eventCount) {
           idiom.nextRootPc = graph.events[next].state.rootPc;
-          // The approach anticipates the next event and may be outside this chord.
-          bassApproach = stepBit(GenreIdiom::genre_lab::motif::kApproachStep);
+          // House only uses the root for the register of B. The bass exception
+          // is exclusive to motif recipes anticipating the next harmony.
+          if (motif) bassApproach = stepBit(GenreIdiom::genre_lab::motif::kApproachStep);
         }
       }
       idiom.keptKickMask = GenreIdiom::genre_lab::cells::kickMaskOf(

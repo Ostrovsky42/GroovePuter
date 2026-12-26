@@ -30,7 +30,8 @@ inline bool validLead(const GenreIdiom::Request& r, const SynthPattern& lead,
     const int note = soundingPitch(lead, s);
     if (note < 0) continue;
     if ((bass | silence) & (1u << s)) return false;
-    if (note < 60 || note > 79) return false;
+    const int low = r.realizationDepth && r.liveliness == 1 ? 53 : 60;
+    if (note < low || note > 79) return false;
     const auto& chord = r.chords && r.chords->valid ? r.chords->steps[s] : tonic;
     if (!(chord.chordPcs & (1u << (note % 12)))) return false;
   }
