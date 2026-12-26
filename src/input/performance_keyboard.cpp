@@ -10,6 +10,7 @@
 
 #include "src/generation/tonal/scale_catalog.h"
 #include "src/midi/project_transport_timeline.h"
+#include "src/midi/midi_input_event.h"
 
 #if defined(ARDUINO)
 #include <Arduino.h>
@@ -259,7 +260,9 @@ void PerformanceKeyboard::routePerformanceOutput(const MusicalEvent& event) {
 void PerformanceKeyboard::emitNoteOn(const HeldNote& held) {
     routePerformanceOutput(MusicalEvent{MusicalEventType::NoteOn,
                                MusicalEventSource::PerformanceKeyboard,
-                               target_, held.channel, held.note, held.velocity});
+                               target_, held.channel, held.note, held.velocity,
+                               uint8_t(heldCount_ > 1 && target_ != MusicalEventTarget::Drums
+                                       ? kMusicalEventLiveOverlap : 0)});
 }
 void PerformanceKeyboard::emitNoteOff(uint8_t note, uint8_t channel) {
     routePerformanceOutput(MusicalEvent{MusicalEventType::NoteOff,
@@ -432,6 +435,11 @@ uint32_t PerformanceKeyboard::pulseDurationMicros(PerformanceRate rate,
 bool PerformanceKeyboard::euclideanPulseActive(uint64_t musicalOrdinal) const {
     const uint8_t length = activeClocked_.euclideanLength == 0
         ? 1 : activeClocked_.euclideanLength;
+    if (probability_<100) {
+        uint32_t roll=uint32_t(musicalOrdinal)+0x9e3779b9u;
+        roll=(roll^(roll>>16))*0x7feb352du;
+        if (((roll^(roll>>15))%100u)>=probability_) return false;
+    }
     const uint8_t pulses = activeClocked_.euclideanPulses;
     if (pulses == 0 || pulses >= length) return true;
     const uint8_t step = static_cast<uint8_t>(musicalOrdinal % length);
@@ -1845,7 +1853,7 @@ bool PerformanceKeyboard::externalNoteOffUntracked(uint8_t note) {
 bool PerformanceKeyboard::externalNoteOn(uint8_t note,
                                           uint8_t velocity,
                                           PerformanceInputIdentity input) {
-    if (input.source >= 3u || input.channel >= 16u || input.inputNote >= 128u ||
+    if (input.source > static_cast<uint8_t>(GroovePuterMidi::InputSource::Ble) || input.channel >= 16u || input.inputNote >= 128u ||
         input.cable >= 16u || note >= 128u) return false;
     if (velocity == 0) return externalNoteOff(note, input);
     const int existing = findExternalInputOwner(input);
@@ -1890,7 +1898,7 @@ bool PerformanceKeyboard::externalNoteOn(uint8_t note,
 
 bool PerformanceKeyboard::externalNoteOff(uint8_t note,
                                            PerformanceInputIdentity input) {
-    if (input.source >= 3u || input.channel >= 16u || input.inputNote >= 128u ||
+    if (input.source > static_cast<uint8_t>(GroovePuterMidi::InputSource::Ble) || input.channel >= 16u || input.inputNote >= 128u ||
         input.cable >= 16u || note != input.inputNote) return false;
     const int found = findExternalInputOwner(input);
     if (found < 0) return false;
@@ -2098,7 +2106,7 @@ bool PerformanceKeyboard::externalSustain(bool down) {
 
 bool PerformanceKeyboard::externalSustain(bool down, PerformanceInputIdentity input) {
     serviceHardwareClock();
-    if (input.source >= 3u || input.channel >= 16u || input.cable >= 16u) return false;
+    if (input.source > static_cast<uint8_t>(GroovePuterMidi::InputSource::Ble) || input.channel >= 16u || input.cable >= 16u) return false;
     std::size_t found = kMaxExternalInputOwners;
     std::size_t free = kMaxExternalInputOwners;
     for (std::size_t i = 0; i < kMaxExternalInputOwners; ++i) {

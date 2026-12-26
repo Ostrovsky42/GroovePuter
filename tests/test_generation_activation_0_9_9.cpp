@@ -87,6 +87,10 @@ class MiniAcid {
   TestGenreManager& genreManager() { return genreManager_; }
   const TestGenreManager& genreManager() const { return genreManager_; }
 
+  // This fixture models Pattern playback exclusively.
+  const PhraseRuntime::RuntimeSynthEventBuffer* readableWorkingMelody(int) const {
+    return nullptr;
+  }
   void regeneratePatternsWithGenre() {}
   bool rebuildPatternRuntimeEventBank() { return true; }
   bool refreshPatternRuntimeEvents(int, int, int) { return true; }

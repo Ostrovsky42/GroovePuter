@@ -1,6 +1,6 @@
 # MIDI setup and Song export
 
-**GroovePuter 0.9.58-dev · Cardputer ADV** · [First session](QUICKSTART.md) · [Studio key reference](../../keys_sheet.md) · [Troubleshooting](TROUBLESHOOTING.md)
+**GroovePuter 0.9.75-dev · Cardputer ADV** · [First session](QUICKSTART.md) · [Studio key reference](../../keys_sheet.md) · [Troubleshooting](TROUBLESHOOTING.md)
 
 ## Choose what you want to do
 
@@ -64,3 +64,26 @@ Physical acceptance of the combined firmware is pending. See the [test procedure
 The Standard MIDI File carries tempo and separate Synth A, Synth B and Drums tracks. Export follows the active profile and the committed Song. A pending profile change takes effect after reboot.
 
 Conditional and probability events become authored notes with markers. Temporary performance macros, Voice audio, drum effects and internal drum automation stay out of the file. Keep the original GroovePuter project to continue editing.
+
+## USB MIDI Learn
+
+Choose USB Role → KEYBOARD, save and restart. Connect a USB MIDI controller. In PERFORM → INPUT set LISTEN CH to the controller channel. SEND TO routes notes separately.
+
+**PERFORM → INPUT → MIDI IN** — Left/Right enables input. Enter opens [MIDI Learn](LIVE_MIDI_075.md). Use Up/Down for K1–K4, Left/Right for a destination, B for the bank, Tab for SYN A/B and P for CUSTOM/GROOVEFM. Press Enter and turn a knob. Confirm Master or conflicts with Enter. X clears one row. Esc cancels or closes. Cross the displayed value for pickup.
+
+**Live shortcuts** — B on PROJECT → MIDI → MIDI Input toggles BLE. Enter on LISTEN CH opens MULTI. In Learn, R/D arms all rows or one row, L sets length, V toggles play, U undoes and F opens FX. SYN → MORE → S opens sounds. TB303 KNOBS uses L and J/K for glide. SONG → Z opens LIVE. Alt+Space triggers Panic.
+
+The first packet teaches the control without changing the sound. Wait for the pickup arrow to disappear. After a local edit or a change of target, cross the value again. A mapping only responds to the learned source, cable, channel and CC, even with OMNI listening.
+
+| SOUND | GrooveFM CC | TB303 | WAVEMORPH |
+| --- | --- | --- | --- |
+| K1 | 74 | Cutoff | Cutoff |
+| K2 | 71 | Resonance | Resonance |
+| K3 | 73 | Env amount | Unavailable |
+| K4 | 72 | Decay | Decay |
+
+These are GroovePuter destinations. GrooveFM may label K3/K4 Attack and Release. Other engines show unavailable values. Select GROOVEFM with P to initialize the four defaults. CUSTOM starts empty. Both profiles can be edited. Assignments are stored on the device. Scenes reference the profile, and older files leave the profile unchanged. UNSAVED means a settings write failed.
+
+Master starts locked. CC7, CC11 and CC23 have no automatic volume binding. Select Master, press Enter, turn the knob, then confirm with Enter. After pickup each further CC can change Master by at most four MIDI units every 20 ms. A fast sweep may require more movement. The saved startup level is unchanged. Repeat Learn and confirmation after a restart, reconnect, profile or target switch, or scene load.
+
+CC1, 64, 80, 81, 94 and 120–127 are reserved. Use KEYBOARD for USB controller input. The [BLE receiver and routing guide](LIVE_MIDI_075.md) covers GrooveFM alongside USB.

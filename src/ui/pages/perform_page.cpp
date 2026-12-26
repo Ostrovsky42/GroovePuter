@@ -1,4 +1,8 @@
 #include "perform_page.h"
+#include "src/platform/cardputer_ble_midi.h"
+#include "../midi_learn_view.h"
+#include "src/midi/midi_learn.h"
+#include "src/input/live_parameter.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -30,6 +34,269 @@
 #endif
 
 namespace {
+struct InputRouteEditor {
+    bool open{};
+    GroovePuterMidi::MidiInputRoutingConfig draft{};
+    uint8_t port{}, row{};
+
+    void begin() {
+        draft = GroovePuterPlatform::cardputerMidiInputRoutingConfig();
+        draft.multi = true;
+        open = true;
+        port = row = 0;
+    }
+
+    bool handle(const UIEvent& e) {
+        using namespace GroovePuterMidi;
+        if (e.event_type != GROOVEPUTER_KEY_DOWN || e.ctrl || e.alt ||
+            (e.meta && !UIInput::navCode(e)) || e.key == ' ') return false;
+        if (e.repeat && !UIInput::navCode(e)) return true;
+        if (UIInput::isBack(e) || e.key == 96 || e.scancode == GROOVEPUTER_ESCAPE) open = false;
+        else if (UIInput::isTab(e)) port ^= 1;
+        else if (UIInput::isUp(e) || UIInput::isDown(e))
+            row = (row + (UIInput::isUp(e) ? 15 : 1)) % 16;
+        else if (UIInput::isLeft(e) || UIInput::isRight(e)) {
+            static constexpr RouteMask choices[] = {
+                RouteOff, RouteA, RouteB, RouteAB, RouteDrums, RoutePerform, RouteCC
+            };
+            auto& r = draft.routes[port][row];
+            for (unsigned i = 0; i < 7; ++i) if (choices[i] == r) {
+                r = choices[(i + (UIInput::isRight(e) ? 1 : 6)) % 7];
+                break;
+            }
+        } else if (e.key == 'p' || e.key == 'P') draft.example(port);
+        else if (UIInput::isConfirm(e)) {
+            if (GroovePuterPlatform::setCardputerMidiInputRoutingConfig(draft)) open = false;
+            else UI::showToast("MIDI input save failed", 1400);
+        }
+        return true;
+    }
+
+    static const char* name(GroovePuterMidi::RouteMask route) {
+        using namespace GroovePuterMidi;
+        switch (route) {
+            case RouteA: return "A";
+            case RouteB: return "B";
+            case RouteAB: return "A+B";
+            case RouteDrums: return "DRUMS";
+            case RoutePerform: return "PERFORM";
+            case RouteCC: return "CC ONLY";
+            default: return "OFF";
+        }
+    }
+
+    void draw(IGfx& gfx) const {
+        auto p = UI::arrangementStyle();
+        LayoutManager::clearContent(gfx);
+        gfx.setTextColor(p.ink);
+        gfx.drawText(5, 17, port ? "MULTI  BLE" : "MULTI  USB");
+        gfx.drawText(111, 17, "TAB PORT   P EXAMPLE");
+        for (int i = 0; i < 16; ++i) {
+            int x = i < 8 ? 5 : 124, y = 29 + 10 * (i % 8);
+            if (row == i) gfx.fillRect(x-1, y-1, 112, 10, p.cursor);
+            gfx.setTextColor(row == i ? p.background : p.text);
+            char line[24];
+            std::snprintf(line, sizeof(line), "CH%02d  %s", i+1, name(draft.routes[port][i]));
+            gfx.drawText(x, y, line);
+        }
+    }
+} routeEditor;
+
+uint8_t learnRow = 0, shownBank=255;
+uint8_t draftParam = 0;
+
+void selectLearnRow(uint8_t row) {
+    shownBank=LiveLearn::state().bank();
+    learnRow = row % 4;
+    draftParam = LiveLearn::state().binding(learnRow).param;
+}
+
+struct SpaceEditor {
+    bool open=false,renaming=false,store=false;
+    int from=-1;
+    char name[13]{};
+    void close(){*this=SpaceEditor{};}
+    bool handle(MiniAcid& e,const UIEvent& key){
+        auto& bank=e.sceneManager().currentScene().liveFx;
+        if(key.event_type!=GROOVEPUTER_KEY_DOWN || key.alt || key.ctrl)return false;
+        if(key.repeat && !UIInput::navCode(key))return true;
+        auto& i=bank.selected;
+        auto& slot=bank.slots[i];
+        if((UIInput::isBack(key) && (!renaming || key.key!=8)) || key.scancode==GROOVEPUTER_ESCAPE || key.key==96){
+            if(renaming || from>=0 || store){renaming=store=false;from=-1;}
+            else close();
+            return true;
+        }
+        if(renaming){
+            int n=std::strlen(name);
+            if(UIInput::isConfirm(key)){
+                if(bank.rename(i,name)){renaming=false;GroovePuterState::markSceneMutated();}
+            }else if(key.key==8 || key.key==127){if(n)name[n-1]=0;}
+            else if(key.key>=32 && key.key<=126 && n<12){name[n]=key.key;name[n+1]=0;}
+            return true;
+        }
+        if(UIInput::isConfirm(key)){
+            if(from>=0){bank.copy(from,i);from=-1;}
+            else if(store){bank.store(i,LiveLearn::captureSpace(e));store=false;}
+            else if(slot.used)FxBank::ramp={slot.patch,12};
+            else return true;
+            GroovePuterState::markSceneMutated();
+        }else if(UIInput::isUp(key) || UIInput::isDown(key) || UIInput::isLeft(key) || UIInput::isRight(key)){
+            i=(i+(UIInput::isUp(key)?7:UIInput::isDown(key)?1:4))%8;store=false;
+        }else if(key.key=='s'){store=true;from=-1;}
+        else if(key.key=='c' && slot.used){from=i;store=false;}
+        else if(key.key=='n' && slot.used){renaming=true;name[0]=0;store=false;from=-1;}
+        return true;
+    }
+    void draw(IGfx& gfx,MiniAcid& e){
+        const auto p=UI::arrangementStyle();
+        LayoutManager::clearContent(gfx);
+        auto& b=e.sceneManager().currentScene().liveFx;
+        gfx.setTextColor(p.ink);gfx.drawText(6,19,"FX BANK     A+B  DRUMS  DRIVE");
+        for(int i=0;i<8;i++){
+            int x=6+116*(i/4),y=35+14*(i%4);
+            if(i==b.selected)gfx.fillRect(x-2,y-2,111,12,p.cursor);
+            gfx.setTextColor(i==b.selected?p.background:p.text);
+            char line[20];std::snprintf(line,sizeof(line),"%d  %s",i+1,b.slots[i].used?b.slots[i].name:"--");
+            gfx.drawText(x,y,line);
+        }
+        gfx.setTextColor(p.warning);char msg[40];
+        if(renaming)std::snprintf(msg,sizeof(msg),"NAME: %s_",name);
+        else if(from>=0)std::snprintf(msg,sizeof(msg),"COPY %d TO %d? ENTER",from+1,b.selected+1);
+        else std::snprintf(msg,sizeof(msg),"%s",store?"STORE FX? ENTER":"S STORE    C COPY    N NAME");
+        gfx.drawText(6,96,msg);
+    }
+} spaces;
+bool motionClear=false;
+bool handleLearn(const UIEvent& e) {
+    if (e.event_type != GROOVEPUTER_KEY_DOWN || e.ctrl || e.alt ||
+        (e.meta && !UIInput::navCode(e)) || e.key == ' ') return false;
+    if (e.repeat && !UIInput::navCode(e)) return true;
+    auto& s = LiveLearn::state();
+    const auto input = GroovePuterPlatform::cardputerMidiInputRoutingConfig();
+    auto& r=KnobMotion::recorder();
+    if(motionClear){
+        if(UIInput::isConfirm(e)) r.clear();
+        motionClear=false;return true;
+    }
+    if(!s.waiting()){
+        if(e.key=='r' || e.key=='d'){
+            if(r.armed || r.rec)r.cancel();
+            else{
+                uint8_t ids[4];
+                for(int i=0;i<4;i++)ids[i]=s.binding(i).param;
+                r.arm(r.bars,s.target(),ids,e.key=='r'?15:1<<learnRow);
+            }
+            return true;
+        }
+        if(e.key=='l' && !r.rec && !r.armed){
+            r.bars=r.bars==8?1:r.bars*2;
+            char label[22];std::snprintf(label,sizeof(label),"REC LENGTH %u BAR",r.bars);
+            UI::showToast(label,800);return true;
+        }
+        if(e.key=='u'){r.undo();return true;}
+        if(e.key=='c'){motionClear=true;return true;}
+        if(e.key=='v'){r.full=false;r.play=!r.play;r.resetOutput();return true;}
+    }
+    if (UIInput::isBack(e) || e.key == 96 || e.scancode == GROOVEPUTER_ESCAPE) {
+        if (s.waiting()) s.cancel();
+        else GroovePuterUi::learnVisible = false;
+        selectLearnRow(learnRow);
+    } else if (s.waiting()) {
+        if (s.confirming() && UIInput::isConfirm(e)) {
+            s.confirm();
+            selectLearnRow(learnRow);
+        }
+    } else if (UIInput::isUp(e) || UIInput::isDown(e)) {
+        selectLearnRow(learnRow + (UIInput::isUp(e) ? 3 : 1));
+    } else if (UIInput::isLeft(e) || UIInput::isRight(e)) {
+        // Stage the choice until a CC arrives. Browsing never erases a mapping.
+        if(!s.bank()) draftParam=(draftParam+(UIInput::isLeft(e)?4:1))%5;
+        else {
+            int k=0;
+            while(k<3 && LiveLearn::defaults[s.bank()*4+k]!=draftParam) ++k;
+            draftParam=LiveLearn::defaults[s.bank()*4+(k+(UIInput::isLeft(e)?3:1))%4];
+        }
+    } else if(e.key=='b' || e.key=='B'){
+        s.setBank((s.bank()+1)%6);
+        selectLearnRow(learnRow);
+    } else if (UIInput::isTab(e)) {
+        s.setTarget(1 - s.target());
+    } else if (e.key == 'p' || e.key == 'P') {
+        s.setGroove(!s.groove(), (CardputerBle::session() & 1u) ? 3 : 1, input.channel);
+        selectLearnRow(learnRow);
+    } else if (e.key == 'x' || e.key == 'X') {
+        s.clear(learnRow);
+        selectLearnRow(learnRow);
+    } else if (UIInput::isConfirm(e) && input.enabled) {
+        s.arm(learnRow, micros(), draftParam);
+    }
+    return true;
+}
+
+void drawLearn(IGfx& gfx, MiniAcid& engine) {
+    const auto p = UI::arrangementStyle();
+    auto& s = LiveLearn::state();
+    static constexpr const char* names[] = {"CUTOFF", "RESONANCE", "ENV AMT", "DECAY", "MASTER",
+        "DENSITY","CHAOS","VARIATION","SWING","SYN A","SYN B","DRUMS","DELAY","FEEDBACK","REVERB","DRIVE",
+        "ARP RATE","GATE","STRUM","RATCHET","HITS","STEPS","ROTATION","PROB"};
+    if(shownBank!=s.bank()) selectLearnRow(learnRow);
+    LayoutManager::clearContent(gfx);
+    gfx.setTextColor(p.ink);
+    gfx.drawText(6,19,"LEARN");
+    gfx.drawText(45,19,LiveLearn::bankName(s.bank()));
+    gfx.drawText(95, 19, s.groove() ? "GROOVEFM" : "CUSTOM");
+    gfx.drawText(195, 19, s.target() ? "SYN B" : "SYN A");
+    gfx.drawLine(5, 29, 234, 29, p.rule);
+    for (int i = 0; i < 4; ++i) {
+        const auto& b = s.binding(i);
+        const bool selected = i == learnRow;
+        const auto param = selected ? draftParam : b.param;
+        const bool mapped = b.cc != LiveLearn::kNone && b.param == param;
+        const int y = 34 + i * 15;
+        if (selected) gfx.fillRect(4, y-2, 232, 12, p.cursor);
+        gfx.setTextColor(selected ? p.background : p.text);
+        char label[20];
+        std::snprintf(label, sizeof(label), "K%d", i+1);
+        gfx.drawText(9, y, label);
+        if (mapped) std::snprintf(label, sizeof(label), "CC%-3u %s%02u", b.cc, b.source==3?"BT":"CH",b.channel+1);
+        gfx.drawText(30, y, mapped ? label : "--    --");
+        gfx.drawText(104, y, names[param]);
+        const int value = LiveLearn::readParameter(engine, s.target(), param);
+        std::snprintf(label, sizeof(label), "%03d", value);
+        if(param==5)std::snprintf(label,sizeof(label),"%s",GroovePuterState::generationLivelinessName(GroovePuterState::generationLiveliness()));
+        if(param==7)std::snprintf(label,sizeof(label),"P%d",1+int(GroovePuterState::currentGenerationLevel()));
+        if(param==8)std::snprintf(label,sizeof(label),"%d%%",50+(value*25+63)/127);
+        if(param==6 || param==15 || param==23)std::snprintf(label,sizeof(label),"%d%%",(value*100+63)/127);
+        if(LiveLearn::keyboard && param>=16 && param<=22){
+            auto& k=*LiveLearn::keyboard;
+            switch(param){
+                case 16:std::snprintf(label,sizeof(label),"%.6s",k.arpRateName());break;
+                case 17:std::snprintf(label,sizeof(label),"%d%%",k.gatePercent());break;
+                case 18:std::snprintf(label,sizeof(label),"%dms",k.strumMs());break;
+                case 19:std::snprintf(label,sizeof(label),"x%d",k.ratchetCount());break;
+                case 20:std::snprintf(label,sizeof(label),"%d",k.euclideanPulses());break;
+                case 21:std::snprintf(label,sizeof(label),"%d",k.euclideanLength());break;
+                case 22:std::snprintf(label,sizeof(label),"%d",k.euclideanRotation());break;
+            }
+        }
+        const bool locked = param == LiveLearn::kMaster && (!mapped || s.masterLocked());
+        gfx.drawText(173, y, locked ? "LOCK" : value < 0 ? "N/A" : label);
+        const int direction = mapped ? s.direction(i) : 0;
+        if (direction) gfx.drawText(211, y, direction > 0 ? "UP" : "DN");
+        else if (((param==12 || param==13) && !engine.is303DelayEnabled(s.target())) ||
+            (param==15 && !engine.sceneManager().currentScene().feel.driveEnabled)) gfx.drawText(210,y,"OFF");
+    }
+    auto& r=KnobMotion::recorder();
+    char info[42];
+    std::snprintf(info,sizeof(info),"%s %uB %u  R REC L LEN D ROW U UNDO",r.full?"FULL":r.rec?"REC":r.armed?"ARM":r.play?"PLAY":"STOP",r.bars,r.rec?r.work.count:r.take.count);
+    const bool enabled = GroovePuterPlatform::cardputerMidiInputRoutingConfig().enabled;
+    gfx.setTextColor(*s.prompt() || !enabled ? p.warning : p.secondary);
+    gfx.drawText(6, 97, motionClear?"CLEAR MOTION? ENTER / ESC":
+                      (r.full || r.armed || r.rec || r.take.count) && !s.waiting()?info:*s.prompt() ? s.prompt() : !enabled ? "MIDI IN OFF - ESC TO ENABLE"
+                      : s.bank()==1 ? "B BANK  K1-3 NEXT G  SWING BAR" : "B BANK TAB A/B P PROFILE R REC F FX");
+}
+
 constexpr const char* kToolContextNames[] = {
     "KEY", "CHORD", "ARP", "RHYTHM", "INPUT", "LOOP", "MACRO",
 };
@@ -63,8 +330,7 @@ static_assert(sizeof(kChordPopupLabels) / sizeof(kChordPopupLabels[0]) == kChord
 // PLAY AS and LEAD STYLE shape notes only when SEND TO = PERFORM (the PERFORM keyboard
 // interprets them); a direct SYN A/SYN B/DRUMS target plays the pitches as received.
 bool inputRolesApply() {
-    return GroovePuterPlatform::cardputerMidiInputRoutingConfig().target ==
-           GroovePuterMidi::MidiInputTarget::Perform;
+    return GroovePuterPlatform::cardputerMidiInputRoutingConfig().hasPerformRoute();
 }
 
 const char* roleName(GroovePuterPerformance::PerformanceRole role) {
@@ -276,6 +542,7 @@ PerformPage::PerformPage(IGfx& gfx,
                          AudioGuard audioGuard)
     : miniAcid_(miniAcid), keyboard_(keyboard), audioGuard_(audioGuard) {
     (void)gfx;
+    LiveLearn::keyboard=&keyboard_;
 }
 
 const char* PerformPage::noteName(int midiNote) {
@@ -373,11 +640,15 @@ void PerformPage::adjustInput(int direction) {
     switch (currentRow()) {
         case ir(InRow::MidiIn): next = InputUi::stepEnabled(current); break;
         case ir(InRow::ListenChannel): next = InputUi::stepChannel(current, direction); break;
-        case ir(InRow::SendTo): next = InputUi::stepTarget(current, direction); break;
+        case ir(InRow::SendTo):
+            if (current.multi) { routeEditor.begin(); return; }
+            next = InputUi::stepTarget(current, direction);
+            break;
         default: return;
     }
     if (!GroovePuterPlatform::setCardputerMidiInputRoutingConfig(next))
         UI::showToast("MIDI input save failed", 1400);
+    else if (!next.enabled) LiveLearn::state().disconnect();
 }
 
 void PerformPage::adjustSelectedValue(int direction) {
@@ -627,7 +898,17 @@ void PerformPage::toggleSelectedValue() {
             return;
 
         case PerformanceToolContext::Input:
-            if (row == ir(InRow::PlayAs)) {
+            if (row == ir(InRow::MidiIn)) {
+                selectLearnRow(0);
+                GroovePuterUi::learnVisible = true;
+            } else if (row == ir(InRow::ListenChannel)) {
+                routeEditor.begin();
+            } else if (row == ir(InRow::SendTo)) {
+                auto next = GroovePuterPlatform::cardputerMidiInputRoutingConfig();
+                next.stepEntry = !next.stepEntry;
+                if (!GroovePuterPlatform::setCardputerMidiInputRoutingConfig(next))
+                    UI::showToast("MIDI input save failed", 1400);
+            } else if (row == ir(InRow::PlayAs)) {
                 keyboard_.setPerformanceRole(static_cast<GroovePuterPerformance::PerformanceRole>(
                     (static_cast<uint8_t>(keyboard_.performanceRole()) + 1u) % 5u));
             } else if (row == ir(InRow::LeadStyle)) {
@@ -960,6 +1241,12 @@ bool PerformPage::looperKey(char key) {
 }
 
 void PerformPage::onExit() {
+    routeEditor.open = false;
+    if (GroovePuterUi::midiLearnOpen()) {
+        spaces.close();motionClear=false;
+        LiveLearn::state().cancel();
+        GroovePuterUi::learnVisible = false;
+    }
     GroovePuterLooper::looper().onPageExit();
 }
 
@@ -1042,11 +1329,9 @@ const char* PerformPage::selectedRowHint() const {
             // only the non-standard keys (Z, C, V, B, M, ENTER twice) are named.
             const bool riff = GroovePuterCallResponse::callResponseListener().mode() == PartnerMode::Loop;
             switch (row) {
-                case ir(InRow::MidiIn): return "MIDI KEYBOARD IN  USB: PROJECT>MIDI";
-                case ir(InRow::ListenChannel): return "HEAR ONE MIDI CHANNEL OR ALL (OMNI)";
-                case ir(InRow::SendTo): return inputRolesApply()
-                    ? "PERFORM USES THE KEY TAB TARGET"
-                    : "DIRECT INPUT BYPASSES PERFORM";
+                case ir(InRow::MidiIn): return "L/R ON/OFF   ENTER MIDI LEARN";
+                case ir(InRow::ListenChannel): return "L/R SIMPLE   ENTER MULTI ROUTES";
+                case ir(InRow::SendTo): return "ENTER PLAY/STEP FOR MELODY";
                 case ir(InRow::PlayAs):
                     if (!inputRolesApply()) return "SET SEND TO = PERFORM";
                     if (keyboard_.performanceRole() == GroovePuterPerformance::PerformanceRole::Bass &&
@@ -1396,7 +1681,9 @@ void PerformPage::drawToolsLayer(IGfx& gfx) {
             drawRow(ir(InRow::MidiIn), "MIDI IN", InputUi::enabledName(input.enabled), true);
             InputUi::formatChannel(input, value, sizeof(value));
             drawRow(ir(InRow::ListenChannel), "LISTEN CH", value, true);
-            drawRow(ir(InRow::SendTo), "SEND TO", InputUi::targetName(input.target), true);
+            std::snprintf(value, sizeof(value), "%s %s", input.multi ? "MULTI" : InputUi::targetName(input.target),
+                          input.stepEntry ? "STEP" : "PLAY");
+            drawRow(ir(InRow::SendTo), "SEND TO", value, true);
             const bool rolesApply = inputRolesApply();
             drawRow(ir(InRow::PlayAs), "PLAY AS",
                     rolesApply ? roleName(keyboard_.performanceRole()) : "N/A", rolesApply);
@@ -1533,6 +1820,15 @@ void PerformPage::drawToolsLayer(IGfx& gfx) {
 }
 
 bool PerformPage::handleEvent(UIEvent& event) {
+    if (routeEditor.open) return routeEditor.handle(event);
+    if (GroovePuterUi::midiLearnOpen()) {
+        if(spaces.open)return spaces.handle(miniAcid_,event);
+        if(event.event_type==GROOVEPUTER_KEY_DOWN && !event.ctrl && !event.alt &&
+           event.key=='f' && !LiveLearn::state().waiting()){
+            spaces.open=true;motionClear=false;return true;
+        }
+        return handleLearn(event);
+    }
     // Ctrl+Z: the LOOPER's undo when it has one, otherwise passed on (the
     // global "UNDO: EMPTY / NOT HERE" toast stays as before).
     if (GroovePuterUndoUx::isUndoEvent(event)) {
@@ -1692,7 +1988,10 @@ void PerformPage::drawContent(IGfx& gfx) {
 
     if (toolsLayerVisible_) {
         UI::publishPanel(UI::Panel::Tools);
-        drawToolsLayer(gfx);
+        if (routeEditor.open) routeEditor.draw(gfx);
+        else if(spaces.open) spaces.draw(gfx,miniAcid_);
+        else if (GroovePuterUi::midiLearnOpen()) drawLearn(gfx, miniAcid_);
+        else drawToolsLayer(gfx);
         return;
     }
 
@@ -1798,6 +2097,20 @@ void PerformPage::drawContent(IGfx& gfx) {
         return;
     }
 
+    const auto activity = GroovePuterMidi::inputActivity();
+    if (activity.mask) {
+        gfx.setTextColor(p.ink);
+        PerformKeyHeader::formatInputActivity(line, sizeof(line), activity.channel,
+            activity.note, InputRouteEditor::name(activity.mask), activity.count);
+        gfx.drawText(Layout::COL_1, statusY, line);
+        return;
+    }
+    if (keyboard_.latchEnabled() && !keyboard_.heldCount() && keyboard_.latchedCount()) {
+        gfx.setTextColor(p.ink);
+        std::snprintf(line, sizeof(line), "LATCH %u  HELD 0", unsigned(keyboard_.latchedCount()));
+        gfx.drawText(Layout::COL_1, statusY, line);
+        return;
+    }
     const auto& loop = GroovePuterLooper::looper();
     if (loop.channel() == 0) std::snprintf(line, sizeof(line), "LOOP > DX MIDI");
     else std::snprintf(line, sizeof(line), "LOOP > MIDI CH%u", static_cast<unsigned>(loop.channel()));
@@ -1819,8 +2132,8 @@ void PerformPage::drawContent(IGfx& gfx) {
                       static_cast<unsigned>(keyboard_.heldCount()), activeVelocity);
     } else if (input.enabled) {
         std::snprintf(line, sizeof(line), "IN > %s%s",
-                      GroovePuterUi::MidiInputUi::targetName(input.target),
-                      input.target == GroovePuterMidi::MidiInputTarget::Perform ? "" : " DIRECT");
+                      input.multi ? "MULTI" : GroovePuterUi::MidiInputUi::targetName(input.target),
+                      input.multi || input.target == GroovePuterMidi::MidiInputTarget::Perform ? "" : " DIRECT");
     } else if (miniAcid_.isPlaying() && !drums &&
                (stepTools || mode != GroovePuterOutput::Mode::Internal)) {
         std::snprintf(line, sizeof(line), "%s",
@@ -1832,6 +2145,22 @@ void PerformPage::drawContent(IGfx& gfx) {
 }
 
 void PerformPage::drawFooter(IGfx& gfx) {
+    if(spaces.open){
+        UI::publishShellInfo("ENT LOAD / OK","ESC BACK");
+        UI::drawStandardFooter(gfx,"ENT LOAD / OK","ESC BACK");return;
+    }
+    if (routeEditor.open) {
+        UI::publishShellInfo("L/R ROUTE  ENT SAVE", "ESC CANCEL");
+        UI::drawStandardFooter(gfx, "L/R ROUTE  ENT SAVE", "ESC CANCEL");
+        return;
+    }
+    if (GroovePuterUi::midiLearnOpen()) {
+        const bool waiting = LiveLearn::state().waiting();
+        UI::publishShellInfo(waiting ? "MIDI LEARN" : "ENT LEARN  X CLEAR", waiting ? "ESC CANCEL" : "ESC BACK");
+        UI::drawStandardFooter(gfx, waiting ? "MIDI LEARN" : "[ENT]LEARN [X]CLEAR",
+                              waiting ? "[ESC]CANCEL" : "[ESC]BACK");
+        return;
+    }
     if (toolsLayerVisible_) {
         if (chordModePopup_.isOpen()) {
             UI::publishShellInfo("ENTER SELECT", "ESC BACK");

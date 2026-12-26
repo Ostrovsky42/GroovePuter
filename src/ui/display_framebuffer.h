@@ -6,6 +6,7 @@
 #include <limits>
 #include <memory>
 #include <new>
+#include "cardputer_indexed_frame.h"
 
 // Setup/control-side storage. Allocation failure is explicit, never an
 // uncaught vector exception. Reinitializing the same dimensions reuses RAM.
@@ -44,12 +45,34 @@ class DisplayFrameBuffer {
   std::size_t count_ = 0;
 };
 
-// Cardputer pixels are byte-swapped RGB565. If the full buffer does not fit,
-// keep RGB332 in RAM and expand only the dirty scanlines on transfer.
+// Use indexed color on ADV. For other sizes prefer RGB565 and fall back to
+// RGB332. Expand only dirty scanlines on transfer.
 class CardputerFrame {
  public:
+  static bool usesPalette(int width, int height) {
+    return (width == 240 && height == 135) || (width == 135 && height == 240);
+  }
+  bool assignScreen(int width, int height, uint16_t color) {
+    if (usesPalette(width, height)) {
+      if (!indexed_) {
+        assign(0, 0);
+        indexed_.reset(new (std::nothrow) CardputerIndexedFrame);
+        if (!indexed_) return false;
+      }
+      indexed_->fill(color);
+      return true;
+    }
+    if (width <= 0 || height <= 0) return assign(0, 0);
+    return assign(std::size_t(width) * height, color);
+  }
+  bool indexed() const { return bool(indexed_); }
+  std::size_t storageBytes() const {
+    return indexed_ ? sizeof(*indexed_) : size() * (small_ ? 1 : 2);
+  }
+  uint16_t indexedPixel(std::size_t pos) const { return indexed_->pixel(pos); }
   bool assign(std::size_t count, uint16_t color,
               DisplayFrameBuffer::Allocator alloc = nullptr) {
+    indexed_.reset();
     if (count != size()) {
       small_.reset();
       smallCount_ = 0;
@@ -63,21 +86,27 @@ class CardputerFrame {
     return true;
   }
   bool empty() const { return !size(); }
-  std::size_t size() const { return small_ ? smallCount_ : full_.size(); }
+  std::size_t size() const { return indexed_ ? CardputerIndexedFrame::kPixels : small_ ? smallCount_ : full_.size(); }
   const uint16_t* data() const { return full_.data(); }
   const uint8_t* compact() const { return small_.get(); }
   void fill(uint16_t color) {
-    if (small_) std::fill_n(small_.get(), smallCount_, pack(color));
+    if (indexed_) indexed_->fill(color);
+    else if (small_) std::fill_n(small_.get(), smallCount_, pack(color));
     else if (!full_.empty()) std::fill(full_.begin(), full_.end(), color);
   }
   void set(std::size_t i, uint16_t color) {
-    if (small_) small_[i] = pack(color);
+    if (indexed_) indexed_->set(i, color);
+    else if (small_) small_[i] = pack(color);
     else full_[i] = color;
   }
   // The caller clips the rectangle to the frame before supplying its rows.
   void fillRows(std::size_t offset, std::size_t stride, std::size_t width,
                 std::size_t height, uint16_t color) {
-    if (small_) {
+    if (indexed_) {
+      if (width == stride && offset == 0 && width * height == size()) return fill(color);
+      for (std::size_t row = 0; row < height; ++row)
+        indexed_->span(offset + row * stride, width, color);
+    } else if (small_) {
       const uint8_t packed = pack(color);
       for (std::size_t row = 0; row < height; ++row) {
         std::fill_n(small_.get() + offset + row * stride, width, packed);
@@ -89,6 +118,10 @@ class CardputerFrame {
     }
   }
   void expand(std::size_t offset, uint16_t* dest, int width) const {
+    if (indexed_) {
+      for (int i = 0; i < width; ++i) dest[i] = indexed_->pixel(offset + i);
+      return;
+    }
     for (int i=0; i<width; ++i) {
       const unsigned c = small_[offset+i];
       const unsigned r=c>>5, g=(c>>2)&7, b=c&3;
@@ -101,6 +134,7 @@ class CardputerFrame {
     const uint16_t rgb = (pixel>>8) | (pixel<<8);
     return ((rgb>>8)&0xe0) | ((rgb>>6)&0x1c) | ((rgb>>3)&3);
   }
+  std::unique_ptr<CardputerIndexedFrame> indexed_;
   DisplayFrameBuffer full_;
   std::unique_ptr<uint8_t[]> small_;
   std::size_t smallCount_{};

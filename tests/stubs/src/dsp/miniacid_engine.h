@@ -68,7 +68,8 @@ public:
         return patternOwned[static_cast<std::size_t>(voice)];
     }
 
-    void liveNoteOn(int voice, uint8_t note, uint8_t velocity) {
+    void clearLiveGlide(int) {}
+    void liveNoteOn(int voice, uint8_t note, uint8_t velocity, bool = false, bool = true) {
         liveNote[static_cast<std::size_t>(voice)] = static_cast<int>(note);
         calls.push_back(Call{CallType::NoteOn, voice, note, velocity});
     }

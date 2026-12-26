@@ -192,6 +192,10 @@ scancode.
 Performance velocity is bounded to `10..120`. Receiver MONO/POLY is external-MIDI
 ownership; internal Synth A/B remain sequencer/pattern instruments.
 
+**PERFORM → INPUT → MIDI IN** — Left/Right enables input. Enter opens [MIDI Learn](../../../docs/user/LIVE_MIDI_075.md). Use Up/Down for K1–K4, Left/Right for a destination, B for the bank, Tab for SYN A/B and P for CUSTOM/GROOVEFM. Press Enter and turn a knob. Confirm Master or conflicts with Enter. X clears one row. Esc cancels or closes. Cross the displayed value for pickup.
+
+**Live shortcuts** — B on PROJECT → MIDI → MIDI Input toggles BLE. Enter on LISTEN CH opens MULTI. In Learn, R/D arms all rows or one row, L sets length, V toggles play, U undoes and F opens FX. SYN → MORE → S opens sounds. TB303 KNOBS uses L and J/K for glide. SONG → Z opens LIVE. Alt+Space triggers Panic.
+
 The scrollable INPUT list on PERFORM has three groups, top to bottom: `--- MIDI IN ---`,
 `--- HELPER ---`, `--- TILT ---`. The heading lines are skipped by
 `Up/Down` (the cursor never rests on them). A scroll bar on the right edge shows when the list is longer than the screen.

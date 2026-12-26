@@ -22,7 +22,9 @@ inline const char* targetName(GroovePuterMidi::MidiInputTarget target) {
 inline void formatChannel(const GroovePuterMidi::MidiInputRoutingConfig& config,
                           char* out, std::size_t size) {
     if (size == 0u) return;
-    if (config.channelMode == GroovePuterMidi::MidiInputChannelMode::Omni) {
+    if (config.multi) {
+        std::snprintf(out, size, "MULTI");
+    } else if (config.channelMode == GroovePuterMidi::MidiInputChannelMode::Omni) {
         std::snprintf(out, size, "OMNI");
     } else {
         std::snprintf(out, size, "CH%u", static_cast<unsigned>(config.channel + 1u));
@@ -37,6 +39,7 @@ inline GroovePuterMidi::MidiInputRoutingConfig stepEnabled(
 
 inline GroovePuterMidi::MidiInputRoutingConfig stepChannel(
         GroovePuterMidi::MidiInputRoutingConfig config, int delta) {
+    config.multi = false;
     int index = config.channelMode == GroovePuterMidi::MidiInputChannelMode::Omni
         ? 0 : static_cast<int>(config.channel) + 1;
     index = (index + delta) % 17;

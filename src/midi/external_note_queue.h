@@ -7,6 +7,8 @@
 #include <cstdint>
 
 #include "midi_input_dispatcher.h"
+#include "../input/global_panic.h"
+#include "../performance/knob_automation.h"
 
 namespace GroovePuterMidi {
 
@@ -36,6 +38,8 @@ public:
         bool allSoundOff{false};
         bool controlChange{false};
         uint8_t controller{0};
+        uint32_t panicEpoch{};
+        uint32_t captureTick{UINT32_MAX};
     };
 
     // Optional microsecond clock (diagnostics only): events carry the push time.
@@ -204,6 +208,27 @@ public:
 
     void externalControlChange(uint8_t controller, uint8_t value,
                                PerformanceInputIdentity input) override {
+        externalControlChangeAt(controller, value, input, clock_ ? clock_() : 0u);
+    }
+
+    void externalControlChangeAt(uint8_t controller, uint8_t value,
+                                 PerformanceInputIdentity input, uint32_t stamp) override {
+        // Separate FIFO so CC bursts never consume the release reserve.
+        if(KnobMotion::capturing.load(std::memory_order_acquire) && controller!=80 && controller!=81){
+            const uint32_t h=ccHead_.load(std::memory_order_relaxed);
+            if(h-ccTail_.load(std::memory_order_acquire)<16){
+                auto& m=motion_[h%16];
+                m={};m.controlChange=m.hasInputIdentity=true;
+                m.panicEpoch=GlobalPanic::released.load();
+                m.stampUs=stamp;m.controller=controller;m.velocity=value;m.input=input;
+                ProjectTransportBlockSnapshot pos{};
+                if(projectTransportTimeline().trySnapshot(pos) && pos.valid && pos.playing)
+                    m.captureTick=KnobMotion::tickOf(pos);
+                ccHead_.store(h+1,std::memory_order_release);
+                return;
+            }
+            KnobMotion::overflow.store(true,std::memory_order_release);
+        }
         std::size_t selected = kControlCoalesceSlots;
         std::size_t free = kControlCoalesceSlots;
         for (std::size_t i = 0; i < kControlCoalesceSlots; ++i) {
@@ -235,7 +260,8 @@ public:
         slot.cable.store(input.cable, std::memory_order_relaxed);
         slot.controller.store(controller, std::memory_order_relaxed);
         slot.value.store(value, std::memory_order_relaxed);
-        slot.stampUs.store(clock_ ? clock_() : 0u, std::memory_order_relaxed);
+        slot.panicEpoch.store(GlobalPanic::released.load(),std::memory_order_relaxed);
+        slot.stampUs.store(stamp, std::memory_order_relaxed);
         slot.initialized.store(true, std::memory_order_relaxed);
         slot.sequence.store(sequence + 2u, std::memory_order_release);
     }
@@ -245,6 +271,11 @@ public:
         if (tail != head_.load(std::memory_order_acquire)) {
             out = ring_[tail & (kCapacity - 1)];
             tail_.store(tail + 1, std::memory_order_release);
+            return true;
+        }
+        const uint32_t t=ccTail_.load(std::memory_order_relaxed);
+        if(t!=ccHead_.load(std::memory_order_acquire)){
+            out=motion_[t%16];ccTail_.store(t+1,std::memory_order_release);
             return true;
         }
         return popLatestControl(out);
@@ -270,9 +301,12 @@ public:
     uint32_t dropped() const { return dropped_.load(std::memory_order_relaxed); }
 
 private:
+    Event motion_[16]{};
+    std::atomic<uint32_t> ccHead_{0},ccTail_{0};
     struct LatestControlSlot {
         std::atomic<uint32_t> sequence{0};
         std::atomic<uint32_t> generation{0};
+        std::atomic<uint32_t> panicEpoch{0};
         std::atomic<uint32_t> stampUs{0};
         std::atomic<uint8_t> source{0};
         std::atomic<uint8_t> channel{0};
@@ -297,6 +331,7 @@ private:
             const uint8_t cable = slot.cable.load(std::memory_order_relaxed);
             const uint8_t controller = slot.controller.load(std::memory_order_relaxed);
             const uint8_t value = slot.value.load(std::memory_order_relaxed);
+            const uint32_t epoch=slot.panicEpoch.load(std::memory_order_relaxed);
             const uint32_t stamp = slot.stampUs.load(std::memory_order_relaxed);
             if (before != slot.sequence.load(std::memory_order_acquire)) continue;
             slot.consumedSequence = before;
@@ -308,6 +343,7 @@ private:
             out.input = PerformanceInputIdentity{generation, source, channel,
                                                   controller, cable};
             out.hasInputIdentity = true;
+            out.panicEpoch=epoch;
             out.stampUs = stamp;
             return true;
         }
@@ -339,6 +375,7 @@ private:
 
     void push(uint32_t head, const Event& event) {
         ring_[head & (kCapacity - 1)] = event;
+        ring_[head & (kCapacity - 1)].panicEpoch=GlobalPanic::released.load();
         head_.store(head + 1, std::memory_order_release);
     }
 

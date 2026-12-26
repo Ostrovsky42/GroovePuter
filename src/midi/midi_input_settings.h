@@ -50,6 +50,41 @@ inline bool decodeRoutingConfig(uint32_t word, MidiInputRoutingConfig& out) {
     out = candidate;
     return true;
 }
+
+// Stable byte layout, independent of enum size, alignment and host endianness.
+using RouteRecord = std::array<uint8_t, 37>;
+inline uint8_t routeChecksum(const RouteRecord& data) {
+    uint8_t crc = 0;
+    for (size_t i = 0; i + 1 < data.size(); ++i) {
+        crc ^= data[i];
+        for (int j = 0; j < 8; ++j) crc = (crc << 1) ^ ((crc & 0x80) ? 7 : 0);
+    }
+    return crc;
+}
+
+inline RouteRecord encodeRoutes(const MidiInputRoutingConfig& config) {
+    RouteRecord data{kSettingsMagic, 2, static_cast<uint8_t>(encodeRoutingConfig(config)),
+                     static_cast<uint8_t>(config.multi | (config.stepEntry << 1))};
+    size_t i = 4;
+    for (auto& port : config.routes) for (auto route : port) data[i++] = route;
+    data.back() = routeChecksum(data);
+    return data;
+}
+
+inline bool decodeRoutes(const RouteRecord& data, MidiInputRoutingConfig& out) {
+    out = {};
+    if (data[0] != kSettingsMagic || data[1] != 2 || data[3] > 3 ||
+        data.back() != routeChecksum(data)) return false;
+    MidiInputRoutingConfig candidate{};
+    if (!decodeRoutingConfig(encodeRoutingConfig({}) | data[2], candidate)) return false;
+    candidate.multi = data[3] & 1;
+    candidate.stepEntry = data[3] & 2;
+    size_t i = 4;
+    for (auto& port : candidate.routes) for (auto& route : port) route = data[i++];
+    if (!MidiInputDispatcher::isValidConfig(candidate)) return false;
+    out = candidate;
+    return true;
+}
 }  // namespace GroovePuterMidi::MidiInputSettings
 
 #endif

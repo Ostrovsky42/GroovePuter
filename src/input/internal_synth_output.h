@@ -19,6 +19,7 @@ public:
             MusicalEventSource source{MusicalEventSource::MidiInput};
             uint8_t note{0};
             uint8_t velocity{0};
+            bool overlap{false};
         };
 
         bool patternOwned{false};
@@ -38,7 +39,8 @@ public:
 
             if (event.type == MusicalEventType::NoteOn) {
                 *candidate = Candidate{
-                    true, event.source, event.note, event.velocity};
+                    true, event.source, event.note, event.velocity,
+                    (event.flags & kMusicalEventLiveOverlap) != 0};
                 return;
             }
 

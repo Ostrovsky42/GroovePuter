@@ -43,6 +43,9 @@ public:
   void startNote(float freqHz, bool accent, bool slideFlag,
                  uint8_t velocity = 100) override;
   void release() override;
+  // Armed only by the live mono owner, after the normal note attack.
+  void glideFrom(float startHz, uint16_t ms);
+  float playingFrequency() const { return freq; }
   float process() override;
   uint8_t parameterCount() const override;
   void setParameterNormalized(uint8_t index, float norm) override;
@@ -91,6 +94,8 @@ private:
   float freq;
   float targetFreq;
   float slideSpeed;
+  float glideRatio_ = 1.f;
+  uint32_t glideLeft_ = 0;
   float env;
   bool gate;
   bool slide;

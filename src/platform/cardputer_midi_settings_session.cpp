@@ -230,7 +230,12 @@ public:
         bool decoded = false;
         Preferences preferences;
         if (preferences.begin(kNamespace, true)) {
-            if (preferences.isKey(kKey)) {
+            if (preferences.isKey(kRoutesKey)) {
+                GroovePuterMidi::MidiInputSettings::RouteRecord data{};
+                decoded = preferences.getBytesLength(kRoutesKey) == data.size() &&
+                    preferences.getBytes(kRoutesKey, data.data(), data.size()) == data.size() &&
+                    GroovePuterMidi::MidiInputSettings::decodeRoutes(data, loaded);
+            } else if (preferences.isKey(kKey)) {
                 decoded = GroovePuterMidi::MidiInputSettings::decodeRoutingConfig(
                     preferences.getUInt(kKey, 0u), loaded);
             }
@@ -259,10 +264,10 @@ public:
         if (same(config_, config)) return true;
         Preferences preferences;
         if (!preferences.begin(kNamespace, false)) return false;
-        const std::size_t written = preferences.putUInt(
-            kKey, GroovePuterMidi::MidiInputSettings::encodeRoutingConfig(config));
+        const auto data = GroovePuterMidi::MidiInputSettings::encodeRoutes(config);
+        const std::size_t written = preferences.putBytes(kRoutesKey, data.data(), data.size());
         preferences.end();
-        if (written != sizeof(uint32_t)) return false;
+        if (written != data.size()) return false;
         if (!applyCardputerMidiInputRuntimeRoutingConfig(config)) return false;
         config_ = config;
         return true;
@@ -271,11 +276,11 @@ public:
 private:
     static bool same(const GroovePuterMidi::MidiInputRoutingConfig& a,
                      const GroovePuterMidi::MidiInputRoutingConfig& b) {
-        return a.enabled == b.enabled && a.channelMode == b.channelMode &&
-               a.channel == b.channel && a.target == b.target;
+        return a == b;
     }
     static constexpr const char* kNamespace = "grooveputer";
     static constexpr const char* kKey = "midi_in";
+    static constexpr const char* kRoutesKey = "midi_routes2";
     GroovePuterMidi::MidiInputRoutingConfig config_{};
     bool initialized_{false};
 };

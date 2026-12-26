@@ -10,7 +10,10 @@ public:
   ~CardputerDisplay() override;
 
   void begin() override;
-  bool compactBuffer() const { return frame_.compact() != nullptr; }
+  const char* bufferFormat() const {
+    return frame_.indexed() ? "INDEX5" : frame_.compact() ? "RGB332" : "RGB565";
+  }
+  std::size_t bufferBytes() const { return frame_.storageBytes(); }
   bool bufferReady() const {
     return w_ > 0 && h_ > 0 && frame_.size() ==
         static_cast<std::size_t>(w_) * static_cast<std::size_t>(h_);

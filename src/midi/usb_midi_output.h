@@ -120,6 +120,7 @@ public:
         return enabled_ && begun_ && mounted_ &&
                transport_.sendSongPositionPointer(midiBeats);
     }
+    void panicLiveOutputs() { releaseAllActiveNotes(); }
     bool releaseAllSmfNotes();
     void abandonAllSmfNotes();
 

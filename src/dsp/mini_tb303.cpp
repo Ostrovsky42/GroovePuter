@@ -81,6 +81,7 @@ void TB303Voice::reset() {
     superPhasesAcc_[i] = static_cast<uint32_t>(superPhases[i] * 4294967296.0f);
   }
 
+  glideLeft_ = 0;
   freq = 110.0f;
   targetFreq = 110.0f;
   slideSpeed = 0.001f;
@@ -119,6 +120,7 @@ void TB303Voice::startNote(float freqHz, bool accent, bool slideFlag,
                            uint8_t velocity) {
   if (!isfinite(freqHz) || freqHz <= 0.0f) return;
 
+  glideLeft_ = 0;
   const bool legatoSlide = slideFlag && gate && isVoiceActive();
   slide = slideFlag;
   if (!legatoSlide) freq = freqHz;
@@ -136,6 +138,16 @@ void TB303Voice::startNote(float freqHz, bool accent, bool slideFlag,
   // Keep the sounding level continuous; an idle note still attacks from zero.
   if (ampStage_ == AmpStage::Idle) ampEnvelope_ = 0.0f;
   ampStage_ = AmpStage::Attack;
+}
+
+void TB303Voice::glideFrom(float startHz, uint16_t ms) {
+  if (!ms || ms > 1000 || !isfinite(startHz) || startHz <= 0 || startHz == targetFreq) return;
+  const uint32_t samples = uint32_t(sampleRate * (ms * .001f) + .5f);
+  if (!samples) return;
+  // A constant pitch interval per sample. Only the note attack needs powf.
+  glideLeft_ = samples;
+  glideRatio_ = powf(targetFreq / startHz, 1.f / samples);
+  freq = startHz;
 }
 
 void TB303Voice::release() {
@@ -270,7 +282,11 @@ float TB303Voice::svfProcess(float input) {
   // The filter model is rebuilt where FilterType changes (setters, reset), on
   // the control thread: never allocate in the per-sample path (0.9.19 S1).
 
-  freq += (targetFreq - freq) * slideSpeed;
+  if (glideLeft_) {
+    freq = --glideLeft_ ? freq * glideRatio_ : targetFreq;
+  } else {
+    freq += (targetFreq - freq) * slideSpeed;
+  }
   if (!isfinite(freq)) freq = targetFreq;
 
   if (gate || env > 0.0001f) {

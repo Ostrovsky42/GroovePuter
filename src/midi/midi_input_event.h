@@ -10,6 +10,7 @@ enum class InputSource : uint8_t {
     Qwerty,
     Usb,
     Uart,
+    Ble,
 };
 
 enum class InputKind : uint8_t {

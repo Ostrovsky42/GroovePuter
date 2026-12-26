@@ -21,6 +21,7 @@ enum class SongActivationKind : uint8_t {
   None = 0,
   PersistentMutation,
   PlaybackSlotSwitch,
+  LiveLaunch,
 };
 
 enum class SongLiveStatus : uint8_t {
@@ -32,6 +33,7 @@ enum class SongLiveStatus : uint8_t {
 };
 
 struct SongActivationMetadata {
+  SongLive::Launch launch{};
   PatternTarget audibleTarget{};
   uint32_t baseRevision = 0;
   int8_t sourcePlaybackSlot = -1;
@@ -67,6 +69,29 @@ static_assert(std::is_trivially_copyable<SongMutationLease>::value,
 inline SongActivationMetadata g_songActivation[2]{};
 
 inline bool activatePendingSongArrangementAtBarStart(SceneManager& scenes);
+
+// Unlike a persistent edit a launch has no audible overlay. Reuse the same
+// publication owner and leave its target invalid until the normal SONG seek.
+inline int liveSlot(const MiniAcid& engine) {
+  using namespace QuantizedGenerationDetail;
+  int slot = g_publishedSlot.load(std::memory_order_acquire);
+  if (slot < 0 || slot > 1 || g_slotState[slot].load(std::memory_order_acquire) !=
+      static_cast<uint8_t>(SlotState::Ready) || g_slots[slot].owner != &engine ||
+      g_slots[slot].bpm != -3.0f || g_songActivation[slot].kind != SongActivationKind::LiveLaunch)
+    return -1;
+  return slot;
+}
+inline void releaseLiveSlot(int slot) {
+  using namespace QuantizedGenerationDetail;
+  if (slot < 0) return;
+  uint8_t ready = static_cast<uint8_t>(SlotState::Ready);
+  if (!g_slotState[slot].compare_exchange_strong(ready, static_cast<uint8_t>(SlotState::Reading))) return;
+  int8_t published = slot;
+  g_publishedSlot.compare_exchange_strong(published, -1);
+  g_slots[slot].owner = nullptr;
+  g_songActivation[slot] = {};
+  releaseWriteSlot(slot);
+}
 
 inline bool sameSongPosition(const SongPosition& lhs,
                              const SongPosition& rhs) {

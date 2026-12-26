@@ -18,6 +18,7 @@ class SynthSequencerPage : public MultiPage, public IMultiHelpFramesProvider {
  public:
   SynthSequencerPage(IGfx& gfx, MiniAcid& mini_acid, AudioGuard audio_guard, int voice_index);
 
+  ~SynthSequencerPage() override;
   bool melodyRollVisible() const;
 
   // G into a Melody (Alt+G here; plain G on STEPS and GENRE when the GEN

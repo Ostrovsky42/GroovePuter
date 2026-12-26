@@ -32,6 +32,7 @@ static GroovePuterMidi::LatencyHistogram g_queueLatency;  // dispatch push -> lo
 #endif
 // External Mod button: tap = delete the note under the cursor, hold = clear the melody.
 #include "src/midi/mod_hold_tracker.h"
+#include "src/input/external_step_owner.h"
 #include "src/midi/nudge_repeater.h"
 static GroovePuterMidi::ModHoldTracker g_modHold;
 static GroovePuterMidi::NudgeRepeater g_nudgeRepeat;
@@ -44,6 +45,8 @@ static GroovePuterMidi::NudgeRepeater g_nudgeRepeat;
 #include "src/audio/audio_diagnostics.h"
 #include "src/audio/audio_mutation_gate.h"
 #include "src/platform/cardputer_adv_hardware.h"
+#include "src/platform/cardputer_ble_midi.h"
+#include "src/platform/cardputer_control_memory.h"
 #include "src/platform/cardputer_smf_player_registry.h"
 #include "src/platform/cardputer_midi_settings_session.h"
 #include "src/platform/cardputer_performance_config_store.h"
@@ -54,6 +57,8 @@ static GroovePuterMidi::NudgeRepeater g_nudgeRepeat;
 #include "src/ui/ui_common.h"
 #include "src/input/performance_keyboard.h"
 #include "src/input/performance_control.h"
+#include "src/input/live_parameter.h"
+#include "src/ui/midi_learn_view.h"
 #include "src/input/performance_harmony_bridge.h"
 #include "src/input/performance_harmony_route_cache.h"
 #include "src/input/call_response_listener.h"
@@ -103,9 +108,9 @@ static MusicalEventRouter g_musicalEventRouter;
 static MusicalEventQueue g_patternMusicalEventQueue;
 static ExternalMidiTransportEventQueue g_externalMidiTransportQueue;
 static GroovePuterMidi::ExternalMidiClockFollower g_externalClockFollower;
-static PerformanceKeyboard g_performanceKeyboard(g_musicalEventRouter);
+GP_CONTROL_RTC_ATTR static PerformanceKeyboard g_performanceKeyboard(g_musicalEventRouter);
 static GroovePuterPerformance::PerformanceHarmonyBridge g_performanceHarmonyBridge;
-static GroovePuterPerformance::PerformanceHarmonyRouteCache g_performanceHarmonyRouteCache;
+GP_CONTROL_RTC_ATTR static GroovePuterPerformance::PerformanceHarmonyRouteCache g_performanceHarmonyRouteCache{};
 static InternalSynthOutput g_internalSynthOutput(g_miniAcidInstance, g_audioMutationGate);
 static uint32_t g_lastLiveInputEpoch = 0;
 // PERFORM input -> PARTNER + LOOPER (set in setup()).
@@ -593,6 +598,7 @@ void setup() {
 
   Serial.println("Creating Display...");
   logHeapCaps("before-display");
+  CardputerBle::capture(CardputerBle::Point::BeforeDisplay);
   markBootStage(30, "before display.begin");
   g_display.setRotation(1);
   g_display.begin();
@@ -618,9 +624,10 @@ void setup() {
   g_display.clear(CP_BLACK);
   g_display.setTextColor(IGfxColor::White());
   logHeapCaps("after-display");
+  CardputerBle::capture(CardputerBle::Point::Display);
 
-  Serial.printf("[DISPLAY] %s\n", g_display.compactBuffer() ? "RGB332" : "RGB565");
-  // Prefer 64,800 bytes, fall back to 32,400 bytes.
+  Serial.printf("[DISPLAY] %s %u B\n", g_display.bufferFormat(), unsigned(g_display.bufferBytes()));
+  // The ADV uses one indexed framebuffer throughout startup and playback.
   // Allocate it before I2S reserves its internal stereo/DMA buffers, then
   // initialize I2S before creating the audio task as before.
   markBootStage(21, "before direct I2S init");
@@ -629,6 +636,7 @@ void setup() {
                 g_audioOutputReady ? "after direct I2S init"
                                    : "direct I2S init failed");
   logHeapCaps("after-i2s-init");
+  CardputerBle::capture(CardputerBle::Point::I2s);
 
   // Seed random number generator with hardware RNG
   srand(esp_random());
@@ -661,6 +669,7 @@ void setup() {
   logHeapCaps("before-audio-task");
   startAudioTask();
   logHeapCaps("after-audio-task");
+  CardputerBle::capture(CardputerBle::Point::AudioTask);
 
   // Each TempoDelay needs one contiguous 8.6KB block. Reserve both before SD
   // and SMF runtime fragment the DRAM-only Cardputer ADV heap.
@@ -669,6 +678,7 @@ void setup() {
   g_miniAcidInstance.preallocateConstrainedDelayBuffers();
   markBootStage(87, "after critical DSP buffers");
   logHeapCaps("after-critical-dsp-buffers");
+  CardputerBle::capture(CardputerBle::Point::Delay);
 
   // Mount SD while enough contiguous internal memory remains. MiniAcid::init()
   // calls initializeStorage() again, but SceneStorageCardputer treats that as
@@ -677,6 +687,7 @@ void setup() {
   markBootStage(82, "before early SD init");
   g_sceneStorage.initializeStorage();
   markBootStage(83, "after early SD init");
+  CardputerBle::capture(CardputerBle::Point::Sd);
 
   // LazyCardputerSmfPlayer registers itself statically. Allocate the SMF task
   // stack and parser/timing storage only on the first player command; eager boot
@@ -735,6 +746,7 @@ void setup() {
     while (true) { GP_WDT_FEED(); delay(1000); }
   }
   markBootStage(41, "after Encoder8 alloc");
+  CardputerBle::capture(CardputerBle::Point::UsbMidi);
 
   screenLog("6. Engine Init...");
   // Link sample store before init
@@ -749,6 +761,7 @@ void setup() {
   g_miniAcid->setPatternEventQueue(&g_patternMusicalEventQueue);
   g_lastLiveInputEpoch = g_miniAcid->liveInputEpoch();
   markBootStage(51, "after MiniAcid::init");
+  CardputerBle::capture(CardputerBle::Point::Engine);
 
 #if GROOVEPUTER_ENABLE_SAMPLER
   // Scan samples from SD card (SD initialized by engine->init->sceneStorage)
@@ -781,6 +794,7 @@ void setup() {
     while (true) { GP_WDT_FEED(); delay(1000); }
   }
   markBootStage(71, "after MiniAcidDisplay alloc");
+  CardputerBle::capture(CardputerBle::Point::Ui);
   Serial.println("7b. UI setAudioGuard");
   
   // Pause the renderer only at a block boundary while existing UI mutation
@@ -808,6 +822,7 @@ void setup() {
   markBootStage(94, "before first drawUI");
   drawUI();
   markBootStage(95, "after first drawUI");
+  CardputerBle::capture(CardputerBle::Point::Ready);
   Serial.println("setup() complete");
   markBootStage(100, "setup-complete");
 }
@@ -1221,7 +1236,15 @@ static void serviceLooper() {
 
 // The core feeds the watchdog before each call of loop(); a single pass longer
 // than the timeout resets the device. The breadcrumb names the loop phase reached.
+#ifdef GROOVEPUTER_BLE_PROBE
+#include "src/platform/cardputer_ble_probe.h"
+#endif
 void loop() {
+#ifdef GROOVEPUTER_BLE_PROBE
+  GroovePuterBleProbe::service();
+#else
+  CardputerBle::service();
+#endif
   GP_PROGRESS(LoopTop, 1);  // phase 1: input, before the codec update
   // Diagnostic only; compiles to (void)0 unless GROOVEPUTER_MELODY_CENSUS is set.
   MELODY_CENSUS_TICK(g_miniAcid && g_miniAcid->isPlaying());
@@ -1315,21 +1338,62 @@ void loop() {
     g_performanceKeyboard.setTransportPlaying(g_miniAcid->isPlaying());
     updatePerformanceHarmonyContext();
     g_performanceKeyboard.service(micros());
+    GroovePuterMidi::ProjectTransportBlockSnapshot motionPosition{};
+    if (GroovePuterMidi::projectTransportTimeline().trySnapshot(motionPosition))
+      LiveLearn::serviceMotion(*g_miniAcid,motionPosition,&g_audioMutationGate);
     g_internalSynthOutput.syncPatternOwnership();
     // External keyboard (MIDI IN target PERFORM): the dispatch task only enqueues; the PERFORM
     // keyboard is owned here, so chords / arp / latch / rhythms see the notes like built-in keys.
     {
+      const auto routing = GroovePuterPlatform::cardputerMidiInputRoutingConfig();
+      constexpr auto bleSource = static_cast<uint8_t>(GroovePuterMidi::InputSource::Ble);
+      constexpr auto usbSource = static_cast<uint8_t>(GroovePuterMidi::InputSource::Usb);
+      static uint32_t session = 0, bleSession = 0;
+      static uint8_t modSource = 0, nudgeSource = 0;
+      auto syncSource = [&](uint8_t source, uint32_t& previous, uint32_t current) {
+        if (current == previous) return;
+        if (previous) {
+          g_performanceKeyboard.releaseExternalInput(source, previous);
+          if (modSource == source) g_modHold.reset();
+          if (nudgeSource == source) g_nudgeRepeat.reset();
+          LiveLearn::state().disconnectSource(source);
+        }
+        previous = current;
+      };
+      auto syncInputs = [&] {
+        const auto radio = CardputerBle::session();
+        syncSource(bleSource, bleSession, routing.enabled && (radio & 1u) ? radio : 0u);
+        syncSource(usbSource, session, routing.enabled ? cardputerLearnSession() : 0u);
+      };
+      syncInputs();
+      if (GroovePuterUi::midiLearnOpen()) g_modHold.reset();
+      StepCapture::releaseIf([&](auto k) {
+        return !routing.enabled || !cardputerMidiInputIdentityCurrent(k);
+      });
       auto& externalNotes = cardputerExternalNoteQueue();
       GroovePuterMidi::ExternalNoteQueue::Event note;
+      static uint32_t seenPanic=0;
+      if(!GlobalPanic::current(seenPanic)){
+        g_modHold.reset();g_nudgeRepeat.reset();
+        seenPanic=GlobalPanic::requested.load();
+      }
       while (externalNotes.pop(note)) {
-        if (note.hasInputIdentity &&
-            !cardputerMidiInputIdentityCurrent(note.input)) {
-          continue;
+        if(!GlobalPanic::current(note.panicEpoch)) continue;
+        if (note.hasInputIdentity) {
+          // A fresh controller may attach between the loop snapshot and pop.
+          // Remember its session before playing its first note so a subsequent
+          // detach can release that note even when it occurs within one frame.
+          const auto& current = note.input.source == bleSource ? bleSession : session;
+          if (current != note.input.generation) syncInputs();
+          if (!current || current != note.input.generation ||
+              !cardputerMidiInputIdentityCurrent(note.input)) continue;
         }
 #ifdef GROOVEPUTER_USB_ACCEPT_DIAG
         if (note.stampUs != 0) g_queueLatency.add(micros() - note.stampUs);
 #endif
         if (note.controlChange) {
+          if (!note.hasInputIdentity || !routing.route(note.input.source, note.input.channel)) continue;
+          if (LiveLearn::deliver(*g_miniAcid,note,&g_audioMutationGate)) continue;
           PerformanceIntent intent{};
           if (GroovePuterPerformance::makeGenericMidiToggleIntent(
                   note.controller, note.velocity, note.input, intent) &&
@@ -1349,6 +1413,10 @@ void loop() {
         }
         if (note.allSoundOff) {
           if (note.hasInputIdentity) {
+            StepCapture::releaseIf([&](auto k) {
+              return k.source == note.input.source && k.generation == note.input.generation &&
+                     k.channel == note.input.channel && k.cable == note.input.cable;
+            });
             g_performanceKeyboard.releaseExternalChannel(
                 note.input.source, note.input.generation, note.input.channel,
                 note.input.cable);
@@ -1356,10 +1424,12 @@ void loop() {
           continue;
         }
         if (note.mod != 0) {
+          if (GroovePuterUi::midiLearnOpen()) continue;
           // Mod button: a tap deletes the sound under the cursor (on the release), holding it for
           // ModHoldTracker::kHoldMs clears the whole melody (fired by the timer below). The active page
           // decides whether it uses either; elsewhere the button is unused.
           if (note.mod == static_cast<uint8_t>(GroovePuterMidi::ModPhase::Press)) {
+            modSource = note.input.source;
             g_modHold.onPress(millis());
           } else if (note.mod == static_cast<uint8_t>(GroovePuterMidi::ModPhase::Release)) {
             if (g_modHold.onRelease() && g_miniDisplay) {
@@ -1379,23 +1449,25 @@ void loop() {
           if (note.nudge == GroovePuterMidi::ExternalNoteQueue::kNudgeEnd) {
             g_nudgeRepeat.onRelease();
           } else if (applyExternalNudge(note.nudge)) {
+            nudgeSource = note.input.source;
             g_nudgeRepeat.onPress(note.nudge, millis());
           } else {
             g_nudgeRepeat.reset();
           }
           continue;
         }
-        // The active page gets the note first (MELODY notes tab: step entry); otherwise PERFORM plays it.
-        bool consumed = false;
-        if (g_miniDisplay) {
+        // Route Note Off by the original physical key, regardless of current page or PLAY/STEP.
+        auto key = note.input;
+        key.inputNote = note.note;
+        if (!note.on && releaseExternalStep(key)) continue;
+        if (note.on && offerExternalStep(routing.stepEntry, key, [&]() {
           UIEvent offered{};
           offered.event_type = GROOVEPUTER_APPLICATION_EVENT;
           offered.app_event_type = GROOVEPUTER_APP_EVENT_EXTERNAL_NOTE;
           offered.x = note.note;
-          offered.y = note.on ? note.velocity : 0;
-          consumed = g_miniDisplay->handleEvent(offered);
-        }
-        if (consumed) continue;
+          offered.y = note.velocity;
+          return g_miniDisplay->handleEvent(offered);
+        })) continue;
         if (note.on) {
           if (note.hasInputIdentity)
             g_performanceKeyboard.externalNoteOn(note.note, note.velocity, note.input);
@@ -1420,6 +1492,7 @@ void loop() {
         }
       }
       if (externalNotes.takeGlobalRecovery()) {
+        cancelExternalStep();
         g_modHold.reset();
         g_nudgeRepeat.reset();
         g_performanceKeyboard.releaseAllExternalNotes();
@@ -1427,6 +1500,9 @@ void loop() {
       } else {
         PerformanceInputIdentity recovery{};
         while (externalNotes.popRecovery(recovery)) {
+          StepCapture::releaseIf([&](auto k) {
+            return k.source == recovery.source && k.generation == recovery.generation;
+          });
           g_modHold.reset();
           g_nudgeRepeat.reset();
           g_performanceKeyboard.releaseExternalInput(recovery.source,
@@ -1436,6 +1512,7 @@ void loop() {
     }
     const uint32_t epoch = g_miniAcid->liveInputEpoch();
     if (epoch != g_lastLiveInputEpoch) {
+      cancelExternalStep();
       g_performanceKeyboard.panic();
       GroovePuterCallResponse::callResponseListener().cancelAnswer();
       g_lastLiveInputEpoch = epoch;

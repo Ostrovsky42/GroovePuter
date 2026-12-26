@@ -1,4 +1,5 @@
 #include "project_page.h"
+#include "../../platform/cardputer_ble_midi.h"
 #include "../arrangement_style.h"
 #include "../ui_common.h"
 #include "../ui_theme.h"
@@ -698,6 +699,7 @@ bool ProjectPage::activateUsbRole() {
 }
 
 void ProjectPage::onEnter(int context) {
+  memory_page_ = 0;
   midi_import_screen_.reset();
   dialog_type_ = DialogType::None;
   main_focus_ = MainFocus::Load;
@@ -1715,6 +1717,17 @@ bool ProjectPage::handleEvent(UIEvent& ui_event) {
         return false;
     }
 
+    if (section_ == ProjectSection::Midi && main_focus_ == MainFocus::MidiInputEnabled) {
+        if (ui_event.key == 'm' || ui_event.key == 'M') {
+            if (!ui_event.repeat) memory_page_ = (memory_page_ + 1) % 3;
+            return true;
+        }
+        memory_page_ = 0;
+        if (ui_event.key == 'b' || ui_event.key == 'B') {
+            if (!ui_event.repeat) CardputerBle::toggle();
+            return true;
+        }
+    }
     char key = ui_event.key;
     if (key == '\t') {
         const ProjectSection previousSection = section_;
@@ -2455,6 +2468,8 @@ void ProjectPage::draw(IGfx& gfx) {
                         : (GroovePuterPlatform::cardputerMidiSettingsRestartRequired()
                                ? "OUTPUT MODE: REBOOT REQUIRED"
                                : "INTERNAL SOUND IS ALWAYS ACTIVE")));
+    } else if (main_focus_ == MainFocus::MidiInputEnabled) {
+      std::snprintf(hint, sizeof(hint), "B BLE %s  M RAM  ENTER MIDI IN", CardputerBle::status());
     } else if (main_focus_ == MainFocus::MidiInputChannel) {
       std::snprintf(hint, sizeof(hint), "INPUT FILTER: OMNI OR CH1..16");
     } else if (main_focus_ == MainFocus::MidiOutDest) {
@@ -2474,6 +2489,48 @@ void ProjectPage::draw(IGfx& gfx) {
   gfx.setTextColor(style.secondary);
   Widgets::drawClippedText(gfx, x, hintY, right - x + 1, hint);
 
+  if (section_ == ProjectSection::Midi && main_focus_ == MainFocus::MidiInputEnabled) {
+    const auto d = CardputerBle::diagnostics();
+    if (memory_page_ || d.stage) {
+      // Clear the complete list area, including the partially covered row
+      // above the old diagnostic overlay. Keep the tab bar and HUD intact.
+      const int top = tabY + 12;
+      gfx.fillRect(x, top, right-x+1, body.y+body.h-top, style.background);
+      char info[48];
+      auto row = [&](int n) {
+        Widgets::drawClippedText(gfx,x,top+2+11*n,right-x+1,info);
+      };
+      gfx.setTextColor(style.ink);
+      if (memory_page_) {
+        constexpr const char* labels[] = {"PRE LCD","LCD","I2S","AUDIO","DELAYS","SD",
+                                          "USB+ENC","ENGINE","UI","READY","PRE BLE","NIMBLE"};
+        static_assert(sizeof(labels)/sizeof(*labels)==unsigned(CardputerBle::Point::Count));
+        std::snprintf(info,sizeof(info),"RAM %u/2   FREE B   MAX B   M %s",
+                      unsigned(memory_page_),memory_page_==1 ? "NEXT" : "BACK");
+        row(0);
+        for (int i=0;i<6;++i) {
+          const int idx = (memory_page_-1)*6+i;
+          const auto m = CardputerBle::memory(static_cast<CardputerBle::Point>(idx));
+          if (m.available())
+            std::snprintf(info,sizeof(info),"%-8s %7u %7u",labels[idx],
+                          unsigned(m.freeBytes),unsigned(m.largest));
+          else std::snprintf(info,sizeof(info),"%-8s       -       -",labels[idx]);
+          row(i+1);
+        }
+      } else {
+        // Preserve the failure sample even after NimBLE releases memory.
+        std::snprintf(info,sizeof(info),"BLE DIAG 0.9.75.2  %s",CardputerBle::status()); row(0);
+        std::snprintf(info,sizeof(info),"STAGE %s",d.stage); row(1);
+        std::snprintf(info,sizeof(info),"FREE %u B   MAX %u B",unsigned(d.freeBytes),unsigned(d.largest)); row(2);
+        std::snprintf(info,sizeof(info),"MIN  %u B",unsigned(d.minimum)); row(3);
+        if (d.required) std::snprintf(info,sizeof(info),"NEED %u B",unsigned(d.required));
+        else if (d.code) std::snprintf(info,sizeof(info),"NVS CODE 0x%08X",unsigned(d.code));
+        else std::snprintf(info,sizeof(info),"GP75   INTERNAL RAM");
+        row(4);
+        std::snprintf(info,sizeof(info),"%s",d.reboot?"REBOOT REQUIRED":"B BLE TOGGLE   M RAM   U/D BACK"); row(6);
+      }
+    }
+  }
   char projInfo[64];
   std::snprintf(projInfo, sizeof(projInfo), "SCENE %s",
                 mini_acid_.currentSceneName().c_str());

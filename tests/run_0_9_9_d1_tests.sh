@@ -38,7 +38,8 @@ g++ -std=c++17 -Wall -Wextra -Werror -Wno-unused-variable \
   -o build/host-tests/test_generation_scene_roundtrip
 build/host-tests/test_generation_scene_roundtrip
 
-g++ "${CXXFLAGS[@]}" \
+# Discard project-storage entry points not linked by this paging-only harness.
+g++ "${CXXFLAGS[@]}" -ffunction-sections -fdata-sections -Wl,--gc-sections \
   tests/test_pattern_paging_ownership.cpp \
   src/audio/pattern_paging.cpp \
   src/audio/pattern_project_cleanup.cpp \

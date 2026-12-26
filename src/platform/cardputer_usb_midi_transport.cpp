@@ -1,9 +1,11 @@
 #include "src/midi/external_device_sysex_hook.h"
 #include "cardputer_usb_role_runtime.h"
+#include "cardputer_ble_midi.h"
 #include "src/midi/latency_histogram.h"
 #include "cardputer_usb_host_midi.h"
 #include "cardputer_usb_midi_transport.h"
 #include "cardputer_usb_midi_service.h"
+#include "src/input/global_panic.h"
 
 #include <Arduino.h>
 #include <cstddef>
@@ -553,8 +555,7 @@ void drainControlEvents(std::size_t budget = kControlDrainBudget) {
 
 bool sameMidiInputConfig(const GroovePuterMidi::MidiInputRoutingConfig& lhs,
                          const GroovePuterMidi::MidiInputRoutingConfig& rhs) {
-    return lhs.enabled == rhs.enabled && lhs.channelMode == rhs.channelMode &&
-           lhs.channel == rhs.channel && lhs.target == rhs.target;
+    return lhs == rhs;
 }
 
 void applyPendingMidiInputConfig() {
@@ -580,6 +581,7 @@ bool usbHostRole() {
 #endif
 }
 
+static std::atomic<uint32_t> g_learnSession{0};
 void syncUsbMidiInputLifecycle() {
     const bool host = usbHostRole();
     const bool mounted = host ? GroovePuterMidi::CardputerUsbHostMidi::isConnected()
@@ -589,8 +591,10 @@ void syncUsbMidiInputLifecycle() {
         g_midiIoState.usbReady(true, !host);  // a Host session only receives
         g_inputParser.reset(GroovePuterMidi::InputSession{
             GroovePuterMidi::InputSource::Usb, g_midiIoState.usbInputGeneration()});
+        g_learnSession.store(host ? g_midiIoState.usbInputGeneration() : 0);
         g_usbInputMounted = true;
     } else if (!mounted && g_usbInputMounted) {
+        g_learnSession.store(0);
         g_midiIoState.usbDetached();
         g_inputParser.reset(GroovePuterMidi::InputSession{
             GroovePuterMidi::InputSource::Usb, g_midiIoState.usbInputGeneration()});
@@ -699,6 +703,9 @@ void drainIncomingMidiPackets() {
                 rawPacket, millis(), g_midiIoState.usbInputGeneration());
             continue;
         }
+        // COMPUTER accepts only transport and Studio packets. A busy Yamaha
+        // port must not use up BLE note capacity in the shared input queue.
+        if (!hostRole) continue;
         const uint8_t raw[4] = {
             packet.header, packet.byte1, packet.byte2, packet.byte3};
         const GroovePuterMidi::ParseResult parsed = g_inputParser.usbPacket(raw, micros());
@@ -710,6 +717,7 @@ void drainIncomingMidiPackets() {
         }
         ++g_diagnostics.externalRxIgnored;
     }
+    CardputerBle::drain(g_midiIoState, g_inputQueue);
     (void)g_inputDispatcher.service(g_inputQueue, kMidiRxDrainBudget);
     g_output.servicePitchBendRetries();
 }
@@ -1183,6 +1191,17 @@ void midiDispatchTask(void*) {
         // lifecycle traffic. SMF cleanup is independent and cannot silence a
         // Pattern/PERFORM owner of the same physical channel+note.
         serviceFollowMute();
+        if (GlobalPanic::drain(g_inputQueue,g_inputDispatcher)) {
+            hasPendingMusical=false;
+            MusicalEvent stale{};
+            for(unsigned i=0;i<256 && g_controlQueue.tryPop(stale);++i) {}
+            if(g_patternQueue) {
+                for(unsigned i=0;i<256 && g_patternQueue->tryPop(pendingMusical);++i) {}
+            }
+            g_output.panicLiveOutputs();
+            clearPendingSmf();
+            beginSmfCleanup();
+        }
         dispatchPatternPanics();
         dispatchControlPanics();
         dispatchSmfPanic();
@@ -2304,11 +2323,16 @@ GroovePuterMidi::ExternalNoteQueue& cardputerExternalNoteQueue() {
     return g_externalNotes;
 }
 
+uint32_t cardputerLearnSession() { return g_learnSession.load(); }
+
 bool cardputerMidiInputIdentityCurrent(const PerformanceInputIdentity& input) {
-    if (input.source > static_cast<uint8_t>(GroovePuterMidi::InputSource::Uart))
-        return false;
-    return g_midiIoState.acceptsInputIdentity(
-        static_cast<GroovePuterMidi::InputSource>(input.source), input.generation);
+    if (input.source == static_cast<uint8_t>(GroovePuterMidi::InputSource::Ble))
+        return (input.generation & 1u) && input.generation == CardputerBle::session();
+    if (input.source == static_cast<uint8_t>(GroovePuterMidi::InputSource::Usb))
+        return input.generation != 0 && input.generation == g_learnSession.load();
+    // UART currently supplies realtime transport only. Never read the MIDI
+    // task's mutable MidiIoState from the UI task.
+    return input.source == static_cast<uint8_t>(GroovePuterMidi::InputSource::Qwerty);
 }
 
 const GroovePuterMidi::LatencyHistogram& cardputerUsbRingLatency() { return g_ringLatency; }

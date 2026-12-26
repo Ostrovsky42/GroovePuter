@@ -413,6 +413,7 @@ void SongPage::tick() {
 }
 
 void SongPage::onExit() {
+  closeLiveMatrix();
   endTransition();
   // Leaving SONG ends a waiting open: it must not fire later against another cell.
   pending_open_.active = false;
@@ -1695,6 +1696,7 @@ const std::string & SongPage::getTitle() const {
 }
 
 void SongPage::draw(IGfx& gfx) {
+  if (matrixOpen_) { drawLiveMatrix(gfx); return; }
   if (preview_.active) {
     drawJoin(gfx);
     return;
@@ -1765,7 +1767,7 @@ void SongPage::draw(IGfx& gfx) {
   std::snprintf(materialStatus, sizeof(materialStatus), "A:%s B:%s",
                 songVoiceStateLabel(mini_acid_.songVoiceDisplayState(0)),
                 songVoiceStateLabel(mini_acid_.songVoiceDisplayState(1)));
-  UI::drawStandardFooter(gfx, "J JAM K JOIN L LOOP", materialStatus);
+  UI::drawStandardFooter(gfx, "Z LIVE J JAM K JOIN", materialStatus);
 }
 
 void SongPage::drawMinimalStyle(IGfx &gfx) {
@@ -3158,3 +3160,4 @@ bool SongPage::generateEntireRow() {
 #include "song_page_form.inc"
 #include "song_page_copy.inc"
 #include "song_page_r4_owner.inc"
+#include "song_live_matrix.h"

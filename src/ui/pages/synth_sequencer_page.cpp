@@ -1,3 +1,4 @@
+#include "src/input/external_step_owner.h"
 #include "synth_sequencer_page.h"
 #include "../phrase_notes_view.h"
 #include "../components/melody_list_view.h"
@@ -1019,9 +1020,13 @@ const char* SynthSequencerPage::helpAnchor() const {
   return repeatsAltVertical() ? "--- MELODY" : nullptr;
 }
 
+SynthSequencerPage::~SynthSequencerPage() {
+  StepCapture::forget(this);
+}
+
 bool SynthSequencerPage::handleExternalNote(uint8_t note, uint8_t velocity) {
-  if (synth_tab_ != SynthTab::Notes ||
-      mini_acid_.currentSequencedSource(voice_index_) != MiniAcid::SequencedSource::Phrase) {
+  if (velocity && (synth_tab_ != SynthTab::Notes ||
+      mini_acid_.currentSequencedSource(voice_index_) != MiniAcid::SequencedSource::Phrase)) {
     return false;
   }
   const auto guarded = [&](auto&& body) {
@@ -1032,6 +1037,7 @@ bool SynthSequencerPage::handleExternalNote(uint8_t note, uint8_t velocity) {
     if (external_audition_note_ != static_cast<int16_t>(note)) return false;
     guarded([&]() { mini_acid_.liveNoteOff(voice_index_, note); });
     external_audition_note_ = -1;
+    StepCapture::forget(this);
     hold_active_ = false;
     return true;
   }
@@ -1064,6 +1070,12 @@ bool SynthSequencerPage::handleExternalNote(uint8_t note, uint8_t velocity) {
   last_recorded_ms_ = now;
   guarded([&]() { mini_acid_.liveNoteOn(voice_index_, note, velocity); });
   external_audition_note_ = static_cast<int16_t>(note);
+  StepCapture::forget(this);
+  if (StepCapture::offered && static_cast<unsigned>(voice_index_) < 2) {
+    StepCapture::slots[voice_index_] = {this, [](void* page, uint8_t pitch) {
+      static_cast<SynthSequencerPage*>(page)->handleExternalNote(pitch, 0);
+    }, *StepCapture::offered};
+  }
   return true;
 }
 
@@ -2712,6 +2724,11 @@ bool SynthSequencerPage::handleEvent(UIEvent& ui_event) {
     namespace Studio = GroovePuterUi::ExternalDeviceStudio;
     return Studio::handleTransition(ui_event, mini_acid_, audio_guard_, voice_index_) ||
            Studio::handleEvent(ui_event, mini_acid_, audio_guard_, voice_index_);
+  }
+  // Text input in MORE owns the letter keys, including the bank shortcut.
+  if ((synth_tab_ == SynthTab::More || synth_tab_ == SynthTab::Knobs) &&
+      params_page_ && params_page_->chooserOpen()) {
+    return params_page_->handleEvent(ui_event);
   }
   // The controller list on the MIDI tab is modal: it takes every key until closed.
   if (synth_tab_ == SynthTab::Midi && midi_page_ && midi_page_->popupOpen()) {

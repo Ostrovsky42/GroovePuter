@@ -18,6 +18,8 @@ struct Candidate {
   int from = -1;
   int target = -1;
   uint32_t ticket = 0;
+  uint32_t launch = 0;
+  bool residentReady = false;
   uint32_t revision = 0;
   uint32_t stamp = 0;
   float gate = 0;
@@ -79,20 +81,25 @@ inline uint32_t bankStamp(const Scene& scene) {
 
 inline void cancel() {
   next.ticket = 0;
+  next.residentReady = false;
   imminent.store(false, std::memory_order_release);
 }
 
 inline bool matches(MiniAcid& engine, int target) {
+  const bool resident = target == engine.currentPageIndex();
   if (next.owner != &engine || next.target != target ||
+      next.launch != engine.liveLaunchSerial() ||
       next.from != engine.currentPageIndex() ||
       next.from != PatternPagingService::activePageIndex() || engine.isPageLoading() ||
-      !PatternPagingService::stagedPageCurrent(next.ticket) ||
+      (resident ? !next.residentReady : !PatternPagingService::stagedPageCurrent(next.ticket)) ||
       next.revision != GroovePuterState::sceneRevisionSnapshot().currentRevision)
     return false;
-  const Scene* staged = PatternPagingService::stagedPage(next.ticket);
+  const Scene* staged = resident ? &engine.sceneManager().currentScene()
+                                 : PatternPagingService::stagedPage(next.ticket);
   if (!staged) return false;
   for (int i = 0; i < NUM_303_VOICES; ++i) {
-    if (next.melodies[i].slot != engine.nextSongMelodySlot(i, target, *staged))
+    if ((next.launch && next.melodies[i].slot >= 0 && !engine.canQueueSongMelody(i)) ||
+        next.melodies[i].slot != engine.nextSongMelodySlot(i, target, *staged))
       return false;
   }
   const auto& feel = engine.sceneManager().currentScene().feel;
@@ -100,9 +107,24 @@ inline bool matches(MiniAcid& engine, int target) {
          next.gate == engine.genreManager().getGrooveRecipe().gateLengthRatio;
 }
 
+// A resident row containing only steps requires no storage or scratch lease.
+// Resident Melodies use the same candidate and ticket identity as page changes.
+inline bool tryResident(MiniAcid& engine, int target) {
+  if (engine.nextSongRequiredPage() < 0) return true;
+  Lease lease;
+  if (!lease || !matches(engine,target)) return false;
+  for (int i=0; i<NUM_303_VOICES; ++i) {
+    const auto& file = next.melodies[i];
+    if (file.slot >= 0) engine.queuePreparedSongMelody(i,file.slot,file.data);
+  }
+  cancel();
+  return true;
+}
+
 // Called from advanceSongPlayhead before mutating row selection. Consume
 // a prepared page, or leave both the playhead and the instruments alone.
-inline bool tryCommit(MiniAcid& engine, int target) {
+inline bool tryCommit(MiniAcid& engine, int target, bool liveLaunch = false) {
+  if (liveLaunch != (engine.liveQueuedRow() >= 0)) return false;
   Lease lease;
   if (!lease) return false;
   Scene& live = engine.sceneManager().currentScene();
@@ -125,6 +147,7 @@ inline bool tryCommit(MiniAcid& engine, int target) {
 // SD and NVS run on the control side while the current row keeps playing.
 template<class Guard>
 Result prepare(MiniAcid& engine, const Guard& guard) {
+  const uint32_t launch = engine.liveLaunchSerial();
   const int target = engine.nextSongRequiredPage();
   if (target < 0 || engine.isPageLoading()) {
     cancel();
@@ -133,33 +156,42 @@ Result prepare(MiniAcid& engine, const Guard& guard) {
   if (matches(engine, target)) return Result::Ready;
   cancel();
   next.owner = &engine;
+  next.launch = launch;
   next.from = engine.currentPageIndex();
   next.target = target;
   next.revision = GroovePuterState::sceneRevisionSnapshot().currentRevision;
   if (PatternPagingService::activePageIndex() != next.from) return Result::Invalid;
-  // Missing NVS and a surviving A/B slot require a scratch-based recovery
-  // probe. Finish it before taking the immutable outgoing snapshot.
-  const uint32_t generation = PatternPagingService::activeStorageGeneration(next.from);
-  Scene& snapshot = sceneTransactionScratch();
   const Scene& live = engine.sceneManager().currentScene();
-  guard([&]() {
-    std::memcpy(snapshot.synthABanks, live.synthABanks, sizeof(live.synthABanks));
-    std::memcpy(snapshot.synthBBanks, live.synthBBanks, sizeof(live.synthBBanks));
-    std::memcpy(snapshot.drumBanks, live.drumBanks, sizeof(live.drumBanks));
-    std::memcpy(snapshot.materialSlots, live.materialSlots, sizeof(live.materialSlots));
+  const Scene* staged = &live;
+  uint32_t ticket = 0;
+  const bool resident = target == next.from;
+  if (resident) {
     next.gate = engine.genreManager().getGrooveRecipe().gateLengthRatio;
     next.swing = live.feel.swingPct;
     next.mask = live.feel.swingMask;
-  });
-  next.stamp = bankStamp(snapshot);
-  if (!PatternPagingService::residentPageUnchanged(next.from, snapshot) &&
-      !PatternPagingService::savePageSnapshot(next.from, snapshot, generation))
-    return Result::SaveFailed;
-  uint32_t ticket = 0;
-  if (!PatternPagingService::preparePage(target, ticket)) return Result::ReadFailed;
-  const Scene* staged = PatternPagingService::stagedPage(ticket);
-  if (!staged || !engine.preparePatternRuntimeEventBank(next.events, target, *staged))
-    return Result::Invalid;
+  } else {
+    // Missing NVS and a surviving A/B slot require a scratch-based recovery
+    // probe. Finish it before taking the immutable outgoing snapshot.
+    const uint32_t generation = PatternPagingService::activeStorageGeneration(next.from);
+    Scene& snapshot = sceneTransactionScratch();
+    guard([&]() {
+      std::memcpy(snapshot.synthABanks, live.synthABanks, sizeof(live.synthABanks));
+      std::memcpy(snapshot.synthBBanks, live.synthBBanks, sizeof(live.synthBBanks));
+      std::memcpy(snapshot.drumBanks, live.drumBanks, sizeof(live.drumBanks));
+      std::memcpy(snapshot.materialSlots, live.materialSlots, sizeof(live.materialSlots));
+      next.gate = engine.genreManager().getGrooveRecipe().gateLengthRatio;
+      next.swing = live.feel.swingPct;
+      next.mask = live.feel.swingMask;
+    });
+    next.stamp = bankStamp(snapshot);
+    if (!PatternPagingService::residentPageUnchanged(next.from, snapshot) &&
+        !PatternPagingService::savePageSnapshot(next.from, snapshot, generation))
+      return Result::SaveFailed;
+    if (!PatternPagingService::preparePage(target, ticket)) return Result::ReadFailed;
+    staged = PatternPagingService::stagedPage(ticket);
+    if (!staged || !engine.preparePatternRuntimeEventBank(next.events, target, *staged))
+      return Result::Invalid;
+  }
   for (int i = 0; i < NUM_303_VOICES; ++i) {
     auto& file = next.melodies[i];
     file.slot = engine.nextSongMelodySlot(i, target, *staged);
@@ -171,6 +203,8 @@ Result prepare(MiniAcid& engine, const Guard& guard) {
                                        address, file.data) ||
         !RuntimePhraseEdit::validate(file.data)) return Result::ReadFailed;
   }
+  if (launch != engine.liveLaunchSerial()) return Result::Idle;
+  next.residentReady = resident;
   next.ticket = ticket;
   return Result::Ready;
 }

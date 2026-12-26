@@ -109,10 +109,14 @@ public:
     uint32_t usbInputGeneration() const { return usbInputGeneration_; }
     uint32_t uartInputGeneration() const { return uartInputGeneration_; }
 
+    void setBleSession(uint32_t session) { bleSession_ = session; }
+    uint32_t bleInputGeneration() const { return bleSession_; }
+
     // The application handoff can outlive the dispatch task's input session.
     // Recheck identity at the final consumer so queued events from a detached
     // or replaced controller cannot recreate notes or controls after reconnect.
     bool acceptsInputIdentity(InputSource source, uint32_t generation) const {
+        if (source == InputSource::Ble) return (bleSession_ & 1u) && generation == bleSession_;
         if (source == InputSource::Usb) {
             return routes_.usbInputEnabled && usbPhase_ == UsbPhase::Ready &&
                    usbCanReceive_ && generation == usbInputGeneration_;
@@ -125,13 +129,7 @@ public:
 
     bool acceptsInput(const MidiInputEvent& event) const {
         if (event.id.channel >= 16 || event.id.key >= 128 || event.id.cable >= 16) return false;
-        if (event.id.source == InputSource::Qwerty) return true;
-        if (event.id.source == InputSource::Uart) {
-            return routes_.uartInputEnabled &&
-                   event.id.generation == uartInputGeneration_;
-        }
-        return routes_.usbInputEnabled && usbPhase_ == UsbPhase::Ready &&
-               usbCanReceive_ && event.id.generation == usbInputGeneration_;
+        return acceptsInputIdentity(event.id.source, event.id.generation);
     }
 
 private:
@@ -143,6 +141,7 @@ private:
     uint32_t usbAttachGeneration_{0};
     uint32_t usbInputGeneration_{0};
     uint32_t uartInputGeneration_{0};
+    uint32_t bleSession_{0};
     bool usbCanReceive_{false};
     bool usbCanSend_{false};
 };

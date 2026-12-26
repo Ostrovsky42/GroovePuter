@@ -1,6 +1,8 @@
 #include "src/debug_log.h"
 #include "src/platform/gp_breadcrumb.h"
 #include "miniacid_engine.h"
+#include "src/midi/midi_learn.h"
+#include "src/performance/knob_automation.h"
 #include "sound_quality_presets.h"
 #include "src/performance/performance_macro_cc.h"
 #include "p0_preservation_evaluator.h"
@@ -14,6 +16,7 @@
 #include "src/audio/audio_mutation_gate.h"
 #include "../input/performance_harmony_bridge.h"
 #include "../midi/project_transport_timeline.h"
+#include "../midi/transport_clock_runtime.h"
 #include "song_cycle_boundary.h"
 #include "../audio/song_page_transition.h"
 
@@ -87,7 +90,7 @@ constexpr int kDrumHighTomVoice = 5;
 constexpr int kDrumRimVoice = 6;
 constexpr int kDrumClapVoice = 7;
 
-SynthPattern makeEmptySynthPattern() {
+constexpr SynthPattern makeEmptySynthPattern() {
   SynthPattern pattern{};
   for (int i = 0; i < SynthPattern::kSteps; ++i) {
     pattern.steps[i].note = -1;
@@ -97,7 +100,7 @@ SynthPattern makeEmptySynthPattern() {
   return pattern;
 }
 
-DrumPatternSet makeEmptyDrumPatternSet() {
+constexpr DrumPatternSet makeEmptyDrumPatternSet() {
   DrumPatternSet set{};
   for (int v = 0; v < DrumPatternSet::kVoices; ++v) {
     for (int s = 0; s < DrumPattern::kSteps; ++s) {
@@ -108,8 +111,8 @@ DrumPatternSet makeEmptyDrumPatternSet() {
   return set;
 }
 
-const SynthPattern kEmptySynthPattern = makeEmptySynthPattern();
-const DrumPatternSet kEmptyDrumPatternSet = makeEmptyDrumPatternSet();
+constexpr SynthPattern kEmptySynthPattern = makeEmptySynthPattern();
+constexpr DrumPatternSet kEmptyDrumPatternSet = makeEmptyDrumPatternSet();
 
 std::string toLowerCopy(std::string value) {
   for (char& ch : value) {
@@ -462,12 +465,15 @@ void MiniAcid::init() {
 }
 
 void MiniAcid::reset() {
+  endLiveWindow();
+  matrixPhase_ = 0;
   GroovePuterRhythm::QuantizedGenerationDetail::cancelPendingGenerationActivation(*this);
   LOG_PRINTLN("    - MiniAcid::reset: Start");
   if (synthVoices_[0]) synthVoices_[0]->reset();
   if (synthVoices_[1]) synthVoices_[1]->reset();
   liveNotes_[0] = -1;
   liveNotes_[1] = -1;
+  lastLiveHz_[0] = lastLiveHz_[1] = 0;
   publishPatternAllNotesOff_();
   ++liveInputEpoch_;
   LOG_PRINTLN("    - MiniAcid::reset: voices reset");
@@ -572,6 +578,8 @@ void MiniAcid::reset() {
 }
 
 void MiniAcid::start() {
+  cancelLiveLaunch();
+  matrixPhase_ = 0;
   if (draftMask_) draftBar_ = __builtin_ctz(draftMask_);
   LOG_PRINTLN("[DSP] START command received");
   // PatternPlayer takes exclusive ownership of the monophonic voices.
@@ -666,6 +674,8 @@ void MiniAcid::silenceAwaitingSongVoice_(int voiceIndex) {
 }
 
 void MiniAcid::stop() {
+  cancelLiveLaunch();
+  matrixPhase_ = 0;
   {
     using namespace GroovePuterRhythm::QuantizedGenerationDetail;
     if (g_auditionSession.load(std::memory_order_acquire) != 0 &&
@@ -719,9 +729,11 @@ void MiniAcid::stop() {
   if (songMode_) {
     sceneManager_.setSongPosition(clampSongPosition(songPlayheadPosition_));
   }
+  if (sounds_) { followSound(0); followSound(1); }
 }
 
 void MiniAcid::pauseTransport() {
+  cancelLiveLaunch();
   if (!playing) return;
   const uint8_t patternAuthorityAtEntry =
       patternOwnedMask_.load(std::memory_order_acquire);
@@ -769,14 +781,27 @@ void MiniAcid::continueTransport() {
   playing = true;
 }
 
-void MiniAcid::liveNoteOn(int synthIndex, uint8_t midiNote, uint8_t velocity) {
+void MiniAcid::liveNoteOn(int synthIndex, uint8_t midiNote, uint8_t velocity,
+                          bool overlap, bool manual) {
   const int idx = clamp303Voice(synthIndex);
   const int note = clamp303Note(static_cast<int>(midiNote));
   if (!synthVoices_[idx]) return;
   if (velocity < 1) velocity = 1;
   if (velocity > 127) velocity = 127;
 
-  synthVoices_[idx]->startNote(noteToFreq(note), false, false, velocity);
+  const float destination = noteToFreq(note);
+  auto* tb = manual ? tb303Voice(idx) : nullptr;
+  const auto& glide = sceneManager_.currentScene().tbGlide[idx];
+  const bool fingered = overlap || liveNotes_[idx] >= 0;
+  const bool enabled = glide.mode == LiveGlide::Mode::Full ||
+      (glide.mode == LiveGlide::Mode::Fingered && fingered);
+  // A second legato attack during a long sweep continues from the audible
+  // pitch. After key-up FULL uses the previous played note, even after silence.
+  const float origin = tb && fingered && lastLiveHz_[idx] > 0
+      ? tb->playingFrequency() : lastLiveHz_[idx];
+  synthVoices_[idx]->startNote(destination, false, false, velocity);
+  if (tb && enabled && origin > 0) tb->glideFrom(origin,glide.ms);
+  lastLiveHz_[idx] = tb ? destination : 0;
   // A played note (built-in or external keyboard) pulses the LED like a sequenced one.
   LedManager::instance().onVoiceTriggered(idx == 0 ? VoiceId::SynthA : VoiceId::SynthB,
                                           sceneManager_.currentScene().led);
@@ -804,12 +829,14 @@ void MiniAcid::allLiveNotesOff() {
   for (int idx = 0; idx < NUM_303_VOICES; ++idx) {
     if (synthVoices_[idx]) synthVoices_[idx]->release();
     liveNotes_[idx] = -1;
+    clearLiveGlide(idx);
   }
   gateCountdownA_ = 0;
   gateCountdownB_ = 0;
 }
 
 void MiniAcid::suspendLiveNoteProjection(int synthIndex) {
+  clearLiveGlide(synthIndex);
   liveNotes_[clamp303Voice(synthIndex)] = -1;
 }
 
@@ -1261,6 +1288,8 @@ const DrumPatternSet* MiniAcid::auditionDrums_() {
 
 void MiniAcid::setSongMode(bool enabled) {
   if (enabled == songMode_) return;
+  endLiveWindow();
+  matrixPhase_ = 0;
   cancelAllPairPlay("song");
   songBarIndex_ = -1;
   hardBarrierPatternPlayback_();
@@ -1454,6 +1483,8 @@ int MiniAcid::currentSongPosition() const { return sceneManager_.getSongPosition
 int MiniAcid::songPlayheadPosition() const { return songPlayheadPosition_; }
 
 void MiniAcid::setSongPosition(int position) {
+  endLiveWindow();
+  matrixPhase_ = 0;
   int pos = clampSongPosition(position);
   sceneManager_.setSongPosition(pos);
   songBarIndex_ = -1;
@@ -1588,6 +1619,8 @@ void MiniAcid::setSongPlaybackSlot(int slot) {
   if (slot < 0) slot = 0;
   if (slot > 1) slot = 1;
   if (songPlaybackSlot_ == slot) return;
+  endLiveWindow();
+  matrixPhase_ = 0;
   invalidateSongPreparedNext_();
   songLoadFailedSlot_[0] = songLoadFailedSlot_[1] = -1;
   songPlaybackSlot_ = slot;
@@ -1746,6 +1779,7 @@ bool MiniAcid::applySoundQualityPreset(int voiceIndex, int presetIndex) {
       synthVoices_[voiceIndex]->setParameterNormalized(i,
           range > 0 ? (values[i] - p.min()) / range : 0);
     }
+    markSoundManual(voiceIndex,i);
   }
   return true;
 }
@@ -1770,6 +1804,8 @@ int MiniAcid::soundQualityPresetIndex(int voiceIndex) const {
   return -1;
 }
 
+#include "material_sound.inc"
+
 void MiniAcid::adjustSynthParameter(int voiceIndex, int knobIndex, int steps) {
   int idx = clamp303Voice(voiceIndex);
   if (synthVoices_[idx]) {
@@ -1786,10 +1822,12 @@ void MiniAcid::adjustSynthParameter(int voiceIndex, int knobIndex, int steps) {
     float norm = (newValue - p.min()) / (p.max() - p.min());
     if (p.max() <= p.min()) norm = 0.0f;
     synthVoices_[idx]->setParameterNormalized(knobIndex, norm);
+    markSoundManual(idx,knobIndex);
   }
 }
 
 void MiniAcid::setSynthEngine(int voiceIndex, const std::string& engineName) {
+  LiveLearn::state().resetPickup();
   int idx = clamp303Voice(voiceIndex);
   if (!synthVoices_[idx]) {
     synthVoices_[idx] = std::make_unique<SwappableSynthVoice>(sampleRateValue, SynthEngineType::TB303);
@@ -1844,10 +1882,14 @@ void MiniAcid::setSynthEngine(int voiceIndex, const std::string& engineName) {
   }
 
 
-  if (synthEngineNames_[idx] == targetName) {
+  if (synthVoices_[idx]->engineType() == target) {
     return;
   }
 
+  if (sounds_ && !sounds_->parts[idx].prepare(synthVoices_[idx]->engineType(),sampleRateValue)) {
+    sounds_->parts[idx].error=true;
+    return;
+  }
   const uint8_t patternAuthorityAtEntry =
       patternOwnedMask_.load(std::memory_order_acquire);
   if ((patternAuthorityAtEntry & static_cast<uint8_t>(1u << idx)) != 0u) {
@@ -1856,6 +1898,7 @@ void MiniAcid::setSynthEngine(int voiceIndex, const std::string& engineName) {
     synthVoices_[idx]->release();
   }
   liveNotes_[idx] = -1;
+  clearLiveGlide(idx);
   ++liveInputEpoch_;
 
   if (!playing) {
@@ -2116,7 +2159,10 @@ void MiniAcid::setDrumBankIndex(int bankIndex) {
 }
 
 void MiniAcid::adjust303Parameter(TB303ParamId id, int steps, int voiceIndex) {
-  if (TB303Voice* v303 = tb303Voice(voiceIndex)) v303->adjustParameter(id, steps);
+  if (TB303Voice* v303 = tb303Voice(voiceIndex)) {
+    v303->adjustParameter(id, steps);
+    markSoundManual(voiceIndex,int(id));
+  }
 }
 void MiniAcid::set303Parameter(TB303ParamId id, float value, int voiceIndex) {
   if (TB303Voice* v303 = tb303Voice(voiceIndex)) v303->setParameter(id, value);
@@ -2162,6 +2208,7 @@ void MiniAcid::set303PatternIndex(int voiceIndex, int16_t patternIndex) {
   hardBarrierPatternPlayback_(idx);
   sceneManager_.setCurrentSynthPatternIndex(idx, patternIndex);
   rebasePairPlayOnSwitch_(idx);
+  if (!playing) followSound(idx);
 }
 void MiniAcid::shift303PatternIndex(int voiceIndex, int delta) {
   int idx = clamp303Voice(voiceIndex);
@@ -2172,6 +2219,7 @@ void MiniAcid::shift303PatternIndex(int voiceIndex, int delta) {
   if (next >= Bank<SynthPattern>::kPatterns) next = 0;
   sceneManager_.setCurrentSynthPatternIndex(idx, next);
   rebasePairPlayOnSwitch_(idx);
+  if (!playing) followSound(idx);
 }
 
 void MiniAcid::set303BankIndex(int voiceIndex, int bankIndex) {
@@ -2179,6 +2227,7 @@ void MiniAcid::set303BankIndex(int voiceIndex, int bankIndex) {
   hardBarrierPatternPlayback_(idx);
   sceneManager_.setCurrentBankIndex(idx + 1, bankIndex);
   rebasePairPlayOnSwitch_(idx);
+  if (!playing) followSound(idx);
 }
 
 void MiniAcid::rehydrateAcceptedMaterialForPage() {
@@ -2189,6 +2238,7 @@ void MiniAcid::setCurrentPage(int8_t page) {
   hardBarrierPatternPlayback_();
   if (page != currentPage_.load(std::memory_order_acquire)) clearReuseMarks();
   currentPage_.store(page, std::memory_order_release);
+  if (!playing && sounds_) { followSound(0); followSound(1); }
 }
 
 void MiniAcid::requestPageSwitch(int pageIndex) {
@@ -2707,6 +2757,8 @@ void MiniAcid::acknowledgeRehearsal() {
   }
 }
 
+#include "song_live_launch.inc"
+
 int MiniAcid::nextSongRowFrom_(int currentPos) const {
   int len = sceneManager_.songLengthAtSlot(songPlaybackSlot_);
   if (len < 1) len = 1;
@@ -2715,6 +2767,12 @@ int MiniAcid::nextSongRowFrom_(int currentPos) const {
   bool loop = sceneManager_.loopMode();
   int loopStart = sceneManager_.loopStartRow();
   int loopEnd = sceneManager_.loopEndRow();
+
+  if (matrixLoop_) {
+    loop = true;
+    loopStart = matrixWindow_.first;
+    loopEnd = loopStart + matrixWindow_.count - 1;
+  }
 
   // Clamp loop range safety
   if (loopStart < 0) loopStart = 0;
@@ -2778,13 +2836,21 @@ int MiniAcid::songRowRequiredPage_(int row) const {
 }
 
 int MiniAcid::nextSongRequiredPage() const {
-  if (!songMode_ || !playing || draftMask_) return -1;
-  const int page = songRowRequiredPage_(nextSongRowFrom_(sceneManager_.getSongPosition()));
+  if ((!songMode_ && liveQueuedRow() < 0) || !playing || draftMask_) return -1;
+  const int row = preparationSongRow();
+  const int page = songRowRequiredPage_(row);
+  if (liveQueuedRow() >= 0 && page >= 0 && page == currentPageIndex()) {
+    for (int i=0; i<NUM_303_VOICES; ++i)
+      if (songMelodySlotForRow(i,page,sceneManager_.currentScene(),row) >= 0) return page;
+  }
   return page >= 0 && page != currentPageIndex() ? page : -1;
 }
 
 int MiniAcid::nextSongMelodySlot(int voice, int page, const Scene& staged) const {
-  const int row = nextSongRowFrom_(sceneManager_.getSongPosition());
+  return songMelodySlotForRow(voice,page,staged,preparationSongRow());
+}
+
+int MiniAcid::songMelodySlotForRow(int voice, int page, const Scene& staged, int row) const {
   const int slot = songSynthSlotAt_(voice, row);
   if (slot < 0 || songPatternPage(slot) != page ||
       sceneManager_.songCellStepsOverrideAtSlot(songPlaybackSlot_, row, voice) ||
@@ -2807,7 +2873,7 @@ void MiniAcid::queuePreparedSongMelody(
   pending.acceptedVersion = {};
   pending.slot = static_cast<uint16_t>(slot);
   pending.kind = GroovePuterMaterial::MaterialKind::Melody;
-  pending.songRow = static_cast<int8_t>(nextSongRowFrom_(sceneManager_.getSongPosition()));
+  pending.songRow = static_cast<int8_t>(preparationSongRow());
   pending.queued = true;
   songLoadFailedSlot_[voice] = -1;
 }
@@ -3039,7 +3105,15 @@ void MiniAcid::advanceTick() {
 }
 
 void MiniAcid::processSequencerEvents(uint32_t absoluteTick) {
-  uint32_t barTick = absoluteTick % 384;
+  if (pendingLiveSwing>=0 && absoluteTick%384==0) {
+    sceneManager_.currentScene().feel.swingPct=uint8_t(pendingLiveSwing);
+    pendingSwingProjection.store(true,std::memory_order_release);
+    pendingLiveSwing=-1;
+  }
+  // Rebase the sounding material only. The project clock, note lifetimes,
+  // automation and all external sync continue to use absoluteTick.
+  if (liveQueuedRow() >= 0) consumeLiveLaunch_(absoluteTick);
+  uint32_t barTick = (absoluteTick - matrixPhase_) % 384;
   currentStepIndex = barTick / 24;
 
   if (songMode_ && !draftMask_ && barTick == 372 &&
@@ -3048,7 +3122,7 @@ void MiniAcid::processSequencerEvents(uint32_t absoluteTick) {
     SongPageTransition::imminent.store(true, std::memory_order_release);
   }
 
-  if (barTick == 0) {
+  if (absoluteTick % 384 == 0) {
     // PAIR PLAY: flip N <-> N+1 on the bar line. The hard barrier is the same
     // guard a Song row change uses, so tied or sliding notes never stick.
     for (int synth = 0; synth < NUM_303_VOICES; ++synth) {
@@ -3091,6 +3165,9 @@ void MiniAcid::processSequencerEvents(uint32_t absoluteTick) {
       }
     }
 
+  }
+
+  if (barTick == 0) {
     // Keep the accepted BAR_START pending owner and Song ordering intact.
     if (genreManager_.commitPendingRecipe()) {
       regeneratePatternsWithGenre();
@@ -3132,6 +3209,10 @@ void MiniAcid::processSequencerEvents(uint32_t absoluteTick) {
     LedManager::instance().onBeat(currentStepIndex, sceneManager_.currentScene().led);
   }
 
+  if (sounds_) {
+    followSound(0);
+    followSound(1);
+  }
   // P2 changes the Synth material/lifetime source, not legacy trigger/RNG
   // ordering. Keep the physical source-step scan and A -> B -> drums order.
   const uint32_t absoluteStartSubtick =
@@ -3526,7 +3607,7 @@ if(sampleStore) samplerTrack->triggerPad(7, accent?1.0f:0.6f, *sampleStore, step
       if (!muteHighTom) drumsMix += drums->processHighTom() * trackVolumes[(int)VoiceId::DrumTomH];
       if (!muteRim)     drumsMix += drums->processRim() * trackVolumes[(int)VoiceId::DrumRim];
       if (!muteClap)    drumsMix += drums->processClap() * trackVolumes[(int)VoiceId::DrumClap];
-      drumsMix *= 0.60f;
+      drumsMix *= 0.60f * liveDrumLevel;
       
       // DC blocker: y[n] = x[n] - x[n-1] + 0.995 * y[n-1]
       dcBlockOut_ = drumsMix - dcBlockPrev_ + 0.995f * dcBlockOut_;
@@ -3703,6 +3784,7 @@ void MiniAcid::randomize303Pattern(int voiceIndex) {
 }
 
 void MiniAcid::setParameter(MiniAcidParamId id, float value) {
+  if (id == MiniAcidParamId::MainVolume) masterBeforeLearn_ = -1.f;
   params[static_cast<int>(id)].setValue(value);
   
   // Update real-time DSP parameters for voice
@@ -4221,13 +4303,28 @@ float MiniAcid::mainVolume() const {
 }
 
 void MiniAcid::setDeviceMasterVolume(float value) {
+  masterBeforeLearn_ = -1.f;
   params[static_cast<int>(MiniAcidParamId::MainVolume)].setValue(value);
   deviceMasterVolumeOverride_ = true;
 }
 
 void MiniAcid::applySceneStateFromManager() {
-  for (auto& basis : makePhraseSourceBasis_) basis = {};
   if (playing) publishPatternAllNotesOff_();
+  sounds_.reset();
+  lastLiveHz_[0] = lastLiveHz_[1] = 0;
+  endLiveWindow();
+  matrixPhase_ = 0;
+  auto& learn = LiveLearn::state();
+  FxBank::ramp.left=0;
+  KnobMotion::recorder().load(sceneManager_.currentScene().knobMotion);
+  pendingSwingProjection.store(false);
+  liveDrumLevel=1.f;
+  pendingLiveSwing=-1;
+  learn.setBank(sceneManager_.currentScene().learnBank,false);
+  const auto profile = sceneManager_.currentScene().learnProfile;
+  if (profile == 255) learn.disconnect();
+  else learn.selectProjectProfile(profile);
+  for (auto& basis : makePhraseSourceBasis_) basis = {};
   LOG_PRINTLN("  - MiniAcid::applySceneStateFromManager: Start");
   
   modeManager_.setModeLocal(sceneManager_.getMode());
@@ -4238,6 +4335,7 @@ void MiniAcid::applySceneStateFromManager() {
   // Scene volume remains codec-compatible, but a device-session override
   // wins after boot so loading another project cannot change speaker level.
   if (!deviceMasterVolumeOverride_) {
+    masterBeforeLearn_ = -1.f;
     const float sceneVolume = sceneManager_.currentScene().masterVolume;
     params[static_cast<int>(MiniAcidParamId::MainVolume)].setValue(sceneVolume);
   }
@@ -4424,6 +4522,7 @@ void MiniAcid::applySceneStateFromManager() {
   LOG_PRINTLN("  - MiniAcid::applySceneStateFromManager: applyFeelTexture...");
   applyTextureFromScene_();
   
+  soundLoadError_ = !loadSoundBank(sceneManager_.currentScene().soundBank);
   LOG_PRINTLN("  - MiniAcid::applySceneStateFromManager: Done");
 }
 
@@ -4485,7 +4584,11 @@ void MiniAcid::syncSceneStateToManager() {
   sceneManager_.setSynthEngineName(1, currentSynthEngineName(1));
   
   // Save master volume to scene
-  sceneManager_.currentScene().masterVolume = params[static_cast<int>(MiniAcidParamId::MainVolume)].value();
+  sceneManager_.currentScene().masterVolume = persistedMasterVolume();
+  sceneManager_.currentScene().knobMotion=KnobMotion::recorder().take.encode();
+  sceneManager_.currentScene().learnBank = LiveLearn::state().bank();
+  if (!soundLoadError_) sceneManager_.currentScene().soundBank = saveSoundBank();
+  sceneManager_.currentScene().learnProfile = LiveLearn::state().profileId();
   sceneManager_.currentScene().genre.generativeMode = static_cast<uint8_t>(genreManager_.generativeMode());
   sceneManager_.currentScene().genre.recipe = static_cast<uint8_t>(genreManager_.recipe());
   sceneManager_.currentScene().genre.morphTarget = static_cast<uint8_t>(genreManager_.morphTarget());
@@ -4514,7 +4617,12 @@ void MiniAcid::syncSceneStateToManager() {
     PersistedSynthPatch patch;
     patch.engineName = currentSynthEngineName(idx);
     if (synthVoices_[idx]) {
-      const SynthVoiceState runtimeState = synthVoices_[idx]->getState();
+      SynthVoiceState runtimeState = synthVoices_[idx]->getState();
+      if (soundMode(idx)==SoundMode::Live) {
+        const auto& part=sounds_->parts[idx];
+        if (part.base.engineType == runtimeState.engineType && part.overrides)
+          runtimeState=part.base;
+      }
       patch.paramCount = std::min<uint8_t>(
           runtimeState.paramCount, PersistedSynthPatch::kMaxParams);
       for (uint8_t p = 0; p < patch.paramCount; ++p) {
@@ -5096,6 +5204,7 @@ void MiniAcid::cleanupLiveNotesForTransportBarrier_(
       synthVoices_[idx]->release();
     }
     liveNotes_[idx] = -1;
+    clearLiveGlide(idx);
   }
 }
 
@@ -6900,6 +7009,7 @@ void MiniAcid::publishActiveMaterial(int voiceIndex, uint16_t slot,
   if (voiceIndex < 0 || voiceIndex >= NUM_303_VOICES) return;
   activeMaterial_[voiceIndex].slot = slot;
   activeMaterial_[voiceIndex].kind = kind;
+  if (!playing) followSound(voiceIndex);
 }
 
 int MiniAcid::current303GlobalSlot_(int voiceIndex) const {

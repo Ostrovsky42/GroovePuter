@@ -1,3 +1,4 @@
+#include "src/input/live_parameter.h"
 #include <cmath>
 #include <functional>
 #include <stdio.h>
@@ -448,6 +449,15 @@ static void mainLoopTick(void* userdata) {
   }
   if (!keepHarmony) s->harmonyBridge.update(s->keyboard, snapshot);
   s->keyboard.service(SDL_GetTicks() * 1000u);
+  if(s->audio.synth.pendingSwingProjection.load() || FxBank::ramp.left || KnobMotion::recorder().take.count || KnobMotion::capturing || KnobMotion::recorder().dirty){
+    SDL_LockAudioDevice(s->audio.device);
+    GroovePuterMidi::ProjectTransportBlockSnapshot pos{};
+    pos.valid=true;pos.playing=s->audio.synth.isPlaying();
+    const auto t=s->audio.synth.transportElapsedTicks();
+    pos.barCounter=t/384;pos.phaseQ16=uint16_t((t%384)*65536u/384);
+    LiveLearn::serviceMotion(s->audio.synth,pos);
+    SDL_UnlockAudioDevice(s->audio.device);
+  }
   updateUI(*s);
   if (!s->running) {
 #ifdef __EMSCRIPTEN__

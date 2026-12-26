@@ -4,6 +4,8 @@
 
 [First five minutes](docs/user/QUICKSTART.md) · [Быстрый старт](docs/user/QUICKSTART.ru.md) · [Manual](MANUAL.md) · [Key map](src/ui/docs/keys.md) · [MIDI setup](docs/user/MIDI_SETUP.md)
 
+**[0.9.75-dev · Live MIDI](docs/user/LIVE_MIDI_075.md)** adds a BLE MIDI receiver, six Learn banks, per-channel USB/BLE routing, external ARP, knob recording, linked sounds, independent FX, TB303 glide and live Song launches. On PROJECT → MIDI → MIDI Input press B, then connect from GrooveFM in HOST mode to GP75. Master requires explicit confirmation. Radio testing on physical hardware is pending.
+
 The [0.9.65-dev M2 build](docs/releases/0_9_65_M2.md) gives House and Electro new melodic hooks at P2 and P3. It keeps the [M1 depth controls](docs/releases/0_9_65_M1.md) and [M0 interface](docs/releases/0_9_65_M0.md).
 
 **[0.9.58-dev](docs/releases/0_9_58_RELEASE.md)** is the UI version shown in the screenshots. **[v0.9.38](https://github.com/Ostrovsky42/GroovePuter/releases/tag/v0.9.38)** is the latest published and packaged release.

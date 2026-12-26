@@ -1,0 +1,13 @@
+bank	knob	cc	value	usb_hex
+sound	K1	74	94	b0 4a 5e
+sound	K2	71	46	b0 47 2e
+sound	K3	73	18	b0 49 12
+sound	K4	72	81	b0 48 51
+mix	K1	20	83	b0 14 53
+mix	K2	21	68	b0 15 44
+mix	K3	22	105	b0 16 69
+mix	K4	23	91	b0 17 5b
+generator	K1	24	81	b0 18 51
+generator	K2	25	32	b0 19 20
+generator	K3	26	99	b0 1a 63
+generator	K4	27	58	b0 1b 3a

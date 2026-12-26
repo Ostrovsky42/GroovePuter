@@ -47,7 +47,9 @@ require('constexpr int kMaxPreparedBars = 8;' in GENERATED,
         "D2 PREPARE must remain bounded to at most eight bars")
 require('std::array<PhraseGenerator::PhraseBar, kMaxPreparedBars> material' not in GENERATED,
         "PMB-P1: an 8-bar physical staging array must not return to PREPARE")
+# Ignore line comments that describe the later COMMIT stage.
 prepare = between(GENERATED, 'inline bool materializeLegacyBar(', 'template <typename Guard>\nResult generate(')
+prepare = '\n'.join(line.partition('//')[0] for line in prepare.splitlines())
 require('applyRecipe' in prepare or 'deriveBar' in prepare,
         "D2 musical generation belongs to PREPARE")
 require('commitPrepared' not in prepare and 'markSceneMutated' not in prepare,
@@ -55,7 +57,7 @@ require('commitPrepared' not in prepare and 'markSceneMutated' not in prepare,
 
 # One logical mutation: Pattern allocation/data + Song refs + row timing through
 # the authoritative Undo owner. No direct markSceneMutated is allowed.
-generate = between(GENERATED, 'template <typename Guard>\nResult generate(', 'inline std::size_t preparedPhraseArrangementSize()')
+generate = between(GENERATED, 'template <typename Guard>\nResult generate(', 'enum class CycleStatus : uint8_t {')
 require(0 <= generate.find('acquireWriteLease()') <
         generate.find('prepareWithGenerationAttempt('),
         "PLAY D2 must acquire the common Busy owner before PREPARE")

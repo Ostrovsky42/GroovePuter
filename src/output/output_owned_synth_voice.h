@@ -37,6 +37,7 @@ public:
     SwappableSynthVoice* get() { return voice_.get(); }
     const SwappableSynthVoice* get() const { return voice_.get(); }
 
+    void swapPrepared(std::unique_ptr<SwappableSynthVoice>& standby) { voice_.swap(standby); }
     void setEngineType(SynthEngineType type) {
         if (voice_) voice_->setEngineType(type);
     }

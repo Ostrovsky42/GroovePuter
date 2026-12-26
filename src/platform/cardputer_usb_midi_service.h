@@ -49,6 +49,7 @@ GroovePuterMidi::MidiInputRoutingConfig cardputerMidiInputRuntimeRoutingConfig()
 // External keyboard notes for the PERFORM target. Producer: MidiDispatchTask. Consumer: the loop
 // task, which owns the PERFORM keyboard.
 GroovePuterMidi::ExternalNoteQueue& cardputerExternalNoteQueue();
+uint32_t cardputerLearnSession();
 bool cardputerMidiInputIdentityCurrent(const PerformanceInputIdentity& input);
 
 // Acceptance diagnostics: USB-callback -> dispatch-task latency (needs GROOVEPUTER_USB_ACCEPT_DIAG)

@@ -1,6 +1,14 @@
 #include "src/platform/gp_breadcrumb.h"
 #include "src/ui/save_probe.h"
 #include "miniacid_display.h"
+#include "src/input/global_panic.h"
+#include "src/input/live_parameter.h"
+#include "src/performance/knob_automation.h"
+#include "src/input/external_step_owner.h"
+#include "src/input/call_response_listener.h"
+#include "src/input/looper.h"
+#include "src/midi/midi_learn.h"
+#include "src/midi/smf_player_service.h"
 #include "components/editor_header.h"
 #include "external_device_studio.h"
 #include "src/midi/transport_clock_runtime.h"
@@ -98,6 +106,7 @@ MiniAcidDisplay::MiniAcidDisplay(IGfx& gfx,
     : gfx_(gfx),
       mini_acid_(mini_acid),
       performance_keyboard_(performance_keyboard) {
+    LiveLearn::keyboard=&performance_keyboard_;
     
     LOG_FUNC_ENTRY("UI");
     LOG_INFO_UI("Initializing MiniAcidDisplay...");
@@ -109,7 +118,7 @@ MiniAcidDisplay::MiniAcidDisplay(IGfx& gfx,
         GroovePuterPlatform::loadCardputerUiSession(ui_session_);
     if (!ui_session_loaded_) {
         ui_session_.masterVolumePermille =
-            GroovePuterState::masterVolumeToPermille(mini_acid_.mainVolume());
+            GroovePuterState::masterVolumeToPermille(mini_acid_.persistedMasterVolume());
     }
     GroovePuterState::sanitizeUiSessionState(ui_session_);
     page_index_ = WorkflowPages::normalizeLegacyPage(ui_session_.activePage);
@@ -308,7 +317,7 @@ void MiniAcidDisplay::update(void (*frameOverlay)()) {
     servicePersistence_();
     syncVisualStyle_();
     handlePaging_();
-    if (!mini_acid_.isPlaying() || !mini_acid_.songModeEnabled()) {
+    if (!mini_acid_.isPlaying() || (!mini_acid_.songModeEnabled() && mini_acid_.liveQueuedRow() < 0)) {
         SongPageTransition::cancel();
         retry_page_ = -1;
     } else if (retry_page_ < 0 || retry_page_ != mini_acid_.nextSongRequiredPage() ||
@@ -492,7 +501,7 @@ void MiniAcidDisplay::captureUiSession_() {
     next.visualStyle = static_cast<uint8_t>(UI::currentStyle);
     next.waveformOverlayEnabled = UI::waveformOverlay.enabled ? 1 : 0;
     next.masterVolumePermille =
-        GroovePuterState::masterVolumeToPermille(mini_acid_.mainVolume());
+        GroovePuterState::masterVolumeToPermille(mini_acid_.persistedMasterVolume());
     GroovePuterState::sanitizeUiSessionState(next);
     if (next == ui_session_) return;
     ui_session_ = next;
@@ -710,6 +719,29 @@ void MiniAcidDisplay::toggleGlobalMute_(char key, bool showToast) {
 }
 
 bool MiniAcidDisplay::handleEvent(UIEvent event) {
+    // Panic outranks page handlers, text entry, help, popups and temporary JOIN.
+    if(event.event_type==GROOVEPUTER_KEY_DOWN && event.alt && event.key==' ') {
+        if(event.repeat) return true;
+        LiveLearn::state().disconnect();
+        KnobMotion::recorder().cancel();
+        KnobMotion::recorder().play=false;
+        cancelExternalStep();
+        GroovePuterCallResponse::callResponseListener().silence();
+        (void)GroovePuterLooper::looper().panicStop();
+        performance_keyboard_.panic();
+        if(auto* player=GroovePuterMidi::smfPlayerService()) (void)player->panic();
+        const bool follower=GroovePuterMidi::externalClockOwnsTransport();
+        if(follower) GroovePuterMidi::transportClockRuntime().setFollowOutputMuted(true);
+        withAudioGuard([&](){
+            mini_acid_.cancelLiveLaunch();
+            mini_acid_.allLiveNotesOff();
+            if(!follower && mini_acid_.isPlaying()) mini_acid_.stop();
+        });
+        if(!follower) performance_keyboard_.setTransportPlaying(false);
+        GlobalPanic::request();
+        showToast(follower ? "PANIC / SPACE: SOUND" : "PANIC",900);
+        return true;
+    }
     if (event.repeat && UIInput::seqtrakShortcut(event)) return true;
     // A temporary join owns transport and may never be saved as the loop.
     if (page_index_ == WorkflowPages::kArrange &&
@@ -779,15 +811,6 @@ bool MiniAcidDisplay::handleEvent(UIEvent event) {
         }
         if (event.event_type == GROOVEPUTER_KEY_DOWN && event.key == ' ' &&
             (event.alt || !GroovePuterUi::ExternalDeviceStudio::rhythmBrowserOwnsTransportKeys())) {
-            if (event.alt) {
-                performance_keyboard_.panic();
-                if (mini_acid_.isPlaying()) {
-                    withAudioGuard([&]() { mini_acid_.stop(); });
-                    performance_keyboard_.setTransportPlaying(false);
-                }
-                showToast("PANIC", 700);
-                return true;
-            }
             if (!mini_acid_.isPlaying()) {
                 if (const char* busyMsg =
                         GroovePuterUi::ExternalDeviceStudio::busyEditMessage()) {

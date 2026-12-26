@@ -51,6 +51,12 @@ class SongPage : public IPage, public IMultiHelpFramesProvider {
   ::VisualStyle getVisualStyle() const { return visual_style_; }
 
  private:
+  bool matrixOpen_ = false;
+  int matrixCursor_ = 0;
+  SongLive::View matrixView_{};
+  void drawLiveMatrix(IGfx& gfx);
+  bool handleLiveMatrix(UIEvent& event);
+  void closeLiveMatrix();
   bool handleEventLegacyUnowned(UIEvent& ui_event);
   bool undoPreparedSongState();
   bool copySongRow(bool unique, bool detach);

@@ -3,6 +3,8 @@
 #define GROOVEPUTER_MIDI_INPUT_DISPATCHER_H
 
 #include <cstddef>
+#include <array>
+#include <atomic>
 #include <cstdint>
 
 #include "src/input/external_drum_lane.h"
@@ -65,6 +67,10 @@ public:
         (void)input;
         externalMod(phase);
     }
+    virtual void externalControlChangeAt(uint8_t cc, uint8_t value,
+                                         PerformanceInputIdentity input, uint32_t) {
+        externalControlChange(cc, value, input);
+    }
     virtual void externalControlChange(uint8_t controller, uint8_t value,
                                        PerformanceInputIdentity input) {
         (void)controller;
@@ -78,11 +84,56 @@ enum class MidiInputChannelMode : uint8_t {
     Single = 1,
 };
 
+using RouteMask = uint8_t;
+constexpr RouteMask RouteOff=0, RouteA=1, RouteB=2, RouteAB=3, RouteDrums=4,
+                    RoutePerform=8, RouteCC=16;
+
+// Single dispatcher writer, lock-free status read by the UI task.
+struct InputActivity {
+    uint8_t note, channel, mask, count;
+};
+inline std::atomic<uint32_t> inputActivityWord{0};
+inline InputActivity inputActivity() {
+    const auto v = inputActivityWord.load(std::memory_order_relaxed);
+    return {uint8_t(v), uint8_t(v >> 8), uint8_t(v >> 16), uint8_t(v >> 24)};
+}
+
 struct MidiInputRoutingConfig {
     bool enabled{false};
     MidiInputChannelMode channelMode{MidiInputChannelMode::Omni};
     uint8_t channel{0};
     MidiInputTarget target{MidiInputTarget::SynthA};
+    bool multi{false};
+    bool stepEntry{true};  // v1 allowed MELODY to capture PERFORM notes
+    std::array<std::array<RouteMask, 16>, 2> routes{}; // USB, BLE
+
+    bool operator==(const MidiInputRoutingConfig& b) const {
+        return enabled == b.enabled && channelMode == b.channelMode &&
+            channel == b.channel && target == b.target && multi == b.multi &&
+            stepEntry == b.stepEntry && routes == b.routes;
+    }
+
+    void example(uint8_t port) {
+        if (port >= routes.size()) return;
+        routes[port] = {RouteA, RouteB, RoutePerform};
+        routes[port][9] = RouteDrums;
+    }
+
+    RouteMask route(uint8_t source, uint8_t ch) const {
+        if (!enabled || ch >= 16) return RouteOff;
+        if (!multi) return channelMode == MidiInputChannelMode::Omni || channel == ch
+            ? static_cast<RouteMask>(1u << static_cast<unsigned>(target)) : RouteOff;
+        if (source == static_cast<uint8_t>(InputSource::Usb)) return routes[0][ch];
+        if (source == static_cast<uint8_t>(InputSource::Ble)) return routes[1][ch];
+        return RouteOff;
+    }
+
+    bool hasPerformRoute() const {
+        if (!multi) return target == MidiInputTarget::Perform;
+        for (const auto& port : routes)
+            for (auto mask : port) if (mask == RoutePerform) return true;
+        return false;
+    }
 };
 
 class MidiInputDispatcher {
@@ -98,13 +149,17 @@ public:
     void bind(MusicalEventRouter& router, MidiIoState& io) {
         router_ = &router;
         io_ = &io;
+        observedBleGeneration_ = io.bleInputGeneration();
         observedUsbGeneration_ = io.usbInputGeneration();
         observedUartGeneration_ = io.uartInputGeneration();
         releaseAllOwnedNotes();
     }
 
     static bool isValidConfig(const MidiInputRoutingConfig& config) {
-        if (config.channel >= 16u) return false;
+        if (config.channel >= 16u || static_cast<unsigned>(config.channelMode) > 1) return false;
+        for (const auto& port : config.routes)
+            for (auto r : port)
+                if (r > RouteDrums && r != RoutePerform && r != RouteCC) return false;
         switch (config.target) {
             case MidiInputTarget::SynthA:
             case MidiInputTarget::SynthB:
@@ -115,19 +170,29 @@ public:
         return false;
     }
 
+    void panic() { releaseAllOwnedNotes(); }
     void setPerformSink(MidiExternalNoteSink* sink) { performSink_ = sink; }
 
     const MidiInputRoutingConfig& config() const { return config_; }
     uint32_t sustainOwnerOverflowCount(InputSource source) const {
         const uint8_t index = static_cast<uint8_t>(source);
-        return index < 3u ? sustainOwnerOverflowCounts_[index] : 0u;
+        return index < 4u ? sustainOwnerOverflowCounts_[index] : 0u;
     }
 
     bool setConfig(const MidiInputRoutingConfig& config) {
         if (!isValidConfig(config)) return false;
-        if (!sameConfig(config_, config)) releaseAllOwnedNotes();
+        if (config == config_) return true;
+        if (config_.multi && config.multi && config.enabled) releaseChangedRoutes(config);
+        else if (config_.enabled != config.enabled || config_.multi != config.multi ||
+                 config_.channelMode != config.channelMode || config_.channel != config.channel ||
+                 config_.target != config.target) releaseAllOwnedNotes();
         config_ = config;
         return true;
+    }
+
+    RouteMask resolveNoteRoutes(const InputKey& key) const {
+        const auto route = config_.route(static_cast<uint8_t>(key.source), key.channel);
+        return route == RouteCC ? RouteOff : route;
     }
 
     std::size_t service(MidiInputQueue& queue,
@@ -179,12 +244,28 @@ private:
         PerformanceInputIdentity input{};
     };
 
-    static bool sameConfig(const MidiInputRoutingConfig& lhs,
-                           const MidiInputRoutingConfig& rhs) {
-        return lhs.enabled == rhs.enabled &&
-               lhs.channelMode == rhs.channelMode &&
-               lhs.channel == rhs.channel &&
-               lhs.target == rhs.target;
+    void releaseChangedRoutes(const MidiInputRoutingConfig& next) {
+        auto changed = [&](uint8_t source, uint8_t ch) {
+            return config_.route(source, ch) != next.route(source, ch);
+        };
+        if (bendZone_ && changed(bendInput_.source, bendInput_.channel)) {
+            if (performSink_) performSink_->externalNudge(0, bendInput_);
+            bendZone_ = 0;
+            bendInput_ = {};
+        }
+        if (modState_ != ModState::Idle && changed(modInput_.source, modInput_.channel)) {
+            if (performSink_ && modState_ == ModState::Held)
+                performSink_->externalMod(ModPhase::Cancel, modInput_);
+            modState_ = ModState::Idle;
+            modInput_ = {};
+            modLast_ = 0;
+        }
+        for (auto& o : sustainOwners_)
+            if (o.active && changed(o.input.source, o.input.channel)) setSustain(false, o.input);
+        for (std::size_t i = 0; i < kMaxActiveNotes; ++i) {
+            const auto& o = owners_[i];
+            if (o.active && changed(static_cast<uint8_t>(o.source), o.inputChannel)) releaseOwner(i);
+        }
     }
 
     static MusicalEventTarget musicalTarget(MidiInputTarget target) {
@@ -221,9 +302,7 @@ private:
     }
 
     bool acceptsConfig(const MidiInputEvent& event) const {
-        if (!config_.enabled) return false;
-        return config_.channelMode == MidiInputChannelMode::Omni ||
-               event.id.channel == config_.channel;
+        return config_.route(static_cast<uint8_t>(event.id.source), event.id.channel) != RouteOff;
     }
 
     int findSourceOwner(const MidiInputEvent& event) const {
@@ -260,7 +339,7 @@ private:
         return -1;
     }
 
-    void publish(MusicalEventType type, const ActiveOwner& owner, uint8_t velocity) {
+    void publish(MusicalEventType type, const ActiveOwner& owner, uint8_t velocity, uint8_t flags = 0) {
         if (owner.perform) {
             if (performSink_ == nullptr) return;
             const PerformanceInputIdentity input{
@@ -278,7 +357,31 @@ private:
                                    owner.target,
                                    owner.routedChannel,
                                    owner.routedNote,
-                                   velocity});
+                                   velocity,flags});
+    }
+
+    void refreshActivity() {
+        const ActiveOwner* focus = nullptr;
+        const ActiveOwner* synth = nullptr;
+        uint32_t count = 0, mask = 0;
+        auto sameKey = [](const ActiveOwner& a, const ActiveOwner& b) {
+            return a.source == b.source && a.generation == b.generation &&
+                   a.inputChannel == b.inputChannel && a.inputCable == b.inputCable &&
+                   a.sourceNote == b.sourceNote;
+        };
+        for (const auto& o : owners_) {
+            if (!o.active) continue;
+            ++count;
+            if (!o.perform && o.target != MusicalEventTarget::Drums) {
+                if (synth && sameKey(*synth, o)) --count;  // A+B is one physical key
+                synth = &o;
+            }
+            if (!focus) focus = &o;
+            if (sameKey(*focus, o))
+                mask |= o.perform ? RoutePerform : (1u << static_cast<unsigned>(o.target));
+        }
+        inputActivityWord.store(focus ? focus->sourceNote | (focus->inputChannel << 8) |
+            (mask << 16) | (count << 24) : 0, std::memory_order_relaxed);
     }
 
     void releaseOwner(std::size_t index, uint8_t velocity = 0) {
@@ -286,6 +389,7 @@ private:
         const ActiveOwner owner = owners_[index];
         owners_[index] = ActiveOwner{};
         publish(MusicalEventType::NoteOff, owner, velocity);
+        refreshActivity();
     }
 
     static bool sameSustainSource(const PerformanceInputIdentity& input,
@@ -348,7 +452,7 @@ private:
             if (found != kMaxSustainOwners) return;
             if (free == kMaxSustainOwners) {
                 const uint8_t source = input.source;
-                if (source < 3u && sustainOwnerOverflowCounts_[source] != UINT32_MAX)
+                if (source < 4u && sustainOwnerOverflowCounts_[source] != UINT32_MAX)
                     ++sustainOwnerOverflowCounts_[source];
                 return;
             }
@@ -437,6 +541,11 @@ private:
     }
 
     void syncGenerations() {
+        const uint32_t ble = io_->bleInputGeneration();
+        if (ble != observedBleGeneration_) {
+            releaseSource(InputSource::Ble);
+            observedBleGeneration_ = ble;
+        }
         const uint32_t usb = io_->usbInputGeneration();
         if (usb != observedUsbGeneration_) {
             releaseSource(InputSource::Usb);
@@ -450,8 +559,28 @@ private:
     }
 
     void handleNoteOn(const MidiInputEvent& event) {
-        if (!acceptsConfig(event)) return;
+        const auto mask = resolveNoteRoutes(event.id);
+        if (!mask) return;
+        // Both mono slots must be available before stealing either voice.
+        if (mask == RouteAB) {
+            unsigned available = 0;
+            for (const auto& o : owners_)
+                if (!o.active || (!o.perform && (o.target == MusicalEventTarget::SynthA ||
+                                                  o.target == MusicalEventTarget::SynthB))) ++available;
+            if (available < 2) return;
+        }
+        releaseKey(event, 0);
+        for (unsigned i = 0; i < 4; ++i)
+            if (mask & (1u << i)) attack(event, static_cast<MidiInputTarget>(i));
+    }
 
+    void releaseKey(const MidiInputEvent& event, uint8_t velocity) {
+        int index;
+        while ((index = findSourceOwner(event)) >= 0)
+            releaseOwner(static_cast<std::size_t>(index), velocity);
+    }
+
+    void attack(const MidiInputEvent& event, MidiInputTarget target) {
         ActiveOwner candidate{};
         candidate.active = true;
         candidate.source = event.id.source;
@@ -459,8 +588,8 @@ private:
         candidate.inputChannel = event.id.channel;
         candidate.inputCable = event.id.cable;
         candidate.sourceNote = event.id.key;
-        candidate.target = musicalTarget(config_.target);
-        candidate.perform = config_.target == MidiInputTarget::Perform;
+        candidate.target = musicalTarget(target);
+        candidate.perform = target == MidiInputTarget::Perform;
         if (candidate.perform && performSink_ == nullptr) return;
         candidate.routedNote = candidate.perform ? event.id.key : clampSynthNote(event.id.key);
         candidate.routedChannel = 0;
@@ -469,9 +598,6 @@ private:
             candidate.routedNote = event.id.key;
         }
 
-        const int existingSource = findSourceOwner(event);
-        if (existingSource >= 0) releaseOwner(static_cast<std::size_t>(existingSource));
-
         // The PERFORM keyboard is polyphonic and does its own arbitration; the router targets are mono.
         const int resolved = candidate.perform
             ? -1 : findResolvedOwner(candidate.target, candidate.routedChannel);
@@ -479,13 +605,16 @@ private:
 
         const int freeIndex = findFreeOwner();
         if (freeIndex < 0) {
-            releaseAllOwnedNotes();
+            if (!config_.multi) releaseAllOwnedNotes();
             return;
         }
         owners_[static_cast<std::size_t>(freeIndex)] = candidate;
+        refreshActivity();
         publish(MusicalEventType::NoteOn,
                 owners_[static_cast<std::size_t>(freeIndex)],
-                event.velocity == 0u ? 1u : event.velocity);
+                event.velocity == 0u ? 1u : event.velocity,
+                resolved >= 0 && candidate.target != MusicalEventTarget::Drums
+                    ? kMusicalEventLiveOverlap : 0);
     }
 
     void dispatch(const MidiInputEvent& event) {
@@ -494,8 +623,7 @@ private:
                 handleNoteOn(event);
                 break;
             case InputKind::NoteOff: {
-                const int index = findSourceOwner(event);
-                if (index >= 0) releaseOwner(static_cast<std::size_t>(index), event.velocity);
+                releaseKey(event, event.velocity);
                 break;
             }
             case InputKind::AllNotesOff:
@@ -505,7 +633,7 @@ private:
                 const PerformanceInputIdentity input{
                     event.id.generation, static_cast<uint8_t>(event.id.source),
                     event.id.channel, event.id.key, event.id.cable};
-                if (config_.target == MidiInputTarget::Perform && acceptsConfig(event) &&
+                if (resolveNoteRoutes(event.id) == RoutePerform &&
                     performSink_ != nullptr) {
                     performSink_->externalAllSoundOff(input);
                     for (std::size_t i = 0; i < kMaxActiveNotes; ++i) {
@@ -517,6 +645,7 @@ private:
                             owners_[i] = ActiveOwner{};
                         }
                     }
+                    refreshActivity();
                     setSustain(false, input);
                 } else {
                     releaseChannel(event);
@@ -527,7 +656,7 @@ private:
                 // The button sends a short ramp (the owner's nanoKEY2: 0..15 up on press, back to 0 on
                 // release), not a level. The first non-zero value fires once and disarms; only a zero
                 // (the end of the ramp back down) re-arms it, so one press is exactly one one-shot.
-                if (config_.target != MidiInputTarget::Perform || !acceptsConfig(event) ||
+                if (resolveNoteRoutes(event.id) != RoutePerform ||
                     performSink_ == nullptr) {
                     break;
                 }
@@ -557,7 +686,7 @@ private:
             case InputKind::PitchBend: {
                 // The pitch buttons jump to an extreme and spring back to the centre: only the
                 // press edge is a nudge. Direct targets ignore the message (no bend in the engine).
-                if (config_.target != MidiInputTarget::Perform || !acceptsConfig(event) ||
+                if (resolveNoteRoutes(event.id) != RoutePerform ||
                     performSink_ == nullptr) {
                     break;
                 }
@@ -584,7 +713,7 @@ private:
             case InputKind::Sustain:
                 // Direct synth/drum targets keep the historical R6 policy (parsed and bounded, not
                 // applied). The PERFORM target maps it to LATCH while the button is held.
-                if (config_.target == MidiInputTarget::Perform && acceptsConfig(event) &&
+                if (resolveNoteRoutes(event.id) == RoutePerform &&
                     performSink_ != nullptr) {
                     const bool down = event.velocity >= 64u;
                     setSustain(down, PerformanceInputIdentity{event.id.generation,
@@ -593,13 +722,14 @@ private:
                 }
                 break;
             case InputKind::ControlChange:
-                if (config_.target == MidiInputTarget::Perform &&
-                    acceptsConfig(event) && performSink_ != nullptr) {
-                    performSink_->externalControlChange(
+                if (acceptsConfig(event) && performSink_ != nullptr &&
+                    (resolveNoteRoutes(event.id) == RoutePerform ||
+                     (event.id.key != 80 && event.id.key != 81))) {
+                    performSink_->externalControlChangeAt(
                         event.id.key, event.velocity,
                         PerformanceInputIdentity{event.id.generation,
                             static_cast<uint8_t>(event.id.source),
-                            event.id.channel, event.id.key, event.id.cable});
+                            event.id.channel, event.id.key, event.id.cable}, event.atMicros);
                 }
                 break;
         }
@@ -611,7 +741,7 @@ private:
     MidiInputRoutingConfig config_{};
     ActiveOwner owners_[kMaxActiveNotes]{};
     SustainOwner sustainOwners_[kMaxSustainOwners]{};
-    uint32_t sustainOwnerOverflowCounts_[3]{};
+    uint32_t sustainOwnerOverflowCounts_[4]{};
     int bendZone_{0};
     enum class ModState : uint8_t { Idle, Held, Released };
     ModState modState_{ModState::Idle};
@@ -620,6 +750,7 @@ private:
     PerformanceInputIdentity modInput_{};
     static constexpr int kBendPress = 6;    // deviation from the centre that counts as a press
     static constexpr int kBendRelease = 3;  // deviation under which the button is released again
+    uint32_t observedBleGeneration_{0};
     uint32_t observedUsbGeneration_{0};
     uint32_t observedUartGeneration_{0};
 };

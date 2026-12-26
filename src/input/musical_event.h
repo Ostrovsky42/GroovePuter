@@ -53,6 +53,8 @@ constexpr uint8_t kMusicalEventAnswerFollowDx = 1u << 3;
 // kMusicalEventAnswerFollowDx (the configured DX channel). Carried by NoteOn
 // AND NoteOff. Internal synth outputs ignore it.
 constexpr uint8_t kMusicalEventLoopLane = 1u << 4;
+// Live articulation captured before the mono owner emits its displaced NoteOff.
+constexpr uint8_t kMusicalEventLiveOverlap = 1u << 5;
 
 // channel is a zero-based logical channel. Internal synth outputs ignore it.
 // USB MIDI synth targets map to configured physical channels. For Drums,

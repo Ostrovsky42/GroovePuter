@@ -17,7 +17,7 @@ class TB303ParamsPage : public IPage, public IMultiHelpFramesProvider {
 
   void showMoreTab(bool more) { setActiveTab(more); }
   bool showingMoreTab() const { return more_tab_; }
-  bool chooserOpen() const { return preset_popup_.isOpen(); }
+  bool chooserOpen() const { return sound_open_ || preset_popup_.isOpen(); }
 
   std::unique_ptr<MultiPageHelpDialog> getHelpDialog() override;
   int getHelpFrameCount() const override;
@@ -75,6 +75,11 @@ class TB303ParamsPage : public IPage, public IMultiHelpFramesProvider {
   std::shared_ptr<LabelValueComponent> filter_control_;
   std::shared_ptr<LabelValueComponent> delay_control_;
   std::shared_ptr<LabelValueComponent> distortion_control_;
+  void drawSoundBank(IGfx& gfx);
+  bool handleSoundBank(const UIEvent& e);
+  bool sound_open_{}, sound_naming_{};
+  char sound_label_[13]{};
+  uint8_t sound_slot_{};
   bool more_tab_ = false;
   uint8_t main_focus_slot_ = 0;
   uint8_t more_focus_slot_ = 0;

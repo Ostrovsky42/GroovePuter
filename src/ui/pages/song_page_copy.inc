@@ -161,6 +161,7 @@ struct SongRowCopy {
       else out = synthPatternAtLocalSlot(scene, track, src[t]);
       out.steps[0].unused &= ~kSongGeneratedOwnershipBit;
       scene.materialSlots[t][dst[t]] = clear ? GroovePuterMaterial::MaterialSlotDescriptor{} : descriptors[t];
+      if (!clear) engine.copySoundLink(t,src[t],dst[t]);
       engine.publishPreparedPatternRuntimeEvents(t, dst[t]/8, dst[t]%8, events[t]);
     }
     if (dst[2] >= 0) {

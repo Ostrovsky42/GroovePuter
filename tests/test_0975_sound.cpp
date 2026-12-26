@@ -1,0 +1,123 @@
+#include "src/input/live_parameter.h"
+#include "src/audio/pattern_paging.h"
+#include <cassert>
+#include "platform_sdl/scene_storage_sdl.h"
+#include "platform_sdl/sdl_display.h"
+#include "src/ui/pages/tb303_params_page.h"
+#include <cmath>
+
+SerialMock Serial;
+SDMock SD;
+int main() {
+    SceneStorageSdl storage;
+    MiniAcid m(44100,&storage);
+    m.init();
+    m.setSongMode(false);
+    assert(PatternPagingService::setProjectName(storage.getCurrentSceneName()));
+    auto& scene = m.sceneManager().currentScene();
+    assert(scene.soundBank.empty());
+    auto set = [&](float v){ m.set303ParameterNormalized(TB303ParamId::Cutoff, v, 0); };
+    auto check = [&](float v){ assert(std::abs(m.synthParameter(0,0).normalized()-v)<.015f); };
+    m.set303BankIndex(0,0);
+    m.set303PatternIndex(0,0);
+    set(.2f);
+    assert(m.storeSound(0,0,"SOFT") && m.bindSound(0,0));
+    m.set303PatternIndex(0,1);
+    set(.8f);
+    assert(m.storeSound(0,1,"ACID") && m.bindSound(0,1));
+    auto& delay=m.tempoDelay(0);
+    delay.setEnabled(true);
+    delay.setBeats(.125f);
+    delay.setBpm(120);
+    delay.setMix(.75f);
+    delay.setFeedback(.4f);
+    delay.reset();
+    delay.process(1.f);
+    m.set303PatternIndex(0,0); check(.2f);
+    float peak=0;
+    for(int i=0;i<3300;i++) peak=std::max(peak,std::abs(delay.process(0.f)));
+    assert(delay.isEnabled() && delay.mixValue()==.75f && peak>.1f);
+    puts("Delay impulse tail across FOLLOW: PASS");
+    m.setSoundMode(0,SoundMode::Lock);
+    m.set303PatternIndex(0,1); check(.2f);
+    m.setSoundMode(0,SoundMode::Follow); check(.8f);
+    m.setSoundMode(0,SoundMode::Live);
+    assert(LiveLearn::applyLiveParameter(m,{0,0},64,LiveLearn::ChangeOrigin::MidiLearn));
+    m.set303PatternIndex(0,0); check(.5f);
+    LiveLearn::applyLiveParameter(m,{0,0},10,LiveLearn::ChangeOrigin::Automation);
+    check(.5f);
+    m.clearSoundLive(0); check(.2f);
+    m.set303PatternIndex(0,1); check(.8f);
+    m.setCurrentPage(1);
+    assert(m.boundSound(0)==-1);
+    assert(m.bindSound(0,0));
+    assert(m.boundSound(0)==0);
+    m.setCurrentPage(0);
+    assert(m.boundSound(0)==1);
+    auto snapshot = m.saveSoundBank();
+    assert(!snapshot.empty() && !m.loadSoundBank("broken"));
+    assert(m.loadSoundBank(snapshot));
+    assert(m.boundSound(0)==1 && m.soundMode(0)==SoundMode::Live);
+    assert(std::string(m.soundName(0))=="SOFT");
+    const auto sourceId=scene.materialSlots[0][1].id;
+    scene.materialSlots[0][3].id=PatternPagingService::allocateMaterialId();
+    m.copySoundLink(0,1,3);
+    m.set303PatternIndex(0,3);
+    assert(m.boundSound(0)==1);
+    assert(m.bindSound(0,0));
+    m.set303PatternIndex(0,1);
+    assert(m.boundSound(0)==1);
+    auto stale=m.prepareSoundBind(0,0);
+    scene.materialSlots[0][1].id.value += 1234;
+    assert(!m.commitSoundBind(stale));
+    assert(m.boundSound(0)==-1);
+    scene.materialSlots[0][1].id=sourceId;
+    m.set303PatternIndex(0,2);
+    m.setSynthEngine(0,"WAVEMORPH");
+    assert(m.storeSound(0,15,"WAVE") && m.bindSound(0,15));
+    m.set303PatternIndex(0,0); check(.2f);
+    m.set303PatternIndex(0,2);
+    assert(m.currentSynthEngineName(0)=="WAVEMORPH");
+    m.set303PatternIndex(0,0); check(.2f);
+    m.start();
+    m.set303PatternIndex(0,2);
+    int16_t audio[2048]{};
+    m.generateAudioBuffer(audio,256);
+    assert(m.currentSynthEngineName(0)=="WAVEMORPH");
+    m.stop();
+    m.set303PatternIndex(0,1); check(.8f);
+    assert(LiveLearn::applyLiveParameter(m,{0,0},64,LiveLearn::ChangeOrigin::MidiLearn));
+    check(.5f);
+    assert(m.saveSceneAs("live_sound"));
+    const auto savedBank=m.saveSoundBank();
+    assert(m.loadSceneByName("live_sound"));
+    assert(m.saveSoundBank()==savedBank && m.soundMode(0)==SoundMode::Live);
+    assert(!m.soundManual(0,0));
+    check(.8f);
+    SDLDisplay display(240,135,"Sound");
+    display.begin();
+    TB303ParamsPage page(display,m,AudioGuard{},0);
+    page.showMoreTab(true);
+    auto key=[&](char c) {
+        UIEvent e{};
+        e.event_type=GROOVEPUTER_KEY_DOWN;
+        e.key=c;
+        assert(page.handleEvent(e));
+    };
+    key('s');
+    assert(page.chooserOpen());
+    page.draw(display);
+    key('s'); key('b'); key('x'); key(8); key('a'); key('s'); key('s'); key('\n');
+    assert(std::string(m.soundName(1))=="BASS");
+    key('x'); assert(m.boundSound(0)==-1);
+    key('\n'); assert(m.boundSound(0)==1);
+    key('m'); assert(m.soundMode(0)==SoundMode::Follow);
+    key(27); assert(!page.chooserOpen());
+    scene.soundBank=m.saveSoundBank();
+    const auto serialized=scene.soundBank;
+    const auto json=m.sceneManager().dumpCurrentScene();
+    assert(json.find("soundBank")!=std::string::npos);
+    assert(m.sceneManager().loadScene(json));
+    assert(m.sceneManager().currentScene().soundBank==serialized);
+    puts("SOUND store, material links, LIVE, LOCK, engine swap and JSON: PASS");
+}

@@ -54,14 +54,22 @@ public:
 
   template <typename EmitRun, typename Pixel = uint16_t>
   DirtyTileScanResult scan(const Pixel* pixels, int stride, EmitRun emit_run) {
+    if (!pixels) return {};
+    return scanPixels([pixels](int pos) { return pixels[pos]; }, stride, emit_run);
+  }
+
+  // Hash displayed colors, not palette indices: equal indices in successive
+  // frames can represent completely different colors after a clear.
+  template <typename ReadPixel, typename EmitRun>
+  DirtyTileScanResult scanPixels(ReadPixel read, int stride, EmitRun emit_run) {
     DirtyTileScanResult result{};
-    if (!valid_ || pixels == nullptr || stride < width_) return result;
+    if (!valid_ || stride < width_) return result;
 
     result.total_tiles = columns_ * rows_;
     for (int row = 0; row < rows_; ++row) {
       for (int column = 0; column < columns_; ++column) {
         const int index = row * columns_ + column;
-        const uint32_t hash = hashTile_(pixels, stride, column, row);
+        const uint32_t hash = hashTile_(read, stride, column, row);
         const bool changed = !initialized_ || previous_hashes_[index] != hash;
         previous_hashes_[index] = hash;
         dirty_[index] = changed ? 1u : 0u;
@@ -103,8 +111,8 @@ private:
     return hash;
   }
 
-  template <typename Pixel>
-  uint32_t hashTile_(const Pixel* pixels,
+  template <typename ReadPixel>
+  uint32_t hashTile_(ReadPixel read,
                      int stride,
                      int column,
                      int row) const {
@@ -114,9 +122,9 @@ private:
     const int y1 = y0 + kTileHeight < height_ ? y0 + kTileHeight : height_;
     uint32_t hash = 2166136261u;
     for (int y = y0; y < y1; ++y) {
-      const Pixel* line = pixels + y * stride + x0;
+      int pos = y * stride + x0;
       for (int x = x0; x < x1; ++x) {
-        hash = fnvMix_(hash, *line++);
+        hash = fnvMix_(hash, read(pos++));
       }
     }
     return hash;

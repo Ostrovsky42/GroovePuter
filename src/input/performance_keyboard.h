@@ -210,6 +210,26 @@ public:
     PerformanceStrumDirection strumDirection() const { return strumDirection_; }
     const char* strumDirectionName() const;
 
+    uint8_t liveProbability() const { return probability_; }
+    void setLiveProbability(uint8_t value) { probability_=value>100?100:value; }
+    void setLiveStrum(uint8_t ms) {
+        if(arpeggiatorEnabled()) return;
+        strumMs_=ms;
+        if(ms) pendingClocked_.ratchetCount=1;
+        stageClockedConfig();
+    }
+    void setLiveRatchet(uint8_t count) {
+        if(count<1 || count>4) return;
+        pendingClocked_.ratchetCount=count;
+        if(count>1) strumMs_=0;
+        stageClockedConfig();
+    }
+    void setLiveEuclidean(uint8_t hits, uint8_t rotation) {
+        const auto steps=pendingClocked_.euclideanLength;
+        pendingClocked_.euclideanPulses=hits>steps?steps:hits;
+        pendingClocked_.euclideanRotation=steps ? rotation%steps : 0;
+        stageClockedConfig();
+    }
     void cycleRatchet(int direction = 1);
     uint8_t ratchetCount() const { return pendingClocked_.ratchetCount; }
     void setEuclideanLength(uint8_t length);
@@ -234,6 +254,7 @@ public:
         return heldCount_ > 0 ? static_cast<int>(held_[heldCount_ - 1].velocity) : -1;
     }
     std::size_t heldCount() const { return heldCount_; }
+    std::size_t latchedCount() const { return latchedCount_; }
     bool isPhysicalKeyHeld(char physicalKey) const {
         return findHeld(normalizeKey(physicalKey)) >= 0;
     }
@@ -445,6 +466,7 @@ private:
     mutable uint8_t previousVoicing_[kMaxChordMemoryNotes]{};
     mutable std::size_t previousVoicingCount_{0};
 
+    uint8_t probability_{100};
     uint8_t strumMs_{0};
     PerformanceStrumDirection strumDirection_{PerformanceStrumDirection::LowToHigh};
     float tempoBpm_{120.0f};

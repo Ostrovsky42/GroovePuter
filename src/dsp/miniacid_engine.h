@@ -45,6 +45,7 @@ struct SongHarmonicParticipant;
 #include "clamped_live_note_identity.h"
 #include "mini_tb303.h"
 #include "swappable_synth_voice.h"
+#include "material_sound.h"
 #include "../output/output_owned_synth_voice.h"
 #include "mini_drumvoices.h"
 #include "pattern_drum_event_tap.h"
@@ -98,6 +99,7 @@ public:
   void setMix(float mix);
   float mixValue() const { return mix; }
   void setFeedback(float fb);
+  float feedbackValue() const {return feedback;}
   void setEnabled(bool on);
   bool isEnabled() const;
 
@@ -173,7 +175,9 @@ public:
   void pauseTransport();
   void continueTransport();
 
-  void liveNoteOn(int synthIndex, uint8_t midiNote, uint8_t velocity);
+  void liveNoteOn(int synthIndex, uint8_t midiNote, uint8_t velocity,
+                  bool overlap = false, bool manual = true);
+  void clearLiveGlide(int voice) { lastLiveHz_[clamp303Voice(voice)] = 0; }
   // A played drum lane (0..7: kick, snare, closed hat, open hat, mid tom, high tom, rim, clap)
   // pulses the LED like a sequenced hit. Kept in the engine so the output sink needs no LED/scene types.
   void pulseLedForDrumLane(uint8_t lane);
@@ -642,7 +646,18 @@ public:
   bool preparePatternRuntimeEventBank(PhraseRuntime::RuntimePatternEventBank& candidate,
                                       int page, const Scene& source) const;
   void publishPatternRuntimeEventBank(const PhraseRuntime::RuntimePatternEventBank& candidate);
+  // Control-side commands run under the existing audio guard.
+  SongLive::Result requestLiveLaunch(int row, int first, int count, SongLive::LaunchWhen when);
+  void cancelLiveLaunch();
+  void endLiveWindow();
+  int liveQueuedRow() const { return matrixRow_.load(std::memory_order_acquire); }
+  uint32_t liveLaunchSerial() const { return matrixSerial_.load(std::memory_order_acquire); }
+  SongLive::Result liveLaunchResult() const { return matrixResult_.load(std::memory_order_acquire); }
+  const char* liveBoundaryName(SongLive::LaunchWhen when) const;
   int nextSongRequiredPage() const;
+  int preparationSongRow() const;
+  bool canQueueSongMelody(int voice) const;
+  int songMelodySlotForRow(int voice, int page, const Scene& staged, int row) const;
   int nextSongMelodySlot(int voice, int page, const Scene& staged) const;
   void queuePreparedSongMelody(int voice, int slot,
                                const PhraseRuntime::RuntimeSynthEventBuffer& melody);
@@ -715,6 +730,27 @@ public:
 
   const Parameter& synthParameter(int voiceIndex, int knobIndex) const;
   uint8_t synthParameterCount(int voiceIndex) const;
+  bool storeSound(int voice, int slot, const char* name);
+  struct SoundBind {
+    int voice{-1}, slot{-1}, address{-1};
+    GroovePuterMaterial::MaterialId original{}, fresh{};
+    std::unique_ptr<SwappableSynthVoice> standby;
+  };
+  SoundBind prepareSoundBind(int voice,int slot);
+  bool commitSoundBind(SoundBind& ticket);
+  bool bindSound(int voice, int slot);
+  int boundSound(int voice) const;
+  void copySoundLink(int voice, int from, int to);
+  const char* soundName(int slot) const;
+  SoundMode soundMode(int voice) const;
+  bool setSoundMode(int voice, SoundMode mode);
+  void markSoundManual(int voice, int knobIndex);
+  bool soundManual(int voice, int knobIndex) const;
+  void clearSoundLive(int voice);
+  void followSound(int voice);
+  std::string saveSoundBank() const;
+  bool loadSoundBank(const std::string& data);
+  bool soundError(int voice) const;
   void adjustSynthParameter(int voiceIndex, int knobIndex, int steps);
   bool applySoundQualityPreset(int voiceIndex, int presetIndex);
   int soundQualityPresetIndex(int voiceIndex) const;
@@ -734,6 +770,16 @@ public:
     return lastSceneLoadRecoveredAutosave_;
   }
   float mainVolume() const;
+  float liveDrumLevel = 1.f;
+  std::atomic<bool> pendingSwingProjection{false};
+  int pendingLiveSwing = -1;
+  float persistedMasterVolume() const {
+    return masterBeforeLearn_ < 0 ? mainVolume() : masterBeforeLearn_;
+  }
+  void setLiveMasterVolume(float normalized) {
+    if (masterBeforeLearn_ < 0) masterBeforeLearn_ = mainVolume();
+    params[static_cast<int>(MiniAcidParamId::MainVolume)].setNormalized(normalized);
+  }
   void setDeviceMasterVolume(float value);
   bool loadSceneByName(const std::string& name);
   bool saveSceneAs(const std::string& name);
@@ -1022,6 +1068,9 @@ private:
       OutputOwnedSynthVoiceSlot(GroovePuterOutput::Track::SynthA),
       OutputOwnedSynthVoiceSlot(GroovePuterOutput::Track::SynthB),
   };
+  std::unique_ptr<MaterialSounds> sounds_;
+  bool soundLoadError_{};
+  int soundAddress_(int voice) const;
   std::string synthEngineNames_[NUM_303_VOICES];
 
   PatternPublishingDrumVoice drums;
@@ -1074,6 +1123,7 @@ private:
   // commit, but they no longer own Pattern backend lifetime decisions.
   long gateCountdownA_ = 0;
   long gateCountdownB_ = 0;
+  float lastLiveHz_[NUM_303_VOICES]{};
   ClampedLiveNoteIdentity liveNotes_[NUM_303_VOICES] = {-1, -1};
   PhraseRuntime::RuntimePatternEventBank patternRuntimeBank_;
   PhraseRuntime::RuntimeSynthPlaybackState patternPlaybackState_[NUM_303_VOICES]{};
@@ -1222,6 +1272,15 @@ private:
   std::atomic<uint32_t> publishedHarmonyGeneration_{0};
   std::atomic<bool> publishedHarmonySongMode_{false};
   int songPlaybackSlot_ = 0;
+  std::atomic<int> matrixRow_{-1};
+  std::atomic<uint32_t> matrixSerial_{0};
+  std::atomic<SongLive::Result> matrixResult_{SongLive::Result::Idle};
+  uint32_t matrixSequence_ = 0, matrixPhase_ = 0;
+  SongLive::View matrixWindow_{};
+  bool matrixLoop_ = false;
+  bool consumeLiveLaunch_(uint32_t tick);
+  void finishLiveLaunch_(SongLive::Result result);
+  int livePhraseVoice_() const;
   bool liveMixMode_ = false;
   int songBarIndex_ = -1;
   std::atomic<int8_t> currentPage_{0};
@@ -1369,6 +1428,7 @@ private:
 
   bool testToneEnabled_ = false;
   float testTonePhase_ = 0.0f;
+  float masterBeforeLearn_ = -1.f;
   bool deviceMasterVolumeOverride_ = false;
   bool lastSceneLoadRecoveredAutosave_ = false;
 

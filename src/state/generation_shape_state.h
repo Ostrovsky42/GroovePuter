@@ -89,6 +89,7 @@ inline bool toggleGenerationKeepsDrums() {
   return keep;
 }
 
+inline uint8_t liveChaos = 0;
 inline GenerationLiveliness generationLiveliness() {
   return generation_shape_detail::livelinessStorage();
 }

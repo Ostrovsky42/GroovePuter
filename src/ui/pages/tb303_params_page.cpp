@@ -677,6 +677,7 @@ void TB303ParamsPage::updateTabFocusability() {
 }
 
 void TB303ParamsPage::setActiveTab(bool more) {
+  if (!more) sound_open_=sound_naming_=false;
   if (more_tab_ == more) return;
   // 0.9.19 S1 (coredump 2026-10-10, StoreProhibited at 0x18): a recreated
   // Synth page restores its remembered MORE tab in restoreViewContinuity(),
@@ -793,6 +794,8 @@ void TB303ParamsPage::adjustFocusedElement(int direction, bool fine) {
   }
 }
 
+#include "tb303_sound.inc"
+
 void TB303ParamsPage::draw(IGfx& gfx) {
   if (!initialized_) initComponents();
 
@@ -800,6 +803,7 @@ void TB303ParamsPage::draw(IGfx& gfx) {
   const auto& content = Layout::CONTENT;
   const Rect contentRect{content.x, content.y, content.w, content.h};
   gfx.fillRect(content.x, content.y, content.w, content.h, UI::arrangementStyle().background);
+  if (sound_open_) { drawSoundBank(gfx); return; }
   layoutComponents();
 
   if (more_tab_) {
@@ -821,7 +825,14 @@ void TB303ParamsPage::draw(IGfx& gfx) {
   Container::draw(gfx_);
 
   if (!more_tab_) {
-    UI::publishShellInfo(mini_acid_.is303DistortionEnabled(voice_index_) ? "DST ON" : "DST OFF",
+    if (isTb303Engine()) {
+      const auto& glide = mini_acid_.sceneManager().currentScene().tbGlide[voice_index_];
+      char status[32];
+      std::snprintf(status,sizeof(status),"L GLIDE %s",glide.label());
+      char time[20];
+      std::snprintf(time,sizeof(time),"J/K %ums",unsigned(glide.ms));
+      UI::publishShellInfo(status,time);
+    } else UI::publishShellInfo(mini_acid_.is303DistortionEnabled(voice_index_) ? "DST ON" : "DST OFF",
                          mini_acid_.is303DelayEnabled(voice_index_) ? "DLY ON" : "DLY OFF");
     UI::drawStandardFooter(gfx,
                            "[TAB]M [L/R]FOCUS [U/D]VAL",
@@ -830,13 +841,10 @@ void TB303ParamsPage::draw(IGfx& gfx) {
     char synthInfo[64];
     std::snprintf(synthInfo, sizeof(synthInfo), "%s: %s",
                   voice_index_ == 0 ? "SYNTH-A" : "SYNTH-B", engine_type_control_->value());
-    char fxStatus[32];
-    std::snprintf(fxStatus, sizeof(fxStatus), "DST:%s DLY:%s",
-                  distortion_control_->value(), delay_control_->value());
-    UI::publishShellInfo(synthInfo, fxStatus);
+    UI::publishShellInfo(synthInfo, "[S] SOUND");
     UI::drawStandardFooter(gfx,
                            "[TAB]N [U/D]ROW [L/R]CHANGE",
-                           "[ENTER]LIST [ALT+R]SOURCE");
+                           "[S]SOUND [ENT]LIST");
   }
   if (engine_popup_ && preset_popup_.isOpen()) {
     const auto options = availableSynthEngines(mini_acid_);
@@ -862,6 +870,14 @@ bool TB303ParamsPage::handleEvent(UIEvent& ui_event) {
     return Container::handleEvent(ui_event);
   }
 
+  if (sound_open_) return handleSoundBank(ui_event);
+  if (more_tab_ && !preset_popup_.isOpen() && !ui_event.ctrl && !ui_event.alt && !ui_event.meta &&
+      (ui_event.key=='s' || ui_event.key=='S')) {
+    sound_open_=true;
+    const int bound=mini_acid_.boundSound(voice_index_);
+    if (bound>=0) sound_slot_=uint8_t(bound);
+    return true;
+  }
   if (preset_popup_.isOpen()) {
     const auto result = preset_popup_.handleEvent(ui_event);
     if (result == UI::SelectionPopupResult::Confirmed) {
@@ -945,6 +961,23 @@ bool TB303ParamsPage::handleEvent(UIEvent& ui_event) {
       : 0;
 
   if (!ui_event.ctrl && !ui_event.alt && !ui_event.meta) {
+    if (isTb303Engine() && (lowerKey == 'l' || lowerKey == 'j' || lowerKey == 'k')) {
+      auto& glide = mini_acid_.sceneManager().currentScene().tbGlide[voice_index_];
+      if (lowerKey == 'l') {
+        if (ui_event.repeat) return true;
+        withAudioGuard([&]() {
+          glide.mode = LiveGlide::Mode((int(glide.mode)+1)%3);
+          mini_acid_.clearLiveGlide(voice_index_);
+        });
+      } else {
+        const int ms = std::clamp(int(glide.ms)+(lowerKey=='k' ? 25 : -25),0,1000);
+        if (ms != glide.ms) withAudioGuard([&]() { glide.ms = uint16_t(ms); });
+      }
+      char message[42];
+      std::snprintf(message,sizeof(message),"GLIDE %s %ums",glide.label(),unsigned(glide.ms));
+      UI::showToast(message,750);
+      return true;
+    }
     if (key == '[' || key == '{') {
       cycleEngine(-1);
       return true;
@@ -965,14 +998,14 @@ bool TB303ParamsPage::handleEvent(UIEvent& ui_event) {
   if (isTb303Engine() && ui_event.ctrl && !ui_event.alt && !ui_event.meta) {
     if (lowerKey == 'a' || ui_event.scancode == GROOVEPUTER_A) {
       withAudioGuard([&]() {
-        mini_acid_.set303Parameter(TB303ParamId::Cutoff, 800.0f, voice_index_);
+        mini_acid_.set303Parameter(TB303ParamId::Cutoff, 800.0f, voice_index_); mini_acid_.markSoundManual(voice_index_,0);
       });
       UI::showToast(voice_index_ == 0 ? "A FILTER 800Hz" : "B FILTER 800Hz", 1000);
       return true;
     }
-    if (lowerKey == 'x' || ui_event.scancode == GROOVEPUTER_X) { withAudioGuard([&]() { mini_acid_.set303Parameter(TB303ParamId::Resonance, 0.0f, voice_index_); }); return true; }
-    if (lowerKey == 'c' || ui_event.scancode == GROOVEPUTER_C) { withAudioGuard([&]() { mini_acid_.set303Parameter(TB303ParamId::EnvAmount, 400.0f, voice_index_); }); return true; }
-    if (lowerKey == 'v' || ui_event.scancode == GROOVEPUTER_V) { withAudioGuard([&]() { mini_acid_.set303Parameter(TB303ParamId::EnvDecay, 420.0f, voice_index_); }); return true; }
+    if (lowerKey == 'x' || ui_event.scancode == GROOVEPUTER_X) { withAudioGuard([&]() { mini_acid_.set303Parameter(TB303ParamId::Resonance, 0.0f, voice_index_); mini_acid_.markSoundManual(voice_index_,1); }); return true; }
+    if (lowerKey == 'c' || ui_event.scancode == GROOVEPUTER_C) { withAudioGuard([&]() { mini_acid_.set303Parameter(TB303ParamId::EnvAmount, 400.0f, voice_index_); mini_acid_.markSoundManual(voice_index_,2); }); return true; }
+    if (lowerKey == 'v' || ui_event.scancode == GROOVEPUTER_V) { withAudioGuard([&]() { mini_acid_.set303Parameter(TB303ParamId::EnvDecay, 420.0f, voice_index_); mini_acid_.markSoundManual(voice_index_,3); }); return true; }
   }
 
   if (!key) return Container::handleEvent(ui_event);

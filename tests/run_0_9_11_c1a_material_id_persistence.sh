@@ -12,7 +12,8 @@ Scene& sceneTransactionScratch() {
   return scratch;
 }
 CPP
-"${CXX}" -std=c++17 -O2 -Wall -Wextra -Werror -Wno-c++20-extensions \
+# This standalone harness omits the project-storage and SceneManager owners.
+"${CXX}" -std=c++17 -O2 -ffunction-sections -fdata-sections -Wl,--gc-sections -Wall -Wextra -Werror -Wno-c++20-extensions \
   -I"${ROOT_DIR}" \
   "${ROOT_DIR}/tests/test_0_9_11_c1a_material_id_persistence.cpp" \
   "${ROOT_DIR}/src/audio/pattern_paging.cpp" \

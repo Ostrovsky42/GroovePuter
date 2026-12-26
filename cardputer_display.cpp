@@ -34,6 +34,13 @@
   #endif
 #endif
 
+#if defined(GROOVEPUTER_USB_ACCEPT_DIAG) && defined(ARDUINO)
+static unsigned bufferRequestBytes(int width, int height) {
+  return CardputerFrame::usesPalette(width, height)
+      ? sizeof(CardputerIndexedFrame) : width * height * sizeof(uint16_t);
+}
+#endif
+
 CardputerDisplay::CardputerDisplay() : w_(320), h_(240) {}
 
 CardputerDisplay::~CardputerDisplay() = default;
@@ -56,11 +63,11 @@ void CardputerDisplay::begin() {
   const size_t pixels = static_cast<size_t>(w_) * static_cast<size_t>(h_);
   Serial.printf("[DISPLAY-BUFFER] phase=begin size=%dx%d pixels=%u bytes=%u free=%u largest=%u\n",
                 w_, h_, static_cast<unsigned>(pixels),
-                static_cast<unsigned>(pixels * sizeof(uint16_t)),
+                bufferRequestBytes(w_, h_),
                 static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
                 static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)));
 #endif
-  if (!frame_.assign(w_ * h_, IGfxColor::Black().toCardputerColor())) return;
+  if (!frame_.assignScreen(w_, h_, IGfxColor::Black().toCardputerColor())) return;
   dirty_tiles_.reset(w_, h_);
   flush();
 }
@@ -314,14 +321,14 @@ void CardputerDisplay::setRotation(int rot) {
   // allocation request and heap state survive an immediate bad_alloc/abort.
   esp_rom_printf("[DISPLAY-BUFFER] phase=rotation rot=%d size=%dx%d pixels=%u bytes=%u free=%u largest=%u\n",
                  rot, w_, h_, static_cast<unsigned>(pixels),
-                 static_cast<unsigned>(pixels * sizeof(uint16_t)),
+                 bufferRequestBytes(w_, h_),
                  free_internal, largest_internal);
   Serial.printf("[DISPLAY-BUFFER] phase=rotation rot=%d size=%dx%d pixels=%u bytes=%u free=%u largest=%u\n",
                 rot, w_, h_, static_cast<unsigned>(pixels),
-                static_cast<unsigned>(pixels * sizeof(uint16_t)),
+                bufferRequestBytes(w_, h_),
                 free_internal, largest_internal);
 #endif
-  if (!frame_.assign(w_ * h_, IGfxColor::Black().toCardputerColor())) return;
+  if (!frame_.assignScreen(w_, h_, IGfxColor::Black().toCardputerColor())) return;
   dirty_tiles_.reset(w_, h_);
 }
 
@@ -396,7 +403,7 @@ void CardputerDisplay::endWrite() {
 
 void CardputerDisplay::pushRegion_(const DirtyTileRun& region) {
   if (frame_.empty() || region.w <= 0 || region.h <= 0) return;
-  if (frame_.compact()) {
+  if (frame_.indexed() || frame_.compact()) {
     uint16_t line[240];
     for (int y=region.y; y<region.y+region.h; ++y) {
       for (int x=region.x; x<region.x+region.w; x+=240) {
@@ -444,7 +451,9 @@ void CardputerDisplay::flush() {
     return;
   }
   auto push = [this](const DirtyTileRun& region) { pushRegion_(region); };
-  if (frame_.compact()) dirty_tiles_.scan(frame_.compact(), w_, push);
+  if (frame_.indexed()) dirty_tiles_.scanPixels(
+      [this](int pos) { return frame_.indexedPixel(pos); }, w_, push);
+  else if (frame_.compact()) dirty_tiles_.scan(frame_.compact(), w_, push);
   else dirty_tiles_.scan(frame_.data(), w_, push);
 }
 

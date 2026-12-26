@@ -119,6 +119,10 @@ bool SongPage::handleEvent(UIEvent& ui_event) {
   using namespace GroovePuterUndo;
 
   if (TakeUi::grid.placing) return handlePlacement(ui_event);
+  if (matrixOpen_ || (!ui_event.alt && !ui_event.ctrl && !ui_event.meta &&
+      !preview_.active && !form_view_ && !pending_open_.active &&
+      (normalizedSongR4Key(ui_event) == 'z' || ui_event.scancode == GROOVEPUTER_Z)))
+    return handleLiveMatrix(ui_event);
   if (preview_.active) {
     if (ui_event.event_type == GROOVEPUTER_KEY_DOWN && !ui_event.repeat &&
         (ui_event.key == ' ' || ui_event.key == '`' || ui_event.key == 27 ||

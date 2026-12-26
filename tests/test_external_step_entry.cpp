@@ -1,6 +1,7 @@
 // External keyboard step entry on the MELODY notes tab: a played note is written at the cursor with
 // its pitch and velocity, the cursor moves on, the sound is auditioned and released with the key.
 #include <cassert>
+#include "src/input/external_step_owner.h"
 #include <cstdio>
 #include <cstring>
 
@@ -248,6 +249,17 @@ int main() {
     }
   }
 
+  PerformanceInputIdentity key{11,1,4,60,1};
+  UIEvent attack = external(60,80);
+  auto offer = [&]{ return page.handleEvent(attack); };
+  assert(!offerExternalStep(false, key, offer));
+  assert(offerExternalStep(true, key, offer));
+  page.onExit();
+  auto wrong = key;
+  wrong.cable = 0;
+  assert(!releaseExternalStep(wrong));
+  assert(releaseExternalStep(key));
+  assert(!releaseExternalStep(key));
   std::puts("external keyboard step entry on the MELODY notes tab: PASS");
   return 0;
 }

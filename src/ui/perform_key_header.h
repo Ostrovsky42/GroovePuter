@@ -13,6 +13,11 @@
 
 namespace PerformKeyHeader {
 
+inline void formatInputActivity(char* out, std::size_t size, unsigned channel, unsigned note,
+                                const char* target, unsigned count) {
+  std::snprintf(out, size, "CH%02u N%u %s H%u", channel + 1, note, target, count);
+}
+
 // The pattern the EUCLID row draws: step `step` (0-based) of `pulses` hits in
 // `length` steps, rotated. Same rule as the keyboard's pulse gate.
 inline bool euclidStepHit(uint8_t step, uint8_t pulses, uint8_t length, uint8_t rotation) {

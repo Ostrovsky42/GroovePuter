@@ -2,6 +2,7 @@
 #define GROOVEPUTER_GENERATION_IDIOM_GENRE_IDIOM_H
 
 #include <cstdint>
+#include "src/state/generation_shape_state.h"
 #include <cstdlib>
 
 #include "../../../scenes.h"
@@ -494,6 +495,18 @@ inline IdeaPlan ideaPlanFor(const Request& request, const IdiomLevel& level) {
       ? 1u : request.liveliness;
   plan.idea = ideaFromDeck(request.generativeMode, planDensity, request.deckSeed,
                            request.press, &repeat);
+  // Walk the same deck. Preserve the answer/rest shape of the original idea.
+  if(request.level && request.realizationDepth && GroovePuterState::liveChaos &&
+     mix(request.salt ^ 0x4ed870b7u)%100 < GroovePuterState::liveChaos) {
+    for (unsigned i=1;i<12;++i) {
+      const auto other=ideaFromDeck(request.generativeMode,planDensity,request.deckSeed,
+                                    request.press+i,nullptr);
+      if(other!=plan.idea && interactionShapeForIdea(other)==interactionShapeForIdea(plan.idea)){
+        plan.idea=other;
+        break;
+      }
+    }
+  }
   plan.interactionShape = interactionShapeForIdea(plan.idea);
   // One voice keeps the space, the other keeps the groove: the upper voice
   // falls silent and the bass owns that bar (CR-P0: "one voice intentionally

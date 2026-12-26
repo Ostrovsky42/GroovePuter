@@ -2,7 +2,11 @@
 #define SCENES_H
 
 #include <functional>
+#include <memory>
 #include "scene_storage.h"
+#include "src/state/fx_bank.h"
+#include "src/dsp/live_glide.h"
+#include "src/audio/song_live.h"
 
 
 #include <stdint.h>
@@ -414,6 +418,28 @@ struct DrumFX {
     float reverbDecay = 0.5f;
 };
 
+// Encoded control-side metadata is immutable between explicit saves. A
+// scene snapshot shares the bytes until edited, never points inside the
+// original Scene, and requires no allocation when the feature is unused.
+class ScenePayload {
+    std::shared_ptr<const std::string> data_;
+public:
+    void clear() { data_.reset(); }
+    bool empty() const { return !data_; }
+    const std::string& value() const {
+        static const std::string none;
+        return data_ ? *data_ : none;
+    }
+    operator const std::string&() const {return value();}
+    ScenePayload& operator=(std::string s){
+        if(s.empty()) clear();
+        else if(s!=value())data_=std::make_shared<const std::string>(std::move(s));
+        return *this;
+    }
+    bool operator==(const ScenePayload& other)const{return value()==other.value();}
+    bool operator==(const std::string& other)const{return value()==other;}
+};
+
 struct Scene {
   Bank<DrumPatternSet> drumBanks[kBankCount];
   Bank<SynthPattern> synthABanks[kBankCount];
@@ -439,6 +465,7 @@ struct Scene {
   FeelSettings feel;
   GenreSettings genre;
   DrumFX drumFX;
+  FxBank::Bank liveFx{};
   Song songs[2];
   PhraseCore::PhraseBank phraseBank;
   int activeSongSlot = 0;
@@ -450,6 +477,12 @@ struct Scene {
   // PROJECT -> MIDI OUT: 0 = USB, 1 = DIN, 2 = USB+DIN (default, also for files
   // without the key). Encoding of GroovePuterMidi::MidiOutDestination.
   uint8_t midiOutDest = 2;
+  ScenePayload knobMotion;
+  uint8_t learnBank = 0;
+  ScenePayload soundBank;
+  SongLive::View liveView{};
+  uint8_t learnProfile = 255; // legacy: keep device selection, SOUND bank only
+  LiveGlide tbGlide[2]{};
   float masterVolume = 0.6f;  // Default volume
   GeneratorParams generatorParams; 
   VocalSettings vocal;
@@ -1172,6 +1205,26 @@ bool SceneManager::writeSceneJson(TWriter&& writer) const {
   if (!writeInt(scene_->activeSongSlot)) return false;
   if (!writeLiteral(",\"midiOutDest\":")) return false;
   if (!writeInt(scene_->midiOutDest)) return false;
+  {
+    const auto fx=scene_->liveFx.encode();
+    if(!fx.empty() && (!writeLiteral(",\"fxBank1\":") || !writeString(fx)))return false;
+  }
+  if (!scene_->knobMotion.empty() && (!writeLiteral(",\"knobMotion\":") ||
+      !writeString(scene_->knobMotion))) return false;
+  if (scene_->learnBank && (!writeLiteral(",\"learnBank\":") || !writeInt(scene_->learnBank))) return false;
+  if (!scene_->soundBank.empty()) {
+    if (!writeLiteral(",\"soundBank\":") || !writeString(scene_->soundBank)) return false;
+  }
+  if (scene_->liveView.encode() != SongLive::View{}.encode()) {
+    if (!writeLiteral(",\"liveView\":") || !writeInt(scene_->liveView.encode())) return false;
+  }
+  if (scene_->learnProfile <= 1) {
+    if (!writeLiteral(",\"learnProfile\":") || !writeInt(scene_->learnProfile)) return false;
+  }
+  if (scene_->tbGlide[0].encode() != LiveGlide{}.encode() ||
+      scene_->tbGlide[1].encode() != LiveGlide{}.encode()) {
+    if (!writeLiteral(",\"tbGlide\":") || !writeInt(LiveGlide::pack(scene_->tbGlide))) return false;
+  }
   static const char* const kSongMarkKeys[4] = {
       ",\"songMark0\":", ",\"songMark1\":", ",\"songMark2\":", ",\"songMark3\":"};
   for (int i = 0; i < 4; ++i) {

@@ -119,6 +119,13 @@ void clearSceneData(Scene& scene) {
   for (auto& pad : scene.samplerPads) pad = SamplerPadState();
   scene.samplerEnabled = true;
   for (float& volume : scene.trackVolumes) volume = 1.0f;
+  scene.liveFx={};
+  scene.knobMotion.clear();
+  scene.learnBank=0;
+  scene.soundBank.clear();
+  scene.liveView = {};
+  scene.learnProfile = 255;
+  for (auto& glide : scene.tbGlide) glide = {};
   scene.masterVolume = 0.6f;
   scene.generatorParams = GeneratorParams();
   scene.led = LedSettings();
@@ -1227,6 +1234,22 @@ void SceneJsonObserver::handlePrimitiveNumber(double value, bool isInteger) {
     return;
   }
   if (path == Path::State) {
+    if (lastKey_ == "learnBank") {
+      target_.learnBank = value>=0 && value<6 ? value : 0;
+      return;
+    }
+    if (lastKey_ == "liveView") {
+      target_.liveView = SongLive::View::decode(value);
+      return;
+    }
+    if (lastKey_ == "learnProfile") {
+      target_.learnProfile = value == 1 ? 1 : 0;
+      return;
+    }
+    if (lastKey_ == "tbGlide") {
+      LiveGlide::unpack(value,target_.tbGlide);
+      return;
+    }
     if (lastKey_ == "midiOutDest") {
       // Only an exact known value is kept; anything else is USB+DIN. The
       // range is checked on the double first: casting an out-of-range or NaN
@@ -1522,7 +1545,13 @@ void SceneJsonObserver::onString(const std::string& value) {
   const Context& context = stack_[stackSize_ - 1];
   if (context.type == Context::Type::Object) {
     // Handle object keys that expect string values
-    if (context.path == Path::State && lastKey_ == "drumEngine") {
+    if (context.path == Path::State && lastKey_ == "fxBank1") {
+      target_.liveFx.decode(value);
+    } else if (context.path == Path::State && lastKey_ == "knobMotion") {
+      if(value.size()<=2060) target_.knobMotion=value;
+    } else if (context.path == Path::State && lastKey_ == "soundBank") {
+      if (value.size() <= 8192) target_.soundBank = value;
+    } else if (context.path == Path::State && lastKey_ == "drumEngine") {
       drumEngineName_ = value;
     } else if (context.path == Path::SynthState && lastKey_ == "aType") {
       synthPatch_[0].engineName = value;
@@ -1916,6 +1945,13 @@ void SceneManager::resetBlankSceneState() {
   grooveFlavor_ = 0;
   currentPageIndex_ = 0;
   scene_->grooveFlavor = 0;
+  scene_->liveFx={};
+  scene_->knobMotion.clear();
+  scene_->learnBank=0;
+  scene_->soundBank.clear();
+  scene_->liveView = {};
+  scene_->learnProfile = 255;
+  for (auto& glide : scene_->tbGlide) glide = {};
   scene_->midiOutDest = static_cast<uint8_t>(GroovePuterMidi::kDefaultMidiOutDestination);
   applyNewSceneMix(*scene_);  // mix C, new scenes only (loaders keep 1.0)
   applyNewSceneHarmony(*scene_);  // HARMONY AUTO, new scenes only (loaders keep the file)
@@ -2565,6 +2601,15 @@ void SceneManager::buildSceneDocument(ArduinoJson::JsonDocument& doc) const {
   state["songPosition"] = clampSongPosition(songPosition_);
   state["activeSongSlot"] = scene_->activeSongSlot;
   state["midiOutDest"] = scene_->midiOutDest;
+  {const auto fx=scene_->liveFx.encode();if(!fx.empty())state["fxBank1"]=fx;}
+  if(!scene_->knobMotion.empty()) state["knobMotion"]=scene_->knobMotion.value();
+  if (scene_->learnBank) state["learnBank"]=scene_->learnBank;
+  if (!scene_->soundBank.empty()) state["soundBank"] = scene_->soundBank.value();
+  if (scene_->liveView.encode() != SongLive::View{}.encode()) state["liveView"] = scene_->liveView.encode();
+  if (scene_->learnProfile <= 1) state["learnProfile"] = scene_->learnProfile;
+  if (scene_->tbGlide[0].encode() != LiveGlide{}.encode() ||
+      scene_->tbGlide[1].encode() != LiveGlide{}.encode())
+    state["tbGlide"] = LiveGlide::pack(scene_->tbGlide);
   state["loopMode"] = loopMode_;
   state["loopStart"] = loopStartRow_;
   state["loopEnd"] = loopEndRow_;
@@ -2835,6 +2880,15 @@ bool SceneManager::applySceneDocument(const ArduinoJson::JsonDocument& doc) {
   ArduinoJson::JsonObjectConst state = obj["state"].as<ArduinoJson::JsonObjectConst>();
   // Missing state or key, or any value that is not a known integer: USB+DIN.
   {
+    loaded->liveFx.decode(state["fxBank1"] | "");
+    const char* motion=state["knobMotion"] | "";
+    if (std::strlen(motion)<=2060) loaded->knobMotion=motion;
+    loaded->learnBank=state["learnBank"].as<unsigned>()<6 ? state["learnBank"].as<unsigned>() : 0;
+    if (state["soundBank"].is<const char*>()) loaded->soundBank = state["soundBank"].as<const char*>();
+    loaded->liveView = SongLive::View::decode(state["liveView"] | -1);
+    if (!state["learnProfile"].isNull())
+      loaded->learnProfile = state["learnProfile"].as<int>() == 1 ? 1 : 0;
+    LiveGlide::unpack(state["tbGlide"] | -1, loaded->tbGlide);
     ArduinoJson::JsonVariantConst outDest = state["midiOutDest"];
     loaded->midiOutDest = static_cast<uint8_t>(
         GroovePuterMidi::midiOutDestinationFromStored(

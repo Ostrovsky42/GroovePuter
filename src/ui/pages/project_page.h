@@ -103,6 +103,7 @@ class ProjectPage : public IPage, public IMultiHelpFramesProvider {
   MiniAcid& mini_acid_;
   AudioGuard audio_guard_;
   MainFocus main_focus_;
+  uint8_t memory_page_ = 0;
   ProjectSection section_ = ProjectSection::Scenes;
   DialogType dialog_type_;
   DialogFocus dialog_focus_;

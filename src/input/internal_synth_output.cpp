@@ -63,7 +63,9 @@ void InternalSynthOutput::reconcileLiveProjectionLocked(int voice) {
     }
     if (next.active) {
         engine_.liveNoteOn(
-            voice, clampInternalLiveNote(next.note), next.velocity);
+            voice, clampInternalLiveNote(next.note), next.velocity,
+            next.overlap || (current.active && current.source == next.source),
+            next.source != MusicalEventSource::Arpeggiator);
     }
     state.currentlyProjectedLiveCandidate = next;
 }
@@ -196,6 +198,7 @@ void InternalSynthOutput::handleMusicalEvent(const MusicalEvent& event) {
         voice, engine_.patternOwnsInternalSynth(voice));
 
     MonoArbitrationState& state = monoState_[voice];
+    if (event.type == MusicalEventType::AllNotesOff) engine_.clearLiveGlide(voice);
     state.applyLiveEvent(event);
     reconcileLiveProjectionLocked(voice);
 }
