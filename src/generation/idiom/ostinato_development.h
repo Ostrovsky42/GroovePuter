@@ -101,7 +101,27 @@ inline void writeOstinato(const Request& r, const IdeaPlan& plan,
     const uint16_t room = 0x4444u & ~avoid;
     b = room & -room;
   }
-  write(r, f, b, restB, false, lead);
+  // A held bass can leave a single stab in a new TAKE. Answer in the
+  // opposite half, an eighth or a sixteenth before the next half-bar.
+  // Keep the sparse figure if that pickup is busy, even on the reprise.
+  uint16_t gateStops = restB;
+  if (r.takeReply && rework && r.liveliness == 1 && r.phraseBars == 4 &&
+      (r.barOrdinal == 0 || r.barOrdinal == 2) && r.hasKeptBass &&
+      r.kickFromKept && !r.draftReroll && !restB &&
+      r.barFunction != GroovePuterRhythm::BarFunction::Break &&
+      b && !(b & (b - 1u))) {
+    const uint16_t opposite = b & 0xffu ? 0xff00u : 0x00ffu;
+    constexpr uint16_t replies[] = {0x4040u, 0, 0x8080u};
+    const uint16_t pickup = replies[r.press % 3] & opposite & ~(avoid | kick);
+    if (pickup) {
+      // A pickup before the main stab is short. A leading main stab
+      // keeps its usual gate up to the next bass note or kick.
+      if (pickup < b) f.gate = 1;
+      b |= pickup;
+      gateStops |= avoid | kick;
+    }
+  }
+  write(r, f, b, gateStops, false, lead);
 }
 } // namespace GenreIdiom
 #endif  // GROOVEPUTER_GENERATION_IDIOM_OSTINATO_DEVELOPMENT_H
