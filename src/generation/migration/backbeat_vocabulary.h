@@ -53,7 +53,7 @@ inline void skank(const GenreIdiom::Request& r, StepMask harmony, uint16_t block
       lead.steps[i] = SynthStep{};
   }
   if (answer != anchor && lead.steps[answer].note >= 0) {
-    const uint8_t tones[] = {cells::kRoot, cells::kThird, cells::kFifth, cells::kSeventh};
+    const cells::Tone tones[] = {cells::kRoot, cells::kThird, cells::kFifth, cells::kSeventh};
     // P2 stays near the root and fifth, leaving the gaps to the player.
     // P3 can thin the backbeat and answer with the third or seventh.
     const uint8_t tone = rework ? tones[turn % 4] : (turn & 1u ? cells::kRoot : cells::kFifth);
