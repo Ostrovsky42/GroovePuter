@@ -6,6 +6,10 @@ subticks (16 per tick). Both pitch chains use the same source attacks.
 A motif is the attack positions, lengths and signed intervals. A phrase also
 includes the intervals across bars, even across a silent bar.
 
+The optional draw history identifies the selected DraftVariation for B.
+It does not prove a particular hook was written. Older captures leave these
+two columns blank. Never infer the selected ordinal from the G number.
+
 The window is in button presses. Rejections occupy their original positions
 but contribute no motif. A comparison requires an accepted current press and
 at least one accepted reference in the full preceding window.
@@ -180,8 +184,21 @@ BAR_FIELDS = ("attacks", "steps", "durations", "rests",
               "grid_return", "internal_return", "register_changes")
 
 
+def lead_draws(path, count):
+    source = path.with_name(path.name.removesuffix(".tsv.gz") + ".draws.gz")
+    if not source.exists():
+        return None
+    with gzip.open(source, "rt", encoding="utf-8") as f:
+        rows = [tuple(map(int, line.split())) for line in f]
+    if len(rows) != count or any(len(r) != 13 or r[0] != g or min(r[1:]) < 0
+                                 for g, r in enumerate(rows, 1)):
+        raise ValueError("invalid TAKE draw history")
+    return [row[9:] for row in rows]
+
+
 def analyze(path, writer, return_bar):
     meta, takes = load(path)
+    draws = lead_draws(path, len(takes)) if meta["route"] != "STEPS" else None
     keep = meta["route"] == "TAKE_KEEP"
     scopes = {"first": []}
     if len(takes[0]) > 1:
@@ -204,6 +221,18 @@ def analyze(path, writer, return_bar):
                 role = "return"
             row = dict(series=path.name, attempt=g, bar=j, role=role,
                        kept=int(keep and draft_created and j == 1), applied=int(applied))
+            if applied and draws is not None:
+                ordinal = draws[g-1][j-1]
+                if not draft_created or meta["route"] == "TAKE_FRESH":
+                    variation = "INITIAL"
+                elif ordinal == draws[g-2][j-1]:
+                    variation = "KEEP" if row["kept"] else "UNCHANGED"
+                elif row["kept"]:
+                    raise ValueError("protected B1 changed draw")
+                else:
+                    # Mirror the stagger in GeneratedPhraseSong::rerollOpenTakeCells.
+                    variation = "PROFILE" if (ordinal + j - 1) % 4 else "TEMPLATE"
+                row.update(b_ordinal=ordinal, b_variation=variation)
             if applied:
                 bar = bars[j-1]
                 features = opening if j == 1 else describe([bar])
@@ -234,7 +263,8 @@ def main(argv=None):
         parser.error(f"{args.raw} contains no *.tsv.gz series")
     args.out.mkdir(parents=True, exist_ok=True)
     with (args.out / "attempts.tsv").open("w", newline="", encoding="utf-8") as out:
-        fields = ("series", "attempt", "bar", "role", "kept", "applied", *BAR_FIELDS)
+        fields = ("series", "attempt", "bar", "role", "kept", "applied", *BAR_FIELDS,
+                  "b_ordinal", "b_variation")
         writer = csv.DictWriter(out, fields, delimiter="\t", lineterminator="\n")
         writer.writeheader()
         summaries = []

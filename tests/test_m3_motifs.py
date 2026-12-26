@@ -29,7 +29,7 @@ REST = bar()
 
 
 class MotifTest(unittest.TestCase):
-    def report(self, series, target=0, *options, graph=0):
+    def report(self, series, target=0, *options, graph=0, draws=None):
         # Each entry is one G. None means the command failed, even if stale
         # events from the previous attempt are still visible.
         with tempfile.TemporaryDirectory() as temp:
@@ -44,6 +44,10 @@ class MotifTest(unittest.TestCase):
                         fields = [g, j, int(take is not None), "Original", 122, 0, 2, 0,
                                   a, b, kit, a_rt, b_rt, f"idea-{g}"]
                         f.write("\t".join(map(str, fields)) + "\n")
+            if draws is not None:
+                with gzip.open(raw / f"09-00-3-{target}-{graph}-123456-1.draws.gz", "wt") as f:
+                    for g, counts in enumerate(draws, 1):
+                        f.write("\t".join(map(str, [g, *([0]*8), *counts])) + "\n")
             main([str(raw), str(out), *options])
 
             def read(name):
@@ -171,6 +175,26 @@ class MotifTest(unittest.TestCase):
         rows, reports = self.report([None, take, take], 5)
         self.assertEqual([r["kept"] for r in rows[::4]], ["0", "0", "1"])
         self.assertEqual(reports["unkept"]["accepted"], "2")
+
+    def test_selected_variation_uses_published_ordinal_and_zero_based_bar(self):
+        phrase = [CALL, REST, CALL, LIFT]
+        counts = [[1, 0, 0, 0], [1, 3, 1, 0]]
+        rows, _ = self.report([phrase, phrase], 5, draws=counts)
+        self.assertEqual([r["b_variation"] for r in rows],
+                         ["INITIAL"]*4 + ["KEEP", "TEMPLATE", "PROFILE", "UNCHANGED"])
+        self.assertEqual([r["b_ordinal"] for r in rows[4:]], ["1", "3", "1", "0"])
+        rows, _ = self.report([phrase, phrase], 4, draws=counts)
+        self.assertTrue(all(r["b_variation"] == "INITIAL" for r in rows))
+        rows, _ = self.report([phrase, phrase], 3)
+        self.assertTrue(all(not r["b_variation"] and not r["b_ordinal"] for r in rows))
+
+    def test_incomplete_draw_history_is_not_used_to_guess_a_variation(self):
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            self.report([[CALL]*4, [LIFT]*4], 3, draws=[[1]*4])
+
+    def test_an_unchanged_grid_cannot_hide_a_moved_keep_counter(self):
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            self.report([[CALL]*4, [CALL]*4], 5, draws=[[1]*4, [2]*4])
 
     def test_graph_request_is_separate_from_the_single_bar_path(self):
         _, steps = self.report([[CALL]], graph=1)
