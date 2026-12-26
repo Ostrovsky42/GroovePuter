@@ -125,3 +125,87 @@ def test_house_recipe_voicing_keeps_common_rhythm_and_p1():
         club["lead"][0][field] -= 1
     club["bass"][0][2] += 1
     assert check(original, club)
+
+
+def voiced(steps, durations, bass=(0, 6, 8, 11)):
+    result = bar(bass)
+    result["lead"] = [[s, .6, 62+i, length, 0, 0]
+                      for i, (s, length) in enumerate(zip(steps, durations, strict=True))]
+    return result
+
+
+def recipe_pair(original, club, level="P3", index=0):
+    left = [(bar(),) * index + (original,)]
+    right = [(bar(),) * index + (club,)]
+    pair = review.compare(left, right, house_level=level)
+    report = {"groups": {}, "pairs": {f"recipe/house/material/legacy/undo/22/{level}": pair}}
+    return report, pair
+
+
+def test_house_m3_compact_replies_keep_the_old_measurement():
+    for level, original, club in (
+            ("P2", voiced((5, 15), (1, 1)), voiced((5, 9), (1, 1))),
+            ("P3", voiced((7, 10, 15), (1, 2, 1), (2, 6, 9, 14)),
+             voiced((7, 10, 13), (1, 2, 1), (2, 6, 9, 14)))):
+        for index in (0, 2):
+            report, pair = recipe_pair(original, club, level, index)
+            assert pair["lead_rhythm"]["equal"] == [index, index + 1]
+            assert pair["m3_lead_rhythm"]["compact"] == 1
+            assert pair["m3_lead_rhythm"]["clipped"] == 0
+            assert review.gate_failures(report)
+            assert not review.gate_failures(report, house_m3=True)
+        for index in (1, 3):
+            report, _ = recipe_pair(original, club, level, index)
+            assert review.gate_failures(report, house_m3=True)
+        p1, _ = recipe_pair(original, club, "P1")
+        assert review.gate_failures(p1, house_m3=True)
+
+
+def test_house_m3_only_clips_the_middle_hold_before_an_actual_bass_attack():
+    original = voiced((5, 9, 13), (1, 2, 1))
+    club = voiced((5, 7, 10), (1, 1, 1))
+    report, pair = recipe_pair(original, club)
+    assert pair["m3_lead_rhythm"]["clipped"] == 1
+    assert not review.gate_failures(report, house_m3=True)
+    assert review.gate_failures(report)
+    # No attack at 8 in either A. A quarter boundary alone is insufficient.
+    for lane in (original, club):
+        lane["bass"] = bar((0, 6, 11))["bass"]
+    report, _ = recipe_pair(original, club)
+    assert review.gate_failures(report, house_m3=True)
+
+
+def test_house_m3_does_not_allow_arbitrary_moves_or_flag_or_bass_changes():
+    original = voiced((5, 9, 13), (1, 2, 1))
+    for steps, durations in (((4, 7, 10), (1, 1, 1)), ((5, 7, 11), (1, 1, 1)),
+                             ((5, 10), (1, 1)), ((5, 7, 10), (2, 1, 1)),
+                             ((5, 7, 10), (1, 1, 2)), ((5, 7, 10), (1, 3, 1))):
+        report, _ = recipe_pair(original, voiced(steps, durations))
+        assert review.gate_failures(report, house_m3=True)
+    for lane, index, field in (("lead", 0, 4), ("lead", 1, 5), ("bass", 1, 2)):
+        club = voiced((5, 7, 10), (1, 1, 1))
+        club[lane][index][field] += 1
+        report, _ = recipe_pair(original, club)
+        assert review.gate_failures(report, house_m3=True)
+
+
+def test_house_m3_never_clips_an_unmoved_attack():
+    bass = (2, 6, 9, 11, 14)
+    original = voiced((7, 10, 15), (1, 2, 1), bass)
+    club = voiced((7, 10, 13), (1, 1, 1), bass)
+    report, pair = recipe_pair(original, club)
+    assert pair["m3_lead_rhythm"]["first_difference"] == [0, 0]
+    assert review.gate_failures(report, house_m3=True)
+
+
+def test_house_m3_exception_cannot_mask_other_recipes_or_replay():
+    original = voiced((5, 9, 13), (1, 2, 1))
+    club = voiced((5, 7, 10), (1, 1, 1))
+    report, pair = recipe_pair(original, club)
+    recipe = "recipe/house/material/legacy/undo/99/P3"
+    repeat = "history/house/material/legacy/repeat/22/P3"
+    report["pairs"].update({recipe: pair, repeat: pair})
+    assert review.gate_failures(report, house_m3=True) == [
+        recipe + " lead_rhythm", repeat + " replay"]
+    wrong_level, _ = recipe_pair(original, club, "P2")
+    assert review.gate_failures(wrong_level, house_m3=True)

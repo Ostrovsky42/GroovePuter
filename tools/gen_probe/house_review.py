@@ -65,7 +65,43 @@ def varied(m):
             and m["lag2_A"][0] <= 7 and not m["adjacent_events"][0])
 
 
-def compare(left, right):
+# Zero-based late -> compact positions from paired_groove_ideas.h::placements.
+# Use an independent list, so an accidental change to either recipe is visible.
+COMPACT_REPLIES = {
+    "P2": {((7, 13), (7, 10)), ((7, 11), (7, 9)), ((5, 15), (5, 9)),
+           ((5, 14), (5, 10)), ((5, 14), (5, 9)), ((7, 14), (7, 9))},
+    "P3": {((7, 11, 14), (7, 9, 11)), ((7, 10, 15), (7, 10, 13)),
+           ((5, 9, 13), (5, 7, 10)), ((5, 10, 13), (5, 9, 11)),
+           ((5, 11, 15), (5, 6, 11))},
+}
+
+
+def compact_reply(original, club, level, bar_index):
+    """Classify a rhythm mismatch for House 0 vs 22, never for histories or builds."""
+    if bar_index not in (0, 2) or original.get("bass") != club.get("bass"):
+        return None
+    left, right = original.get("lead", []), club.get("lead", [])
+    positions = tuple(tuple(note[0] for note in notes) for notes in (left, right))
+    if positions not in COMPACT_REPLIES[level]:
+        return None
+    bass = attacks(club, "bass")
+    clipped = False
+    for i, (a, b) in enumerate(zip(left, right, strict=True)):
+        if len(a) != 6 or len(b) != 6 or a[4:] != b[4:]:
+            return None
+        if a[0] in bass or b[0] in bass:
+            return None
+        if a[3] != b[3]:
+            # The compact middle stab can move immediately before an A attack.
+            # Only then may its two-step hold lose one step, never the attack.
+            if not (level == "P3" and i == 1 and a[3] == 2 and b[3] == 1
+                    and a[0] != b[0] and b[0] + 1 in bass):
+                return None
+            clipped = True
+    return "clipped" if clipped else "compact"
+
+
+def compare(left, right, *, house_level=None):
     result = {}
     for role in (*SYNTHS, "synths", "events", "attacks", "lead_rhythm"):
         def signature(bar):
@@ -84,6 +120,18 @@ def compare(left, right):
         total = sum(map(len, left))
         result[role] = {"equal": [total-len(mismatches), total],
                         "first_difference": next(iter(mismatches), None)}
+        if role == "lead_rhythm" and house_level in COMPACT_REPLIES:
+            counts = {"compact": 0, "clipped": 0}
+            rejected = []
+            for i, j in mismatches:
+                kind = compact_reply(left[i][j], right[i][j], house_level, j)
+                if kind is None:
+                    rejected.append([i, j])
+                else:
+                    counts[kind] += 1
+            result["m3_lead_rhythm"] = {
+                **counts, "accepted": [total - len(rejected), total],
+                "first_difference": next(iter(rejected), None)}
     result["changed_takes"] = [sum(any(changed(x, y) for x, y in zip(a, b))
                                    for a, b in zip(left, right)), len(left)]
     return result
@@ -133,7 +181,7 @@ def capture(binary, path, mode, route, graph, style, history, project_seed):
                        env=dict(os.environ, TMPDIR=tmp))
 
 
-def review(root, binary, all_genres, histories, slot1=False, project_seed=None):
+def review(root, binary, all_genres, histories, slot1=False, project_seed=None, *, house_m3=False):
     groups, pairs, builds = {}, {}, set()
     for mode in (range(16) if all_genres else [9]):
         for route, graph in product(("genre", "material"), range(2)):
@@ -171,7 +219,8 @@ def review(root, binary, all_genres, histories, slot1=False, project_seed=None):
                         if level == 3:
                             pairs["style/" + key] = compare(cache[history, recipe, 2], takes)
                         if recipe == 22:
-                            pairs["recipe/" + key] = compare(data[0], takes)
+                            pairs["recipe/" + key] = compare(
+                                data[0], takes, house_level=style if house_m3 and mode == 9 else None)
                         if history != "undo":
                             pairs["history/" + key] = compare(cache["undo", recipe, level][:len(takes)], takes)
     if len(builds) != 1:
@@ -179,7 +228,7 @@ def review(root, binary, all_genres, histories, slot1=False, project_seed=None):
     return builds.pop(), groups, pairs
 
 
-def gate_failures(report):
+def gate_failures(report, *, house_m3=False):
     failures = []
     for key, data in report["groups"].items():
         if not key.startswith("house/"):
@@ -196,6 +245,9 @@ def gate_failures(report):
             shared = ("bass", "lead_rhythm") if key.endswith(("/P2", "/P3")) else ("synths",)
             for part in shared:
                 same, total = pair[part]["equal"]
+                if (house_m3 and part == "lead_rhythm" and key.endswith(("/22/P2", "/22/P3"))
+                        and "m3_lead_rhythm" in pair):
+                    same, total = pair["m3_lead_rhythm"]["accepted"]
                 if same != total:
                     failures.append(f"{key} {part}")
         if key.startswith("history/house/") and "/repeat/" in key:
@@ -218,7 +270,11 @@ def main():
     parser.add_argument("--compare", type=Path)
     parser.add_argument("--check", action="store_true",
                         help="fail on House grid regressions in a controlled binary run")
+    parser.add_argument("--house-m3", action="store_true",
+                        help="also check the approved Club Groove compact answers, retaining M2 diagnostics")
     args = parser.parse_args()
+    if args.house_m3 and not args.check:
+        parser.error("--house-m3 requires --check")
     if args.check and (not args.bin or not args.project_seed or not args.histories or not args.slot1):
         parser.error("--check requires --bin, --project-seed, --histories and --slot1")
     if args.input and args.project_seed is not None:
@@ -226,7 +282,8 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     sha, groups, pairs = review(args.input or out, args.bin and args.bin.resolve(),
-                                args.all_genres, args.histories, args.slot1, args.project_seed)
+                                args.all_genres, args.histories, args.slot1, args.project_seed,
+                                house_m3=args.house_m3)
     report = {"build": sha, "project_seed": args.project_seed, "groups": {}, "pairs": pairs}
     if args.compare:
         baseline, old, _ = review(args.compare, None, args.all_genres, args.histories, args.slot1)
@@ -265,8 +322,19 @@ def main():
         for k in ("synths", "events"):
             fields += [fraction(pair[k]["equal"]), str(pair[k]["first_difference"])]
         lines.append("|" + "|".join([key, *fields, fraction(pair["changed_takes"])]) + "|")
+    if args.house_m3:
+        report["legacy_failures"] = gate_failures(report)
+        lines += ["", "House 0 vs 22. Compact and clipped counts are disjoint.", "",
+                  "|Comparison|Exact rhythm|Compact|Clipped before A|Accepted|First rejection|",
+                  "|---|---|---|---|---|---|"]
+        for key, pair in pairs.items():
+            if "m3_lead_rhythm" in pair:
+                m = pair["m3_lead_rhythm"]
+                lines.append("|" + "|".join([key, fraction(pair["lead_rhythm"]["equal"]),
+                    str(m["compact"]), str(m["clipped"]), fraction(m["accepted"]),
+                    str(m["first_difference"])]) + "|")
     if args.check:
-        report["failures"] = gate_failures(report)
+        report["failures"] = gate_failures(report, house_m3=args.house_m3)
     (out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     (out / "summary.md").write_text("\n".join(lines) + "\n")
     print(f"{sha}: {len(groups)} groups, {len(pairs)} comparisons in {out}")
