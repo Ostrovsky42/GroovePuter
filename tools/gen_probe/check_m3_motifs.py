@@ -24,6 +24,7 @@ ROUTES = {0: "STEPS", 3: "TAKE_ALL", 4: "TAKE_FRESH", 5: "TAKE_KEEP"}
 METRICS = ("rhythm", "inner_rests", "grid_intervals", "grid_direction", "grid_motif",
            "internal_intervals", "internal_direction", "internal_motif")
 VOICES = ("grid", "internal")
+REGISTER_KINDS = ("same", "reversed", "collapsed", "shorter", "wider")
 SUBTICKS_PER_TICK = 16
 SUBTICKS_PER_BAR = 16 * 24 * SUBTICKS_PER_TICK
 
@@ -90,6 +91,17 @@ def gaps(starts, durations, length):
     return tuple(max(0, s - e) for e, s in zip([carried, *ends], [*starts, length]))
 
 
+def register_change(source, projected):
+    """Mutually exclusive, so an inverted and compressed leap counts once."""
+    if projected == source:
+        return "same"
+    if not projected:
+        return "collapsed"
+    if projected * source < 0:
+        return "reversed"
+    return "shorter" if abs(projected) < abs(source) else "wider"
+
+
 def describe(bars):
     notes = [n for bar in bars for n in bar]
     steps = tuple(16 * i + n.step for i, bar in enumerate(bars) for n in bar)
@@ -106,6 +118,8 @@ def describe(bars):
         result[voice + "_intervals"] = intervals or short
         result[voice + "_direction"] = direction or short
         result[voice + "_motif"] = (steps, durations, intervals)
+    result["register_changes"] = tuple(
+        register_change(b.grid - a.grid, b.internal - a.internal) for a, b in pairwise(notes))
     return result
 
 
@@ -118,6 +132,9 @@ def summarize(series):
     counts = Counter(row["attacks"] for row in accepted)
     result = dict(accepted=len(accepted), rejected=len(series) - len(accepted), silent=counts[0],
                   attack_histogram=",".join(f"{k}:{counts[k]}" for k in sorted(counts)))
+    changes = Counter(kind for row in accepted for kind in row["register_changes"])
+    result["interval_count"] = sum(changes.values())
+    result.update((kind, changes[kind]) for kind in REGISTER_KINDS)
     for metric in METRICS:
         frequency = Counter(row[metric] for row in accepted)
         result[metric + "_unique"] = len(frequency)
@@ -160,7 +177,7 @@ BAR_FIELDS = ("attacks", "steps", "durations", "rests",
               "grid_pitches", "grid_intervals", "grid_direction",
               "internal_pitches", "internal_intervals", "internal_direction",
               "internal_starts_subticks", "internal_durations_subticks", "internal_rests_subticks",
-              "grid_return", "internal_return")
+              "grid_return", "internal_return", "register_changes")
 
 
 def analyze(path, writer, return_bar):

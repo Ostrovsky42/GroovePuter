@@ -101,6 +101,40 @@ class MotifTest(unittest.TestCase):
         self.assertEqual(first["grid_intervals_adjacent"], "0")
         self.assertEqual(first["internal_intervals_adjacent"], "1")
 
+    def test_house_turn_at_c5_and_whole_phrase_in_a_lower_register(self):
+        folded = bar((1, 67), (7, 72), (11, 71), internal=(67, 60, 71))
+        lower = bar((1, 55), (7, 60), (11, 59))
+        rows, reports = self.report([[folded], [lower]])
+        self.assertEqual(rows[0]["grid_intervals"], "5,-1")
+        self.assertEqual(rows[0]["internal_intervals"], "-7,11")
+        self.assertEqual(rows[0]["register_changes"], "reversed,reversed")
+        self.assertEqual(rows[1]["register_changes"], "same,same")
+        first = reports["first"]
+        self.assertEqual(first["reversed"], "2")
+        self.assertEqual(first["grid_motif_adjacent"], "1")
+        self.assertEqual(first["internal_motif_adjacent"], "0")
+
+    def test_register_boundary_octave_step_repetition_and_wide_leap(self):
+        boundary = bar((0, 71), (4, 72), internal=(71, 60))
+        octave = bar((0, 60), (6, 72), (9, 72), internal=(60, 60, 60))
+        wide = bar((2, 58), (5, 74), (15, 70), internal=(58, 62, 70))
+        shifted = bar((2, 73), (6, 65), internal=(61, 65))
+        rows, reports = self.report([[boundary], [octave], [wide], [shifted], [REST]])
+        self.assertEqual([r["register_changes"] for r in rows],
+                         ["reversed", "collapsed,same", "shorter,reversed", "reversed", ""])
+        first = reports["first"]
+        self.assertEqual([first[k] for k in ("interval_count", "collapsed", "shorter", "reversed")],
+                         ["6", "1", "1", "3"])
+
+    def test_register_at_phrase_boundaries_is_visible_separately(self):
+        # Repeated single chord tones have no movement inside either bar.
+        left = bar((2, 70))
+        right = bar((3, 73), internal=(61,))
+        _, reports = self.report([[left, REST, right, right]], 3)
+        self.assertEqual(reports["first"]["interval_count"], "0")
+        self.assertEqual(reports["phrase"]["reversed"], "1")
+        self.assertEqual(reports["phrase"]["interval_count"], "2")
+
     def test_eight_previous_presses_exact_boundary_and_only_one_hit_per_press(self):
         other = bar((0, 60), (2, 59))
         series = [[CALL]] + [[other]] * 7 + [[LIFT], [other]]

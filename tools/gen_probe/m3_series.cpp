@@ -1,15 +1,23 @@
 // GENRE, one session per process. capture_m3.py runs this in an empty directory.
 // The first 13 fields are the original 0.9.65 M2 audit TSV format.
+#include <algorithm>
+#include <cerrno>
 #include <charconv>
+#include <cmath>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
+#if defined(__unix__) || defined(__APPLE__)
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 
 #include "platform_sdl/scene_storage_sdl.h"
 #include "src/audio/pattern_paging.h"
 #include "src/dsp/miniacid_engine.h"
+#include "src/dsp/wav_header.h"
 #include "src/generation/composition/generation_profile.h"
 #include "src/generation/migration/quantized_generation_commit.h"
 #include "src/input/performance_keyboard.h"
@@ -103,17 +111,106 @@ void writeBar(std::ostream& out, MiniAcid& engine, unsigned attempt, int bar, in
   writeProjection(out << '\t', engine, 1, b);
   out << '\n';
 }
+
+// Verify the *selected* runtime buffers as playback advances. Preparing a
+// projection from the slots alone would not catch a stale draft or wrong row.
+void verifyPlayback(MiniAcid& engine, int slot) {
+  const auto& sc = engine.sceneManager().currentScene();
+  constexpr int size = Bank<SynthPattern>::kPatterns;
+  for (int v = 0; v < 2; ++v) {
+    const auto& part = v ? sc.synthBBanks[slot / size].patterns[slot % size]
+                         : sc.synthABanks[slot / size].patterns[slot % size];
+    PhraseRuntime::RuntimePatternEventBuffer expected{};
+    require(engine.preparePatternRuntimeEvents(v, part, expected), "cannot project playback");
+    const auto& active = engine.activePatternRuntimeEvents(v);
+    require(active.count == expected.count && active.onsetMask == expected.onsetMask &&
+            std::memcmp(active.events, expected.events, expected.count * sizeof(expected.events[0])) == 0,
+            "active synth events differ from the captured bar");
+  }
+}
+
+void renderClip(MiniAcid& engine, unsigned press, int first, bool draft, bool solo) {
+  require(!engine.isPlaying() && engine.draftFirstSlot() == (draft ? first : -1),
+          "unexpected preview source");
+  if (solo) {
+    for (int i = 0; i < static_cast<int>(VoiceId::Count); ++i)
+      engine.setTrackMuted(i, i != static_cast<int>(VoiceId::SynthB));
+  }
+  WavHeader header;
+  static_assert(sizeof(header) == 44);
+  header.sample_rate = kSampleRate;
+  header.byterate = header.sample_rate * header.block_align;
+  const size_t frames = std::lround(960.0 * kSampleRate / engine.bpm());
+  header.data_size = frames * header.block_align;
+  header.overall_size = header.data_size + 36;
+  const auto name = "G0" + std::to_string(press) + (solo ? "-solo.wav" : "-mix.wav");
+  require(!std::filesystem::exists(name), "audio file already exists");
+  std::ofstream file(name, std::ios::binary);
+  file.exceptions(std::ios::failbit | std::ios::badbit);
+  file.write(reinterpret_cast<const char*>(&header), sizeof(header));
+  engine.start();
+  int previous = -1;
+  int16_t block[128];
+  for (size_t pos = 0; pos < frames;) {
+    // START advances before the first sample. At fractional bar lengths (e.g.
+    // 116 BPM), rounding to the nearest frame can reach the next downbeat
+    // on the very last sample. Check that boundary separately.
+    const size_t remaining = frames - pos;
+    const auto n = std::min<size_t>(128, draft && remaining > 1 ? remaining - 1 : remaining);
+    engine.generateAudioBuffer(block, n);
+    const int bar = draft ? engine.draftBar() : 0;
+    if (bar != previous && !(previous == 3 && bar == 0 && remaining == 1)) {
+      require(bar == previous + 1, "draft playback skipped or repeated a bar");
+      verifyPlayback(engine, first + bar);
+      previous = bar;
+    }
+    file.write(reinterpret_cast<const char*>(block), n * sizeof(block[0]));
+    pos += n;
+  }
+  engine.stop();
+  file.close();
+  require(previous == (draft ? 3 : 0), "incomplete playback");
+}
+
+// This offline probe is single-threaded. Each child inherits the exact same
+// accepted G, FX/voice phases and RNG. Neither START nor mutes reach the
+// original session. Never regenerate a take to produce its second stem.
+void listen(MiniAcid& engine, unsigned press, int first, bool draft) {
+#if defined(__unix__) || defined(__APPLE__)
+  for (bool solo : {false, true}) {
+    const pid_t child = fork();
+    require(child >= 0, "cannot snapshot accepted take");
+    if (child == 0) {
+      try {
+        renderClip(engine, press, first, draft, solo);
+        _exit(0);
+      } catch (const std::exception& error) {
+        std::cerr << "G" << press << ": " << error.what() << '\n';
+        _exit(1);
+      }
+    }
+    int status = 0;
+    pid_t result;
+    do { result = waitpid(child, &status, 0); } while (result < 0 && errno == EINTR);
+    require(result == child && WIFEXITED(status) && WEXITSTATUS(status) == 0,
+            "cannot render accepted take");
+  }
+#else
+  throw std::runtime_error("--listen requires a POSIX host");
+#endif
+}
 }  // namespace
 
 int main(int argc, char** argv) try {
   using namespace GroovePuterState;
-  require(argc == 9, "usage: m3_series mode recipe level route count graph seed density");
+  const bool audio = argc == 10 && std::strcmp(argv[9], "--listen") == 0;
+  require(argc == 9 || audio, "usage: m3_series mode recipe level route count graph seed density [--listen]");
   const auto mode = static_cast<GenerativeMode>(number(argv[1], 0, 15));
   const auto recipe = number(argv[2], 0, 43);
   const auto level = static_cast<GroovePuterRhythm::RealizationLevel>(number(argv[3], 1, 3) - 1);
   const auto route = number(argv[4], 0, Keep);
   require(route == Steps || route >= Open, "unknown route");
-  const auto count = number(argv[5], 1, 65535);
+  const auto count = number(argv[5], 1, audio ? 8 : 65535);
   const auto graph = number(argv[6], 0, 1);
   const auto seed = number(argv[7], 0, UINT32_MAX);
   const auto density = static_cast<GenerationLiveliness>(number(argv[8], 0, 2));
@@ -122,7 +219,7 @@ int main(int argc, char** argv) try {
   require(PatternPagingService::setProjectName("gen_probe_genre"), "project init failed");
   SceneStorageSdl storage;
   storage.setCurrentSceneName("default");
-  MiniAcid engine(44100, &storage);
+  MiniAcid engine(audio ? kSampleRate : 44100, &storage);
   engine.init();
   engine.modeManager().setGenerationSeed(seed);
   engine.setSongMode(false);
@@ -204,6 +301,11 @@ int main(int argc, char** argv) try {
       std::cerr << "G " << press << " rejected: " << (gfx.toasts.empty() ? "no status" : gfx.toasts.back()) << '\n';
     for (int j = 0; j < (route == Steps ? 1 : 4); ++j)
       writeBar(out, engine, press, j, first + j, applied);
+    if (audio) {
+      out.flush();
+      require(applied, "cannot audition a rejected G");
+      listen(engine, press, first, route != Steps);
+    }
   }
   out.close();
   return 0;
