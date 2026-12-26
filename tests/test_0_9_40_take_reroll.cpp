@@ -726,7 +726,107 @@ static void keyChangeDuringPlay() {
   discardTakeDraft(e, draft, kGuard);
 }
 
+// Rolling B1 and B3 together must use the same opening as rolling B1,
+// keeping the result and then rolling only B3. The old opening is a control.
+static void checkDraftReturn() {
+  using S = TakeRerollStatus;
+  Fixture f;
+  auto& e = f.engine;
+  auto& scene = e.sceneManager().currentScene();
+  scene.genre = {};
+  scene.genre.harmonicAuto = false;
+  e.genreManager().setGenerativeMode(GenerativeMode::House);
+  e.genreManager().setRecipe(kBaseRecipeId);
+  e.modeManager().setGenerationSeed(123456);
+  GroovePuterState::setGenerationLiveliness(GroovePuterState::GenerationLiveliness::Normal);
+  GroovePuterMaterial::TakeRerollSession draft{};
+  assert(beginTakeDraft(e, draft, scene.genre, kGuard) == S::Applied);
+  const int first = draft.recipe.firstLocalSlot;
+  constexpr int n = Bank<SynthPattern>::kPatterns;
+  auto& b1 = scene.synthBBanks[first / n].patterns[first % n];
+  auto& b3 = scene.synthBBanks[(first + 2) / n].patterns[(first + 2) % n];
+  bool openingMatters = false;
+  for (int roll = 0; roll < 16; ++roll) {
+    const auto initial1 = b1, initial3 = b3;
+    auto together = draft;
+    assert(rerollOpenTakeCells(e, together, 0x500, kGuard) == S::Applied);
+    const auto chosen1 = b1, chosen3 = b3;
+    for (int cell : {8, 10})
+      assert(together.rerollOrdinal[cell] - draft.rerollOrdinal[cell] <= 20);
+    b1 = initial1;
+    b3 = initial3;
+    auto control = draft;
+    assert(rerollOpenTakeCells(e, control, 0x400, kGuard) == S::Applied);
+    for (int s = 0; s < SynthPattern::kSteps; ++s)
+      openingMatters |= b3.steps[s].note != chosen3.steps[s].note;
+    b3 = initial3;
+    assert(rerollOpenTakeCells(e, draft, 0x100, kGuard) == S::Applied);
+    assert(rerollOpenTakeCells(e, draft, 0x400, kGuard) == S::Applied);
+    assert(!memcmp(&chosen1, &b1, sizeof b1));
+    assert(!memcmp(&chosen3, &b3, sizeof b3));
+    assert(!memcmp(together.rerollOrdinal, draft.rerollOrdinal, sizeof draft.rerollOrdinal));
+  }
+  assert(openingMatters);
+  discardTakeDraft(e, draft, kGuard);
+}
+
+static void checkLeadChoice() {
+  using namespace TakeRerollDetail;
+  auto make = [](int first, int second, int third, int offset = 0) {
+    SynthPattern line{};
+    for (auto& step : line.steps) step.note = -1;
+    line.steps[1 + offset].note = first;
+    line.steps[5 + offset].note = second;
+    line.steps[10 + offset].note = third;
+    return line;
+  };
+  const auto prior = make(60, 64, 62);
+  const auto moved = make(60, 64, 62, 2);
+  const auto higher = make(65, 69, 67);
+  const auto answer = make(68, 65, 70);
+  const auto kept = make(65, 62, 67, 2);
+  const auto unrelated = make(67, 69, 65);
+  auto score = [&](const SynthPattern& line, uint8_t bar, const SynthPattern& first) {
+    PhraseGenerator::PhraseBar a{}, b{};
+    a.synthB = prior;
+    b.synthB = line;
+    return leadContrast(leadFigure(prior), leadFigure(line), leadFigure(first),
+                        bar, contrast(a, b, 2));
+  };
+  // A wholesale shift changes six grid positions. A fresh answer only changes three.
+  assert(score(answer, 0, {}) > score(moved, 0, {}));
+  assert(score(answer, 0, {}) > score(higher, 0, {}));
+  // KEEP must not lock B3 to the same interval sequence on every G.
+  assert(score(answer, 2, prior) > score(moved, 2, prior));
+  assert(score(answer, 2, prior) > score(higher, 2, prior));
+  assert(score(answer, 0, kept) == score(unrelated, 0, kept));
+  assert(score(answer, 2, kept) > score(unrelated, 2, kept));
+  assert(score(unrelated, 2, unrelated) > score(answer, 2, unrelated));
+  auto pause = moved;
+  pause.steps[8] = pause.steps[7];
+  pause.steps[7] = SynthStep{};
+  assert(score(pause, 0, {}) > score(moved, 0, {}));
+  assert(!score({}, 0, {}));
+  assert(!score(prior, 0, {}));
+  auto repeated = make(60, 60, 64);
+  repeated.steps[2].note = 60;
+  repeated.steps[2].slide = true;
+  repeated.steps[3].note = -2;
+  assert(leadFigure(repeated).count == 3);
+  repeated.steps[2].slide = false;
+  assert(leadFigure(repeated).count == 4);
+  const auto one = leadFigure(make(60, -1, -1));
+  const auto fresh = leadFigure(make(64, -1, -1));
+  const auto shifted = leadFigure(make(60, -1, -1, 3));
+  assert(leadContrast(one, fresh, {}, 1, 6) > leadContrast(one, shifted, {}, 1, 12));
+  assert(leadContrast(one, shifted, {}, 1, 12) > 0); // Fallback when no new pitch exists.
+  assert(!leadContrast(one, {}, {}, 1, 6));
+  assert(!leadContrast({}, {}, {}, 1, 0));
+  std::puts("TAKE lead choice: movement, transposition, pause, actual return and silence passed");
+}
+
 int main(int argc, char** argv) {
+  checkLeadChoice();
   if (argc == 2 && !std::strcmp(argv[1], "--house-matrix")) {
     for (unsigned seed = 1; seed <= 32; ++seed) {
       draftVariety(true, seed);
@@ -1168,6 +1268,7 @@ int main(int argc, char** argv) {
   overwritePlacement();
   keyChangeDuringPlay();
   houseKeepThreeReplies();
+  checkDraftReturn();
   std::puts("0.9.40 TAKE reroll core: PASS");
   return 0;
 }

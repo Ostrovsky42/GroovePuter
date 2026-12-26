@@ -1915,6 +1915,67 @@ inline int contrast(const PhraseGenerator::PhraseBar& prior,
   return hits ? (changed * 100 + hits - 1) / hits : 0;
 }
 
+// A transient view of a single lead bar. A tied step extends the attack,
+// while two independent strikes of the same pitch remain two attacks.
+struct LeadFigure {
+  uint8_t count = 0;
+  uint8_t onset[SynthPattern::kSteps]{}, length[SynthPattern::kSteps]{};
+  int8_t pitch[SynthPattern::kSteps]{};
+};
+
+inline LeadFigure leadFigure(const SynthPattern& pattern) {
+  LeadFigure line{};
+  const auto attacks = GenreIdiom::genre_lab::cells::onsetMask(pattern);
+  for (int s = 0; s < SynthPattern::kSteps; ++s) {
+    if (attacks & (1u << s)) {
+      const auto i = line.count++;
+      line.onset[i] = s;
+      line.length[i] = 1;
+      line.pitch[i] = MiniAcid::internalVoiceNote(pattern.steps[s].note);
+    } else if (line.count && pattern.steps[s].note != -1) {
+      const auto last = line.count - 1;
+      if (line.onset[last] + line.length[last] == s) ++line.length[last];
+    }
+  }
+  return line;
+}
+
+inline int interval(const LeadFigure& line, int i) {
+  return line.pitch[i] - line.pitch[i - 1];
+}
+
+// Rank a new line by its audible motion. Use the old grid contrast (0..100)
+// to break ties within a musical preference, never to outrank that preference.
+constexpr int kLeadBand = 101;
+constexpr int kNewLead = 3 * kLeadBand;
+inline int leadContrast(const LeadFigure& prior, const LeadFigure& next,
+                        const LeadFigure& opening, uint8_t bar, int movement) {
+  if (!movement || !next.count) return 0;
+  if (!prior.count) return kNewLead + movement;
+  if (next.count == 1) {
+    const bool changed = prior.count == 1 && next.pitch[0] != prior.pitch[0];
+    return (changed ? 3 : 1) * kLeadBand + movement;
+  }
+  bool melody = prior.count != next.count;
+  bool pulse = melody;
+  for (int i = 1; i < std::min(prior.count, next.count); ++i) {
+    melody |= interval(prior, i) != interval(next, i);
+    pulse |= prior.onset[i] - prior.onset[i - 1] != next.onset[i] - next.onset[i - 1] ||
+             prior.length[i - 1] != next.length[i - 1];
+  }
+  // When two fresh B3 lines move equally far on the grid, prefer one that
+  // echoes the actual B1. KEEP must not force B3 to repeat its last line.
+  if (melody && bar == 2 && opening.count == next.count) {
+    bool echoes = true;
+    for (int i = 1; i < next.count; ++i) {
+      const int a = interval(opening, i), b = interval(next, i);
+      if (a != b && (a * b <= 0 || std::abs(a - b) > 2)) echoes = false;
+    }
+    if (echoes) return kNewLead + movement + 1;
+  }
+  return (melody ? 3 : pulse ? 2 : 1) * kLeadBand + movement;
+}
+
 inline bool transpose(SynthPattern& pattern,
     const GroovePuterRhythm::PhraseExecutionMaterializationSettings& from,
     const GroovePuterRhythm::PhraseExecutionMaterializationSettings& to) {
@@ -2308,6 +2369,29 @@ TakeRerollStatus rerollOpenTakeCells(
   constexpr int kMaxDraws = 20;
   constexpr int kIdeaDeck = 10;  // Eight ideas and two weighted slots.
   uint8_t choice[12]{};
+  auto levelFor = [&](uint8_t bar) {
+    return session.bars[bar].level
+        ? static_cast<GroovePuterRhythm::RealizationLevel>(session.bars[bar].level - 1)
+        : recipe.materialization.level;
+  };
+  auto densityFor = [&](uint8_t bar) {
+    return session.bars[bar].lively
+        ? static_cast<GroovePuterState::GenerationLiveliness>(session.bars[bar].lively - 1)
+        : GroovePuterState::generationLiveliness();
+  };
+  auto scoreLead = [&](uint8_t bar) {
+    const auto id = session.bars[bar].recipe ? session.bars[bar].recipe - 1 : recipe.genre.recipe;
+    return GenreIdiom::writesPairedGroove(recipe.genre.generativeMode, id) &&
+        densityFor(bar) == GroovePuterState::GenerationLiveliness::Normal &&
+        levelFor(bar) != GroovePuterRhythm::RealizationLevel::P1Canonical;
+  };
+  TakeRerollDetail::LeadFigure opening{};
+  const bool useOpening = vary && (openMask & (1u << 10)) && (session.onBars & 1u) && scoreLead(2);
+  if (useOpening && !(openMask & (1u << 8))) {
+    const int slot = recipe.firstLocalSlot;
+    constexpr int slots = Bank<SynthPattern>::kPatterns;
+    opening = TakeRerollDetail::leadFigure(scene.synthBBanks[slot / slots].patterns[slot % slots]);
+  }
   bool incompatible = false;
   auto rebuildBar = [&](uint8_t bar, bool replay) -> bool {
     const uint16_t mask = replay ? effectiveMask : openMask;
@@ -2334,9 +2418,7 @@ TakeRerollStatus rerollOpenTakeCells(
           commonSelection.composition.rhythmArchetypeId)
         execution.phraseTrajectory = GroovePuterRhythm::kNoTrajectoryId;
     }
-    execution.materialization.level = session.bars[bar].level
-        ? static_cast<GroovePuterRhythm::RealizationLevel>(session.bars[bar].level - 1)
-        : recipe.materialization.level;
+    execution.materialization.level = levelFor(bar);
     const int local = recipe.firstLocalSlot + bar;
     const int bank = local / Bank<SynthPattern>::kPatterns;
     const int index = local % Bank<SynthPattern>::kPatterns;
@@ -2400,17 +2482,21 @@ TakeRerollStatus rerollOpenTakeCells(
         int best = -1;
         const bool houseLead = lane == 2 &&
             GenreIdiom::writesPairedGroove(execution.settings.generativeMode, execution.settings.recipe);
-        const auto density = overrides.lively
-            ? static_cast<GroovePuterState::GenerationLiveliness>(overrides.lively - 1)
-            : GroovePuterState::generationLiveliness();
+        const auto density = densityFor(bar);
+        const bool compareLead = houseLead && scoreLead(bar);
+        const auto priorLine = compareLead ? TakeRerollDetail::leadFigure(scratch.synthB)
+                                           : TakeRerollDetail::LeadFigure{};
         // If the first draws are identical, cross a whole idea deck
         // even when starting mid-cycle (8 ideas plus two weighted slots).
         for (int candidate = 0; candidate < kMaxDraws; ++candidate) {
-          if (candidate >= (houseLead ? 13 : 8) && best > 0) break;
+          if (!compareLead && candidate >= (houseLead ? 13 : 8) && best > 0) break;
           drawn = -1;
           if (!draw(candidate)) continue;
           drawn = candidate;
           int score = TakeRerollDetail::contrast(scratch, laneScratch, lane);
+          if (compareLead)
+            score = TakeRerollDetail::leadContrast(priorLine,
+                TakeRerollDetail::leadFigure(laneScratch.synthB), opening, bar, score);
           // Erasing every note can score as highly as a new hook. On LIVELY
           // keep that rest as a fallback below any changed, sounding reply.
           if (houseLead && density == GroovePuterState::GenerationLiveliness::Lively &&
@@ -2423,7 +2509,8 @@ TakeRerollStatus rerollOpenTakeCells(
           // Short House responses leave a deliberately sparse closing bar.
           // Seek six changed steps in the preceding answers when available.
           const bool reply = houseLead && bar != 3;
-          if (best >= (reply ? 37 : 25)) break;
+          const int target = reply ? 37 : 25;
+          if (best >= target + (compareLead ? TakeRerollDetail::kNewLead : 0)) break;
         }
         if (best < 0) return false;
         if (!best) continue;
@@ -2438,6 +2525,8 @@ TakeRerollStatus rerollOpenTakeCells(
     if ((laneMask & 4u) && !engine.preparePatternRuntimeEvents(1, scratch.synthB, runtimeB))
       return false;
     if (!replay) {
+      if (!bar && useOpening && (laneMask & 4u))
+        opening = TakeRerollDetail::leadFigure(scratch.synthB);
       if ((laneMask & 1u) && priorDrums !=
           GroovePuterMaterial::drumContentToken(scratch.drums))
         effectiveMask |= static_cast<uint16_t>(1u << bar);
