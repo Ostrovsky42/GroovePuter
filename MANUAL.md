@@ -393,9 +393,22 @@ The note stays the target after it moves, passes another note or crosses a cell 
 
 Each key press is one edit. `Ctrl+Z` takes back the last press only; a second `Ctrl+Z` redoes it. The off-grid start is saved and loaded exactly.
 
+### Develop a synth part with D
+
+On **STEPS**, turn NOTE ENTRY off. Press `D` to prepare an answer in NEXT. Press again to try SHIFT -1, +1, -2 and +2 in turn. Each press starts from the current pattern. You keep hearing the current part until you press `Enter`. While playing, GO takes effect at the next bar. Use `Esc` to cancel. In pair view, select the desired slot as the main pattern first. If the slot holds a retained Melody, `Alt+R` returns to it.
+
+On **MELODY**, focus a bar and press `D`. Each version plays in place. The cycle runs through ANSWER, SEQUENCE, SYNCOPATE, CONTOUR, OCTAVE, SHIFT -1, SHIFT +1, SHIFT -2, SHIFT +2, REVERSE, STACCATO and LEGATO, then returns to ORIGINAL. Each variation starts from the same original bar. `Ctrl+Z` undoes the last change.
+
+- **SHIFT** moves each attack one or two sixteenths earlier or later, keeping its pitch and duration. Chords move as a unit. An attack stays put if it would cross a bar line or run into a held note. Funk/Soul keeps a note on beat one in place.
+- **REVERSE** plays the pitches in reverse order on the original rhythm. Paired chords must have the same number of notes.
+- **STACCATO** halves each note up to a maximum of a thirty-second note. **LEGATO** sustains each note until the next attack or the end of the bar. Both leave notes tied into the next bar alone.
+
+Unavailable moves are skipped. STEPS also offers whole-octave changes when the synth can play them distinctly. On MATERIAL, `D` still develops a fresh TAKE in the Song.
+
 ### Working material: ACCEPT / DISCARD / NEXT
 
-- `D`: prepare the current local REVOICE development action where the Synth page owns it;
+- `D` on STEPS prepares the next variation.
+- `Alt+D` prepares CONNECT in NEXT.
 - `Enter` with NEXT ready: request GO; during PLAY activation waits for the next bar;
 - `Esc`: cancel NEXT, or disarm a queued GO while keeping NEXT;
 - `Alt+Enter` / `Ctrl+Enter`: ACCEPT working material;
@@ -406,8 +419,6 @@ Current hard-global ownership means:
 
 - `Alt+V` is **not** a reachable Synth CONNECT shortcut because the display owns it as the global GENRE navigation chord before the page sees the event;
 - `Alt+X` is **not** a reachable Synth DISCARD shortcut because it is hard-global LiveMix.
-
-The CONNECT operation may exist internally, but the current front-panel reference must not invent a key that cannot reach it.
 
 ### STEP SETTINGS (SYNTH)
 

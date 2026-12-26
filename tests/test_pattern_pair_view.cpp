@@ -160,6 +160,13 @@ void runStyle(VisualStyle style, const char* name) {
   // Down twice: row 3, step 0 -> slot N+1 step 0.
   pressDown(page);
   pressDown(page);
+  // NEXT belongs to the selected slot N. Never vary it by mistake from N+1.
+  press(page, 'd', GROOVEPUTER_D);
+  expect(!engine.hasPendingMaterial(0), "row 3 D leaves slot N alone");
+  UIEvent connect = keyEvent('d', GROOVEPUTER_D);
+  connect.alt = true;
+  (void)page.handleEvent(connect);
+  expect(!engine.hasPendingMaterial(0), "row 3 Alt+D leaves slot N alone");
   if (style != VisualStyle::AMBER) {
     page.draw(gfx);
     expect(std::strcmp(UI::publishedShellInfoRight(), "EDIT 1A2  STEP 01") == 0,

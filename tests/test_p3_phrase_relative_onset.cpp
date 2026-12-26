@@ -268,8 +268,10 @@ void testPerformanceMacrosTransformPhrasePlaybackWithoutChangingSource() {
   expect(f.engine.setPhraseLength(kA, 1), "1-bar macro Phrase rejected");
   auto& phrase = f.engine.currentPhraseBuffer(kA);
   phrase.count = 0;
-  authorEvent(phrase, 24, 60, 24 * PhraseRuntime::kSubticksPerTick);
-  authorEvent(phrase, 48, 62, 24 * PhraseRuntime::kSubticksPerTick);
+  // SPACE makes weak attacks probabilistic. Play the bar anchor and check
+  // the off-beat's projected probability independently of the RNG draw.
+  authorEvent(phrase, 0, 60, 24 * PhraseRuntime::kSubticksPerTick);
+  authorEvent(phrase, 24, 62, 24 * PhraseRuntime::kSubticksPerTick);
   const auto sourceFirst = phrase.events[0];
   f.engine.setSequencedSource(kA, MiniAcid::SequencedSource::Phrase);
   expect(f.engine.currentSequencedSource(kA) ==
@@ -298,7 +300,10 @@ void testPerformanceMacrosTransformPhrasePlaybackWithoutChangingSource() {
              GroovePuterPerformance::Macros::ApplyResult::Ready,
          "reference Phrase macro projection failed");
 
-  const TickTrace trace = f.step(24);
+  expect(expected.events[0].probability == 100 && expected.events[1].probability < 100 &&
+             expected.events[1].probability > 0 && phrase.events[1].probability == 100,
+         "SPACE must thin the off-beat and keep the original pattern intact");
+  const TickTrace trace = f.step(0);
   expect(trace.noteOn[kA] == 1,
          "Phrase macro projection did not reach the playback owner");
   const auto& played = f.engine.patternRetrigEvent_[kA];

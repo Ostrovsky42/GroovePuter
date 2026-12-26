@@ -5,6 +5,7 @@
 #include "src/performance/performance_macro_cc.h"
 #include "p0_preservation_evaluator.h"
 #include "src/dsp/musical_development.h"
+#include "src/phrase/melody_bar_vary.h"
 #include "src/phrase/runtime_phrase_edit.h"
 #include "src/state/undo_owner.h"
 #include "src/state/undo_receipts.h"
@@ -582,6 +583,11 @@ void MiniAcid::start() {
   // Force immediate first step trigger.
   tickPhaseAccum_ = 0x100000000ULL; // Trigger advance on first sample
   currentTick_ = 383; // Set to end of bar so first modulo triggers step 0
+  // The first audible tick is 384. Use the same origin as transportElapsedTicks()
+  // so a multi-bar Melody opens on bar one, including a bar just edited with D.
+  if (!songMode_) {
+    for (auto& origin : melodyPhaseOriginTick_) origin = PhraseRuntime::kTicksPerBar;
+  }
   currentTimingOffset_ = 0;
   songBarIndex_ = -1;
   if (songMode_) {
@@ -637,6 +643,7 @@ bool MiniAcid::invalidateSessionNextForProjectChange() {
     pending.preparedFor = {};
     pending.acceptedVersion = {};
     goQueued_[synth] = false;
+    stepVariation_[synth] = {};
     ++pendingGeneration_[synth];
   }
   return invalidatedUser;
@@ -765,6 +772,9 @@ void MiniAcid::continueTransport() {
   if (currentTick_ == 0 && tickPhaseAccum_ == 0) {
     currentTick_ = 383;
     tickPhaseAccum_ = 0x100000000ULL;
+    if (!songMode_) {
+      for (auto& origin : melodyPhaseOriginTick_) origin = PhraseRuntime::kTicksPerBar;
+    }
   }
   playing = true;
 }
@@ -1283,7 +1293,7 @@ void MiniAcid::setSongMode(bool enabled) {
     sceneManager_.setCurrentBankIndex(0, patternModeDrumBankIndex_);
     dropSongPreparedNext_();
     for (int idx = 0; idx < NUM_303_VOICES; ++idx) {
-      melodyPhaseOriginTick_[idx] = 0;
+      melodyPhaseOriginTick_[idx] = currentTick_ == 0 ? 0 : PhraseRuntime::kTicksPerBar;
       songPhaseResetPending_[idx] = false;
       // A held voice keeps its slot and its unsaved Melody in Pattern mode too.
       if (workingMelodyUnsaved_(idx)) {
@@ -5828,6 +5838,7 @@ bool MiniAcid::cancelNextMaterial(int voiceIndex) {
 
   pending.queued = false;
   pending.lifecycleBound = false;
+  stepVariation_[idx] = {};
   pending.preparedFor = {};
   pending.basisKind = GroovePuterMaterial::MaterialKind::Pattern;
   pending.acceptedVersion = {};
@@ -5858,8 +5869,21 @@ bool MiniAcid::acquireWorkingMelodySourceImpl_(
     return false;
   }
 
-  // Working is Pattern or Empty (i.e. accepted Pattern is active).
-  // Project activeSynthPattern into outBuffer privately without mutating CURRENT!
+  // Project the same CURRENT as captureCurrentPreparationBasis. The audible
+  // pair can be on N+1 while the selected slot and its edits still belong to N.
+  const SynthPattern* pattern = currentWorking303Pattern(idx);
+  if (!pattern) {
+    const int slot = display303LocalPatternIndex(idx);
+    if (slot < 0 || slot >= Bank<SynthPattern>::kPatterns) return false;
+    pattern = &sceneManager_.getSynthPattern(idx, slot);
+  }
+  // G may already have committed new steps while the old take still plays
+  // until BAR_START. Never bind those old notes to the new Pattern version.
+  if (const auto* audible =
+          GroovePuterRhythm::QuantizedGenerationDetail::pendingAudibleSynthPattern(*this, idx)) {
+    if (GroovePuterMaterial::versionForPattern(*audible) !=
+        GroovePuterMaterial::versionForPattern(*pattern)) return false;
+  }
   const Scene& scene = sceneManager_.currentScene();
   const auto recipe = genreManager_.getGrooveRecipe();
   int swingPct = static_cast<int>(scene.feel.swingPct);
@@ -5877,9 +5901,9 @@ bool MiniAcid::acquireWorkingMelodySourceImpl_(
   const PhraseRuntime::PatternProjectionStatus projection =
       sourceSteps != nullptr
           ? PhraseRuntime::projectPatternToRuntimeEventsWithSourceSteps(
-                activeSynthPattern(idx), settings, outBuffer, *sourceSteps)
+                *pattern, settings, outBuffer, *sourceSteps)
           : PhraseRuntime::projectPatternToRuntimeEvents(
-                activeSynthPattern(idx), settings, outBuffer);
+                *pattern, settings, outBuffer);
   if (projection != PhraseRuntime::PatternProjectionStatus::Ready) {
     return false;
   }
@@ -5904,6 +5928,27 @@ bool MiniAcid::acquireWorkingMelodySourceImpl_(
   return RuntimePhraseEdit::validate(outBuffer) && outBuffer.count > 0;
 }
 
+MiniAcid::StepVariationContext MiniAcid::stepVariationContext_(int idx) const {
+  const Scene& scene = sceneManager_.currentScene();
+  const auto& key = scene.generatorParams;
+  const auto& genre = scene.genre;
+  const VoiceId voice = idx == 0 ? VoiceId::SynthA : VoiceId::SynthB;
+  const bool swung = (scene.feel.swingMask & (1u << static_cast<int>(voice))) != 0;
+  return {ProjectKey::pitchClass(key.scaleRoot), static_cast<uint8_t>(key.scale),
+          static_cast<uint8_t>(genreManager_.generativeMode()), genre.recipe,
+          genre.morphTarget, genre.morphAmount,
+          static_cast<uint8_t>(swung ? scene.feel.swingPct : 50)};
+}
+
+bool MiniAcid::nextSourceMatches_(int idx) const {
+  const auto& pending = pendingMaterial_[idx];
+  // A retained Melody still has a valid version after switching to STEPS.
+  // Neither ENTER nor a previously armed GO should publish over that switch.
+  const auto& variation = stepVariation_[idx];
+  return activeMaterial_[idx].kind == pending.basisKind &&
+         (!variation.kind || variation.context == stepVariationContext_(idx));
+}
+
 MiniAcid::GoRequestResult MiniAcid::requestGoNextMaterial(int voiceIndex) {
   if (voiceIndex < 0 || voiceIndex >= NUM_303_VOICES) {
     return GoRequestResult::InvalidVoice;
@@ -5922,7 +5967,7 @@ MiniAcid::GoRequestResult MiniAcid::requestGoNextMaterial(int voiceIndex) {
   // Refuse GO before arming the bar-boundary promise; keep NEXT intact so the
   // user gets the existing visible GO: FAILED outcome instead of a silent
   // boundary-time rejection.
-  if (!currentBasis.valid() || currentBasis != preparedBasis) {
+  if (!currentBasis.valid() || currentBasis != preparedBasis || !nextSourceMatches_(idx)) {
     return GoRequestResult::Failed;
   }
 
@@ -5946,6 +5991,122 @@ bool MiniAcid::isGoQueued(int voiceIndex) const {
 void MiniAcid::cancelGoQueue(int voiceIndex) {
   if (voiceIndex < 0 || voiceIndex >= NUM_303_VOICES) return;
   goQueued_[clamp303Voice(voiceIndex)] = false;
+}
+
+namespace {
+// Raw MIDI pitches can differ by an octave yet play the same internal note.
+bool sameStepSound(const MelodyBarVary::Buffer& a, const MelodyBarVary::Buffer& b) {
+  if (a.count != b.count || a.lengthTicks != b.lengthTicks) return false;
+  for (uint16_t i = 0; i < a.count; ++i) {
+    auto lhs = a.events[i];
+    auto rhs = b.events[i];
+    lhs.note = MiniAcid::internalVoiceNote(lhs.note);
+    rhs.note = MiniAcid::internalVoiceNote(rhs.note);
+    if (lhs.startTick != rhs.startTick || !RuntimePhraseEdit::sameEventExceptStart(lhs, rhs)) {
+      return false;
+    }
+  }
+  return true;
+}
+}  // namespace
+
+MiniAcid::NextPrepareResult MiniAcid::developStepVariation(
+    int idx, const char*& name) {
+  namespace Vary = MelodyBarVary;
+  namespace Dev = GroovePuterDevelopment;
+  name = nullptr;
+  if (idx < 0 || idx >= NUM_303_VOICES) return NextPrepareResult::InvalidVoice;
+  if (!sourceAnchorMemoryReady_()) return NextPrepareResult::PendingUnavailable;
+  const auto basis = captureCurrentPreparationBasis(idx);
+  if (!basis.valid() || basis.kind != GroovePuterMaterial::MaterialKind::Pattern ||
+      currentSequencedSource(idx) != SequencedSource::Pattern || songNeedsNext_(idx)) {
+    return NextPrepareResult::UnsupportedCurrentState;
+  }
+  const auto context = stepVariationContext_(idx);
+  Vary::Buffer source{};
+  if (!acquireWorkingMelodySource(idx, source)) {
+    return NextPrepareResult::UnsupportedCurrentState;
+  }
+
+  auto& pending = pendingMaterial_[idx];
+  const PreparationBasis previous{
+      pending.preparedFor, pending.basisKind, pending.acceptedVersion};
+  const auto& variation = stepVariation_[idx];
+  const bool cycling = pending.queued && pending.lifecycleBound && variation.kind &&
+                       previous == basis && variation.context == context;
+  constexpr uint8_t octaveUp = Vary::kVariants;
+  constexpr uint8_t octaveDown = octaveUp + 1;
+  constexpr uint8_t order[] = {
+      Vary::Answer, Vary::ShiftEarlier, Vary::ShiftLater,
+      Vary::ShiftEarlierTwo, Vary::ShiftLaterTwo, Vary::Sequence,
+      Vary::Syncopate, Vary::Contour, Vary::Retrograde,
+      Vary::Staccato, Vary::Legato, Vary::Octave, octaveUp, octaveDown};
+  constexpr size_t count = sizeof(order) / sizeof(order[0]);
+  size_t start = 0;
+  if (cycling) {
+    while (start < count && order[start] != variation.kind) ++start;
+    start = (start + 1) % count;
+  }
+
+  const bool anchored = hasSourceAnchorSnapshot_[idx] &&
+                        developmentLineage_[idx].sourceAnchorBasis.valid();
+  const auto* anchor = anchored ? &sourceAnchorSnapshot_[idx] : &source;
+  for (size_t offset = 0; offset < count; ++offset) {
+    const uint8_t kind = order[(start + offset) % count];
+    Dev::DevelopmentRequest request{};
+    request.rootKey = context.root;
+    request.scaleType = context.scale;
+    request.genreId = context.genre;
+    Dev::DevelopmentEvidence evidence{};
+    Vary::Buffer candidate{};
+    if (kind >= octaveUp) {
+      request.octaveShift = kind == octaveUp ? 1 : -1;
+      // A wrapped REVOICE can move some notes in the opposite direction.
+      bool fits = true;
+      for (uint16_t i = 0; i < source.count; ++i) {
+        const int note = source.events[i].note + 12 * request.octaveShift;
+        if (note < 24 || note > 84) fits = false;
+      }
+      if (!fits) continue;
+      Dev::transformRevoice(source, request, candidate, evidence);
+    } else {
+      request.transformation = Dev::TransformationKind::None;
+      Vary::varyBarInto(
+          candidate, source, 0, kind, context.root, context.scale,
+          context.genre == static_cast<uint8_t>(GenerativeMode::FunkSoul));
+      for (uint16_t i = 0; i < source.count; ++i) {
+        const auto& a = source.events[i];
+        const auto& b = candidate.events[i];
+        evidence.harmony.pitchesChanged |= a.note != b.note;
+        evidence.rhythm.onsetsChanged |= a.startTick != b.startTick;
+        evidence.bass.articulationChanged |=
+            a.flags != b.flags || a.durationSubticks != b.durationSubticks;
+      }
+    }
+    if (!RuntimePhraseEdit::validate(candidate) || sameStepSound(candidate, source) ||
+        (cycling && sameStepSound(candidate, *pending.melody))) continue;
+    const auto classification = Dev::evaluateClassificationAndG4(
+        source, candidate, evidence, request, anchor);
+    if (Dev::evaluateDisposition(classification) != Dev::DevelopmentDisposition::Publish) {
+      continue;
+    }
+    if (!(context == stepVariationContext_(idx)) ||
+        currentSequencedSource(idx) != SequencedSource::Pattern) {
+      return NextPrepareResult::StalePreparationBasis;
+    }
+    const auto result = prepareNextMelody(idx, candidate, basis, classification.idea);
+    if (result == NextPrepareResult::Prepared || result == NextPrepareResult::Replaced) {
+      if (!anchored) {
+        sourceAnchorSnapshot_[idx] = source;
+        hasSourceAnchorSnapshot_[idx] = true;
+      }
+      stepVariation_[idx] = {kind, context};
+      name = kind == octaveUp ? "REVOICE UP"
+           : kind == octaveDown ? "REVOICE DOWN" : Vary::name(kind);
+    }
+    return result;
+  }
+  return NextPrepareResult::InvalidCandidate;
 }
 
 MiniAcid::NextPrepareResult MiniAcid::developWorkingMaterial(
@@ -6133,7 +6294,7 @@ MiniAcid::NextActivationResult MiniAcid::activateNextMaterialAtBoundary(
   }
 
   if (currentBasis.kind != pending.basisKind ||
-      currentBasis.version != pending.acceptedVersion) {
+      currentBasis.version != pending.acceptedVersion || !nextSourceMatches_(idx)) {
     return NextActivationResult::RejectedCanonicalChanged;
   }
 
@@ -6869,6 +7030,7 @@ bool MiniAcid::stagePendingMaterial(
   pending.slot = slot;
   pending.kind = kind;
   pending.songRow = -1;
+  stepVariation_[voiceIndex] = {};
   pending.queued = true;
   return true;
 }
@@ -6886,6 +7048,7 @@ bool MiniAcid::activatePendingMaterialForVoice_(int voiceIndex) {
   publishActiveMaterial(voiceIndex, pending.slot, pending.kind);
   pending.queued = false;
   pending.lifecycleBound = false;
+  stepVariation_[voiceIndex] = {};
   return true;
 }
 

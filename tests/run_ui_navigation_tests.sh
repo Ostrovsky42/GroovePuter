@@ -14,6 +14,11 @@ CXX="${CXX:-g++}"
 "$BUILD/test_phrase_chord_focus"
 echo "Melody chord focus PASS"
 
+"$CXX" -std=c++17 -Wall -Wextra -Wno-c++20-extensions -I"$ROOT" \
+  -I"$ROOT/platform_sdl" -include arduino_compat.h \
+  "$ROOT/tests/test_develop_variations.cpp" -o "$BUILD/test_develop_variations"
+"$BUILD/test_develop_variations"
+
 # The Melody roll's playback strip uses the overview's mapping: pure, no SDL.
 "${CXX:-g++}" -std=c++17 -Wall -Wextra -I"$ROOT" \
   "$ROOT/tests/test_melody_roll_playhead.cpp" -o "$BUILD/test_melody_roll_playhead"

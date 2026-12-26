@@ -155,6 +155,19 @@ int PatternEditPage::editPatternIndex() const {
   return cursorOnNextSlot() ? current + 1 : current;
 }
 
+// NEXT and GO are voice-local and bound to the selected slot, even while
+// pair playback alternates. The second row group has its own edit target.
+bool PatternEditPage::blockOtherSlotDevelopment(const UIEvent& event) const {
+  if (!cursorOnNextSlot()) return false;
+  namespace Develop = GroovePuterMaterialDevelopmentUx;
+  if ((!note_entry_mode_ && Develop::isDevelopEvent(event)) ||
+      Develop::isVaryEvent(event) || Develop::isGoEvent(event, mini_acid_, voice_index_)) {
+    UI::showToast("SELECT SLOT FIRST", 1200);
+    return true;
+  }
+  return false;
+}
+
 bool PatternEditPage::togglePairView() {
   pair_view_ = !pair_view_;
   cursor_next_ = false;
@@ -960,6 +973,7 @@ bool PatternEditPage::handleEvent(UIEvent& ui_event) {
   if (GroovePuterMaterialDevelopmentUx::isCancelEvent(ui_event, mini_acid_, voice_index_)) {
     return GroovePuterMaterialDevelopmentUx::handleCancel(mini_acid_, voice_index_);
   }
+  if (blockOtherSlotDevelopment(ui_event)) return true;
   if (GroovePuterMaterialDevelopmentUx::isGoEvent(ui_event, mini_acid_, voice_index_)) {
     return GroovePuterMaterialDevelopmentUx::handleGo(mini_acid_, voice_index_);
   }

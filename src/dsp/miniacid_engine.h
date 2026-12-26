@@ -467,6 +467,8 @@ public:
   bool acquireWorkingMelodySource(
       int voiceIndex,
       PhraseRuntime::RuntimeSynthEventBuffer& outBuffer) const;
+  // D on STEPS walks alternatives from the same CURRENT until GO or Cancel.
+  NextPrepareResult developStepVariation(int voiceIndex, const char*& name);
 
   // `semanticOut` (D1-C) is a purely observational, optional output: passing it
   // never changes candidate generation, classification, NEXT eligibility or
@@ -1159,8 +1161,8 @@ private:
   // Last Song Melody that failed to load; not retried until START.
   int16_t songLoadFailedSlot_[NUM_303_VOICES]{-1, -1};
   bool workingMelodyUnsaved_(int voiceIndex) const;
-  // Phrase phase origin. Pattern mode keeps 0 (global phase); Song restarts it
-  // at the first bar of a row whose material changed for the voice.
+  // Pattern mode follows the first audible transport tick. Song resets each
+  // voice at the first bar of a row whose material changed for that voice.
   uint32_t melodyPhaseOriginTick_[NUM_303_VOICES]{0, 0};
   bool songPhaseResetPending_[NUM_303_VOICES]{false, false};
   uint32_t songRowStartTick_ = 0;
@@ -1203,6 +1205,23 @@ private:
   void rebasePairPlayOnSwitch_(int idx);
   uint32_t goQueuedGeneration_[NUM_303_VOICES]{0, 0};
   uint32_t pendingGeneration_[NUM_303_VOICES]{0, 0};
+  // Pattern versions do not include the key or the projection settings.
+  // Keep just those extra inputs beside NEXT, never a second event buffer.
+  struct StepVariationContext {
+    uint8_t root, scale, genre, recipe, morphTarget, morphAmount, swing;
+    bool operator==(const StepVariationContext& rhs) const {
+      return root == rhs.root && scale == rhs.scale && genre == rhs.genre &&
+             recipe == rhs.recipe && morphTarget == rhs.morphTarget &&
+             morphAmount == rhs.morphAmount && swing == rhs.swing;
+    }
+  };
+  struct StepVariation {
+    uint8_t kind = 0;  // 0 for all producers other than D on STEPS
+    StepVariationContext context{};
+  };
+  StepVariation stepVariation_[NUM_303_VOICES]{};
+  StepVariationContext stepVariationContext_(int idx) const;
+  bool nextSourceMatches_(int idx) const;
   // Source anchors are session history, not firmware-resident state. Keep the
   // fixed four-buffer reservation off permanent DRAM; construction reserves it
   // once and all material operations fail closed if it is unavailable.

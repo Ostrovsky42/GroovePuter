@@ -8,14 +8,14 @@
 #include "runtime_synth_events.h"
 #include "../ui/project_key.h"
 
-// D on the MELODY page: develop one bar in place. Pure: the result is the
+// D in STEPS and MELODY: develop one bar. Pure: the result is the
 // input with only the events whose start lies inside the bar changed.
 namespace MelodyBarVary {
 
 using Buffer = PhraseRuntime::RuntimeSynthEventBuffer;
 using Event = PhraseRuntime::RuntimeSynthEvent;
 
-// Variant 0 is the original bar; D cycles 1..5 and then returns to 0:
+// Preserve the existing variant numbers. MELODY returns to 0 after the last.
 //   1 ANSWER    - Cadential tail answer (+2 scale steps on final onset, leading approach)
 //   2 SEQUENCE  - Diatonic sequence (second half of the bar shifted +1 scale degree)
 //   3 SYNCOPATE - Off-beat 16th anticipation on weak beats (downbeat stays anchored, no wrap)
@@ -28,8 +28,15 @@ enum Kind : uint8_t {
   Syncopate = 3,
   Contour = 4,
   Octave = 5,
+  ShiftEarlier = 6,
+  ShiftLater = 7,
+  ShiftEarlierTwo = 8,
+  ShiftLaterTwo = 9,
+  Retrograde = 10,
+  Staccato = 11,
+  Legato = 12,
 };
-constexpr uint8_t kVariants = 6;
+constexpr uint8_t kVariants = Legato + 1;
 
 inline const char* name(uint8_t kind) {
   switch (kind) {
@@ -38,6 +45,13 @@ inline const char* name(uint8_t kind) {
     case Syncopate: return "SYNCOPATE";
     case Contour: return "CONTOUR";
     case Octave: return "OCTAVE";
+    case ShiftEarlier: return "SHIFT -1";
+    case ShiftLater: return "SHIFT +1";
+    case ShiftEarlierTwo: return "SHIFT -2";
+    case ShiftLaterTwo: return "SHIFT +2";
+    case Retrograde: return "REVERSE";
+    case Staccato: return "STACCATO";
+    case Legato: return "LEGATO";
     default: return "ORIGINAL";
   }
 }
@@ -97,27 +111,100 @@ inline uint16_t collectBarOnsets(const Buffer& buf, uint32_t lo, uint32_t hi,
   return count;
 }
 
-inline void sortBarSlotsInPlace(Buffer& out, uint32_t lo, uint32_t hi) {
-  uint16_t slots[PhraseRuntime::kMaxSynthEvents];
-  Event tmp[PhraseRuntime::kMaxSynthEvents];
-  uint16_t n = 0;
-  for (uint16_t i = 0; i < out.count; ++i) {
-    if (out.events[i].startTick >= lo && out.events[i].startTick < hi) {
-      slots[n] = i;
-      tmp[n] = out.events[i];
-      ++n;
+inline uint32_t subticks(uint32_t tick) {
+  return tick * PhraseRuntime::kSubticksPerTick;
+}
+
+// Visit the leading edge first. Moving groups keep their spacing, including
+// intentional legato. Only a stationary neighbour can obstruct a move.
+inline void shiftOnsets(const Buffer& in, Buffer& out, const uint16_t* onsets,
+                        uint16_t count, uint32_t lo, uint32_t hi, uint8_t kind,
+                        bool guardDownbeat) {
+  const bool earlier = kind == ShiftEarlier || kind == ShiftEarlierTwo;
+  const uint16_t distance = (kind == ShiftEarlierTwo || kind == ShiftLaterTwo)
+                                ? 2 * kSixteenthTicks : kSixteenthTicks;
+  for (uint16_t k = 0; k < count; ++k) {
+    const uint16_t t = onsets[earlier ? k : count - 1 - k];
+    if ((guardDownbeat && t == lo) || (earlier && t < lo + distance)) continue;
+    const uint32_t dest = earlier ? t - distance : t + distance;
+    uint16_t gate = 0;
+    for (uint16_t i = 0; i < in.count; ++i) {
+      if (in.events[i].startTick == t)
+        gate = std::max(gate, in.events[i].durationSubticks);
+    }
+    if (dest >= hi || subticks(dest) + gate > subticks(hi) ||
+        subticks(t) + gate > subticks(hi)) continue;
+
+    bool blocked = false;
+    for (uint16_t i = 0; i < in.count; ++i) {
+      const Event& e = in.events[i];
+      if (e.startTick != out.events[i].startTick) continue;
+      if (earlier ? (e.startTick < t && subticks(e.startTick) + e.durationSubticks > subticks(dest))
+                  : (e.startTick > t && subticks(e.startTick) < subticks(dest) + gate)) {
+        blocked = true;
+        break;
+      }
+    }
+    if (blocked) continue;
+    for (uint16_t i = 0; i < in.count; ++i) {
+      if (in.events[i].startTick == t)
+        out.events[i].startTick = static_cast<uint16_t>(dest);
     }
   }
-  std::stable_sort(tmp, tmp + n, [](const Event& a, const Event& b) {
-    return a.startTick < b.startTick;
-  });
-  for (uint16_t k = 0; k < n; ++k) {
-    out.events[slots[k]] = tmp[k];
+}
+
+// Only swap pitches. Matching chord sizes keep every attack, gate and FX
+// attached to its rhythmic slot, even if the source was recorded out of order.
+inline bool reversePitches(Buffer& out, const uint16_t* onsets, uint16_t count) {
+  for (uint16_t k = 0; k < count / 2; ++k) {
+    uint16_t a = 0, b = 0;
+    for (;;) {
+      while (a < out.count && out.events[a].startTick != onsets[k]) ++a;
+      while (b < out.count && out.events[b].startTick != onsets[count - 1 - k]) ++b;
+      if (a == out.count || b == out.count) {
+        if (a != b) return false;
+        break;
+      }
+      std::swap(out.events[a++].note, out.events[b++].note);
+    }
+  }
+  return true;
+}
+
+inline bool introducesUnison(const Buffer& in, const Buffer& out) {
+  for (uint16_t i = 0; i < out.count; ++i) {
+    const Event& a = out.events[i];
+    for (uint16_t j = 0; j < i; ++j) {
+      const Event& b = out.events[j];
+      if (a.note != b.note || in.events[i].note == in.events[j].note) continue;
+      if (subticks(a.startTick) < subticks(b.startTick) + b.durationSubticks &&
+          subticks(b.startTick) < subticks(a.startTick) + a.durationSubticks) return true;
+    }
+  }
+  return false;
+}
+
+inline void sortBarSlotsInPlace(Buffer& out, uint32_t lo, uint32_t hi) {
+  // Stable insertion sort over the selected slots. Usually already sorted.
+  // Avoid a second 128-event array and stable_sort's temporary allocation.
+  uint16_t slots[PhraseRuntime::kMaxSynthEvents];
+  uint16_t n = 0;
+  for (uint16_t i = 0; i < out.count; ++i) {
+    const Event e = out.events[i];
+    if (e.startTick < lo || e.startTick >= hi) continue;
+    slots[n] = i;
+    uint16_t j = n++;
+    while (j && out.events[slots[j - 1]].startTick > e.startTick) {
+      out.events[slots[j]] = out.events[slots[j - 1]];
+      --j;
+    }
+    out.events[slots[j]] = e;
   }
 }
 }  // namespace detail
 
 inline bool barHasEvents(const Buffer& in, uint8_t bar) {
+  if (in.count > PhraseRuntime::kMaxSynthEvents) return false;
   const uint32_t lo = static_cast<uint32_t>(bar) * PhraseRuntime::kTicksPerBar;
   const uint32_t hi = lo + PhraseRuntime::kTicksPerBar;
   for (uint16_t i = 0; i < in.count; ++i) {
@@ -126,22 +213,46 @@ inline bool barHasEvents(const Buffer& in, uint8_t bar) {
   return false;
 }
 
-inline Buffer varyBar(const Buffer& in, uint8_t bar, uint8_t kind,
-                      uint8_t root, ProjectKey::ScaleTypeValue scale) {
-  Buffer out = in;
-  if (kind == Original || kind >= kVariants) return out;
+// Use distinct buffers so every variation can read the unmodified onsets.
+inline void varyBarInto(Buffer& out, const Buffer& in, uint8_t bar, uint8_t kind,
+                        uint8_t root, ProjectKey::ScaleTypeValue scale,
+                        bool guardDownbeat = false) {
+  out = in;
+  if (&out == &in || in.count > PhraseRuntime::kMaxSynthEvents ||
+      kind == Original || kind >= kVariants) return;
   const uint32_t lo = static_cast<uint32_t>(bar) * PhraseRuntime::kTicksPerBar;
   const uint32_t hi = lo + PhraseRuntime::kTicksPerBar;
-  if (hi > in.lengthTicks) return out;
+  if (hi > in.lengthTicks) return;
   const auto inBar = [&](const Event& e) {
     return e.startTick >= lo && e.startTick < hi;
   };
 
   uint16_t onsets[PhraseRuntime::kMaxSynthEvents];
   const uint16_t onsetCount = detail::collectBarOnsets(out, lo, hi, onsets);
-  if (onsetCount == 0) return out;
+  if (onsetCount == 0) return;
 
-  if (kind == Answer) {
+  if (kind == ShiftEarlier || kind == ShiftLater ||
+      kind == ShiftEarlierTwo || kind == ShiftLaterTwo) {
+    detail::shiftOnsets(in, out, onsets, onsetCount, lo, hi, kind, guardDownbeat);
+  } else if (kind == Retrograde) {
+    if (!detail::reversePitches(out, onsets, onsetCount) ||
+        detail::introducesUnison(in, out)) out = in;
+  } else if (kind == Staccato || kind == Legato) {
+    // Articulation changes gates only. Preserve ties into the following bar.
+    for (uint16_t i = 0; i < out.count; ++i) {
+      Event& e = out.events[i];
+      if (!inBar(e) || e.durationSubticks > detail::subticks(hi - e.startTick)) continue;
+      if (kind == Staccato) {
+        e.durationSubticks = static_cast<uint16_t>(std::clamp<uint32_t>(
+            e.durationSubticks / 2u, 1u, detail::subticks(kSixteenthTicks / 2u)));
+      } else {
+        const auto* next = std::upper_bound(onsets, onsets + onsetCount, e.startTick);
+        const uint32_t end = next == onsets + onsetCount ? hi : *next;
+        const uint16_t gate = static_cast<uint16_t>(detail::subticks(end - e.startTick));
+        e.durationSubticks = std::max(e.durationSubticks, gate);
+      }
+    }
+  } else if (kind == Answer) {
     // Question-and-answer: keep the opening intact and resolve the tail of the
     // bar two scale degrees up (or down at the ceiling). When a penultimate
     // onset in the second half would collide with the resolved final pitch,
@@ -203,6 +314,23 @@ inline Buffer varyBar(const Buffer& in, uint8_t bar, uint8_t kind,
     // weak beats (Beat 2 at 96, Beat 4 at 288, or off-downbeat eighths) shift
     // by one 16th into an anticipation (or delay if the preceding 16th is
     // occupied), without wrapping around the bar boundary.
+    // Keep the neighbouring bars' sustained notes intact, also in the
+    // off-beat fallback. A gate within this bar may still be articulated.
+    uint32_t earliest = detail::subticks(lo);
+    for (uint16_t i = 0; i < in.count; ++i) {
+      const auto& e = in.events[i];
+      if (e.startTick < lo)
+        earliest = std::max(earliest, detail::subticks(e.startTick) + e.durationSubticks);
+    }
+    auto pinned = [&](uint16_t tick) {
+      if (guardDownbeat && tick == lo) return true;
+      for (uint16_t i = 0; i < in.count; ++i) {
+        const auto& e = in.events[i];
+        if (e.startTick == tick &&
+            detail::subticks(tick) + e.durationSubticks > detail::subticks(hi)) return true;
+      }
+      return false;
+    };
     auto hasOnsetAt = [&](uint16_t tick) {
       for (uint16_t k = 0; k < onsetCount; ++k) {
         if (onsets[k] == tick) return true;
@@ -217,7 +345,7 @@ inline Buffer varyBar(const Buffer& in, uint8_t bar, uint8_t kind,
     for (uint16_t k = 0; k < onsetCount; ++k) {
       const uint16_t oldTick = onsets[k];
       const uint16_t rel = static_cast<uint16_t>(oldTick - lo);
-      if (rel == 0 && onsetCount > 1) continue;  // Anchor the downbeat.
+      if ((rel == 0 && onsetCount > 1) || pinned(oldTick)) continue;
 
       // Prefer weak beats (Beat 2 and Beat 4), or Beat 3 when only 2 onsets exist,
       // or any even eighth when no quarter weak beats exist.
@@ -232,6 +360,7 @@ inline Buffer varyBar(const Buffer& in, uint8_t bar, uint8_t kind,
           (k > 0) ? static_cast<uint16_t>(newOnsetTick[k - 1] + kSixteenthTicks)
                   : static_cast<uint16_t>(lo);
       if (oldTick >= lo + kSixteenthTicks &&
+          detail::subticks(oldTick - kSixteenthTicks) >= earliest &&
           oldTick - kSixteenthTicks >= prevEndMin &&
           !hasOnsetAt(static_cast<uint16_t>(oldTick - kSixteenthTicks))) {
         targetTick = static_cast<uint16_t>(oldTick - kSixteenthTicks);
@@ -252,6 +381,7 @@ inline Buffer varyBar(const Buffer& in, uint8_t bar, uint8_t kind,
     if (!movedAny) {
       for (int k = static_cast<int>(onsetCount) - 1; k >= 0; --k) {
         const uint16_t oldTick = onsets[k];
+        if ((oldTick == lo && onsetCount > 1) || pinned(oldTick)) continue;
         if (static_cast<uint32_t>(oldTick) + kSixteenthTicks < hi &&
             (k + 1 >= static_cast<int>(onsetCount) ||
              oldTick + kSixteenthTicks < onsets[k + 1])) {
@@ -262,7 +392,8 @@ inline Buffer varyBar(const Buffer& in, uint8_t bar, uint8_t kind,
         const uint16_t prevFloor =
             (k > 0) ? static_cast<uint16_t>(onsets[k - 1] + kSixteenthTicks)
                     : static_cast<uint16_t>(lo);
-        if (oldTick >= prevFloor + kSixteenthTicks) {
+        if (oldTick >= prevFloor + kSixteenthTicks &&
+            detail::subticks(oldTick - kSixteenthTicks) >= earliest) {
           newOnsetTick[k] = static_cast<uint16_t>(oldTick - kSixteenthTicks);
           movedAny = true;
           break;
@@ -276,6 +407,7 @@ inline Buffer varyBar(const Buffer& in, uint8_t bar, uint8_t kind,
       if (!inBar(out.events[i])) continue;
       for (uint16_t k = 0; k < onsetCount; ++k) {
         if (out.events[i].startTick == onsets[k]) {
+          if (onsets[k] == newOnsetTick[k]) break;
           out.events[i].startTick = newOnsetTick[k];
           const uint32_t maxRoom =
               (hi - out.events[i].startTick) * PhraseRuntime::kSubticksPerTick;
@@ -290,7 +422,9 @@ inline Buffer varyBar(const Buffer& in, uint8_t bar, uint8_t kind,
       if (!inBar(out.events[i])) continue;
       for (uint16_t k = 1; k < onsetCount; ++k) {
         if (newOnsetTick[k] < onsets[k] &&
-            out.events[i].startTick < newOnsetTick[k]) {
+            out.events[i].startTick < newOnsetTick[k] &&
+            detail::subticks(out.events[i].startTick) + out.events[i].durationSubticks <=
+                detail::subticks(hi)) {
           const uint32_t endSub =
               static_cast<uint32_t>(out.events[i].startTick) *
                   PhraseRuntime::kSubticksPerTick +
@@ -372,6 +506,13 @@ inline Buffer varyBar(const Buffer& in, uint8_t bar, uint8_t kind,
       }
     }
   }
+}
+
+inline Buffer varyBar(const Buffer& in, uint8_t bar, uint8_t kind,
+                      uint8_t root, ProjectKey::ScaleTypeValue scale,
+                      bool guardDownbeat = false) {
+  Buffer out;
+  varyBarInto(out, in, bar, kind, root, scale, guardDownbeat);
   return out;
 }
 

@@ -54,6 +54,7 @@ class PatternEditPage : public IPage, public IMultiHelpFramesProvider {
   // follows the phase (N, then N+1), so slot N is read from the scene instead.
   const SynthPattern& slotNPattern() const;
   bool cursorOnNextSlot() const { return pair_view_ && cursor_next_ && nextSlotAvailable(); }
+  bool blockOtherSlotDevelopment(const UIEvent& event) const;
   int editPatternIndex() const;
   bool togglePairView();
   // PAIR PLAY loops slot N, N+1 on the bar line (Song off, STEPS only).

@@ -1,6 +1,5 @@
-// MELODY D varies the focused bar in place:
-//   1 ANSWER, 2 SEQUENCE, 3 SYNCOPATE, 4 CONTOUR, 5 OCTAVE, 6 ORIGINAL;
-// only that bar changes and each press is one Ctrl+Z step.
+// MELODY D develops one bar from its original. Each audible change is one
+// Ctrl+Z step, including the return to the original.
 #include <cassert>
 #include <cstdio>
 #include <cstring>
@@ -150,7 +149,9 @@ int main() {
   page->phrase_selection_ = PhraseSelectionState::at(engine.currentPhraseBuffer(0), 0);
 
   constexpr int kTotalPresses = MelodyBarVary::kVariants;
-  static_assert(kTotalPresses == 6, "5 variations + 1 return to Original");
+  static_assert(kTotalPresses == 13, "12 variations + 1 return to Original");
+  const auto slot = engine.display303PatternIndex(0);
+  const Buffer otherVoice = engine.currentPhraseBuffer(1);
 
   Buffer states[kTotalPresses + 1];
   states[0] = engine.currentPhraseBuffer(0);
@@ -159,12 +160,48 @@ int main() {
     states[press] = engine.currentPhraseBuffer(0);
     assert(RuntimePhraseEdit::validate(states[press]));
     assert(outsideSame(original, states[press], 1));
+    assert(engine.display303PatternIndex(0) == slot);
+    assert(RuntimePhraseEdit::same(engine.currentPhraseBuffer(1), otherVoice));
+    assert(page->vary_stage_ == press % kTotalPresses);
     if (press < kTotalPresses) {
       assert(!RuntimePhraseEdit::same(states[press], states[press - 1]));
       assert(!RuntimePhraseEdit::same(states[press], original));
     }
   }
   assert(RuntimePhraseEdit::same(states[kTotalPresses], original));
+
+  // The transport primes a silent bar before its first sample. A two-bar
+  // Melody must sound the opening first, then the developed second bar.
+  engine.setBpm(120);
+  assert(display.handleEvent(keyD()));
+  auto renderFrames = [&](size_t frames) {
+    int16_t pcm[128];
+    while (frames) {
+      const auto n = std::min<size_t>(frames, 128);
+      engine.generateAudioBuffer(pcm, n);
+      frames -= n;
+    }
+  };
+  engine.start();
+  renderFrames(1);
+  assert(engine.currentPhrasePlayTick(0) == 0);
+  const auto* first = engine.phraseEventAt_(0, engine.currentTick_);
+  assert(first && first->note == bar0[0]);
+  renderFrames(2 * kSampleRate);
+  assert(engine.currentPhrasePlayTick(0) == PhraseRuntime::kTicksPerBar);
+  const auto* second = engine.phraseEventAt_(0, engine.currentTick_);
+  assert(second && second->note == bar1[0]);
+  engine.pauseTransport();
+  engine.continueTransport();
+  renderFrames(1);
+  assert(engine.currentPhrasePlayTick(0) == PhraseRuntime::kTicksPerBar);
+  engine.stop();
+  engine.continueTransport();
+  renderFrames(1);
+  assert(engine.currentPhrasePlayTick(0) == 0);
+  engine.stop();
+  assert(display.handleEvent(undoEvent()));
+  assert(RuntimePhraseEdit::same(engine.currentPhraseBuffer(0), original));
 
   // 1. ANSWER: opening stays intact, last note moves two scale degrees.
   assert(states[1].events[4].note == original.events[4].note);
@@ -202,6 +239,33 @@ int main() {
   assert((states[5].events[5].flags & PhraseRuntime::kEventAccent) != 0);
   assert(states[5].events[7].note == original.events[7].note + 12);
   assert((states[5].events[7].flags & PhraseRuntime::kEventAccent) != 0);
+
+  // 6..9. All four shifts move time only. Derive each from the original,
+  // preserving pitches, gates, flags and attacks pinned at the bar edge.
+  for (const int offset : {-24, 24, -48, 48}) {
+    const auto kind = offset == -24 ? MelodyBarVary::ShiftEarlier
+                    : offset ==  24 ? MelodyBarVary::ShiftLater
+                    : offset == -48 ? MelodyBarVary::ShiftEarlierTwo
+                                    : MelodyBarVary::ShiftLaterTwo;
+    Buffer expected = original;
+    for (int i = 4; i <= 7; ++i) {
+      if (i == 4 && offset < 0) continue;
+      expected.events[i].startTick += offset;
+    }
+    assert(RuntimePhraseEdit::same(states[kind], expected));
+  }
+
+  // 10..12. Reverse pitches over the original rhythm. Staccato halves
+  // these short gates, legato reaches the next onset or the end of the bar.
+  Buffer reverse = original, shortNotes = original, joined = original;
+  for (int i = 0; i < 4; ++i) {
+    reverse.events[4 + i].note = bar1[3 - i];
+    shortNotes.events[4 + i].durationSubticks = 2 * PhraseRuntime::kSubticksPerTick;
+    joined.events[4 + i].durationSubticks = 96 * PhraseRuntime::kSubticksPerTick;
+  }
+  assert(RuntimePhraseEdit::same(states[MelodyBarVary::Retrograde], reverse));
+  assert(RuntimePhraseEdit::same(states[MelodyBarVary::Staccato], shortNotes));
+  assert(RuntimePhraseEdit::same(states[MelodyBarVary::Legato], joined));
 
   // Repeated-note pedal bar: CONTOUR weaves upper and lower scale neighbours
   // instead of leaving a flat line, and SYNCOPATE trims overlapping durations.
@@ -242,6 +306,132 @@ int main() {
   }
   std::puts("MELODY vary bar: undo PASS");
 
+  // A hand edit in a different bar can change the event indices. Continue
+  // from the same original, preserving the new events even on ORIGINAL.
+  auto insertBeforeFocus = [](Buffer phrase) {
+    for (int i = phrase.count; i > 4; --i) phrase.events[i] = phrase.events[i - 1];
+    ++phrase.count;
+    phrase.events[4] = phrase.events[3];
+    phrase.events[4].startTick = 360;
+    phrase.events[4].note = 55;
+    return phrase;
+  };
+  assert(display.handleEvent(keyD()));
+  assert(RuntimePhraseEdit::same(engine.currentPhraseBuffer(0), states[1]));
+  assert(SynthSequencerPage::replaceMelodyFor(
+      engine, AudioGuard{}, 0, insertBeforeFocus(states[1])));
+  for (int i = 2; i <= kTotalPresses; ++i) {
+    assert(display.handleEvent(keyD()));
+    assert(RuntimePhraseEdit::same(engine.currentPhraseBuffer(0), insertBeforeFocus(states[i])));
+  }
+
+  // A manual change *inside* the focused bar instead starts a fresh set.
+  assert(display.handleEvent(keyD()));
+  Buffer edited = engine.currentPhraseBuffer(0);
+  edited.events[5].velocity = 77;
+  assert(SynthSequencerPage::replaceMelodyFor(engine, AudioGuard{}, 0, edited));
+  assert(display.handleEvent(keyD()));
+  assert(page->vary_stage_ == MelodyBarVary::Answer);
+  assert(RuntimePhraseEdit::same(*page->vary_original_, edited));
+  assert(engine.currentPhraseBuffer(0).events[5].velocity == 77);
+
+  // Even identical bar contents in another slot or project belong to a new
+  // cycle. A stale saved original must never overwrite the new working bar.
+  const Buffer inOtherSlot = engine.currentPhraseBuffer(0);
+  engine.sceneManager().setCurrentSynthPatternIndex(0, slot == 0 ? 1 : 0);
+  assert(engine.display303PatternIndex(0) != slot);
+  assert(display.handleEvent(keyD()));
+  assert(page->vary_stage_ == MelodyBarVary::Answer);
+  assert(RuntimePhraseEdit::same(*page->vary_original_, inOtherSlot));
+  const Buffer inOtherProject = engine.currentPhraseBuffer(0);
+  assert(PatternPagingService::setProjectName("vary_bar_other"));
+  assert(display.handleEvent(keyD()));
+  assert(page->vary_stage_ == MelodyBarVary::Answer);
+  assert(RuntimePhraseEdit::same(*page->vary_original_, inOtherProject));
+
+  // A newly extended note in bar 0 blocks an early attack in bar 1. Keep
+  // the tail sustained into bar 2 in place, in both shift directions.
+  Buffer edges{};
+  edges.lengthTicks = 4 * PhraseRuntime::kTicksPerBar;
+  addNote(edges, 360, 53, 12);
+  addNote(edges, 408, 60);
+  addNote(edges, 480, 62);
+  addNote(edges, 576, 64);
+  addNote(edges, 744, 67, 36);
+  addNote(edges, 800, 72);
+  assert(SynthSequencerPage::replaceMelodyFor(engine, AudioGuard{}, 0, edges));
+  for (int i = 0; i < MelodyBarVary::Octave; ++i) assert(display.handleEvent(keyD()));
+  assert(page->vary_stage_ == MelodyBarVary::Octave);
+  Buffer longer = engine.currentPhraseBuffer(0);
+  edges.events[0].durationSubticks = 36 * PhraseRuntime::kSubticksPerTick;
+  longer.events[0] = edges.events[0];
+  assert(SynthSequencerPage::replaceMelodyFor(engine, AudioGuard{}, 0, longer));
+  for (const int shift : {-24, 24, -48, 48}) {
+    assert(display.handleEvent(keyD()));
+    auto expected = edges;
+    if (shift > 0) expected.events[1].startTick += shift;
+    expected.events[2].startTick += shift;
+    expected.events[3].startTick += shift;
+    assert(RuntimePhraseEdit::same(engine.currentPhraseBuffer(0), expected));
+  }
+  // Both articulations must also keep the cross-bar tail intact.
+  for (const auto kind : {MelodyBarVary::Retrograde, MelodyBarVary::Staccato,
+                          MelodyBarVary::Legato}) {
+    assert(display.handleEvent(keyD()));
+    assert(page->vary_stage_ == kind);
+    if (kind == MelodyBarVary::Retrograde) continue;
+    const auto& varied = engine.currentPhraseBuffer(0);
+    assert(std::memcmp(&varied.events[4], &edges.events[4], sizeof(edges.events[4])) == 0);
+    assert(outsideSame(edges, varied, 1));
+  }
+
+  // When the MIDI ceiling makes ANSWER and SEQUENCE sound identical, a
+  // single D reaches SYNCOPATE and Undo still returns directly to ANSWER.
+  Buffer ceiling{};
+  ceiling.lengthTicks = original.lengthTicks;
+  addNote(ceiling, 384, 24);
+  addNote(ceiling, 576, 125);
+  assert(SynthSequencerPage::replaceMelodyFor(engine, AudioGuard{}, 0, ceiling));
+  assert(display.handleEvent(keyD()));
+  const Buffer answer = engine.currentPhraseBuffer(0);
+  assert(answer.events[1].note == 127);
+  assert(display.handleEvent(keyD()));
+  assert(page->vary_stage_ == MelodyBarVary::Syncopate);
+  assert(display.handleEvent(undoEvent()));
+  assert(RuntimePhraseEdit::same(engine.currentPhraseBuffer(0), answer));
+  assert(display.handleEvent(keyD()));
+  assert(page->vary_stage_ == MelodyBarVary::Syncopate);
+
+  // A one-note bar skips the ineffective reversal and reaches STACCATO.
+  // Undo on ORIGINAL should still recover the last audible variation.
+  Buffer one{};
+  one.lengthTicks = original.lengthTicks;
+  addNote(one, PhraseRuntime::kTicksPerBar, 60);
+  assert(SynthSequencerPage::replaceMelodyFor(engine, AudioGuard{}, 0, one));
+  for (int i = 0; i < kTotalPresses; ++i) {
+    const Buffer before = engine.currentPhraseBuffer(0);
+    const auto prior = page->vary_stage_;
+    assert(display.handleEvent(keyD()));
+    assert(!RuntimePhraseEdit::same(engine.currentPhraseBuffer(0), before));
+    if (prior == MelodyBarVary::ShiftLaterTwo) assert(page->vary_stage_ == MelodyBarVary::Staccato);
+    if (page->vary_stage_ == MelodyBarVary::Original) {
+      assert(RuntimePhraseEdit::same(engine.currentPhraseBuffer(0), one));
+      assert(display.handleEvent(undoEvent()));
+      assert(RuntimePhraseEdit::same(engine.currentPhraseBuffer(0), before));
+      assert(display.handleEvent(keyD()));
+      assert(RuntimePhraseEdit::same(engine.currentPhraseBuffer(0), one));
+      break;
+    }
+    assert(page->vary_stage_ != MelodyBarVary::Retrograde);
+  }
+  assert(page->vary_stage_ == MelodyBarVary::Original);
+  // The empty bar consumes D without evicting the previous Undo.
+  page->phrase_cursor_.cell = 0;
+  assert(display.handleEvent(keyD()));
+  assert(RuntimePhraseEdit::same(engine.currentPhraseBuffer(0), one));
+  assert(display.handleEvent(undoEvent()));
+  assert(!RuntimePhraseEdit::same(engine.currentPhraseBuffer(0), one));
+
   // Focus on bar 0: its own cycle, bar 1 untouched.
   assert(SynthSequencerPage::replaceMelodyFor(engine, AudioGuard{}, 0, original));
   page->phrase_cursor_.cell = 0;
@@ -249,6 +439,52 @@ int main() {
   assert(page->vary_bar_ == 0 && page->vary_stage_ == 1);
   assert(outsideSame(original, engine.currentPhraseBuffer(0), 0));
   assert(!RuntimePhraseEdit::same(engine.currentPhraseBuffer(0), original));
+
+  // Funk keeps the downbeat while SHIFT +1 and +2 move the other groups.
+  engine.genreManager().setGenerativeMode(GenerativeMode::FunkSoul);
+  assert(SynthSequencerPage::replaceMelodyFor(engine, AudioGuard{}, 0, original));
+  for (int press = 0; press < kTotalPresses; ++press) {
+    assert(display.handleEvent(keyD()));
+    if (page->vary_stage_ == MelodyBarVary::ShiftLater) break;
+  }
+  assert(page->vary_stage_ == MelodyBarVary::ShiftLater);
+  Buffer funk = original;
+  for (int i = 1; i <= 3; ++i) funk.events[i].startTick += 24;
+  assert(RuntimePhraseEdit::same(engine.currentPhraseBuffer(0), funk));
+  assert(display.handleEvent(keyD()));
+  assert(page->vary_stage_ == MelodyBarVary::ShiftEarlierTwo);
+  assert(display.handleEvent(keyD()));
+  assert(page->vary_stage_ == MelodyBarVary::ShiftLaterTwo);
+  for (int i = 1; i <= 3; ++i) funk.events[i].startTick += 24;
+  assert(RuntimePhraseEdit::same(engine.currentPhraseBuffer(0), funk));
+
+  // A change between preparation and the guarded commit wins. D cannot
+  // overwrite it or replace the user's last Undo with a phantom transition.
+  const AudioGuard savedGuard = page->audio_guard_;
+  page->audio_guard_ = AudioGuard{
+      [](void* ctx) { static_cast<MiniAcid*>(ctx)->currentPhraseBuffer(0).events[0].velocity = 77; },
+      [](void*) {}, &engine};
+  assert(display.handleEvent(keyD()));
+  page->audio_guard_ = savedGuard;
+  funk.events[0].velocity = 77;
+  assert(RuntimePhraseEdit::same(engine.currentPhraseBuffer(0), funk));
+  assert(display.handleEvent(undoEvent()));
+  assert(engine.currentPhraseBuffer(0).events[1].startTick == original.events[1].startTick - 48);
+
+  // Even an identical buffer belongs to a different owner after a slot
+  // switch during preparation.
+  const Buffer beforeSwitch = engine.currentPhraseBuffer(0);
+  const auto oldSlot = engine.display303PatternIndex(0);
+  page->audio_guard_ = AudioGuard{
+      [](void* ctx) {
+        auto& e = *static_cast<MiniAcid*>(ctx);
+        e.sceneManager().setCurrentSynthPatternIndex(0, e.display303PatternIndex(0) == 0 ? 1 : 0);
+      },
+      [](void*) {}, &engine};
+  assert(display.handleEvent(keyD()));
+  page->audio_guard_ = savedGuard;
+  assert(engine.display303PatternIndex(0) != oldSlot);
+  assert(RuntimePhraseEdit::same(engine.currentPhraseBuffer(0), beforeSwitch));
 
   std::puts("MELODY vary bar: PASS");
   return 0;
