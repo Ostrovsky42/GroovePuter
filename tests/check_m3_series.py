@@ -6,10 +6,10 @@ import sys
 import tempfile
 
 
-def read_series(binary, mode, target):
+def read_series(binary, mode, target, recipe=0, level=3):
     draws = []
     with tempfile.TemporaryDirectory() as temp:
-        cmd = [binary, str(mode), '0', '3', str(target), '8', '0', '123456', '1']
+        cmd = [binary, str(mode), str(recipe), str(level), str(target), '8', '0', '123456', '1']
         subprocess.run(cmd, cwd=temp, check=True, timeout=30, stdout=subprocess.DEVNULL,
                        env=dict(os.environ, TMPDIR=temp, SDL_VIDEODRIVER='offscreen',
                                 SDL_AUDIODRIVER='dummy'))
@@ -29,7 +29,8 @@ def read_series(binary, mode, target):
     width = 4 if target else 1
     assert len(rows) == 8 * width
     for i, row in enumerate(rows):
-        assert len(row) == 13 and row[:4] == [str(1 + i // width), str(1 + i % width), '1', 'Original']
+        label = {0: 'Original', 23: 'Warehouse', 36: '2-Step'}[recipe]
+        assert len(row) == 13 and row[:4] == [str(1 + i // width), str(1 + i % width), '1', label]
         assert row[5:8] == ['0', '2', '0']
         for lane in (0, 1):
             steps = [e.split(':') for e in row[8 + lane].split(',') if e]
@@ -57,7 +58,28 @@ def check(binary, mode):
         assert runs[route] == read_series(binary, mode, route)
 
 
+def check_take_replies(binary):
+    # Check that the real GENRE path reaches the writer. Do not freeze the
+    # pitches, G index, number of replies or exact sixteenth used by a pickup.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools/gen_probe'))
+    from check_m3_motifs import attacks
+    for mode, recipe, level, route in [(10, 0, 3, 4), (10, 23, 3, 4),
+                                      (13, 0, 2, 3), (13, 0, 3, 3),
+                                      (13, 36, 2, 3), (13, 36, 3, 3)]:
+        takes, _ = read_series(binary, mode, route, recipe, level)
+        openings = [attacks(t[0][1], t[0][4]) for t in takes]
+        if mode == 10:
+            # A sparse ostinato can also anticipate both half-bar boundaries.
+            assert any(len(notes) == 1 for notes in openings)
+            assert any(any(n.step in (6, 7) for n in notes) and
+                       any(n.step in (14, 15) for n in notes) for notes in openings)
+        else:
+            # The old draft reduced the entire session to unisons and rests.
+            assert any(len({n.internal for n in notes}) > 1 for notes in openings)
+
+
 if __name__ == '__main__':
-    for genre in (9, 3):
+    for genre in (9, 3, 10, 13):
         check(Path(sys.argv[1]).resolve(), genre)
+    check_take_replies(Path(sys.argv[1]).resolve())
     print('PASS M3 GENRE STEPS, open TAKE, fresh TAKE and KEEP B1')
