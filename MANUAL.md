@@ -189,7 +189,25 @@ Start with P1 for the original figure. Set LIVELY to NORMAL and compare P2 and P
 | Electro | Drums and B | P3 can move an interior bass attack by one step within the chord, even on a single GENRE loop. In a dense four-bar phrase, bar two can leave a rest and bar four can answer differently. The opening attack stays put. |
 | Rave | Drums and A | A longer B stab at P2 can become a softer repeat at P3. Compare Psytrance after the beat with Break Rave before the kick. |
 
-Other genres can echo a pitch, split a held note or leave a gap in B. Breaks and DnB can add a short bass pickup. Lock A to keep the bass steady. A reroll can try up to 20 alternatives for an open cell.
+Lock A to keep the bass steady. A reroll can try up to 20 alternatives for an open cell.
+
+### Hearing changes on repeated G
+
+Choose GENRE, Original, NORMAL, and P2 or P3. Solo **B** and press `G` several times on **STEPS** without changing the key. Bring back A and drums to check where the reply lands. Start with P1 to hear the starting pattern.
+
+| Listen on STEPS | What can change in B |
+|---|---|
+| Techno | A single stab can turn into a pedal, a pickup or an answer across the half-bar. Warehouse shares this vocabulary. |
+| Dub/Reggae | At P2 a fuller offbeat pattern answers on the root or fifth. At P3 listen for dry gaps, a third or seventh and a softer delayed repeat. |
+| Trip-Hop | One cut stays strong while a quieter slice moves toward its start or end. Smoke keeps its own motif. |
+| Acid, Breaks | Acid glides between notes or holds a stroke. Breaks pushes a chord stab ahead of the beat. |
+| Hip-Hop, Funk/Soul, Drum & Bass | Listen for a clipped sample tail, a muted upstroke or a stab that makes space for the snare, respectively. |
+| Synthwave, Darksynth | Follow the rise into a sustained note, or compare a low counter-riff against a fixed pedal. |
+| Rave, Chip, Lo-Fi | Check the chord tone in a repeated stab, the order of a fast arpeggio or the moment a held note releases. |
+
+**TAKE** works differently. In House and Electro, listen across bars 1–2 and 3–4, then let bar 4 loop into bar 1. The reply can move an octave to meet its neighbours. In UK Garage the pickup in bars 1 and 3 can move instead. A locked bar supplies a reference and stays in place. A pause can carry the transition into the next sounding bar. The internal synth folds very high notes into its range, so the contour can differ over external MIDI.
+
+Techno also develops the opening of an open TAKE. Synthwave, Darksynth, Rave, Chip and Lo-Fi can develop new takes and selected open cells. Compare a fresh take with another press inside the existing one. The new cuts for Dub/Reggae, Trip-Hop, Acid, Breaks, Hip-Hop, Funk/Soul and Drum & Bass apply to STEPS. Individual recipes can retain their own phrases.
 
 In House and Electro, compare two- and four-bar takes with `G` on MATERIAL. For a longer House section, [develop a fresh four-bar take](#develop-a-four-bar-take).
 
