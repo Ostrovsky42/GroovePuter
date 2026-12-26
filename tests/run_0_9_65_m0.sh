@@ -27,9 +27,11 @@ make -C platform_sdl -j"${JOBS:-4}" -f - OUT="$out" CASES="${cases[*]}" check-m0
 SEQTRAK_FLAGS :=
 include ../tests/seqtrak_sdl.mk
 $(foreach name,$(CASES),$(eval $(call compile,../tests/test_$(name).cpp)))
+$(eval $(call compile,../tools/gen_probe/m3_series.cpp))
 .PHONY: check-m0
-check-m0: $(addprefix $(OUT)/test_,$(CASES))
+check-m0: $(addprefix $(OUT)/test_,$(CASES)) $(OUT)/m3_series
 MAKE
+python3 tests/check_m3_series.py "$out/m3_series"
 
 run_case() {
   local name="$1" binary="$out/test_$1"
