@@ -3,6 +3,7 @@
 
 #include "graph_harmony_pattern_projector.h"
 #include "../idiom/genre_idiom.h"
+#include "../idiom/lead_register.h"
 #include "step_chord_builder.h"
 #include "response_variation.h"
 #include "glide_development.h"
@@ -15,6 +16,9 @@
 #include "pulse_development.h"
 #include "machine_development.h"
 #include "stab_development.h"
+#include "backbeat_vocabulary.h"
+#include "rhythm_vocabulary.h"
+#include "tonal_vocabulary.h"
 #include "../../state/generation_shape_state.h"
 #include "../roles/bar_function_roles.h"
 
@@ -1477,6 +1481,9 @@ StrongRhythmMigrationResult migrateStrongRhythmMaterial(
         context.phraseGenerationIdentity != kUnspecifiedPhraseGenerationIdentity;
     idiom.takeReply = phraseExecution && context.phraseExecutionOverride &&
                       context.rerollOrdinal && context.idiomBassMask;
+    idiom.genreVocabulary = (context.genreSteps || idiom.takeReply) &&
+        liveliness == GroovePuterState::GenerationLiveliness::Normal &&
+        context.level != RealizationLevel::P1Canonical;
     const uint32_t place = phraseExecution
         ? static_cast<uint32_t>(context.phraseGenerationIdentity)
         : static_cast<uint32_t>(context.patternAddress);
@@ -1600,6 +1607,22 @@ StrongRhythmMigrationResult migrateStrongRhythmMaterial(
           GenreIdiom::genre_lab::cells::onsetMask(nextSynthA);
       machine_development::writeHook(idiom, responsePlan, harmonic.plan.onsets, bass, nextSynthB);
     }
+    // Read the settled bass. A reply never feeds back into bass placement
+    // or claims ownership of the graph just because it consulted a chord.
+    if (idiom.genreVocabulary && idiom.barFunction != BarFunction::Break) {
+      const auto mode = static_cast<GenerativeMode>(idiom.generativeMode);
+      const bool chordReply = !idiom.takeReply && (mode == GenerativeMode::Reggae ||
+          (mode == GenerativeMode::TripHop && idiom.recipe != kTripHopCorpusPlusRecipeId));
+      if (!idiom.chords && (mode == GenerativeMode::Rave || chordReply) &&
+          buildStepChords(context, harmonicStrategy, harmonic.plan, progression.plan,
+                          idiom.rootPitchClass, idiom.scale, stepChords))
+        idiom.chords = &stepChords;
+      const uint16_t low = context.idiomBassMask ? *context.idiomBassMask :
+          GenreIdiom::genre_lab::cells::onsetMask(nextSynthA);
+      backbeat_vocabulary::apply(idiom, harmonic.plan.onsets, rest, low, nextSynthA, kit, nextSynthB);
+      rhythm_vocabulary::apply(idiom, harmonic.plan.onsets, rest, low, nextSynthA, kit, nextSynthB);
+      tonal_vocabulary::apply(idiom, harmonic.plan.onsets, rest, low, nextSynthA, kit, nextSynthB);
+    }
     // CALL/RESPONSE phase 8: which template and level wrote this bar, so the
     // partner can read the chord of a step from the template's stabs.
     if (idiomApplied) {
@@ -1670,6 +1693,12 @@ StrongRhythmMigrationResult migrateStrongRhythmMaterial(
   if (idiom.generativeMode == 0 && !context.idiomBassMask)
     subChanged |= glide_development::apply(idiom, harmonic.plan.onsets, glideBlocked, nextSynthA);
   if (idiomApplied || subChanged) rebuildBassEvidenceFromPattern(nextSynthA, result);
+  if (context.genreSteps && idiom.genreVocabulary && idiomApplied) {
+    const auto mode = static_cast<GenerativeMode>(idiom.generativeMode);
+    if (mode == GenerativeMode::House || mode == GenerativeMode::Electro ||
+        (mode == GenerativeMode::UkGarage && idiom.recipe != kUkGarageCorpusPlusRecipeId))
+      GenreIdiom::lead_register::fit(nextSynthB, mode == GenerativeMode::Electro ? 48 : 53);
+  }
   result.harmonicAuthority = harmonicStrategy ==
           GroovePuterHarmony::HarmonicStrategy::Graph
       ? GroovePuterHarmony::HarmonicAuthority::Graph

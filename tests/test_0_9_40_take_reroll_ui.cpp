@@ -9,6 +9,7 @@
 #include "src/state/slot_content_token.h"
 #include "src/state/generation_shape_state.h"
 #include "src/dsp/miniacid_engine.h"
+#include "src/generation/migration/quantized_generation_commit.h"
 #include "src/input/performance_keyboard.h"
 #include "src/platform/cardputer_material_publication_session.h"
 #include "src/ui/arrangement_style.h"
@@ -211,13 +212,12 @@ int main() {
   display.dismissSplash();
   display.goToPage(WorkflowPages::kGenre);
   display.update();
-  // Techno STEPS follows the 0.9.65 ostinato. Working melodies derive from those steps.
   auto digest = [](const auto& value, uint64_t h = 1469598103934665603ULL) {
     const auto* bytes = reinterpret_cast<const unsigned char*>(&value);
     for (size_t i = 0; i < sizeof(value); ++i) h = (h ^ bytes[i]) * 1099511628211ULL;
     return h;
   };
-  // STEPS edits the project key only. Return to the original key for the goldens.
+  // STEPS edits the project key only. Restore it before the first draw.
   const auto originalBass = digest(scene.synthABanks);
   const int originalRoot = scene.generatorParams.scaleRoot;
   for (int i = 0; i < 4; ++i) scan(display, GROOVEPUTER_DOWN);
@@ -226,9 +226,36 @@ int main() {
   assert(originalBass == digest(scene.synthABanks));
   scan(display, GROOVEPUTER_LEFT);
   for (int i = 0; i < 4; ++i) scan(display, GROOVEPUTER_UP);
-  press(display, 'g');
-  const auto steps = digest(scene.synthABanks, digest(scene.synthBBanks, digest(scene.drumBanks)));
-  assert(steps == 5919862018149230916ULL);
+  {
+    using namespace GroovePuterRhythm;
+    using namespace QuantizedGenerationDetail;
+    assert(GroovePuterState::generationTarget() == GroovePuterState::GenerationTarget::Steps);
+    assert(scene.generatorParams.scaleRoot == originalRoot);
+    const auto target = captureTarget(engine.sceneManager());
+    const auto mode = GenreCatalog::grooveboxModeForRecipe(0, GenerativeMode::Techno);
+    PendingGeneration firstDraw{};
+    // Prepare the first Techno draw without consuming a G or publishing it.
+    assert(preparePlayingCandidate(engine, scene.genre, mode, false, engine.bpm(), target,
+                                   RealizationLevel::P3Transformation, 0, false, firstDraw));
+    auto expected = scene;
+    expected.drumBanks[target.drumBank].patterns[target.drumSlot] = firstDraw.drums;
+    expected.synthABanks[target.synthBank[0]].patterns[target.synthSlot[0]] = firstDraw.synth[0];
+    expected.synthBBanks[target.synthBank[1]].patterns[target.synthSlot[1]] = firstDraw.synth[1];
+
+    // The GENRE key must commit exactly once to the expected slots only.
+    const auto serial = quantizedGenerationCommitSerial();
+    press(display, 'g');
+    assert(quantizedGenerationCommitSerial() == serial + 1);
+    assert(!memcmp(scene.drumBanks, expected.drumBanks, sizeof expected.drumBanks));
+    assert(!memcmp(scene.synthABanks, expected.synthABanks, sizeof expected.synthABanks));
+    assert(!memcmp(scene.synthBBanks, expected.synthBBanks, sizeof expected.synthBBanks));
+
+    // Musical snapshot, independent of the key routing. The Techno lead
+    // holds its opening stab and repeats that pitch half a bar later.
+    assert(digest(expected.drumBanks) == 6472282039330289497ULL);
+    assert(digest(expected.synthABanks) == 4046888539404498226ULL);
+    assert(digest(expected.synthBBanks) == 14457272575977060384ULL);
+  }
   scan(display, GROOVEPUTER_TAB);
   for (int voice = 0; voice < 2; ++voice) {
     scan(display, GROOVEPUTER_RIGHT);

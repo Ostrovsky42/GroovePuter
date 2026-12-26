@@ -173,6 +173,7 @@ struct StrongRhythmMigrationContext {
   // and bass of this generation.
   const DrumPatternSet* idiomKickSource = nullptr;
   const uint16_t* idiomBassMask = nullptr;
+  bool genreSteps = false;  // full GENRE request, including its KEEP DRUMS path
 };
 
 // Bounded migration-owned phrase selection. This is deliberately the existing

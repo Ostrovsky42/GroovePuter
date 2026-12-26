@@ -535,6 +535,7 @@ inline bool preparePlayingCandidate(
 
   StrongRhythmMigrationContext context = migrationContextFor(scene, target);
   context.level = requestLevel;
+  context.genreSteps = true;
   context.generationAttemptOrdinal = generationAttemptOrdinal;
   // GEN DRUMS KEEP (0.9.18): both synths are rebuilt against the drums the
   // slot already has, the way a synth-only G is; the drums stay as they are.
@@ -732,6 +733,7 @@ inline QuantizedGenerationResult regenerateWithQuantizedCommit(
     engine.regeneratePatternsWithGenre();
     StrongRhythmMigrationContext context = migrationContextFor(scene, target);
     context.level = requestLevel;
+    context.genreSteps = true;
     context.generationAttemptOrdinal = attemptOrdinal;
     const StrongRhythmMigrationResult migration = migrateStrongRhythmMaterial(
         scene.genre,

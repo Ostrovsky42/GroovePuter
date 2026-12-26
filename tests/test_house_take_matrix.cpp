@@ -205,6 +205,20 @@ void audit(int recipe, int graph, int depth, int seed, unsigned open, bool place
             scratch.drums, scratch.synthA, scratch.synthB, graph ? &harmony : nullptr,
             ordinal, &d, &bass, draft.bars[bar].lively, variation);
         assert(replay.status == StrongRhythmMigrationStatus::Applied);
+        // Octave placement follows the draw. Recompute it from the real
+        // neighbours (including KEEP and disabled bars) before byte replay.
+        GenreIdiom::lead_register::Edges edges[4]{};
+        constexpr int count = Bank<SynthPattern>::kPatterns;
+        for (int j = 0; j < 4; ++j) {
+          if (j == bar || !(draft.onBars & (1u << j))) continue;
+          const int slot = rec.firstLocalSlot + j;
+          edges[j] = GenreIdiom::lead_register::edges(
+              scene.synthBBanks[slot / count].patterns[slot % count]);
+        }
+        const auto shift = bar & 1
+            ? GenreIdiom::lead_register::fitBetween(scratch.synthB, 53, edges, bar)
+            : GenreIdiom::lead_register::None;
+        assert(shift == draft.bars[bar].leadVoicing);
         assert(!memcmp(&scratch.synthB, &z, sizeof z));
       }
       if(!(active&(1u<<bar)))assert(!memcmp(&d,&initial.drumBanks[b].patterns[i],sizeof d));

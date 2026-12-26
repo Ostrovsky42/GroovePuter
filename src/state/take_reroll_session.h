@@ -24,6 +24,7 @@ struct TakeBarSettings {
   uint8_t level : 2;
   uint8_t lively : 2;
   uint8_t rhythmSet : 1;
+  uint8_t leadVoicing : 3; // transient post-draw octave, never persisted
 };
 static_assert(sizeof(TakeBarSettings) == 4, "TAKE overrides must stay compact");
 

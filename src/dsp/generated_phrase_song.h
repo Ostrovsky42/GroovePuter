@@ -11,6 +11,7 @@
 #include "src/audio/pattern_paging.h"
 #include "src/generation/migration/quantized_generation_commit.h"
 #include "src/generation/migration/strong_rhythm_migration.h"
+#include "src/generation/idiom/lead_register.h"
 #include "src/generation/harmony/song_harmonic_state.h"
 #include "src/generation/harmony/generated/corpus_prior_data.h"
 #include "src/state/generated_phrase_recipe.h"
@@ -1894,13 +1895,19 @@ inline bool compatibleRecipe(const GroovePuterMaterial::GeneratedPhraseRecipe& r
 // Score audible attacks. Ignore accent, timing and velocity-only changes.
 // Silence shared by two drum patterns contributes nothing to either count.
 inline int contrast(const PhraseGenerator::PhraseBar& prior,
-                    const PhraseGenerator::PhraseBar& next, int lane) {
+                    const PhraseGenerator::PhraseBar& next, int lane, uint8_t voicing = 0) {
   int changed = 0;
   if (lane) {
     const auto& a = lane == 1 ? prior.synthA : prior.synthB;
     const auto& b = lane == 1 ? next.synthA : next.synthB;
-    for (int i = 0; i < SynthPattern::kSteps; ++i)
-      changed += a.steps[i].note != b.steps[i].note;
+    const int start = voicing >= GenreIdiom::lead_register::LowerEnd
+        ? GenreIdiom::lead_register::lastAttack(a) : 0;
+    const int delta = GenreIdiom::lead_register::delta(voicing);
+    for (int i = 0; i < SynthPattern::kSteps; ++i) {
+      const int note = a.steps[i].note;
+      const int written = note >= 0 && i >= start ? note - delta : note;
+      changed += written != b.steps[i].note;
+    }
     return changed * 100 / SynthPattern::kSteps;
   }
   int hits = 0;
@@ -1923,15 +1930,18 @@ struct LeadFigure {
   int8_t pitch[SynthPattern::kSteps]{};
 };
 
-inline LeadFigure leadFigure(const SynthPattern& pattern) {
+inline LeadFigure leadFigure(const SynthPattern& pattern, uint8_t voicing = 0) {
   LeadFigure line{};
+  const int start = voicing >= GenreIdiom::lead_register::LowerEnd
+      ? GenreIdiom::lead_register::lastAttack(pattern) : 0;
+  const int delta = GenreIdiom::lead_register::delta(voicing);
   const auto attacks = GenreIdiom::genre_lab::cells::onsetMask(pattern);
   for (int s = 0; s < SynthPattern::kSteps; ++s) {
     if (attacks & (1u << s)) {
       const auto i = line.count++;
       line.onset[i] = s;
       line.length[i] = 1;
-      line.pitch[i] = MiniAcid::internalVoiceNote(pattern.steps[s].note);
+      line.pitch[i] = MiniAcid::internalVoiceNote(pattern.steps[s].note - (s >= start ? delta : 0));
     } else if (line.count && pattern.steps[s].note != -1) {
       const auto last = line.count - 1;
       if (line.onset[last] + line.length[last] == s) ++line.length[last];
@@ -2224,7 +2234,10 @@ TakeRerollStatus pasteTakeCells(MiniAcid& engine,
       ((mask & 0xf00) && !engine.preparePatternRuntimeEvents(1, result.synthB, rb)))
     return TakeRerollStatus::PreparationFailed;
   auto ready = [](int, bool) { return true; };
-  return publishTakeCells(engine, session, mask, graph, result, ra, rb, ready, guard);
+  const auto pasted = publishTakeCells(engine, session, mask, graph, result, ra, rb, ready, guard);
+  if (pasted == TakeRerollStatus::Applied && (mask & 0xf00))
+    session.bars[destination].leadVoicing = session.bars[clip.source].leadVoicing;
+  return pasted;
 }
 
 // A draft has no persistent GRAPH participants until placement. Stage both
@@ -2394,9 +2407,29 @@ TakeRerollStatus rerollOpenTakeCells(
   if (useOpening && !(openMask & (1u << 8))) {
     const int slot = recipe.firstLocalSlot;
     constexpr int slots = Bank<SynthPattern>::kPatterns;
-    opening = TakeRerollDetail::leadFigure(scene.synthBBanks[slot / slots].patterns[slot % slots]);
+    opening = TakeRerollDetail::leadFigure(scene.synthBBanks[slot / slots].patterns[slot % slots],
+                                            session.bars[0].leadVoicing);
   }
   bool incompatible = false;
+  static_assert(GenreIdiom::lead_register::high == MiniAcid::kMax303Note);
+  const auto mode = static_cast<GenerativeMode>(recipe.genre.generativeMode);
+  const bool join = session.draft && (openMask & 0xf00u) &&
+      (mode == GenerativeMode::House || mode == GenerativeMode::Electro ||
+       mode == GenerativeMode::UkGarage);
+  // UK Garage carries the two-note pickup in bars 1 and 3. House and
+  // Electro keep those openings fixed and fit the replies around them.
+  const bool garage = mode == GenerativeMode::UkGarage;
+  GenreIdiom::lead_register::Edges anchors[4]{};
+  uint8_t voicing[4]{};
+  if (join) {
+    constexpr int slots = Bank<SynthPattern>::kPatterns;
+    for (int bar = 0; bar < 4; ++bar) {
+      if (!(session.onBars & (1u << bar))) continue;
+      const int slot = recipe.firstLocalSlot + bar;
+      anchors[bar] = GenreIdiom::lead_register::edges(
+          scene.synthBBanks[slot / slots].patterns[slot % slots]);
+    }
+  }
   auto rebuildBar = [&](uint8_t bar, bool replay) -> bool {
     const uint16_t mask = replay ? effectiveMask : openMask;
     const uint8_t laneMask = static_cast<uint8_t>(
@@ -2488,7 +2521,7 @@ TakeRerollStatus rerollOpenTakeCells(
             GenreIdiom::writesPairedGroove(execution.settings.generativeMode, execution.settings.recipe);
         const auto density = densityFor(bar);
         const bool compareLead = houseLead && scoreLead(bar);
-        const auto priorLine = compareLead ? TakeRerollDetail::leadFigure(scratch.synthB)
+        const auto priorLine = compareLead ? TakeRerollDetail::leadFigure(scratch.synthB, overrides.leadVoicing)
                                            : TakeRerollDetail::LeadFigure{};
         // If the first draws are identical, cross a whole idea deck
         // even when starting mid-cycle (8 ideas plus two weighted slots).
@@ -2497,7 +2530,8 @@ TakeRerollStatus rerollOpenTakeCells(
           drawn = -1;
           if (!draw(candidate)) continue;
           drawn = candidate;
-          int score = TakeRerollDetail::contrast(scratch, laneScratch, lane);
+          int score = TakeRerollDetail::contrast(scratch, laneScratch, lane,
+              lane == 2 ? overrides.leadVoicing : 0);
           if (compareLead)
             score = TakeRerollDetail::leadContrast(priorLine,
                 TakeRerollDetail::leadFigure(laneScratch.synthB), opening, bar, score);
@@ -2522,13 +2556,23 @@ TakeRerollStatus rerollOpenTakeCells(
       if (drawn != choice[cell] && !draw(choice[cell])) return false;
       if (lane == 0) scratch.drums = laneScratch.drums;
       else if (lane == 1) scratch.synthA = laneScratch.synthA;
-      else scratch.synthB = laneScratch.synthB;
+      else {
+        scratch.synthB = laneScratch.synthB;
+        if (join && bool(bar & 1u) != garage && execution.settings.recipe != kUkGarageCorpusPlusRecipeId &&
+            densityFor(bar) == GroovePuterState::GenerationLiveliness::Normal &&
+            levelFor(bar) != GroovePuterRhythm::RealizationLevel::P1Canonical) {
+          const int low = mode == GenerativeMode::Electro ? 48 : 53;
+          voicing[bar] = GenreIdiom::lead_register::fitBetween(scratch.synthB, low, anchors, bar);
+        }
+      }
     }
     if ((laneMask & 2u) && !engine.preparePatternRuntimeEvents(0, scratch.synthA, runtimeA))
       return false;
     if ((laneMask & 4u) && !engine.preparePatternRuntimeEvents(1, scratch.synthB, runtimeB))
       return false;
     if (!replay) {
+      if (join && (laneMask & 4u))
+        anchors[bar] = GenreIdiom::lead_register::edges(scratch.synthB);
       if (!bar && useOpening && (laneMask & 4u))
         opening = TakeRerollDetail::leadFigure(scratch.synthB);
       if ((laneMask & 1u) && priorDrums !=
@@ -2550,7 +2594,11 @@ TakeRerollStatus rerollOpenTakeCells(
   const int limit = session.draft ? 1 : kMaxDraws;
   for (int attempt = 0; attempt < limit && !effectiveMask; ++attempt) {
     if (attempt) for (auto& offset : choice) offset = static_cast<uint8_t>(attempt);
-    for (uint8_t bar = 0; bar < 4; ++bar) {
+    // Prepare anchors before resolving either answer. Replay can then use
+    // the same edges in publication order, without an extra generation.
+    for (uint8_t index = 0; index < 4; ++index) {
+      constexpr uint8_t paired[] = {0, 2, 1, 3};
+      const uint8_t bar = join ? (paired[index] ^ uint8_t(garage)) : index;
       if (rebuildBar(bar, false)) continue;
       if (incompatible) return TakeRerollStatus::IncompatibleRecipe;
       return TakeRerollStatus::PreparationFailed;
@@ -2564,6 +2612,8 @@ TakeRerollStatus rerollOpenTakeCells(
       scratch, runtimeA, runtimeB, rebuildBar, guard);
   if (published != TakeRerollStatus::Applied) return published;
   session.recipe = recipe;
+  for (uint8_t bar = 0; bar < 4; ++bar)
+    if (effectiveMask & (0x100u << bar)) session.bars[bar].leadVoicing = voicing[bar];
   for (uint8_t cell = 0; cell < 12; ++cell)
     if (effectiveMask & (1u << cell)) session.rerollOrdinal[cell] += 1u + choice[cell];
   return TakeRerollStatus::Applied;

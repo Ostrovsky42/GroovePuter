@@ -48,6 +48,68 @@ inline void write(const Request& r, const Figure& f, uint16_t attacks, uint16_t 
   const auto reg = bass ? cells::Register{30, 47} : cells::Register{55, 76};
   cells::writePart(r, notes, n, bass, reg, 0, 0, 0, bass, out);
 }
+
+// The eleven bass figures repeat independently of the stab phrasing. Keep
+// the first hit in the gaps of the sounding bass, then reply one half-bar,
+// one beat or three sixteenths away. TAKE develops the opening only.
+inline void varyStabs(const Request& r, uint16_t blocked, SynthPattern& lead) {
+  const unsigned role = cells::roleOf(r);
+  const bool rework = r.realizationDepth == 2;
+  // Keep the first TAKE (also the reference for KEEP), the established
+  // P3 pickup in new drafts, and the response, reprise and cadence.
+  if (r.takeReply && (r.press == 1 || role != 0 || (rework && !r.draftReroll))) return;
+  const uint16_t original = cells::onsetMask(lead);
+  if (!original) return;
+  const unsigned turn = r.press;
+  uint16_t open = original & ~blocked;
+  // A long bass gate can cover the entire figure. Try the two edges of
+  // each stroke before falling back to the original sounding phrase.
+  if (!open) open = ((original << 1) | (original >> 1)) & ~blocked;
+  if (!open) return;
+  const uint16_t first = open & -open;
+  const auto rotate = [](unsigned bit, int distance) {
+    return static_cast<uint16_t>((bit << distance) | (bit >> (16 - distance)));
+  };
+  const uint16_t repeat = rotate(first, 8);
+  const uint16_t pickup = rotate(first, rework ? 7 : 6);
+  const uint16_t echo = rotate(first, rework ? 3 : 4);
+  uint16_t hits = open;
+  switch (turn % 7) {
+    case 0: hits |= repeat; break;
+    case 1: hits = first | echo | repeat; break;
+    case 2: hits |= pickup; break;
+    case 3: hits = first | pickup | rotate(pickup, 4); break;
+    case 4: hits |= echo; break;
+    case 5: hits = first | repeat | rotate(repeat, 3); break;
+    default: break;
+  }
+  hits &= ~blocked;
+  // A missing answer can be anticipated or delayed by one sixteenth.
+  // Keep the occasional isolated stab as a deliberate rest.
+  if (!(hits & (hits - 1u)) && turn % 7 != 6) {
+    const uint16_t space = (rotate(repeat, 1) | rotate(repeat, 15)) & ~blocked;
+    hits |= space & -space;
+  }
+  // Pedal, falling answer, arch, rising answer and a low return.
+  using namespace cells;
+  static constexpr uint8_t tones[][3] = {
+      {kThird, kThird, kThird}, {kFifth, kThird, kRoot}, {kRoot, kFifth, kRoot},
+      {kThird, kFifth, kSeventh}, {kFifth, kRoot, kThird}};
+  const auto& line = tones[turn % 5];
+  const StepChord fallback = tonicChord(r);
+  detail::clear(lead);
+  unsigned n = 0;
+  for (uint8_t s = 0; s < 16; ++s) {
+    if (!(hits & (1u << s))) continue;
+    const auto& chord = chordAt(r, fallback, s);
+    const auto tone = groove_detail::chordTone(chord, line[n % 3], false);
+    const auto length = groove_detail::gate(r, fallback, s, n == turn % 3 ? 2 : 1,
+                                            blocked | hits);
+    detail::place(lead, s, tonePitch(chord, tone, false, {55, 71}), length,
+                  n == 0 ? 84 : 64, n == 0);
+    ++n;
+  }
+}
 } // namespace ostinato
 
 inline void writeOstinato(const Request& r, const IdeaPlan& plan,

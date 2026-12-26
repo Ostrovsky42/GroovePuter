@@ -90,6 +90,7 @@ struct Request {
   GroovePuterRhythm::BarFunction barFunction = GroovePuterRhythm::BarFunction::Statement;
   uint8_t nextRootPc = kNoPc;  // motif approach or House voicing, when a next root is known
   bool takeReply = false;  // a prepared TAKE draw against the actual A, never Melody
+  bool genreVocabulary = false;  // GENRE STEPS or a TAKE reply at P2/P3 NORMAL
 };
 
 namespace detail {
