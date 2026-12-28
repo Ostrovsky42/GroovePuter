@@ -24,13 +24,20 @@ struct CardputerUsbMidiStatusSnapshot {
     // PROJECT -> MIDI OUT includes USB. False in DIN-only output, where a
     // missing USB host is expected and is not a wait state.
     bool usbOutputEnabled{true};
+    bool dinOutputEnabled{false};
+    bool dinOpen{false};  // local UART driver, never a cable-detect signal
     bool suspended{false};
     bool stalled{false};
+    uint32_t rxPackets{0};
     uint32_t txAccepted{0};
     uint32_t txRejected{0};
     uint32_t txRejectedEndpointBusy{0};
     uint32_t txRejectedEndpointStalled{0};
     uint16_t queuedSmfEvents{0};
+
+    const char* dinStatus() const {
+        return !dinOutputEnabled ? "OFF" : (dinOpen ? "OPEN" : "WAIT");
+    }
 };
 
 // Registers a bounded live-event sink and starts the sole Cardputer USB-MIDI

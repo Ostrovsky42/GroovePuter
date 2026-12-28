@@ -42,6 +42,10 @@ class ExternalMidiClockTracker {
 public:
     static constexpr uint32_t kMinimumPulsePeriodUs = 8000;
     static constexpr uint32_t kMaximumPulsePeriodUs = 550000;
+    static constexpr uint32_t timeoutForPeriodUs(uint32_t period) {
+        // Without a measured period, allow even the slowest supported clock.
+        return period ? std::max<uint32_t>(4u * period, 250000u) : 2u * kMaximumPulsePeriodUs;
+    }
     static constexpr uint32_t kIntervalsToLock = 6;
     static constexpr std::size_t kMedianWindow = 5;
     static constexpr double kProjectStepsPerClockPulse = 1.0 / 6.0;
@@ -77,7 +81,7 @@ public:
             pulseCount_ += observedPulseCount;
             advancePhase(observedPulseCount);
             pushAnchor(timestampMicros, pulseOrdinal);
-            if (state_ == ExternalClockLockState::Waiting) {
+            if (state_ == ExternalClockLockState::Waiting || state_ == ExternalClockLockState::Lost) {
                 state_ = ExternalClockLockState::Locking;
             }
             return false;
@@ -170,7 +174,7 @@ public:
     // Continue the last clock before Stop was already played, so the next one
     // advances normally.
     void onStart(uint32_t timestampMicros) {
-        (void)timestampMicros;
+        armTransport(timestampMicros);
         ++transportEpoch_;
         transportRunning_ = true;
         downbeatPending_ = true;
@@ -179,7 +183,8 @@ public:
     }
 
     void onContinue(uint32_t timestampMicros) {
-        (void)timestampMicros;
+        armTransport(timestampMicros);
+        downbeatPending_ = false;
         transportRunning_ = true;
         ++continueCount_;
     }
@@ -187,6 +192,7 @@ public:
     void onStop(uint32_t timestampMicros) {
         (void)timestampMicros;
         transportRunning_ = false;
+        downbeatPending_ = false;
         ++stopCount_;
     }
 
@@ -195,23 +201,17 @@ public:
         if (state_ != ExternalClockLockState::Lost) ++lostTransitions_;
         state_ = ExternalClockLockState::Lost;
         transportRunning_ = false;
-        anchorCount_ = 0;
+        downbeatPending_ = false;
+        clearAnchors();
     }
 
     void update(uint32_t nowMicros) {
-        if (!havePhasePulse_ || filteredPulsePeriodUs_ == 0) return;
-        const uint32_t elapsedUs = nowMicros - lastObservedPulseMicros_;
+        if (!havePhasePulse_ && !transportRunning_) return;
+        const uint32_t elapsedUs = age(nowMicros, lastObservedPulseMicros_);
         const uint32_t holdTimeoutUs = std::max<uint32_t>(
             filteredPulsePeriodUs_ * 2u, 100000u);
-        const uint32_t lostTimeoutUs = std::min<uint32_t>(
-            2500000u,
-            std::max<uint32_t>(filteredPulsePeriodUs_ * 4u, 250000u));
-
-        if (elapsedUs > lostTimeoutUs) {
-            if (state_ != ExternalClockLockState::Lost) ++lostTransitions_;
-            state_ = ExternalClockLockState::Lost;
-            transportRunning_ = false;
-            anchorCount_ = 0;
+        if (elapsedUs > lossTimeoutUs()) {
+            onFailure(nowMicros);
             return;
         }
         if (elapsedUs > holdTimeoutUs &&
@@ -247,12 +247,12 @@ public:
     }
 
     double predictedAbsoluteProjectSteps(uint32_t nowMicros) const {
-        if (!transportRunning_ || downbeatPending_ ||
+        if (!transportRunning_ || downbeatPending_ || !havePhasePulse_ ||
             filteredPulsePeriodUs_ == 0 ||
             state_ == ExternalClockLockState::Lost) {
             return absoluteProjectSteps_;
         }
-        const uint32_t elapsedUs = nowMicros - lastObservedPulseMicros_;
+        const uint32_t elapsedUs = age(nowMicros, lastObservedPulseMicros_);
         const double predictedPulses =
             static_cast<double>(elapsedUs) / filteredPulsePeriodUs_;
         return absoluteProjectSteps_ +
@@ -273,6 +273,32 @@ public:
     uint32_t stopCount() const { return stopCount_; }
 
 private:
+    // RX can enqueue an F8 after AudioTask sampled the current block's time.
+    static uint32_t age(uint32_t now, uint32_t then) {
+        const uint32_t delta = now - then;
+        return delta <= INT32_MAX ? delta : 0;
+    }
+
+    uint32_t lossTimeoutUs() const {
+        return timeoutForPeriodUs(filteredPulsePeriodUs_);
+    }
+
+    void clearAnchors() {
+        filteredPulsePeriodUs_ = 0;
+        havePhasePulse_ = haveTimingPulse_ = false;
+        anchorCount_ = intervalCount_ = intervalWriteIndex_ = 0;
+        consecutiveValidIntervals_ = 0;
+    }
+
+    void armTransport(uint32_t now) {
+        // Preserve a live pre-roll. Never measure a tempo across a stopped clock.
+        if (!havePhasePulse_ || age(now, lastObservedPulseMicros_) > lossTimeoutUs()) {
+            clearAnchors();
+            state_ = ExternalClockLockState::Locking;
+            lastObservedPulseMicros_ = now;
+        }
+    }
+
     void advancePhase(uint32_t pulses) {
         if (!transportRunning_) return;
         if (downbeatPending_ && pulses > 0) {

@@ -48,7 +48,9 @@ bool CardputerUartMidiTransport::begin() {
                  SERIAL_8N1,
                  kCardputerUartMidiRxPin,
                  kCardputerUartMidiTxPin);
-    begun_ = true;
+    // HardwareSerial::begin returns void. Its bool conversion checks that
+    // the driver was actually installed, without claiming a cable is present.
+    begun_ = static_cast<bool>(uart());
 #else
     // Host builds have no UART. The transport stays queue-only so the
     // ownership and routing layers above remain testable off target.

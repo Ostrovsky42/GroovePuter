@@ -3,6 +3,7 @@
 #include <vector>
 
 #include "src/midi/usb_midi_output.h"
+#include "src/midi/tee_midi_transport.h"
 #include "src/input/musical_event_router.h"
 #include "src/input/performance_intent.h"
 #include "src/input/performance_keyboard.h"
@@ -26,6 +27,7 @@ public:
         packets.push_back({PacketKind::ControlChange, channel, controller, value}); return true;
     }
     bool sendPitchBend(uint8_t channel, uint16_t value14) override {
+        ++bendAttempts;
         if (pitchBendFailuresRemaining > 0) {
             --pitchBendFailuresRemaining;
             return false;
@@ -37,6 +39,7 @@ public:
     void clear() { packets.clear(); }
     struct Bend { uint8_t channel; uint16_t value14; };
     int pitchBendFailuresRemaining{0};
+    unsigned bendAttempts{0};
     std::vector<Packet> packets;
     std::vector<Bend> pitchBends;
     bool isMounted{true};
@@ -166,6 +169,49 @@ void pitchBendRetryKeepsNeutralAndDropsOldSessionValue() {
     assert(transport.pitchBends.size() == 1u); // Old session's pending value was discarded.
 }
 
+void pitchBendRetriesExpireAndRespectRouteChanges() {
+    FakeTransport usb, din;
+    GroovePuterMidi::TeeMidiTransport tee(usb, din);
+    tee.setSecondaryEnabled(true);
+    UsbMidiOutput output(tee);
+    assert(output.begin());
+    auto bend = MusicalEvent{MusicalEventType::PitchBend,
+        MusicalEventSource::PerformanceKeyboard, MusicalEventTarget::SynthA,
+        0, 0, 0, 0, 4500};
+    usb.pitchBendFailuresRemaining = 1000;
+    output.handleMusicalEvent(bend);
+    for (int i = 0; i < 100; ++i) output.servicePitchBendRetries();
+    assert(usb.bendAttempts == 1u + UsbMidiOutput::kPitchBendRetryLimit);
+    assert(din.bendAttempts == 0);
+    usb.pitchBendFailuresRemaining = 0;
+    output.servicePitchBendRetries();
+    assert(usb.pitchBends.empty());
+
+    usb.pitchBendFailuresRemaining = 1;
+    bend.pitchBend14 = 8192;
+    output.handleMusicalEvent(bend);
+    output.servicePitchBendRetries();
+    assert(usb.pitchBends.size() == 1 && din.pitchBends.size() == 1);
+    assert(usb.pitchBends[0].channel == 7 && usb.pitchBends[0].value14 == 8192);
+
+    // A switch can leave the aggregate link up. A refused bend from the old
+    // destination must never detune a different receiver.
+    usb.pitchBendFailuresRemaining = 1;
+    bend.pitchBend14 = 3000;
+    output.handleMusicalEvent(bend);
+    tee.setPrimaryEnabled(false, true);
+    output.pollConnection();
+    output.servicePitchBendRetries();
+    assert(din.pitchBends.size() == 1);
+
+    din.pitchBendFailuresRemaining = 1;
+    output.handleMusicalEvent(bend);
+    output.setEnabled(false);
+    output.setEnabled(true);
+    output.servicePitchBendRetries();
+    assert(din.pitchBends.size() == 1);
+}
+
 }  // namespace
 
 int main() {
@@ -173,5 +219,6 @@ int main() {
     recoveryWaitsForOtherOwnerBeforeCc123();
     scopedInputReleaseNeverPanicsSharedWireChannel();
     pitchBendRetryKeepsNeutralAndDropsOldSessionValue();
+    pitchBendRetriesExpireAndRespectRouteChanges();
     return 0;
 }

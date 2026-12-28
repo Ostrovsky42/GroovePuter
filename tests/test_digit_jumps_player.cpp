@@ -10,6 +10,8 @@
 #include <cstring>
 #include <string>
 #include "src/midi/smf_track_inspector.h"
+#include "src/platform/cardputer_usb_midi_service.h"
+#include "src/midi/midi_device_profile_runtime.h"
 #include "src/midi/smf_track_mute.h"
 #include "src/midi/transport_clock_runtime.h"
 
@@ -363,6 +365,16 @@ int main() {
   smf.totalBars = 48;
   smf.currentTick = 3700;
   smf.endTick = 9600;
+  CardputerUsbMidiStatusSnapshot status{};
+  CHECK(std::strcmp(status.dinStatus(), "OFF") == 0);
+  status.dinOutputEnabled = true;
+  CHECK(std::strcmp(status.dinStatus(), "WAIT") == 0);
+  status.dinOpen = true;
+  CHECK(std::strcmp(status.dinStatus(), "OPEN") == 0);
+  status.dinOutputEnabled = false;
+  CHECK(std::strcmp(status.dinStatus(), "OFF") == 0);
+  const auto previousProfile = midiDeviceProfileRuntime().profile();
+  midiDeviceProfileRuntime().applyProfile(MidiDeviceProfile::Reaper);
   for (auto style : {VisualStyle::MINIMAL, VisualStyle::RETRO_CLASSIC}) {
     UI::currentStyle = style;
     smf.bpmX10 = 1225;
@@ -377,8 +389,11 @@ int main() {
     key('d');
     frame();
     CHECK(shows("REJECT") && shows("STALL") && shows("D PLAYER"));
+    CHECK(shows("REAPER  CLK INT") && shows("DIN OFF") && !shows("CONNECTED"));
+    CHECK(shows("USB TX 0  RX 0") && shows("QMIN"));
     key('d');
   }
+  midiDeviceProfileRuntime().applyProfile(previousProfile);
   smf.state = SmfPlayerState::Paused;
   smf.loopMode = SmfLoopMode::Off;
   auto& runtime = transportClockRuntime();
@@ -388,6 +403,10 @@ int main() {
   runtime.setSource(TransportClockSource::SeqtrakExternal);
   runtime.setExternalFollowEnabled(true);
   runtime.setFollowOutputMuted(true);
+  key('d');
+  frame();
+  CHECK(shows("CLK EXT"));
+  key('d');
   frame();
   CHECK(shows("OFF  A 17  E END") && shows("GP MUTED") && !shows("SPC SOUND"));
   smf.state = SmfPlayerState::Playing;

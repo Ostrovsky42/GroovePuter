@@ -9,6 +9,8 @@
 #include "../arrangement_style.h"
 #include "smf_loop_keys.h"
 #include "src/dsp/miniacid_engine.h"
+#include "src/midi/midi_device_profile_descriptor.h"
+#include "src/midi/midi_device_profile_runtime.h"
 #include "src/midi/transport_clock_runtime.h"
 #include "src/midi/smf_track_inspector.h"
 #include "src/midi/smf_track_mute.h"
@@ -1071,8 +1073,14 @@ void SmfPlayerPage::drawPerformance(IGfx& gfx) {
     gfx.fillRect(r.x, r.y, r.w, r.h, p.background);
     UI::publishPanel(UI::Panel::MidiStats);
     UI::publishShellFeelOverlay(false);
-    UI::publishShellInfo("D PLAYER", "B FILES  I CHANNELS");
     char line[64];
+    const auto clock = transportClockRuntime().snapshot();
+    const char* profile = deviceProfileDescriptor(midiDeviceProfileRuntime().profile()).shortName;
+    const bool external = clock.source == TransportClockSource::SeqtrakExternal;
+    std::snprintf(line, sizeof(line), "%s  CLK %s%s", profile, external ? "EXT " : "INT",
+                  !external ? "" : (clock.externalFollowEnabled
+                      ? externalClockLockStateName(clock.externalState) : "OFF"));
+    UI::publishShellInfo("D PLAYER", line);
     int y = r.y + 2;
     auto print = [&](IGfxColor color, const char* format, auto... values) {
         std::snprintf(line, sizeof(line), format, values...);
@@ -1080,23 +1088,26 @@ void SmfPlayerPage::drawPerformance(IGfx& gfx) {
         Widgets::drawClippedText(gfx, r.x + 4, y, r.w - 8, line);
         y += 10;
     };
-    print(p.ink, "2 SEC   TRACKS %u   CACHE/TRK %u B", perf.trackCount, perf.cacheBytesPerTrack);
-    print(p.text, "READ %lu  SEEK %lu", (unsigned long)perf.reads, (unsigned long)perf.seeks);
-    print(p.text, "%lu B  READ MAX %lu US", (unsigned long)perf.bytes, (unsigned long)perf.maxReadMicros);
-    print(p.text, "SCHED %lu  QUEUED %lu", (unsigned long)perf.scheduleCalls, (unsigned long)perf.queuedEvents);
-    print(p.text, "MAX %lu US  LOOKAHEAD %u MS", (unsigned long)perf.maxScheduleMicros, perf.lookaheadMs);
     char depth[12] = "--";
     if (perf.minQueueDepth >= 0)
         std::snprintf(depth, sizeof(depth), "%d", static_cast<int>(perf.minQueueDepth));
+    // USB is observable. DIN OPEN reports only the local driver and selected
+    // route. Each counter pair fits even after a long session.
+    print((usb.usbOutputEnabled && usb.stalled) || (usb.dinOutputEnabled && !usb.dinOpen)
+              ? COLOR_DANGER : p.ink,
+          "USB %s M%u  DIN %s  Q%u", playerUsbState(usb), usb.mounted,
+          usb.dinStatus(), usb.queuedSmfEvents);
+    print(p.text, "USB TX %lu  RX %lu", (unsigned long)usb.txAccepted, (unsigned long)usb.rxPackets);
     print(perf.minQueueDepth >= 0 && perf.minQueueDepth <= 2 ? COLOR_DANGER : p.text,
-          "QUEUE MIN %s/%u  %s", depth, perf.queueFillLimit, smfTempoModeName(state.tempoMode));
-
-    // Keep each pair of 32-bit endpoint counters visible even in long sets.
-    print(usb.usbOutputEnabled && usb.stalled ? COLOR_DANGER : p.ink,
-          "USB %s  MOUNT %u  QUEUE %u", playerUsbState(usb), usb.mounted, usb.queuedSmfEvents);
-    print(p.text, "OK %lu  REJECT %lu", (unsigned long)usb.txAccepted, (unsigned long)usb.txRejected);
+          "REJECT %lu  QMIN %s/%u", (unsigned long)usb.txRejected, depth, perf.queueFillLimit);
     print(p.text, "BUSY %lu  STALL %lu",
           (unsigned long)usb.txRejectedEndpointBusy, (unsigned long)usb.txRejectedEndpointStalled);
+    print(p.ink, "2S %u TRK  %u B/TRK  %s", perf.trackCount, perf.cacheBytesPerTrack,
+          state.tempoMode == SmfTempoMode::Project ? "PROJECT" : "FILE");
+    print(p.text, "READ %lu  SEEK %lu", (unsigned long)perf.reads, (unsigned long)perf.seeks);
+    print(p.text, "%lu B  MAX %lu US", (unsigned long)perf.bytes, (unsigned long)perf.maxReadMicros);
+    print(p.text, "SCHED %lu  QUEUED %lu", (unsigned long)perf.scheduleCalls, (unsigned long)perf.queuedEvents);
+    print(p.text, "MAX %lu US  AHEAD %u MS", (unsigned long)perf.maxScheduleMicros, perf.lookaheadMs);
 }
 
 void SmfPlayerPage::drawFooter(IGfx& gfx) {

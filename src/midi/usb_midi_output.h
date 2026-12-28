@@ -31,6 +31,7 @@ enum class UsbMidiStatus : uint8_t {
     Off,
     Wait,
     Ready,
+    Open,  // A DIN port can send but cannot verify a receiver.
 };
 
 // Translates normalized GroovePuter events into fixed logical lanes.
@@ -83,6 +84,8 @@ public:
     }
 
     void handleMusicalEvent(const MusicalEvent& event) override;
+    // A new value replaces the old one and receives its own retry budget.
+    static constexpr uint8_t kPitchBendRetryLimit = 3;
     void servicePitchBendRetries();
     // CC74 filter cutoff on Synth A and Synth B (each on its own performance
     // route channel). Only this controller and these two targets reach the wire;
@@ -271,6 +274,7 @@ private:
     bool cutoffSent_[2][GroovePuterMidi::kControllerCount]{};
     uint8_t cutoffLast_[2][GroovePuterMidi::kControllerCount]{};
     uint16_t pendingPitchBends_[16]{};
+    uint8_t pitchBendRetriesLeft_[16]{};
     bool patternStartupRoutesBound_;
     bool performanceStartupRoutesComplete_;
     bool seqtrakReceiverModeControl_;

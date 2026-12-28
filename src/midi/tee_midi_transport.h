@@ -58,18 +58,17 @@ public:
     //    not be made to run from an unknown position; Stop and SPP still pass.
     void setSecondaryEnabled(bool enabled, bool runtimeSwitch = false) {
         if (enabled == secondaryEnabled_) return;
-        // A receiver that comes back on has not seen controller levels sent
-        // while it was off.
-        if (enabled) {
-            ++primaryControllerStateEpoch_;
-            secondaryRealtimeHeld_ = runtimeSwitch;
-        }
+        // Pending controls belong to the old destination. On re-enable
+        // the receiver also needs the levels it missed while switched off.
+        ++primaryControllerStateEpoch_;
+        if (enabled) secondaryRealtimeHeld_ = runtimeSwitch;
         secondaryEnabled_ = enabled;
     }
     bool secondaryEnabled() const { return secondaryEnabled_; }
 
     void setPrimaryEnabled(bool enabled, bool runtimeSwitch = false) {
         if (enabled == primaryEnabled_) return;
+        ++primaryControllerStateEpoch_;
         primaryEnabled_ = enabled;
         if (!enabled) {
             // Every channel, not only the owner's: the owner's NoteOffs will no
@@ -167,6 +166,18 @@ public:
         return primaryControllerStateEpoch_;
     }
 
+    // A NoteOff delivered to DIN during a USB outage may be the last event
+    // in the song. Drain one USB packet per idle pass without waking DIN.
+    bool servicePendingCleanup() override {
+        if ((!primaryStopDebt_ && !primaryCleanupDebtMask_) || !primaryActive())
+            return true;
+        if (primaryStopDebt_) {
+            offerPendingStop();
+            return true;
+        }
+        return recoverPrimaryCleanupDebt(true);
+    }
+
     bool primaryStalled() const {
         return diagnostics_.primaryConsecutiveRejects >= kPrimaryStallRejects;
     }
@@ -192,6 +203,12 @@ public:
             [&](IMidiTransport& t) { return t.sendNoteOff(channel, note, velocity); },
             channel,
             true);
+    }
+
+    bool sendPitchBend(uint8_t channel, uint16_t value14) override {
+        return dispatch([&](IMidiTransport& t) {
+            return t.sendPitchBend(channel, value14);
+        }, channel, false);
     }
 
     bool sendControlChange(uint8_t channel,
@@ -274,7 +291,14 @@ private:
         return static_cast<uint16_t>(1u << (channel & 0x0fu));
     }
 
-    bool recoverPrimaryCleanupDebt() {
+    void offerPendingStop() {
+        // One courtesy attempt on re-enable. A refused Stop must not hold
+        // every channel's cleanup behind it.
+        primaryStopDebt_ = false;
+        if (primary_.sendStop()) primary_.flush();
+    }
+
+    bool recoverPrimaryCleanupDebt(bool singlePacket = false) {
         if (primaryCleanupDebtMask_ == 0u) return true;
         if (!primaryActive()) return false;
 
@@ -290,6 +314,7 @@ private:
             primary_.flush();
             primaryCleanupDebtMask_ &= static_cast<uint16_t>(~mask);
             ++diagnostics_.primaryRecoveryCleanups;
+            if (singlePacket && primaryCleanupDebtMask_ != 0u) return true;
         }
         diagnostics_.primaryConsecutiveRejects = 0;
         return true;
@@ -328,13 +353,7 @@ private:
             ++diagnostics_.realtimeHeldSkips;
             return true;
         }
-        if (primaryLive && primaryStopDebt_) {
-            // Stop that did not reach USB before it was switched back on. One
-            // attempt only: it is a courtesy to a follower, and retrying it on
-            // every send would put a refused write in front of all traffic.
-            primaryStopDebt_ = false;
-            if (primary_.sendStop()) primary_.flush();
-        }
+        if (primaryLive && primaryStopDebt_) offerPendingStop();
         if (primaryMounted && holdPrimary && secondaryLive &&
             diagnostics_.primaryConsecutiveRejects > 0u) {
             // The primary's last answer was a refusal. Without the hold this
@@ -383,8 +402,14 @@ private:
             }
         }
 
-        const bool primaryAuthoritative =
-            primaryLive && !(onProbation || wasStalled || primaryStalled());
+        // A USB port enabled mid-song can fill its FIFO before the host
+        // reads a single packet. Until USB accepts Start, its refusals must
+        // not veto an already running DIN output. Accept DIN exactly once
+        // and record missed USB releases through the normal debt path.
+        const bool keepDinRunning = primaryRealtimeHeld_ && secondaryLive &&
+                                    !secondaryRealtimeHeld_;
+        const bool primaryAuthoritative = primaryLive && !keepDinRunning &&
+            !(onProbation || wasStalled || primaryStalled());
         const bool skipSecondary = primaryAuthoritative && !primaryResult;
 
         bool secondaryResult = false;

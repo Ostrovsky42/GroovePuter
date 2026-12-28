@@ -36,9 +36,14 @@ public:
     // Changes when a transport's receiver state may have been reset without
     // changing the aggregate mounted() state (for example, one endpoint of a
     // USB+DIN tee reconnecting while the other endpoint stays mounted).
-    // Outputs use this only to invalidate delivered controller levels; note
+    // Outputs invalidate delivered and pending controller levels here; note
     // ownership remains with the existing endpoint lifecycle.
     virtual uint32_t controllerStateEpoch() const { return 0; }
+
+    // A physical endpoint can still owe a release that the aggregate output
+    // accepted. Called on the owner's paced NoteOff cadence even when idle.
+    // Return false on backpressure to apply the normal retry backoff.
+    virtual bool servicePendingCleanup() { return true; }
 
     virtual MidiTransportLink linkKind() const {
         return MidiTransportLink::Enumerated;

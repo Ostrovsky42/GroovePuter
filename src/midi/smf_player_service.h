@@ -13,6 +13,10 @@ struct RuntimeSynthEventBuffer;
 
 namespace GroovePuterMidi {
 
+// Recovery may be a switch to DIN. An open port does not prove there is
+// a USB host, a cable or a receiving instrument.
+inline constexpr char kSmfOutputReopened[] = "MIDI OUT OPEN - PRESS PLAY";
+
 enum class SmfPlayerState : uint8_t {
     Unloaded = 0,
     Loading,

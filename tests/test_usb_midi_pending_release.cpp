@@ -23,7 +23,7 @@ public:
     bool begin() override { return true; }
     bool mounted() const override { return mountedFlag; }
     MidiTransportLink linkKind() const override {
-        return MidiTransportLink::Enumerated;
+        return link;
     }
     bool sendNoteOn(uint8_t c, uint8_t n, uint8_t) override {
         if (!mountedFlag || rejectAll) return false;
@@ -54,6 +54,7 @@ public:
     void flush() override {}
 
     bool mountedFlag{true};
+    MidiTransportLink link{MidiTransportLink::Enumerated};
     bool rejectAll{false};
     int rejectNoteOffs{0};
     int refusedNoteOffs{0};
@@ -308,6 +309,42 @@ void testIdleCadenceSendsNothing() {
     assert(usb.log.empty());
 }
 
+// Reconnecting with both outputs enabled must clean up the last USB note
+// even when playback is stopped and the musician sends nothing more.
+void testIdleReconnectReleasesUsbWithoutReplayingDin() {
+    ScriptedTransport usb, din;
+    din.link = MidiTransportLink::Unverifiable;
+    GroovePuterMidi::TeeMidiTransport tee(usb, din);
+    tee.setSecondaryEnabled(true);
+    UsbMidiOutput output(tee);
+    assert(output.begin());
+    output.pollConnection();
+    output.handleMusicalEvent(event(MusicalEventType::NoteOn, 60,
+                                    MusicalEventSource::PatternPlayer));
+    usb.mountedFlag = false;
+    output.pollConnection();
+    assert(output.status() == UsbMidiStatus::Open);
+    output.handleMusicalEvent(event(MusicalEventType::NoteOff, 60,
+                                    MusicalEventSource::PatternPlayer));
+    assert(output.wireOwnedChannelMask() == 0);
+    assert(din.count(0x80, 60) == 1);
+    usb.mountedFlag = true;
+    usb.rejectAll = true;
+    output.pollConnection();
+    output.servicePendingReleases(10000u);
+    assert(usb.count(0xB0, 123) == 0);
+    usb.rejectAll = false;
+    for (uint32_t t = 30000u; t <= 120000u; t += 5000u) {
+        output.pollConnection();
+        output.servicePendingReleases(t);
+    }
+    assert(usb.count(0xB0, 123) == 1 && usb.log.back().channel == 7);
+    assert(din.log.size() == 2);
+    tee.setSecondaryEnabled(false, true);
+    output.pollConnection();
+    assert(output.status() == UsbMidiStatus::Ready);
+}
+
 // A profile publication after startup must not change the active route. If
 // USB drops while DIN remains available, the last owner's NoteOff reaches DIN;
 // USB must clear its stale note before it receives any post-reconnect notes.
@@ -418,6 +455,7 @@ int main() {
     testCadenceAcrossMicrosWrap();
     testRemountAfterLongUnmountedSpellRetriesPromptly();
     testIdleCadenceSendsNothing();
+    testIdleReconnectReleasesUsbWithoutReplayingDin();
     testRouterTeeDisconnectAndFrozenRouteIntegration();
     return 0;
 }

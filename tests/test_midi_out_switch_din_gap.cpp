@@ -15,7 +15,6 @@
 
 namespace {
 
-constexpr uint32_t kMaxExtraGapMs = 2000;
 constexpr uint32_t kDurationMs = 40000;
 constexpr uint32_t kUnlimited = std::numeric_limits<uint32_t>::max();
 
@@ -173,14 +172,12 @@ int main() {
                         const Result r =
                             run(packets, intervalMs, voices, panicPending, phase);
                         worst = std::max(worst, r.worstExtraGapMs);
-                        bool ok = r.worstExtraGapMs <= kMaxExtraGapMs &&
-                                  r.dinBalanced;
-                        if (packets == 0u || packets == kUnlimited) {
-                            // Never reads, or always reads: no note is lost.
-                            ok = ok && r.dinNoteOns ==
-                                           kDurationMs / intervalMs *
-                                               static_cast<uint32_t>(voices);
-                        }
+                        // The USB FIFO may absorb a few messages even if no
+                        // application is reading. Every DIN attack and release
+                        // must still make it through the mid-song switch.
+                        bool ok = r.worstExtraGapMs == 0u && r.dinBalanced &&
+                                  r.dinNoteOns == kDurationMs / intervalMs *
+                                                   static_cast<uint32_t>(voices);
                         if (packets == kUnlimited) ok = ok && r.usbGotFirstNote;
                         if (ok) continue;
                         ++failures;

@@ -449,6 +449,7 @@ void UsbMidiOutput::pollConnection() {
         // controller delivery knowledge here; the tee owns endpoint note
         // cleanup debt and UsbMidiOutput retains unrelated note ownership.
         clearCutoffKnowledge();
+        pendingPitchBendMask_ = 0;
     }
     if (nextMounted == mounted_) {
         if (mounted_ && answerLane_.pendingRelease) releaseAnswerLane();
@@ -479,7 +480,9 @@ void UsbMidiOutput::setEnabled(bool enabled) {
 
 UsbMidiStatus UsbMidiOutput::status() const {
     if (!enabled_ || !begun_) return UsbMidiStatus::Off;
-    return mounted_ ? UsbMidiStatus::Ready : UsbMidiStatus::Wait;
+    if (!mounted_) return UsbMidiStatus::Wait;
+    return transport_.linkKind() == MidiTransportLink::Unverifiable
+        ? UsbMidiStatus::Open : UsbMidiStatus::Ready;
 }
 
 UsbMidiOutput::MidiVoiceLane* UsbMidiOutput::laneFor(
@@ -949,6 +952,7 @@ void UsbMidiOutput::releaseTargetAllNotes(MusicalEventSource source,
 
 void UsbMidiOutput::releaseAllActiveNotes() {
     if (!begun_) return;
+    pendingPitchBendMask_ = 0;
     for (std::size_t i = 0; i < kLaneCount; ++i) {
         if (lanes_[i].target == MusicalEventTarget::Drums) {
             releasePercussiveLane(lanes_[i]);
@@ -1436,14 +1440,14 @@ void UsbMidiOutput::handleMusicalEvent(const MusicalEvent& event) {
 
     if (event.type == MusicalEventType::PitchBend) {
         if (event.target == MusicalEventTarget::Drums || !enabled_ || !mounted_) return;
-        uint8_t channel = 0;
-        if (isSynthPerformanceSource(event.source)) {
-            channel = generatedChannel(event.target);
-        } else {
-            const MidiVoiceLane* lane = laneFor(event.source, event.target, event.channel);
-            if (!accepts(lane)) return;
-            channel = lane->channel;
-        }
+        const bool performance = isSynthPerformanceSource(event.source);
+        const auto source = performance ? MusicalEventSource::PerformanceKeyboard
+                                        : event.source;
+        const MidiVoiceLane* lane = laneFor(source, event.target, event.channel);
+        if (!accepts(lane) || !GroovePuterOutput::allowsMidi(
+                event.target, performance ? GroovePuterOutput::SourceClass::Performance
+                                          : GroovePuterOutput::SourceClass::Pattern)) return;
+        const uint8_t channel = lane->channel;
         const uint16_t value14 = event.pitchBend14 > 16383u
             ? 16383u : event.pitchBend14;
         if (transport_.sendPitchBend(channel, value14)) {
@@ -1451,6 +1455,7 @@ void UsbMidiOutput::handleMusicalEvent(const MusicalEvent& event) {
             transport_.flush();
         } else {
             pendingPitchBends_[channel] = value14;
+            pitchBendRetriesLeft_[channel] = kPitchBendRetryLimit;
             pendingPitchBendMask_ |= static_cast<uint16_t>(1u << channel);
         }
         return;
@@ -1646,7 +1651,7 @@ bool UsbMidiOutput::servicePendingReleases(uint32_t nowUs) {
     // Signed difference keeps the cadence correct across micros() wrap.
     if (static_cast<int32_t>(nowUs - nextPendingReleaseUs_) < 0) return true;
 
-    if (retryPendingReleasesOnce()) {
+    if (retryPendingReleasesOnce() && transport_.servicePendingCleanup()) {
         pendingReleaseIntervalUs_ = kPendingReleaseMinIntervalUs;
         nextPendingReleaseUs_ = nowUs + pendingReleaseIntervalUs_;
         return true;
@@ -1689,12 +1694,15 @@ void UsbMidiOutput::handleCutoffControlChange(const MusicalEvent& event) {
 }
 
 void UsbMidiOutput::servicePitchBendRetries() {
-    if (!begun_ || !enabled_ || !mounted_) return;
+    if (pendingPitchBendMask_ == 0 || !begun_ || !enabled_ || !mounted_) return;
     for (uint8_t channel = 0; channel < 16u; ++channel) {
         const uint16_t mask = static_cast<uint16_t>(1u << channel);
         if ((pendingPitchBendMask_ & mask) == 0u) continue;
-        if (!transport_.sendPitchBend(channel, pendingPitchBends_[channel])) continue;
-        transport_.flush();
+        if (transport_.sendPitchBend(channel, pendingPitchBends_[channel])) {
+            transport_.flush();
+        } else if (--pitchBendRetriesLeft_[channel] != 0) {
+            continue;
+        }
         pendingPitchBendMask_ &= static_cast<uint16_t>(~mask);
     }
 }

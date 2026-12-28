@@ -395,8 +395,7 @@ void CardputerSmfPlayerService::handleTransportFailure() {
         // until the dispatcher starved the CPU0 idle task. Recovery only makes
         // the transport available again; continuing is the user's call.
         if (loaded_) {
-            publishSnapshot(SmfPlayerState::Paused,
-                            "USB MIDI READY - PRESS PLAY");
+            publishSnapshot(SmfPlayerState::Paused, kSmfOutputReopened);
             updatePlaybackSnapshot();
         }
         Serial.printf("[SMF-WAIT] transport available again tick=%u\n",

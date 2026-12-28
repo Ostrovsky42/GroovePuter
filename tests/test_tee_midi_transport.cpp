@@ -35,6 +35,10 @@ public:
     bool sendControlChange(uint8_t c, uint8_t cc, uint8_t v) override {
         return record(0xB0, c, cc, v);
     }
+    bool sendPitchBend(uint8_t c, uint16_t bend) override {
+        assert(bend <= 16383u);
+        return record(0xE0, c, bend & 127u, bend >> 7u);
+    }
     bool sendTimingClock() override { return record(0xF8, 0, 0, 0); }
     bool sendStart() override { return record(0xFA, 0, 0, 0); }
     bool sendStop() override { return record(0xFC, 0, 0, 0); }
@@ -84,6 +88,31 @@ void bothWiresReceiveIdenticalTraffic() {
         assert(usb.sent[i].d1 == din.sent[i].d1);
         assert(usb.sent[i].d2 == din.sent[i].d2);
     }
+}
+
+void pitchBendFollowsSelectedWiresAndPrimaryBackpressure() {
+    FakeTransport usb;
+    FakeTransport din(MidiTransportLink::Unverifiable);
+    TeeMidiTransport tee(usb, din);
+    assert(tee.sendPitchBend(15, 0));
+    assert(usb.sent.size() == 1 && din.sent.empty());
+    tee.setSecondaryEnabled(true);
+    usb.accept = false;
+    assert(!tee.sendPitchBend(7, 0x2345));
+    assert(din.sent.empty());
+    usb.accept = true;
+    assert(tee.sendPitchBend(7, 0x2345));
+    for (const auto* wire : {&usb, &din}) {
+        const auto& bend = wire->sent.back();
+        assert(bend.status == 0xE7 && bend.d1 == 0x45 && bend.d2 == 0x46);
+    }
+    tee.setPrimaryEnabled(false);
+    assert(tee.sendPitchBend(8, 16383));
+    assert(usb.sent.size() == 2 && din.sent.size() == 2);
+    assert(din.sent.back().status == 0xE8 && din.sent.back().d2 == 127);
+    tee.setSecondaryEnabled(false);
+    assert(!tee.sendPitchBend(8, 8192));
+    assert(usb.sent.size() == 2 && din.sent.size() == 2);
 }
 
 void secondaryRejectionIsCountedNotEscalated() {
@@ -629,7 +658,7 @@ void heldClockContinuesAStallEpisodeButNeverStartsOrEndsOne() {
     tee.setSecondaryEnabled(true);
     tee.setPrimaryEnabled(false, false);
     tee.setPrimaryEnabled(true, true);
-    assert(tee.sendNoteOn(0, 60, 100));  // USB took it: authoritative again
+    assert(tee.sendNoteOn(0, 60, 100));  // USB took it but still awaits Start.
     assert(!tee.primaryOnProbation());
 
     // Last answer was "accepted": held Clock does not count against USB.
@@ -639,7 +668,8 @@ void heldClockContinuesAStallEpisodeButNeverStartsOrEndsOne() {
     // Last answer was a refusal: held Clock stands in for the Clock that USB
     // would have refused, so demotion takes about a second, not 64 notes.
     usb.accept = false;
-    assert(!tee.sendNoteOn(0, 61, 100));
+    assert(tee.sendNoteOn(0, 61, 100));
+    assert(din.sent.back().d1 == 61 && usb.sent.back().d1 == 60);
     for (unsigned i = 1; i < TeeMidiTransport::kPrimaryStallRejects; ++i) {
         assert(!tee.primaryStalled());
         assert(tee.sendTimingClock());
@@ -726,7 +756,19 @@ void aHealthyUsbSwitchedOnMidSongGetsTheFirstNote() {
     assert(usb.sent.size() == 1 && usb.sent[0].status == 0x92);
     assert(din.sent.back().status == 0x92);
     assert(!tee.primaryOnProbation());
-    // From its first accepted message on, USB decides as before.
+    // Accepting one packet is no proof the host drains the FIFO. DIN keeps
+    // playing, and USB owes a cleanup for the release it missed.
+    usb.accept = false;
+    assert(tee.sendNoteOff(2, 60, 0));
+    assert(din.sent.back().status == 0x82);
+    assert(tee.sendNoteOn(2, 61, 100));
+    assert(din.sent.back().status == 0x92 && din.sent.back().d1 == 61);
+    usb.accept = true;
+    assert(tee.sendStart());
+    assert(usb.sent.size() == 3 && isAllNotesOff(usb.sent[1], 2));
+    assert(usb.sent[2].status == 0xFA);
+    assert(!tee.primaryRealtimeHeld());
+    // After Start the normal primary retry semantics are restored.
     usb.accept = false;
     const std::size_t dinBefore = din.sent.size();
     assert(!tee.sendNoteOn(2, 62, 100));
@@ -809,6 +851,7 @@ void noLiveWireIsStillAFailureNotAHold() {
 int main() {
     secondaryIsSilentUntilEnabled();
     bothWiresReceiveIdenticalTraffic();
+    pitchBendFollowsSelectedWiresAndPrimaryBackpressure();
     secondaryRejectionIsCountedNotEscalated();
     usbBackpressureStillReportsFailure();
     aSingleUsbRejectLeavesNothingSoundingOnTheSecondary();

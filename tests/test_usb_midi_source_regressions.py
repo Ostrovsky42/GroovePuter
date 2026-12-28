@@ -87,6 +87,7 @@ def main() -> None:
             "MIDI Player must show output availability and stalls without raw counters")
     require("snapshotCardputerUsbMidiStatus()" in stats and
             all(field in stats for field in ("usb.mounted", "usb.queuedSmfEvents",
+                "usb.dinStatus()", "usb.rxPackets",
                 "usb.txAccepted", "usb.txRejected", "usb.txRejectedEndpointBusy",
                 "usb.txRejectedEndpointStalled")),
             "MIDI diagnostics must retain endpoint health and all counters without CDC logs")
@@ -290,8 +291,12 @@ def main() -> None:
     ]
     require("startFromTick" not in recovery and "startOriginalFromTick" not in recovery,
             "endpoint recovery must not restart playback by itself")
-    require("PRESS PLAY" in recovery,
-            "recovery must tell the user that continuing is available")
+    messages = (ROOT / "src/midi/smf_player_service.h").read_text(encoding="utf-8")
+    perform = (ROOT / "src/ui/pages/perform_page.cpp").read_text(encoding="utf-8")
+    require("kSmfOutputReopened" in recovery and "kSmfOutputReopened" in perform and
+            'kSmfOutputReopened[] = "MIDI OUT OPEN - PRESS PLAY"' in messages and
+            "USB MIDI READY" not in recovery + perform,
+            "recovery must prompt manual playback without claiming a USB host on DIN")
     start_from_tick = player_service[
         player_service.index("bool CardputerSmfPlayerService::startFromTick"):
         player_service.index("bool CardputerSmfPlayerService::startOriginalFromTick")

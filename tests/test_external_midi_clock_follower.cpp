@@ -21,10 +21,58 @@ bool closeEnough(double a, double b, double epsilon) {
 double q16Bpm(uint32_t value) {
     return static_cast<double>(value) / 65536.0;
 }
+
+void clockLossAndRestartAcrossRenderBlocks() {
+    using Type = ExternalMidiTransportEventType;
+    constexpr auto source = TransportClockSource::SeqtrakExternal;
+    for (unsigned count : {0u, 1u, 2u, 7u}) {
+        ExternalMidiTransportEventQueue queue;
+        ExternalMidiClockFollower follower;
+        uint32_t now = UINT32_MAX - 200000u;
+        uint32_t ordinal = 0;
+        assert(queue.tryPushCritical(Type::Start, now, ordinal));
+        for (unsigned i = 0; i < count; ++i) pushClock(queue, now, ordinal);
+        auto result = follower.processBlock(queue, source, now, true);
+        if (count) assert(result.command == ExternalTransportCommand::Start);
+        // Even a single downbeat can leave the sequencer running. No Stop
+        // packet arrives when the master loses power.
+        now += 1500000u;
+        result = follower.processBlock(queue, source, now, true);
+        assert(result.command == ExternalTransportCommand::Stop);
+        assert(!result.estimate.transportRunning);
+        assert(result.estimate.state == ExternalClockLockState::Lost);
+        assert(!result.estimate.validTempo);
+        assert(follower.processBlock(queue, source, now, true).command ==
+               ExternalTransportCommand::None);
+
+        assert(queue.tryPushCritical(Type::Start, now, ordinal));
+        result = follower.processBlock(queue, source, now, true);
+        assert(result.command == ExternalTransportCommand::None);
+        pushClock(queue, now, ordinal);
+        result = follower.processBlock(queue, source, now, true);
+        assert(result.command == ExternalTransportCommand::Start);
+        assert(result.startPhaseSteps == 0.0);
+        for (int i = 0; i < 6; ++i) pushClock(queue, now, ordinal);
+        // The dispatcher may publish the latest pulse just after AudioTask
+        // sampled the block time. This must not resemble a 32-bit timeout.
+        result = follower.processBlock(queue, source, now - 100u, true);
+        assert(result.estimate.transportRunning);
+        assert(result.estimate.state == ExternalClockLockState::Locked);
+        assert(closeEnough(q16Bpm(result.estimate.sourceBpmQ16), 120.0, 0.1));
+        now += 300000u;
+        result = follower.processBlock(queue, source, now, true);
+        assert(result.command == ExternalTransportCommand::Stop);
+        pushClock(queue, now, ordinal);
+        result = follower.processBlock(queue, source, now, true);
+        assert(result.command == ExternalTransportCommand::None);
+        assert(!result.estimate.transportRunning);
+    }
+}
 }
 
 int main() {
     projectTransportTimeline().resetPublisher();
+    clockLossAndRestartAcrossRenderBlocks();
 
     ExternalMidiTransportEventQueue queue;
     ExternalMidiClockFollower follower;

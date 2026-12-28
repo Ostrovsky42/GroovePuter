@@ -252,6 +252,7 @@ UsbEndpointHealth g_endpointHealth(kUsbEndpointStallThresholdMs);
 // see tee_midi_transport.h for why a second output object would not.
 GroovePuterMidi::TeeMidiTransport g_wire(
     g_transport, GroovePuterMidi::cardputerUartMidiTransport());
+MidiRealtimeWord g_dinDriverOpen;
 UsbMidiOutput g_output(
     g_wire,
     UsbMidiRouteConfig{
@@ -1118,6 +1119,8 @@ void midiDispatchTask(void*) {
     if (!g_output.begin()) {
         Serial.println("[MIDI-DISPATCH] USB MIDI begin failed");
     }
+    g_dinDriverOpen.storeRelease(
+        GroovePuterMidi::cardputerUartMidiTransport().mounted() ? 1u : 0u);
     GroovePuterMidi::publishPatternRouteView(g_output.patternRouteView());
     g_output.setEnabled(
         GroovePuterMidi::midiDeviceProfileRuntime().settings().enabled);
@@ -2301,8 +2304,13 @@ CardputerUsbMidiStatusSnapshot snapshotCardputerUsbMidiStatus() {
 #endif
     // This snapshot may run on the UI core; mounted() updates dispatcher-owned counters.
     snapshot.mounted = g_transport.started() && tud_midi_mounted();
-    snapshot.usbOutputEnabled = GroovePuterMidi::midiOutUsesUsb(
-        g_midiOutDestination.appliedOr(GroovePuterMidi::kDefaultMidiOutDestination));
+    const auto destination =
+        g_midiOutDestination.appliedOr(GroovePuterMidi::kDefaultMidiOutDestination);
+    snapshot.usbOutputEnabled = GroovePuterMidi::midiOutUsesUsb(destination);
+    snapshot.dinOutputEnabled = GroovePuterMidi::midiOutUsesDin(destination);
+    snapshot.dinOpen = g_dinDriverOpen.loadAcquire() != 0u;
+    snapshot.rxPackets = usbHostRole()
+        ? GroovePuterMidi::CardputerUsbHostMidi::packetCount() : usb.rxPackets;
     snapshot.suspended = g_transport.suspended();
     snapshot.stalled = g_endpointHealth.isFreshlyStalled(nowMs, kUsbBlockedFreshMs);
     snapshot.txAccepted = usb.txAccepted;

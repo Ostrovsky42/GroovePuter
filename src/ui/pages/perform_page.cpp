@@ -2086,14 +2086,13 @@ void PerformPage::drawContent(IGfx& gfx) {
         player ? player->snapshot() : GroovePuterMidi::SmfPlayerSnapshot{};
     const bool usbBlocked = std::strncmp(playerState.message,
                                          "USB MIDI BLOCKED", 16) == 0;
-    const bool usbReady = std::strncmp(playerState.message,
-                                       "USB MIDI READY", 14) == 0;
+    const bool outputReopened = std::strcmp(playerState.message,
+                                            GroovePuterMidi::kSmfOutputReopened) == 0;
 
     const int statusY = LayoutManager::lineY(7) - 2;
-    if (usbBlocked || usbReady) {
+    if (usbBlocked || outputReopened) {
         gfx.setTextColor(p.warning);
-        gfx.drawText(Layout::COL_1, statusY, usbBlocked
-            ? "USB MIDI BLOCKED - KEYS WAIT" : "USB MIDI READY - PRESS PLAY");
+        gfx.drawText(Layout::COL_1, statusY, playerState.message);
         return;
     }
 
