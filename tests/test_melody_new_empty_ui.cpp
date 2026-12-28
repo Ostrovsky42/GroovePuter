@@ -20,6 +20,9 @@
 #include "src/ui/ui_common.h"
 #include "src/ui/workflow_mode.h"
 #include "src/phrase/runtime_phrase_edit.h"
+#include "src/state/material_version.h"
+#include "src/state/synth_pattern_edit.h"
+#include "src/ui/ui_clipboard.h"
 #include "src/ui/phrase_chord_focus.h"
 #include "src/ui/project_key.h"
 
@@ -333,8 +336,7 @@ int main() {
   }
   assert(arpNotes >= 4);
 
-  // Q..I on the Melody to a slot holding only steps: a new empty Melody there
-  // (no detour through STEPS). Save this one first; it stays in A4.
+  // A clean Melody can visit a steps-only slot without starting a draft.
   UIEvent save{};
   save.event_type = GROOVEPUTER_KEY_DOWN;
   save.key = '\n';
@@ -342,11 +344,71 @@ int main() {
   display.handleEvent(save);
   assert(engine.isMelodySlot(0, 0, 3));
   assert(!engine.isMelodySlot(0, 0, 1));
-  auto w = key('w');  // slot 2
-  display.handleEvent(w);
+  const auto accepted = GroovePuterMaterial::versionForMelody(engine.currentPhraseBuffer(0));
+  const auto& steps = engine.sceneManager().currentScene().synthABanks[0].patterns[1];
+  const auto originalSteps = steps;
+  assert(stepNotes(originalSteps) > 0);
+  // Leave an unrelated step clipboard ready. A slot key cannot paste it.
+  g_pattern_clipboard.has_pattern = true;
+  g_pattern_clipboard.pattern = originalSteps;
+  g_pattern_clipboard.pattern.steps[0].note = originalSteps.steps[0].note == 60 ? 61 : 60;
+  auto w = key('w');  // A2
+  assert(display.handleEvent(w));
   assert(engine.display303LocalPatternIndex(0) == 1);
+  assert(!engine.hasUnsavedWorkingMelody(0));
+  assert(!engine.retainedWorkingMelody(0));
+  assert(engine.currentSequencedSource(0) == MiniAcid::SequencedSource::Pattern);
+  assert(engine.activeMaterial(0).slot == 1);
+  gfx.texts.clear();
+  UI::drawToast(gfx);
+  assert(gfx.has("STEPS A2") && gfx.has("ALT+N"));
+  assert(GroovePuterUndo::PatternEdit::samePattern(originalSteps, steps));
+  // A stray ACCEPT after navigating cannot replace the pattern with silence.
+  assert(display.handleEvent(save));
+  assert(!engine.isMelodySlot(0, 0, 1));
+  assert(GroovePuterUndo::PatternEdit::samePattern(originalSteps, steps));
+  UIEvent paste{};
+  paste.event_type = GROOVEPUTER_APPLICATION_EVENT;
+  paste.app_event_type = GROOVEPUTER_APP_EVENT_PASTE;
+  assert(display.handleEvent(paste));
+  assert(GroovePuterUndo::PatternEdit::samePattern(g_pattern_clipboard.pattern, steps));
+  UIEvent undo = paste;
+  undo.app_event_type = GROOVEPUTER_APP_EVENT_UNDO;
+  assert(display.handleEvent(undo));
+  assert(GroovePuterUndo::PatternEdit::samePattern(originalSteps, steps));
+  auto r = key('r');  // A4
+  auto n = key('n');
+  assert(display.handleEvent(n));
+  assert(display.handleEvent(r));  // a pitch in NOTE ENTRY, not a slot change
+  assert(engine.display303LocalPatternIndex(0) == 1);
+  assert(engine.currentSequencedSource(0) == MiniAcid::SequencedSource::Pattern);
+  assert(display.handleEvent(n));
+  assert(display.handleEvent(undo));
+  assert(GroovePuterUndo::PatternEdit::samePattern(originalSteps, steps));
+  assert(display.handleEvent(r));
+  assert(engine.display303LocalPatternIndex(0) == 3);
+  assert(engine.currentSequencedSource(0) == MiniAcid::SequencedSource::Phrase);
+  assert(accepted == GroovePuterMaterial::versionForMelody(engine.currentPhraseBuffer(0)));
+  assert(!engine.hasUnsavedWorkingMelody(0));
+  auto bank = key('b');
+  assert(display.handleEvent(bank));
+  assert(engine.current303BankIndex(0) == 1);
+  assert(engine.currentSequencedSource(0) == MiniAcid::SequencedSource::Pattern);
+  assert(!engine.hasUnsavedWorkingMelody(0));
+  assert(display.handleEvent(bank));
+  assert(engine.current303BankIndex(0) == 0);
+  assert(accepted == GroovePuterMaterial::versionForMelody(engine.currentPhraseBuffer(0)));
+
+  // Starting a blank Melody remains an explicit, reversible action on A2.
+  auto scanW = scan(GROOVEPUTER_W);
+  assert(display.handleEvent(scanW));
+  assert(engine.display303LocalPatternIndex(0) == 1);
+  assert(display.handleEvent(altN));
   assert(engine.currentSequencedSource(0) == MiniAcid::SequencedSource::Phrase);
   assert(engine.currentPhraseBuffer(0).count == 0);
+  assert(engine.hasUnsavedWorkingMelody(0));
+  assert(!engine.isMelodySlot(0, 0, 1));
+  assert(GroovePuterUndo::PatternEdit::samePattern(originalSteps, steps));
   assert(engine.isMelodySlot(0, 0, 3));  // the saved one is still there
 
   // Opt (Cardputer): one key for Alt+R, from any synth tab.

@@ -186,7 +186,7 @@ class SynthSequencerPage : public MultiPage, public IMultiHelpFramesProvider {
   bool note_settings_open_ = false;
   uint8_t note_settings_field_ = 0;
   bool newEmptyMelody();
-  bool newMelodyInSlot(int bank, int pattern);
+  bool selectStepsSlot(int bank, int pattern);
   bool toggleSource();
   bool switchToMelodySlot(int bank, int pattern);
   bool jumpPhraseBar(int direction);

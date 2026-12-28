@@ -378,6 +378,8 @@ for example `2B7`.
 
 `Alt+R` switches a Synth slot between STEPS and MELODY source. If no accepted Melody exists yet, the conversion path creates one from the Pattern steps first. In Song mode, switching temporarily to STEPS lasts until the next Song selection. Use `Opt` on the synth cell in SONG to store a STEPS override for that row.
 
+**Slot selection in 0.9.76-dev.** In local Pattern mode, leave NOTE ENTRY and select another slot with `Q..I` or bank with `B`. A slot with steps only opens STEPS. Press `Alt+N` to start an empty Melody or `Alt+R` to copy its steps. Returning to a saved Melody loads its notes. If you see `SAVE STEPS FIRST`, review your changes before accepting or discarding them. In 0.9.75-polish.1 a steps-only destination opens an empty draft immediately. Press `Alt+Backspace` to leave that draft without replacing the steps.
+
 ### Melody note TIME and LENGTH (Alt+E)
 
 `Alt+E` on a focused Melody note opens `NOTE SETTINGS`. Two rows move the note in time:

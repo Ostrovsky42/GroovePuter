@@ -73,7 +73,7 @@ Alt+R|Switch between STEPS and MELODY. On a steps-only slot this starts a Melody
 Enter|Move the cursor and insert a note. Backspace removes the note under the cursor.|Перемести курсор и вставь ноту. Backspace удаляет ноту под курсором.
 L / Alt+L|Lengthen or shorten the loop. If notes lie beyond the new end, shortening is refused.|Увеличь или уменьши цикл. Если ноты выйдут за новую границу, длина останется прежней.
 Alt+E|Open NOTE SETTINGS on a note. Edit TIME and LENGTH. Use Ctrl with arrows for one tick.|Открой NOTE SETTINGS на ноте. Правь TIME и LENGTH. Ctrl со стрелками меняет значение на один тик.
-!|Q through I select slots. A slot with only STEPS opens an empty draft. To keep its steps and leave, press Alt+Backspace.|Клавиши от Q до I выбирают слот. Если там только шаги, откроется пустой черновик. Чтобы оставить шаги, нажми Alt+Backspace.
+!|Q through I select slots. In this build a steps-only slot opens an empty draft. Alt+Backspace keeps the steps. From 0.9.76-dev, use Alt+N to start that draft.|Q–I выбирают слот. В этой версии поверх шагов откроется пустой черновик. Alt+Backspace вернёт шаги. С 0.9.76-dev черновик создаётся по Alt+N.
 
 @14|PLAY|audition|Compare two versions|Как сравнить две версии
 Alt+Enter|Accept a Melody once, then change a note. The asterisk marks your Working version.|Прими мелодию, затем измени одну ноту. Звёздочка отмечает рабочую версию Working.

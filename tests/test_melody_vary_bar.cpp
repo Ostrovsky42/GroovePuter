@@ -185,12 +185,11 @@ int main() {
   engine.start();
   renderFrames(1);
   assert(engine.currentPhrasePlayTick(0) == 0);
-  const auto* first = engine.phraseEventAt_(0, engine.currentTick_);
-  assert(first && first->note == bar0[0]);
+  const auto& playback = engine.patternPlaybackState_[0];
+  assert(playback.active() && playback.activeNote() == bar0[0]);
   renderFrames(2 * kSampleRate);
   assert(engine.currentPhrasePlayTick(0) == PhraseRuntime::kTicksPerBar);
-  const auto* second = engine.phraseEventAt_(0, engine.currentTick_);
-  assert(second && second->note == bar1[0]);
+  assert(playback.active() && playback.activeNote() == bar1[0]);
   engine.pauseTransport();
   engine.continueTransport();
   renderFrames(1);

@@ -369,7 +369,7 @@ In the local Melody Roll, use `Shift+J` to zoom between one, two and four bars, 
 | `Alt+D` | Prepare CONNECT in NEXT |
 | `Alt+R` / `Opt` | Source STEPS <-> MELODY. With no Melody yet, `Alt+R` (or `Opt`) copies the steps into a new Melody (toast `MELODY <- STEPS`); `Ctrl+Z` removes it and returns to STEPS. On SONG, `Opt` on a cell with no Melody refuses (`NO MELODY (ALT+N ON STEPS)`). `Opt` (Cardputer) works from any synth tab |
 | `Alt+N` | New empty Melody in the current slot; its steps are replaced only on `Alt+Enter`; `Ctrl+Z` steps back; unsaved Melody edits block it |
-| `Q..I` on MELODY | Jump to that slot's accepted Melody; a slot with steps only gets a new empty Melody (its steps stay until `Alt+Enter`); unsaved edits -> `ALT+ENTER SAVE` |
+| `Q..I` on MELODY | In Pattern mode, load the selected slot. From 0.9.76-dev a steps-only slot opens STEPS. Use `Alt+N` for an empty Melody or `Alt+R` to copy those steps. In 0.9.75-polish.1 the empty draft opens immediately. Unsaved Melody edits block the move. |
 | `B` on MELODY | Same slot position in the other bank, with the same rules |
 | `Ctrl+Left/Right` on MELODY | Cursor to previous / next bar |
 | `Ctrl+A` on MELODY | Select all notes in the focused bar (`BAR n/m ALL`); `Up/Down`/`A/Z` (key), `Ctrl+Up/Down` (semitone), `S/X` (octave), `Alt+Left/Right` (length), `Alt+A` (accent), `Alt+S` (slide), `Alt+E` (`NOTE SETTINGS`), and `Backspace` (clear bar) act on the whole bar as one `Ctrl+Z` step. `Esc` / `` ` `` or moving the cursor drops the selection |

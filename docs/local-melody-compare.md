@@ -20,11 +20,12 @@ your Working variant. The saved Melody stays unchanged while you edit.
 
 While the variant is still Working, stop, then **Ctrl+Fn+C** to copy it whole.
 Use **Alt+Backspace** to restore the original. Pick an unused slot with
-**Q..I** (or **B** for the same number in the other bank); the destination
-must not hold a Melody or steps you want to keep. In its empty Working
-Melody, match the source length (with **L** / **Alt+L**) and place the
-cursor at step 1 before
-**Ctrl+V**. A different length or cursor position is a region paste and
+**Q..I** (or **B** for the same number in the other bank). Check the
+destination before continuing. Accepting a Melody there will replace its steps.
+From 0.9.76-dev, a steps-only slot opens STEPS. Press **Alt+N** to start
+an empty Working Melody. In 0.9.75-polish.1 this draft opens automatically.
+Match the source length with **L** / **Alt+L** and place the cursor at
+step 1 before **Ctrl+V**. A different length or cursor position is a region paste and
 can move/wrap notes or shorten gates. Check the result and **Alt+Enter**
 only when ready to save the new slot. Now you can also listen to the two
 saved slots by selecting them in turn.

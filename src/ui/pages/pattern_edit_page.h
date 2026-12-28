@@ -65,6 +65,10 @@ class PatternEditPage : public IPage, public IMultiHelpFramesProvider {
   bool handleEvent(UIEvent& ui_event) override;
   // NOTE ENTRY on: plain letters are pitches on the STEPS (they beat commands such as Develop).
   bool noteEntryActive() const { return note_entry_mode_; }
+  // Entry, chaining and step settings own the keys even over a saved Melody.
+  bool slotKeysNavigate() const {
+    return !note_entry_mode_ && !chaining_mode_ && !step_settings_open_;
+  }
   void tick() override;
   const std::string & getTitle() const override;
   void setContext(int context) override; // context = step index to focus

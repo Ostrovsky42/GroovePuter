@@ -749,10 +749,9 @@ void TB303ParamsPage::adjustFocusedElement(int direction, bool fine) {
     return;
   }
   if (make_phrase_control_ && make_phrase_control_->isFocused()) {
-    const bool made = PhraseSourceToggle::makePhrase(
-        mini_acid_,
-        [&](const std::function<void()>& body) { withAudioGuard(body); },
-        voice_index_);
+    // This is a Working edit. The parameter wrapper also marks the scene
+    // persistent, which expires the runtime Undo receipt just created here.
+    const bool made = PhraseSourceToggle::makePhrase(mini_acid_, audio_guard_, voice_index_);
     UI::showToast(made ? "MELODY MADE" : "MAKE MELODY FAILED", 1000);
     return;
   }
@@ -899,8 +898,7 @@ bool TB303ParamsPage::handleEvent(UIEvent& ui_event) {
   }
   if (ui_event.alt && !ui_event.ctrl && !ui_event.meta &&
       (ui_event.key == 'r' || ui_event.key == 'R' || ui_event.scancode == GROOVEPUTER_R)) {
-    const auto result = PhraseSourceToggle::switchSource(mini_acid_,
-        [&](const std::function<void()>& body) { withAudioGuard(body); }, voice_index_);
+    const auto result = PhraseSourceToggle::switchSource(mini_acid_, audio_guard_, voice_index_);
     if (result == PhraseSourceToggle::Result::Rejected) UI::showToast("MELODY FAILED", 1200);
     else if (result == PhraseSourceToggle::Result::MadePhrase) UI::showToast("MELODY <- STEPS", 1500);
     else UI::showToast(mini_acid_.currentSequencedSource(voice_index_) ==

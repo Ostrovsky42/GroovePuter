@@ -84,10 +84,6 @@ inline IGfxColor synthTabColor(int voiceIndex) {
   return UI::arrangementStyle().track(voiceIndex);
 }
 
-// ALT+R switches between the two retained representations of one material.
-// With no Melody yet it refuses (ALT+N makes an empty one; nothing is copied).
-// The runtime still owns Pattern/Phrase internally; the UI exposes only the
-// musical source truth: STEPS or MELODY.
 uint32_t audibleEndTick(
     const PhraseRuntime::RuntimeSynthEventBuffer& phrase, uint16_t index) {
   if (index >= phrase.count) return 0;
@@ -910,9 +906,19 @@ bool SynthSequencerPage::handleMelodySlotKey(UIEvent& ui_event) {
   if (lower == 'b' || ui_event.scancode == GROOVEPUTER_B) {
     bank = (bank + 1) % kBankCount;
   } else {
-    const int target = qwertyToPatternIndex(lower);
+    int target = qwertyToPatternIndex(lower);
+    if (target < 0) target = scancodeToPatternIndex(ui_event.scancode);
     if (target < 0) return false;
     pattern = target;
+  }
+  // STEPS keeps its regular navigation unless the destination is a Melody.
+  // Load that slot before moving, so a failed read leaves the old part intact.
+  if (mini_acid_.currentSequencedSource(voice_index_) == MiniAcid::SequencedSource::Pattern) {
+    if (!mini_acid_.isMelodySlot(voice_index_, bank, pattern)) return false;
+    if (mini_acid_.hasModifiedWorking303Pattern(voice_index_)) {
+      UI::showToast("SAVE STEPS FIRST", 1200);
+      return true;
+    }
   }
   return switchToMelodySlot(bank, pattern);
 }
@@ -947,7 +953,7 @@ bool SynthSequencerPage::switchToMelodySlot(int bank, int pattern) {
     case Result::AlreadyCurrent:
       return true;
     case Result::NoMelody:
-      return newMelodyInSlot(bank, pattern);
+      return selectStepsSlot(bank, pattern);
     case Result::Unsaved:
       UI::showToast("ALT+ENTER SAVE", 1200);
       return true;
@@ -1185,39 +1191,33 @@ bool SynthSequencerPage::handleExternalMod() {
   return handlePhraseNotesEvent(backspace);
 }
 
-// Removes every sound of the melody (its length stays). One Undo step brings them all back.
-// Alt+N: start a Melody from nothing in the current slot. Every slot holds
-// steps (the default scene fills them), so Alt+R alone always starts from a
-// copy of them. This is Alt+R plus a clear, each with its own Ctrl+Z; the
-// slot's steps are only replaced once the Melody is saved (Alt+Enter).
-// Unsaved Melody edits block it, like Q..I.
-// Q..I / B on the Melody, to a slot holding steps only: a new empty Melody
-// there, the way the owner did it by hand (STEPS, pick the slot, Alt+N).
-// The slot's steps stay until Alt+Enter, as with Alt+N.
-bool SynthSequencerPage::newMelodyInSlot(int bank, int pattern) {
-  const bool wasMelody = mini_acid_.currentSequencedSource(voice_index_) ==
-                         MiniAcid::SequencedSource::Phrase;
-  if (wasMelody) {
-    const auto result =
-        PhraseSourceToggle::toggle(mini_acid_, audio_guard_, voice_index_);
-    if (result == PhraseSourceToggle::Result::Rejected) {
-      UI::showToast("MELODY FAILED", 1500);
-      return true;
-    }
-  }
+// Selecting a slot never creates material. Alt+N starts an empty Melody,
+// Alt+R copies the selected pattern and Alt+Enter accepts a deliberate edit.
+bool SynthSequencerPage::selectStepsSlot(int bank, int pattern) {
   bool moved = false;
   const auto apply = [&]() {
     moved = mini_acid_.tryManual303TargetSwitch(voice_index_, bank, pattern);
+    if (moved) {
+      mini_acid_.publishActiveMaterial(voice_index_, mini_acid_.display303PatternIndex(voice_index_),
+                                       GroovePuterMaterial::MaterialKind::Pattern);
+    }
   };
   if (audio_guard_) audio_guard_(apply);
   else apply();
   if (!moved) {
-    // Stay where the user was: back to this slot's Melody.
-    if (wasMelody) PhraseSourceToggle::toggle(mini_acid_, audio_guard_, voice_index_);
     UI::showToast("SLOT BUSY  ALT+ENTER SAVE", 1400);
     return true;
   }
-  return newEmptyMelody();
+  vary_original_.reset();
+  hold_active_ = false;
+  pattern_page_->resetInputModes();
+  pattern_page_->clearSelection();
+  pattern_page_->setContext(pattern_page_->activePatternStep());
+  char toast[32];
+  std::snprintf(toast, sizeof(toast), "STEPS %c%c  ALT+N NEW MELODY",
+                'A' + bank, '1' + pattern);
+  UI::showToast(toast, 1400);
+  return true;
 }
 
 bool SynthSequencerPage::newEmptyMelody() {
@@ -2076,7 +2076,7 @@ SynthSequencerPage::GrabSlotResult SynthSequencerPage::grabIntoFreeSlot(
   const int bank = slot / Bank<SynthPattern>::kPatterns;
   const int pattern = slot % Bank<SynthPattern>::kPatterns;
 
-  // STEPS first, as newMelodyInSlot does: a slot move happens on the steps.
+  // GRAB explicitly creates a Melody in a free slot.
   const bool wasMelody = mini_acid.currentSequencedSource(voice) ==
                          MiniAcid::SequencedSource::Phrase;
   if (wasMelody &&
@@ -3002,7 +3002,8 @@ bool SynthSequencerPage::handleEvent(UIEvent& ui_event) {
     return true;
   }
   if (phraseNotes && handleMelodyBarKey(ui_event)) return true;
-  if (phraseNotes && handleMelodySlotKey(ui_event)) return true;
+  if (synth_tab_ == SynthTab::Notes && (phraseNotes || pattern_page_->slotKeysNavigate()) &&
+      handleMelodySlotKey(ui_event)) return true;
   if (phraseNotes && handlePhraseNotesEvent(ui_event)) return true;
 
   // B switches the sound bank from the KNOBS and MORE tabs too; NOTES does it in the pattern page.

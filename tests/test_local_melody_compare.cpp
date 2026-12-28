@@ -153,6 +153,14 @@ int main() {
   assert(event('i', true));  // COMPARE: next playback uses accepted
   assert(engine.acceptedMelodyAuditionActive(0));
   assert(RuntimePhraseEdit::same(working, engine.currentPhraseBuffer(0)));
+  // Navigation dismisses Saved and cannot take Working onto another slot.
+  assert(event('w'));
+  assert(!engine.acceptedMelodyAuditionActive(0));
+  assert(engine.display303LocalPatternIndex(0) == 0);
+  assert(engine.hasUnsavedWorkingMelody(0));
+  assert(RuntimePhraseEdit::same(working, engine.currentPhraseBuffer(0)));
+  assert(event('i', true));
+  assert(engine.acceptedMelodyAuditionActive(0));
   assert(engine.loadCurrentSlotMelody(0, persisted));
   assert(RuntimePhraseEdit::same(source, persisted));
   assert(event(' '));
@@ -174,9 +182,24 @@ int main() {
   assert(event('c', false, true, true));
   assert(event('\b', true));  // discard Working to restore the source
   assert(RuntimePhraseEdit::same(source, engine.currentPhraseBuffer(0)));
-  assert(event('w'));  // bank A slot 2 (working only)
+  assert(event('w'));  // bank A slot 2, still playing its steps
   assert(engine.display303LocalPatternIndex(0) == 1);
   assert(!engine.isMelodySlot(0, 0, 1));
+  assert(!engine.hasUnsavedWorkingMelody(0));
+  assert(engine.currentSequencedSource(0) == MiniAcid::SequencedSource::Pattern);
+  // A failed read must leave A2 sounding. Restoring the files makes Q work again.
+  const auto projects = root / "grooveputer" / "projects";
+  std::filesystem::rename(projects, root / "offline");
+  assert(event('q'));
+  assert(engine.display303LocalPatternIndex(0) == 1);
+  assert(engine.currentSequencedSource(0) == MiniAcid::SequencedSource::Pattern);
+  assert(!engine.retainedWorkingMelody(0));
+  std::filesystem::rename(root / "offline", projects);
+  assert(event('q'));
+  assert(engine.currentSequencedSource(0) == MiniAcid::SequencedSource::Phrase);
+  assert(RuntimePhraseEdit::same(source, engine.currentPhraseBuffer(0)));
+  assert(event('w'));
+  assert(event('n', true));  // explicitly start a blank Melody before pasting
   assert(engine.currentPhraseBuffer(0).count == 0);
   assert(event('v', false, true));
   assert(RuntimePhraseEdit::same(working, engine.currentPhraseBuffer(0)));

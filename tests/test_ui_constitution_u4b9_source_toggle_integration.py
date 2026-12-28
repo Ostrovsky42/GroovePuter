@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""SOURCE and MAKE PHRASE must both be reachable and keep separate semantics."""
+"""Alt+R and MAKE MELODY share selection and conversion with the local editor."""
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -13,12 +13,11 @@ def require(condition: bool, message: str) -> None:
 
 
 def main() -> None:
-    require("PhraseSourceToggle::toggle" in PARAMS,
-            "the SRC row must go through the shared owner")
-    require("PhraseSourceToggle::toggle" in SYNTH,
-            "the hotkey must go through the shared owner")
-    require('source_control_->setLabel("SRC")' in PARAMS,
-            "MORE must expose a dedicated SRC row")
+    for name, text in (("MORE", PARAMS), ("NOTES", SYNTH)):
+        require("PhraseSourceToggle::switchSource(mini_acid_, audio_guard_, voice_index_)" in text,
+                f"{name} must use the runtime owner without marking the project as edited")
+    require('gfx.drawText(content.x + inset, y, "SOURCE")' in PARAMS,
+            "MORE must show the current source")
     require('make_phrase_control_->setLabel("MAKE MELODY")' in PARAMS,
             "MORE must expose a dedicated MAKE MELODY row")
     require("PhraseSourceToggle::makePhrase" in PARAMS,
@@ -35,7 +34,7 @@ def main() -> None:
         require("mini_acid_.makePhrase(" not in text,
                 f"{name} bypasses the shared materialization owner")
 
-    require("ALT+R" in SYNTH,
+    require("OPT MELODY" in (ROOT / "src/ui/pages/pattern_edit_page_legacy.h").read_text(),
             "the switch must be advertised on the screen it governs")
 
 

@@ -9,6 +9,7 @@ out="$PWD/build/instrument-polish"
 mkdir -p "$out"
 cxx="${CXX:-g++}"
 cases=(instrument_session local_melody_compare performance_boundary_ui perform_page_arrows digit_jumps_player
+       melody_new_empty_ui melody_slot_navigation more_melody_undo melody_vary_bar cr_phase10_menu
        drum_sound_groove 0_9_14_pml_e_ui 0_9_14_pml_c_reuse 0_9_9_phw_p1_placement
        h5_sdl_process_restart project_new_dialog g6_failed_save 0975_matrix
        u4b6_make_phrase_entry looper_melody_undo)
@@ -57,7 +58,9 @@ for name in usb_midi_pending_release midi_out_switch_din_gap usb_midi_output usb
 done
 midi_check_case midi_song_export src/midi/midi_song_export.cpp src/midi/smf_export_writer.cpp \
   src/midi/smf_document.cpp src/phrase/runtime_synth_events.cpp
-for name in pattern_phrase_p2_executor_contract genre_cant_grow_source_regressions ui_session_source_regressions; do
+for name in pattern_phrase_p2_executor_contract genre_cant_grow_source_regressions ui_session_source_regressions \
+            looper_source_regressions cardputer_memory_baseline_source_regressions \
+            release_version_resolution build_identity hardware_candidate_packaging; do
   python3 "tests/test_$name.py"
 done
 bash tests/run_smart_play_tests.sh looper_engine looper_record_sound
