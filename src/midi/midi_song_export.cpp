@@ -1,9 +1,9 @@
 #include "midi_song_export.h"
 
 #include <algorithm>
-#include <cmath>
 #include <cstring>
 
+#include "src/dsp/drum_timing.h"
 #include "src/phrase/runtime_phrase_edit.h"
 #include "src/state/material_slot_access.h"
 
@@ -254,26 +254,6 @@ bool loadSynthPhrase(const MidiSongExportSnapshot& snapshot,
   return true;
 }
 
-uint32_t drumStepTick(const MidiSongExportSnapshot& snapshot,
-                      const DrumStep& step,
-                      uint8_t voice,
-                      uint8_t sourceStep) {
-  const int swingPercent = std::max(50, std::min(75,
-      static_cast<int>(snapshot.swingPercent)));
-  const int swingDelay = static_cast<int>(std::lround(
-      (static_cast<double>(swingPercent) - 50.0) * 24.0 / 50.0));
-  const uint16_t swingBit = static_cast<uint16_t>(
-      1u << (static_cast<uint8_t>(VoiceId::DrumKick) + voice));
-  const int swing = ((sourceStep & 1u) != 0u &&
-                     (snapshot.swingMask & swingBit) != 0)
-      ? swingDelay
-      : 0;
-  int tick = static_cast<int>(sourceStep) * 24 + swing + step.timing;
-  tick %= static_cast<int>(kRuntimeTicksPerBar);
-  if (tick < 0) tick += kRuntimeTicksPerBar;
-  return static_cast<uint32_t>(tick);
-}
-
 struct DrumHitEvent {
   uint32_t tick{0};
   uint8_t voice{0};
@@ -302,6 +282,8 @@ bool emitDrumRow(const MidiSongExportSnapshot& snapshot,
     return false;
   }
   const DrumPatternSet& drums = page->drumBanks[bank].patterns[slot];
+  const GroovePuterDsp::DrumTiming timing(
+      drums.groove, snapshot.swingPercent, snapshot.swingMask);
   for (const AutomationLane& automation : drums.lanes) {
     if (automation.nodeCount > 0) {
       summary.add(SongExportWarning::DrumAutomationOmitted);
@@ -320,6 +302,9 @@ bool emitDrumRow(const MidiSongExportSnapshot& snapshot,
 
   for (uint32_t barOffset = 0; barOffset < rowLengthTicks;
        barOffset += kRuntimeTicksPerBar) {
+    // Count bars in playback order, including repeated and reversed Song rows.
+    const uint32_t barNumber = 1u + (rowStartTick / kSongExportTicksPerRuntimeTick +
+                                     barOffset) / kRuntimeTicksPerBar;
     DrumHitEvent hits[DrumPatternSet::kVoices * DrumPattern::kSteps]{};
     uint16_t hitCount = 0;
     for (uint8_t voice = 0; voice < DrumPatternSet::kVoices; ++voice) {
@@ -335,8 +320,7 @@ bool emitDrumRow(const MidiSongExportSnapshot& snapshot,
         if (step.fx != DRUM_FX_NONE) {
           summary.add(SongExportWarning::DrumFxOmitted);
         }
-        const uint32_t localTick = drumStepTick(
-            snapshot, step, voice, sourceStep);
+        const uint32_t localTick = timing.tick(step, voice, sourceStep, barNumber);
         const uint32_t onset = rowStartTick +
             (barOffset + localTick) * kSongExportTicksPerRuntimeTick;
         if (onset >= rowEndTick) continue;

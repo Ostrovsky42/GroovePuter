@@ -1,6 +1,7 @@
 #include "src/debug_log.h"
 #include "src/platform/gp_breadcrumb.h"
 #include "miniacid_engine.h"
+#include "drum_timing.h"
 #include "src/midi/midi_learn.h"
 #include "src/performance/knob_automation.h"
 #include "sound_quality_presets.h"
@@ -3008,54 +3009,6 @@ float MiniAcid::noteToFreq(int note) {
   return 440.0f * powf(2.0f, (note - 69) / 12.0f);
 }
 
-int MiniAcid::grooveOverrideTicksForStep_(const DrumPatternSet& patternSet, int stepIndex) const {
-  const PatternGroove& groove = patternSet.groove;
-  int ticks = 0;
-
-  if (groove.swing >= 0.0f) {
-    float swing = groove.swing;
-    if (swing < 0.0f) swing = 0.0f;
-    if (swing > 0.66f) swing = 0.66f;
-    if ((stepIndex & 1) != 0) {
-      ticks += static_cast<int>(std::round(swing * 24.0f));
-    }
-  }
-
-  if (groove.humanize >= 0.0f) {
-    float humanize = groove.humanize;
-    if (humanize < 0.0f) humanize = 0.0f;
-    if (humanize > 1.0f) humanize = 1.0f;
-    const int range = static_cast<int>(std::round(humanize * 6.0f));
-    if (range > 0) {
-      const int patternIndex = sceneManager_.getCurrentDrumPatternIndex();
-      const int bankIndex = sceneManager_.getCurrentBankIndex(0);
-      uint32_t seed = static_cast<uint32_t>(stepIndex)
-                    ^ (static_cast<uint32_t>(patternIndex + 17) * 2654435761u)
-                    ^ (static_cast<uint32_t>(bankIndex + 29) * 2246822519u)
-                    ^ (static_cast<uint32_t>(cyclePulseCounter_ + 1) * 3266489917u);
-      seed ^= (seed >> 15);
-      const int jitter = static_cast<int>(seed % static_cast<uint32_t>(range * 2 + 1)) - range;
-      ticks += jitter;
-    }
-  }
-
-  if (ticks < -63) ticks = -63;
-  if (ticks > 63) ticks = 63;
-  return ticks;
-}
-
-int MiniAcid::timingTicksForStep_(int stepIndex) const {
-  int step = stepIndex;
-  if (step < 0) step = 0;
-  if (step >= SEQ_STEPS) step %= SEQ_STEPS;
-
-  int ticks = static_cast<int>(sceneManager_.getCurrentSynthPattern(0).steps[step].timing);
-  ticks += grooveOverrideTicksForStep_(sceneManager_.getCurrentDrumPattern(), step);
-  if (ticks < -127) ticks = -127;
-  if (ticks > 127) ticks = 127;
-  return ticks;
-}
-
 float MiniAcid::evaluateAutomationLaneAtStep_(const AutomationLane& lane, int step) const {
   if (lane.nodeCount == 0) return 0.0f;
 
@@ -3317,22 +3270,29 @@ void MiniAcid::processSequencerEvents(uint32_t absoluteTick) {
     }
     return next;
   };
-  (void)auditionDrums_();  // validate context before suppressing synth onsets
+  // Validate the audition before suppressing synth onsets. Schedule and play
+  // from the same pattern, including previews and pending generation.
+  const DrumPatternSet* previewDrums = auditionDrums_();
   const uint32_t auditionSession =
       GroovePuterRhythm::QuantizedGenerationDetail::g_auditionSession.load(std::memory_order_acquire);
   const bool auditionSolo = rhythmAuditionSolo(auditionSession);
 
-  int swingPct = GroovePuterRhythm::QuantizedGenerationDetail::audibleGenerationSwingPct(
-      *this, sceneManager_.currentScene().feel.swingPct);
-  if (swingPct < 50) swingPct = 50;
-  if (swingPct > 75) swingPct = 75;
-  int swingDelay = (int)std::round((swingPct - 50.0f) * 24.0f / 50.0f);
-  uint16_t swingMask = sceneManager_.currentScene().feel.swingMask;
+  const DrumPatternSet* pendingDrums = previewDrums;
+  if (!pendingDrums) pendingDrums =
+      GroovePuterRhythm::QuantizedGenerationDetail::pendingAudibleDrumPatternSet(*this);
+  const DrumPatternSet& dSet = pendingDrums
+      ? *pendingDrums : sceneManager_.getCurrentDrumPattern();
+  const auto& feel = sceneManager_.currentScene().feel;
+  const int swingPct = GroovePuterRhythm::QuantizedGenerationDetail::audibleGenerationSwingPct(
+      *this, feel.swingPct);
+  const GroovePuterDsp::DrumTiming timing(dSet.groove, swingPct, feel.swingMask);
+  // start() schedules the first downbeat at absolute tick 384 (bar one).
+  const uint32_t barNumber = (absoluteTick - matrixPhase_) / 384u;
+  const bool drumsActive = songPatternIndexForTrack(SongTrack::Drums) >= 0;
 
   int nominalStep = barTick / 24;
   for (int sIdx = nominalStep - 1; sIdx <= nominalStep + 1; ++sIdx) {
     int s = (sIdx + 16) % 16;
-    uint32_t nominalT = s * 24;
 
     // PHRASE addresses onsets in phrase-relative time and resolves once per
     // tick, at the nominal step, so the per-step A -> B -> drums draw order is
@@ -3376,18 +3336,16 @@ void MiniAcid::processSequencerEvents(uint32_t absoluteTick) {
                         nextEvent, nextIndex);
     }
 
-    const DrumPatternSet* pendingDrums = auditionDrums_();
-    if (!pendingDrums) pendingDrums =
-        GroovePuterRhythm::QuantizedGenerationDetail::pendingAudibleDrumPatternSet(*this);
-    const DrumPatternSet& dSet = pendingDrums
-        ? *pendingDrums
-        : sceneManager_.getCurrentDrumPattern();
-    for (int v = 0; v < 8; ++v) {
-      VoiceId vId = (VoiceId)((int)VoiceId::DrumKick + v);
-      int swingD = (s % 2 != 0 && (swingMask & (1 << (int)vId))) ? swingDelay : 0;
-      int microD = dSet.voices[v].steps[s].timing;
-      if ((nominalT + swingD + microD + 384) % 384 == barTick) {
-        triggerDrumVoice_(v, s);
+    if (!drumsActive) continue;
+    // Automation follows the grid once per step, even when all hits are early.
+    if (s == nominalStep && barTick % 24 == 0) {
+      applyDrumAutomationLanesForStep_(previewDrums && !draftMask_
+          ? sceneManager_.getCurrentDrumPattern() : dSet, s);
+    }
+    for (int v = 0; v < DrumPatternSet::kVoices; ++v) {
+      const DrumStep& step = dSet.voices[v].steps[s];
+      if (step.hit && timing.tick(step, v, s, barNumber) == barTick) {
+        triggerDrumVoice_(v, step);
       }
     }
   }
@@ -5606,25 +5564,7 @@ void MiniAcid::triggerSynthStep_(
   }
 }
 
-void MiniAcid::triggerDrumVoice_(int voiceIdx, int stepIdx) {
-  int songPatternDrums = songPatternIndexForTrack(SongTrack::Drums);
-  if (songPatternDrums < 0) return;
-
-  const DrumPatternSet* previewDrums = auditionDrums_();
-  const DrumPatternSet* pendingDrums = previewDrums;
-  if (!pendingDrums) pendingDrums =
-      GroovePuterRhythm::QuantizedGenerationDetail::pendingAudibleDrumPatternSet(*this);
-  const DrumPatternSet& currentDrumPatternSet = pendingDrums
-      ? *pendingDrums
-      : sceneManager_.getCurrentDrumPattern();
-  if (stepIdx == currentStepIndex) {
-      applyDrumAutomationLanesForStep_(previewDrums && !draftMask_
-          ? sceneManager_.getCurrentDrumPattern() : currentDrumPatternSet, stepIdx);
-  }
-
-  const DrumPattern& pattern = currentDrumPatternSet.voices[voiceIdx];
-  const DrumStep& step = pattern.steps[stepIdx];
-
+void MiniAcid::triggerDrumVoice_(int voiceIdx, const DrumStep& step) {
   bool muted = false;
   switch(voiceIdx) {
       case kDrumKickVoice: muted = playbackTrackMuted_(2, muteKick); break;
@@ -5637,7 +5577,7 @@ void MiniAcid::triggerDrumVoice_(int voiceIdx, int stepIdx) {
       case kDrumClapVoice: muted = playbackTrackMuted_(9, muteClap); break;
   }
 
-  if (muted || !step.hit) return;
+  if (muted) return;
   if (step.probability < 100 && (rand() % 100 >= step.probability)) return;
 
   bool accent = step.accent;

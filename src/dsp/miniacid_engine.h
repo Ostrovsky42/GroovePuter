@@ -1028,11 +1028,9 @@ private:
   bool translateChordVoiceAction_(
       int synthIdx, const PhraseRuntime::RuntimeSynthPlaybackAction& action);
   void publishPatternAllNotesOff_();
-  void triggerDrumVoice_(int voiceIdx, int stepIdx);
+  void triggerDrumVoice_(int voiceIdx, const DrumStep& step);
   void advanceSongBar_();
 
-  int timingTicksForStep_(int stepIndex) const;
-  int grooveOverrideTicksForStep_(const DrumPatternSet& patternSet, int stepIndex) const;
   float evaluateAutomationLaneAtStep_(const AutomationLane& lane, int step) const;
   void applyDrumAutomationLanesForStep_(const DrumPatternSet& patternSet, int step);
   float noteToFreq(int note);

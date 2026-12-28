@@ -2,14 +2,17 @@
 // GROOVE HUMANIZE now live here with the old AUTO semantics, the DRUMS Tab
 // cycle has no AUTO stop, the page fits CONTENT on a 240x135 screen, and drum
 // automation plus pattern groove still round-trip through the scene JSON.
-#include <cassert>
 #undef NDEBUG  // the checks below have side effects inside assert()
+#include <algorithm>
+#include <cassert>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <string>
 #include <vector>
 
 #include "src/dsp/miniacid_engine.h"
+#include "src/input/musical_event_queue.h"
 #include "src/state/scene_revision.h"
 #include "src/ui/pages/drum_sequencer_page.h"
 #include "src/ui/screen_geometry.h"
@@ -261,6 +264,96 @@ void testSoundPageFitsScreen() {
   std::puts("SOUND page fits the 240x135 screen below the header PASS");
 }
 
+// Observe the real AudioTask producer, including the same drum triggers used
+// by the internal kit. Sampling the editor state alone missed issue #509.
+std::vector<int> drumTicks(float swing, float human, int lastMicro = 0) {
+  MiniAcid engine(SAMPLE_RATE, nullptr);
+  engine.init();
+  engine.setSongMode(false);
+  engine.setBpm(120);
+  engine.setMute303(0, true);
+  engine.setMute303(1, true);
+  auto& feel = engine.sceneManager().currentScene().feel;
+  feel.swingPct = 75;
+  feel.swingMask = 1u << static_cast<int>(VoiceId::DrumKick);
+  auto& drums = engine.sceneManager().editCurrentDrumPattern();
+  drums = {};
+  drums.groove = {swing, human};
+  for (int s : {0, 1, 4, 15}) drums.voices[0].steps[s].hit = true;
+  drums.voices[0].steps[1].timing = -3;
+  drums.voices[0].steps[15].timing = lastMicro;
+  drums.voices[2].steps[3].hit = true;  // hats are outside the FEEL mask
+
+  MusicalEventQueue queue;
+  queue.setPhaseReader([](void* context) {
+    return static_cast<MiniAcid*>(context)->transportPhaseSteps();
+  }, &engine);
+  engine.setPatternEventQueue(&queue);
+  engine.start();
+  std::vector<int> ticks;
+  constexpr int blockSize = 256;
+  constexpr int twoBars = SAMPLE_RATE * 4;
+  for (int frame = 0; frame < twoBars; frame += blockSize) {
+    int16_t samples[blockSize]{};
+    const int count = std::min(blockSize, twoBars - frame);
+    queue.beginMidiRenderBlock(frame / blockSize, count, engine.transportPhaseSteps(),
+                               engine.bpm(), SAMPLE_RATE, true, false);
+    engine.generateAudioBuffer(samples, count);
+    queue.endMidiRenderBlock();
+    ScheduledMusicalEvent event;
+    while (queue.tryPop(event)) {
+      if (event.event.type != MusicalEventType::NoteOn ||
+          event.event.target != MusicalEventTarget::Drums) continue;
+      ticks.push_back(std::lround((frame + event.frameOffset) * 192.0 / SAMPLE_RATE));
+    }
+  }
+  engine.setPatternEventQueue(nullptr);
+  assert(queue.droppedCount() == 0);
+  return ticks;
+}
+
+void testGrooveReachesDrumTriggers() {
+  assert((drumTicks(-1, -1) == std::vector<int>{0,33,72,96,372,384,417,456,480,756}));
+  assert((drumTicks(0, 0) == std::vector<int>{0,21,72,96,360,384,405,456,480,744}));
+  const auto local = drumTicks(0.25f, 0);
+  assert((local == std::vector<int>{0,27,78,96,366,384,411,462,480,750}));
+  const auto human = drumTicks(0.25f, 1);
+  assert((human == std::vector<int>{2,22,77,100,370,389,416,468,485,750}));
+  assert(drumTicks(0.25f, 1) == human);
+  for (size_t i = 0; i < local.size(); ++i) {
+    assert(std::abs(human[i] - local[i]) <= 6);
+    assert(human[i] / 384 == local[i] / 384);
+  }
+  // Even the latest editable hit with maximum swing must stay in its own bar.
+  const auto late = drumTicks(0.66f, 1, 23);
+  assert(late.size() == 10 && late[4] == 383 && late[9] == 767);
+  std::puts("DRUMS SOUND rendered timing, FEEL, HUMAN and bar edges PASS");
+}
+
+void testAutomationFollowsGrid() {
+  MiniAcid engine(SAMPLE_RATE, nullptr);
+  engine.init();
+  engine.setSongMode(false);
+  engine.setBpm(120);
+  auto& drums = engine.sceneManager().editCurrentDrumPattern();
+  drums = {};
+  drums.groove.swing = 0;
+  auto& lane = drums.lanes[0];
+  lane.targetParam = DRUM_AUTOMATION_COMPRESSION;
+  lane.nodeCount = 2;
+  lane.nodes[0] = {0, 0.25f, 0};
+  lane.nodes[1] = {1, 0.75f, 0};
+  for (auto& voice : drums.voices) voice.steps[1].timing = -3;
+  drums.voices[0].steps[1].hit = true;
+  engine.start();
+  int16_t block[256]{};
+  // At 120 BPM the early kick is around frame 2412 and the grid at 2756.
+  for (int i = 0; i < 10; ++i) engine.generateAudioBuffer(block, 256);
+  assert(engine.sceneManager().currentScene().drumFX.compression == 0.25f);
+  engine.generateAudioBuffer(block, 256);
+  assert(engine.sceneManager().currentScene().drumFX.compression == 0.75f);
+}
+
 void testAutomationAndGrooveRoundTrip() {
   MiniAcid engine(kSampleRate, nullptr);
   SceneManager& manager = engine.sceneManager();
@@ -305,5 +398,7 @@ int main() {
     testSoundPageFitsScreen();
   }
   testAutomationAndGrooveRoundTrip();
+  testGrooveReachesDrumTriggers();
+  testAutomationFollowsGrid();
   return 0;
 }

@@ -216,6 +216,47 @@ int main() {
   assert(drumSummary.has(SongExportWarning::DrumFxOmitted));
   assert(drumSummary.has(SongExportWarning::DrumAutomationOmitted));
 
+  // Same two bars as the live producer in test_drum_sound_groove. Parse the
+  // written MIDI, so this also verifies the 96 -> 1536 PPQN conversion.
+  {
+    auto timing = snapshot;
+    timing.swingPercent = 75;
+    timing.swingMask = 1u << static_cast<int>(VoiceId::DrumKick);
+    timing.patternBars = 2;
+    auto& pattern = materials.scene.drumBanks[0].patterns[0];
+    pattern = {};
+    for (int s : {0, 1, 4, 15}) pattern.voices[0].steps[s].hit = true;
+    pattern.voices[0].steps[1].timing = -3;
+    pattern.voices[2].steps[3].hit = true;
+    auto onsets = [&](float swing, float human) {
+      pattern.groove = {swing, human};
+      SongExportSummary summary{};
+      const auto track = writeAndParse(timing, materials, SongExportLane::Drums, summary);
+      std::vector<int> ticks;
+      for (const auto& note : noteEvents(track)) {
+        if (note.kind != SmfEventKind::NoteOn) continue;
+        assert(note.tick % kSongExportTicksPerRuntimeTick == 0);
+        ticks.push_back(note.tick / kSongExportTicksPerRuntimeTick);
+      }
+      return ticks;
+    };
+    assert((onsets(-1, -1) == std::vector<int>{0,33,72,96,372,384,417,456,480,756}));
+    assert((onsets(0, 0) == std::vector<int>{0,21,72,96,360,384,405,456,480,744}));
+    const auto local = onsets(0.25f, 0);
+    assert((local == std::vector<int>{0,27,78,96,366,384,411,462,480,750}));
+    const auto human = onsets(0.25f, 1);
+    assert((human == std::vector<int>{2,22,77,100,370,389,416,468,485,750}));
+    assert(onsets(0.25f, 1) == human);
+    // Splitting the repeats across Song rows must not reset HUMAN.
+    timing.patternBars = 1;
+    timing.song.length = 2;
+    timing.song.positions[1].patterns[2] = 0;
+    assert(onsets(0.25f, 1) == human);
+    pattern.voices[0].steps[15].timing = 23;
+    const auto late = onsets(0.66f, 1);
+    assert(late.size() == 10 && late[4] == 383 && late[9] == 767);
+  }
+
   snapshot.song.positions[0].patterns[3] = 4;
   VectorSink conductorBytes;
   SmfExportTrackWriter conductorWriter;
