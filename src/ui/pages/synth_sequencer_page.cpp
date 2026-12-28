@@ -26,6 +26,7 @@
 #include "../components/timing_window.h"
 #include "../help_dialog_frames.h"
 #include "../key_normalize.h"
+#include "../live_control_editor_keys.h"
 #include "../phrase_chord_focus.h"
 #include "../project_key.h"
 #include "src/audio/pattern_paging.h"
@@ -2987,6 +2988,12 @@ bool SynthSequencerPage::handleEvent(UIEvent& ui_event) {
     }
   }
 
+  // The shared rotate chord belongs only to the fixed 16-step editor.
+  // Consume it on a Melody so the sketch's letter fallback cannot change BPM.
+  if (phraseNotes && GroovePuterLiveControl::rotateChord(ui_event)) {
+    UI::showToast("ROTATE: STEPS ONLY", 900);
+    return true;
+  }
   if (phraseNotes && handleMelodyBarKey(ui_event)) return true;
   if (phraseNotes && handleMelodySlotKey(ui_event)) return true;
   if (phraseNotes && handlePhraseNotesEvent(ui_event)) return true;

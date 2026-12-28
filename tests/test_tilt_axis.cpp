@@ -256,6 +256,104 @@ void testSharedSettingsRoundTripAndBadValues() {
     CHECK(parseSettings("y=4\n").choice[1] == 0);
 }
 
+// A clutch owns only the tilt it started, and the next stable sensor sample
+// defines a new zero for each press. Releasing must publish an inactive word.
+static void testClutchReturn() {
+    TiltController c;
+    uint32_t t = 1000;
+    CHECK(c.serviceActivation(false, false, true, t) == TiltActivation::None);
+    CHECK(c.serviceActivation(true, false, true, t) == TiltActivation::ClutchOn);
+    CHECK(c.enabled() && c.clutched());
+    t += 20;
+    CHECK(c.feed(0.5f, 0.0f, 0.866f, t));
+    CHECK(c.offsetX() == 0);
+    for (int i = 0; i < 100; ++i) {
+        t += 20;
+        CHECK(c.serviceActivation(true, false, true, t) == TiltActivation::None);
+        CHECK(c.feed(0.0f, 0.0f, 1.0f, t, 60.0f));
+    }
+    CHECK(c.offsetX() == -63 && c.offsetZ() > 0);
+    CHECK(c.serviceActivation(false, false, true, t) == TiltActivation::ClutchOff);
+    CHECK(!c.enabled() && !c.clutched() && c.word() == 0u);
+    CHECK(c.offsetX() == 0 && c.offsetY() == 0 && c.offsetZ() == 0);
+    CHECK(c.serviceActivation(false, false, true, t) == TiltActivation::None);
+    CHECK(c.serviceActivation(true, false, true, t) == TiltActivation::ClutchOn);
+    t += 20;
+    CHECK(c.feed(0.0f, 0.0f, 1.0f, t));
+    CHECK(c.offsetX() == 0 && c.offsetZ() == 0);
+}
+
+static void testClutchDoesNotOwnLatchedTilt() {
+    TiltController c;
+    uint32_t t = 1000;
+    CHECK(c.serviceActivation(false, true, true, t) == TiltActivation::LatchedOn);
+    t += 20;
+    CHECK(c.feed(0.0f, 0.0f, 1.0f, t));
+    for (int i = 0; i < 100; ++i) {
+        t += 20;
+        CHECK(c.feed(0.5f, 0.0f, 0.866f, t));
+    }
+    const uint32_t before = c.word();
+    CHECK(c.serviceActivation(true, false, true, t) == TiltActivation::AlreadyLatched);
+    CHECK(!c.clutched() && c.word() == before);
+    CHECK(c.serviceActivation(false, false, true, t) == TiltActivation::None);
+    CHECK(c.enabled() && c.word() == before);
+
+    // A deliberate latched toggle is still meaningful while T is held.
+    CHECK(c.serviceActivation(true, false, true, t) == TiltActivation::AlreadyLatched);
+    CHECK(c.serviceActivation(true, true, true, t) == TiltActivation::LatchedOff);
+    CHECK(!c.enabled());
+    CHECK(c.serviceActivation(true, false, true, t) == TiltActivation::None);
+    CHECK(!c.enabled());
+    CHECK(c.serviceActivation(false, false, true, t) == TiltActivation::None);
+    CHECK(c.serviceActivation(true, false, true, t) == TiltActivation::ClutchOn);
+
+    // Explicit toggle cancels an owned clutch; no reactivation on key repeat.
+    CHECK(c.serviceActivation(true, true, true, t) == TiltActivation::LatchedOff);
+    CHECK(c.serviceActivation(true, false, true, t) == TiltActivation::None);
+    CHECK(c.word() == 0u);
+}
+
+static void testClutchFailureRequiresRelease() {
+    TiltController c;
+    uint32_t t = 0xFFFFFF00u;
+    CHECK(c.serviceActivation(true, false, false, t) == TiltActivation::NoImu);
+    CHECK(c.serviceActivation(true, false, true, t) == TiltActivation::None);
+    CHECK(!c.enabled());
+    c.serviceActivation(false, false, true, t);
+    CHECK(c.serviceActivation(true, false, true, t) == TiltActivation::ClutchOn);
+    CHECK(c.serviceActivation(true, false, false, t) == TiltActivation::SensorLost);
+    CHECK(c.word() == 0u);
+    CHECK(c.serviceActivation(true, false, true, t) == TiltActivation::None);
+
+    // Missing data shuts down a clutch, even through millis() wraparound.
+    c.serviceActivation(false, false, true, t);
+    CHECK(c.serviceActivation(true, false, true, t) == TiltActivation::ClutchOn);
+    t += kClutchTimeoutMs - 1u;
+    CHECK(c.serviceActivation(true, false, true, t) == TiltActivation::None);
+    ++t;
+    CHECK(c.serviceActivation(true, false, true, t) == TiltActivation::SensorLost);
+    CHECK(c.word() == 0u);
+    CHECK(c.serviceActivation(true, false, true, t) == TiltActivation::None);
+
+    // The existing gravity guard can stop the mode too. Holding T cannot restart it.
+    c.serviceActivation(false, false, true, t);
+    CHECK(c.serviceActivation(true, false, true, t) == TiltActivation::ClutchOn);
+    bool failed = false;
+    for (int i = 0; i < 30; ++i) {
+        t += 20;
+        CHECK(c.serviceActivation(true, false, true, t) == TiltActivation::None);
+        if (!c.feed(0, 0, 2, t)) {
+            failed = true;
+            break;
+        }
+    }
+    CHECK(failed && !c.clutched() && c.word() == 0u);
+    CHECK(c.serviceActivation(true, false, true, t) == TiltActivation::None);
+    CHECK(c.serviceActivation(false, false, true, t) == TiltActivation::None);
+    CHECK(c.serviceActivation(true, false, true, t) == TiltActivation::ClutchOn);
+}
+
 int main() {
     testAngle();
     testOffsetMap();
@@ -265,6 +363,9 @@ int main() {
     testHysteresis();
     testPack();
     testController();
+    testClutchReturn();
+    testClutchDoesNotOwnLatchedTilt();
+    testClutchFailureRequiresRelease();
     testGravityGuard();
     testZGyroAndSensitivity();
     testRecalibrateMakesThePoseZero();

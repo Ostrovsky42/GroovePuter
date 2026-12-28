@@ -29,6 +29,7 @@ constexpr const char* kGlobalLines[] = {
     "Alt+W       Waveform except CORE",
     "Alt+\\       Theme: CLEAN/CYBER",
     "Alt+X       LiveMix ON/OFF",
+    "Alt+U       LIVE CONTROL panel",
     "Alt+M       Song mode ON/OFF",
     "1..0        Track mute fallback",
     "Esc/Bksp/`  Back / previous page",
@@ -116,6 +117,7 @@ constexpr const char* kSynthALines[] = {
     "A/Z         Note +/-",
     "S/X         Octave +/-",
     "Alt+Arrows  Rotate/parameter edit",
+    "Ctrl+J/K    Rotate STEPS -/+1",
     "Ctrl+A      Select all",
     "Alt+A       Accent",
     "Alt/Ctrl+S  Slide",
@@ -189,6 +191,7 @@ constexpr const char* kSynthBLines[] = {
     "A/Z         Note +/-",
     "S/X         Octave +/-",
     "Alt+Arrows  Rotate/parameter edit",
+    "Ctrl+J/K    Rotate STEPS -/+1",
     "Ctrl+A      Select all",
     "Alt+A       Accent",
     "Alt/Ctrl+S  Slide",
@@ -255,6 +258,7 @@ constexpr const char* kSynthASoundLines[] = {
     "Y/H         Filter type +/-",
     "N/M         Distortion/Delay",
     "Ctrl+A/X/C/V Reset parameter",
+    "Ctrl+R      Reset focused knob",
     "TB303 Ctrl+A: cutoff 800Hz",
 };
 
@@ -271,6 +275,7 @@ constexpr const char* kSynthBSoundLines[] = {
     "Y/H         Filter type +/-",
     "N/M         Distortion/Delay",
     "Ctrl+A/X/C/V Reset parameter",
+    "Ctrl+R      Reset focused knob",
     "TB303 Ctrl+A: cutoff 800Hz",
 };
 
@@ -289,6 +294,7 @@ constexpr const char* kDrumLines[] = {
     "Arrows      Move cursor",
     "Ctrl+Arrows Select area",
     "Enter       Toggle hit",
+    "Ctrl+J/K    Rotate drum lane -/+1",
     "A           Toggle accent",
     "Alt+E       prob/time/vel/FLAM/ROLL",
     "P           Cycle style P1/P2/P3",

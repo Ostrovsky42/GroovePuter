@@ -17,6 +17,8 @@ The [0.9.65-dev M2 build](docs/releases/0_9_65_M2.md) gives House and Electro ne
 
 *SDL captures of the 240 × 135 display. Press `Alt+\` to switch between CLEAN and CYBER.*
 
+**Live Control** · Open `Alt+U` to solo tracks, try temporary mutes or hold a macro punch. `Esc` restores the mix. [Controls and checks](docs/testing/LIVE_CONTROL_ACCEPTANCE.md) · [Compare a saved Melody with working edits](docs/local-melody-compare.md)
+
 ## Start a four-bar jam
 
 Use a writable microSD card, the internal clock and the built-in instruments. Start with playback stopped.

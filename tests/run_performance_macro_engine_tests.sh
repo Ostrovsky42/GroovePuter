@@ -19,4 +19,17 @@ mkdir -p "${BUILD}"
   -o "${BUILD}/test_performance_macro_cc"
 
 "${BUILD}/test_performance_macro_cc"
-echo "Performance macro engine tests: PASS"
+"${CXX}" -std=c++17 -Wall -Wextra -Werror -Wno-c++20-extensions \
+  -I"${ROOT}" \
+  "${ROOT}/tests/test_live_control_macros.cpp" \
+  -o "${BUILD}/test_live_control_macros"
+
+"${BUILD}/test_live_control_macros"
+# Live Control reuses these macro and input invariants without project-schema changes.
+for test in test_live_control_mix test_live_control_editor_ops test_tilt_axis; do
+  "${CXX}" -std=c++17 -Wall -Wextra -Werror -Wno-c++20-extensions \
+    -I"${ROOT}" -I"${ROOT}/platform_sdl" \
+    "${ROOT}/tests/${test}.cpp" -o "${BUILD}/${test}"
+  "${BUILD}/${test}"
+done
+echo "Performance macro and Live Control tests: PASS"

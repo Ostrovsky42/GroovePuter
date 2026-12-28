@@ -23,6 +23,7 @@ inline constexpr float kLpfTauMs = 120.0f;
 inline constexpr uint32_t kReadIntervalMs = 20;
 inline constexpr float kGravityTolerance = 0.35f;   // | |a| - 1 g | above this is not a held tilt
 inline constexpr uint32_t kGravityHoldMs = 300;     // ... for this long: switch off
+inline constexpr uint32_t kClutchTimeoutMs = 300;   // no fresh IMU sample for this long: return
 inline constexpr float kRadToDeg = 57.29577951f;
 
 // Angle of the device about one axis, in degrees (-90..90). `a` is the
@@ -138,10 +139,16 @@ inline volatile bool gZeroRequested = false;
 // Shared settings (not per project) are written by loop() when a setting changes.
 inline volatile bool gSaveRequested = false;
 
+// Control-loop transitions. The dispatcher sees only the published offset word.
+enum class TiltActivation : uint8_t {
+    None, LatchedOn, LatchedOff, ClutchOn, ClutchOff, AlreadyLatched, NoImu, SensorLost
+};
+
 // Mode state: enable/disable, zero capture on enable, the |a| ~ 1 g guard.
 class TiltController {
 public:
     bool enabled() const { return enabled_; }
+    bool clutched() const { return clutchOwned_; }
     int offsetX() const { return x_.offset(); }
     int offsetY() const { return y_.offset(); }
     TiltTarget target() const { return target_; }
@@ -156,6 +163,7 @@ public:
     }
 
     void enable(uint32_t nowMs) {
+        clutchOwned_ = false;
         enabled_ = true;
         x_.reset();
         y_.reset();
@@ -166,12 +174,48 @@ public:
         bad_ = false;
     }
     void disable() {
+        clutchOwned_ = false;
         enabled_ = false;
         x_.reset();
         y_.reset();
         zAngle_ = 0.0f;
         z_ = 0;
         bad_ = false;
+    }
+
+    // A clutch acquires tilt only on a physical press while latched tilt is
+    // off. Once refused, cancelled or stopped by the gravity guard, holding
+    // the key cannot re-enable it. The apostrophe toggle takes precedence.
+    TiltActivation serviceActivation(bool held, bool toggle, bool imuAvailable,
+                                     uint32_t nowMs) {
+        const bool pressed = held && !clutchWasHeld_;
+        clutchWasHeld_ = held;
+        if (toggle) {
+            if (enabled_) {
+                disable();
+                return TiltActivation::LatchedOff;
+            }
+            if (!imuAvailable) return TiltActivation::NoImu;
+            enable(nowMs);
+            return TiltActivation::LatchedOn;
+        }
+        if (clutchOwned_) {
+            if (!held) {
+                disable();
+                return TiltActivation::ClutchOff;
+            }
+            if (!imuAvailable ||
+                static_cast<uint32_t>(nowMs - lastMs_) >= kClutchTimeoutMs) {
+                disable();
+                return TiltActivation::SensorLost;
+            }
+        }
+        if (!pressed) return TiltActivation::None;
+        if (enabled_) return TiltActivation::AlreadyLatched;
+        if (!imuAvailable) return TiltActivation::NoImu;
+        enable(nowMs);
+        clutchOwned_ = true;
+        return TiltActivation::ClutchOn;
     }
 
     // True when a sensor read is due (mode on and >= kReadIntervalMs since the last sample).
@@ -229,6 +273,8 @@ private:
     uint32_t badSince_ = 0;
     bool enabled_ = false;
     bool bad_ = false;
+    bool clutchWasHeld_ = false;
+    bool clutchOwned_ = false;
 };
 
 // Process-wide state (about 40 bytes of DRAM). The controller and toggle flag
@@ -236,6 +282,9 @@ private:
 inline TiltController gController;
 inline MidiRealtimeWord gWord;
 inline volatile bool gToggleRequested = false;
+// Session-only held state, supplied by the Live Control overlay on the same
+// control loop that services the IMU. Closing the overlay must clear it.
+inline bool gClutchHeld = false;
 
 // Shared TILT settings, kept across projects: TILT SENS and the X/Y/Z controllers. The target and the zero are not stored (the target starts at ALL, the
 // zero is a pose). Plain text, one key per line; unknown or bad values keep defaults.

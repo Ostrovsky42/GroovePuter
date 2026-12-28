@@ -15,6 +15,8 @@ This branch contains an unpublished integration candidate. The screenshots show 
 | Look up a shortcut | [Keys](../src/ui/docs/keys.md) — Cardputer ADV key map for the 0.9.65-dev M0 candidate |
 | Repeat a section, make a variation or try JAM | [SONG and JAM](SONG_PAGE_QUICKSTART.md) |
 | Connect a keyboard or SEQTRAK | [MIDI setup and first read](user/MIDI_SETUP.md) · [Studio keys](../keys_sheet.md) |
+| Test temporary mutes and punches | [Live Control](testing/LIVE_CONTROL_ACCEPTANCE.md) |
+| Compare a Melody | [Saved and Working](local-melody-compare.md) |
 | Recover from an error | [Troubleshooting](user/TROUBLESHOOTING.md) |
 
 ### Release and verification
