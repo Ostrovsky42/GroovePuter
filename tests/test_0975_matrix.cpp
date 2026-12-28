@@ -131,6 +131,42 @@ int main() {
     assert(guard);
     return SongPageTransition::prepare(e,AudioGuard{});
   };
+  // Replace row 2 with row 4, but let its page miss the BAR deadline.
+  // Row 2 is also the natural successor, so a fall-through would play it.
+  for (int i=0;i<3;++i) e.setSongPattern(3,SongTrack(i),16);
+  send('z'); send(0,GROOVEPUTER_RIGHT); send('\n');
+  assert(e.liveQueuedRow()==1);
+  send(0,GROOVEPUTER_RIGHT); send(0,GROOVEPUTER_RIGHT); send('\n');
+  assert(e.liveQueuedRow()==3 && e.nextSongRequiredPage()==1);
+  tick(383);
+  assert(e.currentSongPosition()==0 && e.liveQueuedRow()==3);
+  tick(1);
+  assert(e.liveLaunchResult()==Result::NotReady && e.liveQueuedRow()<0);
+  assert(e.currentSongPosition()==0 && e.currentPageIndex()==0);
+  assert(e.current303PatternIndex()==0 && e.currentDrumPatternIndex()==0);
+  screen.labels.clear();
+  UI::beginShellFrameModel(model); page.draw(screen); UI::endShellFrameModel();
+  assert(screen.labels.find("PLAY 001")!=std::string::npos);
+  assert(screen.labels.find("NOT READY")!=std::string::npos);
+  tick(384);
+  assert(e.currentSongPosition()==1 && e.transportElapsedTicks()==768);
+
+  // A failed launch halfway through a two-bar row must not restart it.
+  scene.feel.patternBars=2;
+  send('\n'); tick(384);
+  assert(e.liveLaunchResult()==Result::NotReady && e.currentSongPosition()==1);
+  assert(e.cycleBarIndex()==1 && e.liveQueuedRow()<0);
+  // Esc cancels the replacement and restores the ordinary row progression.
+  send(0,GROOVEPUTER_LEFT); send(0,GROOVEPUTER_LEFT); send('\n');
+  assert(e.liveQueuedRow()==1);
+  send(0,GROOVEPUTER_RIGHT); send(0,GROOVEPUTER_RIGHT); send('\n');
+  assert(e.liveQueuedRow()==3);
+  send(27);
+  assert(e.liveLaunchResult()==Result::Cancelled && e.liveQueuedRow()<0);
+  tick(384);
+  assert(e.currentSongPosition()==2 && e.cycleBarIndex()==0);
+  scene.feel.patternBars=1;
+  send(27);
   assert(e.requestLiveLaunch(6,0,8,LaunchWhen::Now)==Result::Queued);
   assert(prepare()==SongPageTransition::Result::Ready);
   assert(e.requestLiveLaunch(7,0,8,LaunchWhen::Now)==Result::Queued);

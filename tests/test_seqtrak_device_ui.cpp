@@ -745,7 +745,7 @@ int main() {
     Assembler assembler{0};
     seqtrak::Frame response{};
     std::vector<std::array<uint8_t, 8>> notesByPart[3];
-    uint8_t project{1};
+    uint8_t project{1}, slot{};
     unsigned addWrites{};
     unsigned editWrites{};
     unsigned deleteWrites{};
@@ -808,7 +808,9 @@ int main() {
         }
       } else if (f.bytes[6] == 1 && f.bytes[8] == 0x15) {
         response.bytes[response.size++] = project;
-      } else if (f.bytes[8] == 0x16) {
+      } else if (f.bytes[6] == 0x30 && f.bytes[8] == 0x0f) {
+        response.bytes[response.size++] = slot;
+      } else if (f.bytes[8] == 0x16 || f.bytes[8] == 0x18) {
         response.bytes[response.size++] = static_cast<uint8_t>(steps / 128);
         response.bytes[response.size++] = static_cast<uint8_t>(steps % 128);
       } else {
@@ -834,9 +836,10 @@ int main() {
   s2dev.notesByPart[1].push_back({0, 60, 0, 64, 90, 64, 0, 120});
   s2dev.notesByPart[2].push_back({0, 60, 0, 60, 100, 64, 0, 120});
 
+  unsigned generation = 2;
   auto step2 = [&]() {
-    reader.service(now++, 2, true, true, true, [&](Packet p) { return s2dev.send(p); });
-    s2dev.deliver(reader, now++, 2);
+    reader.service(now++, generation, true, true, true, [&](Packet p) { return s2dev.send(p); });
+    s2dev.deliver(reader, now++, generation);
     editor.tick(false);
   };
   // Reset connection to generation 2, recover from editUnknown on DX, then switch to S1.
@@ -1423,7 +1426,90 @@ int main() {
       assert(s2dev.addWrites == adds0 && s2dev.deleteWrites == dels0 && s2dev.editWrites == edits0);
       press(27);
       assert(!editor.barPreview());
-      std::puts("SEQTRAK production Melody protection PASS");
+      // A held note from bar one prevents writing into an otherwise empty bar two.
+      using Row = std::array<uint8_t, 8>;
+      const Row source{0, 60, 0, 44, 90, 64, 0, 120};
+      const Row held{14, 68, 0, 47, 99, 64, 1, 112};  // 1800..2040, bar two starts at 1920
+      s2dev.steps = 32;
+      s2dev.notesByPart[0] = {source, held};
+      reread();
+      press('k');
+      press('\n');
+      UIEvent shorter{};
+      shorter.event_type = GROOVEPUTER_KEY_DOWN;
+      shorter.key = 'l';
+      shorter.alt = true;
+      editor.handle(shorter);
+      drawText();
+      assert(hasText("P1  32>16 STEPS") && hasText("REMOVE 0  CUT 1  ADD 0"));
+      assert(hasText("NOTE OUTSIDE LENGTH") && !hasText("ENTER WRITE"));
+      press('\n');
+      for (unsigned i = 0; i < 100; ++i) step2();
+      assert(editor.lengthProposalSteps() == 16 && s2dev.notesByPart[0][1] == held);
+      press(27);
+      auto barTwo = [&] {
+        for (int i = 0; i < 32 && editor.focusStep() != 16; ++i) nav(GROOVEPUTER_RIGHT);
+        assert(editor.focusStep() == 16);
+      };
+      barTwo();
+      Snapshot clip{};
+      clip.globalPart = 7;
+      clip.steps = 16;
+      clip.count = 3;
+      clip.raw[0] = {0, 0, 0, 60, 100, 64, 0, 120};
+      clip.raw[1] = {3, 96, 0, 64, 100, 64, 0, 120};
+      clip.raw[2] = {7, 64, 0, 67, 100, 64, 0, 120};
+      assert(SharedMelodyBarClipboard::storeMelodyFromSeqtrak(clip, 0, true) == BarClipboardError::Ok);
+      ctrlKey('v');
+      drawText();
+      assert(editor.barPreview() && hasText("READ ONLY") && hasText("CUT 1"));
+      press('\n');
+      for (unsigned i = 0; i < 500; ++i) step2();
+      assert(s2dev.notesByPart[0].size() == 2 && s2dev.notesByPart[0][1] == held);
+      assert(s2dev.addWrites == adds0 && s2dev.deleteWrites == dels0 && s2dev.editWrites == edits0);
+      press(27);
+
+      // Interrupt after the second complete Add but before its first verify read.
+      // Only one was verified. The new device read must report the actual two.
+      s2dev.notesByPart[0] = {source};
+      reread();
+      barTwo();
+      ctrlKey('v');
+      drawText();
+      assert(editor.barPreview() && hasText("ENTER WRITE"));
+      press('\n');
+      for (unsigned i = 0; i < 3000 && s2dev.addWrites < adds0 + 2; ++i) step2();
+      assert(s2dev.addWrites == adds0 + 2 && s2dev.notesByPart[0].size() == 3);
+      reader.service(now++, generation, false, false, true, [&](Packet) { assert(false); return false; });
+      editor.tick(false);
+      drawText();
+      assert(reader.editUnknown() && !editor.barPreview() && hasText("CHECK DEVICE"));
+      ++generation;
+      s2dev.slot = 1;
+      reread();
+      assert(!reader.view() && reader.editUnknown());
+      s2dev.slot = 0;
+      reread();
+      drawText();
+      assert(reader.view() && !reader.editUnknown() && !editor.barPreview());
+      assert(hasText("READ P1 +2/3") && hasText("1 MISSING") && !hasText("PASTE OK"));
+      assert(s2dev.notesByPart[0][0] == source && s2dev.addWrites == adds0 + 2);
+      // A user-initiated second preview may offer only the one missing note.
+      press('k');
+      press('\n');
+      barTwo();
+      ctrlKey('v');
+      drawText();
+      assert(editor.barPreview() && hasText("OLD 0 NEW 1") && hasText("ENTER WRITE"));
+      press('\n');
+      for (unsigned i = 0; i < 3000 && editor.barPreview(); ++i) step2();
+      drawText();
+      assert(hasText("PASTE OK 1/1") && s2dev.addWrites == adds0 + 3);
+      assert(s2dev.notesByPart[0].size() == 4 && s2dev.notesByPart[0][0] == source);
+      for (unsigned i = 0; i < clip.count; ++i)
+        assert(s2dev.notesByPart[0][1 + i][3] == clip.raw[i][3]);
+      assert(s2dev.deleteWrites == dels0 && s2dev.editWrites == edits0);
+      std::puts("SEQTRAK production Melody protection and partial readback PASS");
       return 0;
     }
     assert(hasText(oldNew) && hasText("ENTER WRITE"));
@@ -1678,7 +1764,7 @@ int main() {
     ctrlVKey();
     drawNow();
     assert(editor.barPreview() && editor.barPreview()->count == 5);
-    assert(hasNow("OLD 1 NEW 1 S1 D0") && hasNow("ENTER WRITE"));
+    assert(hasNow("-1 CUT 1 +1 S1 D0") && hasNow("ENTER WRITE"));
     assert(s2dev.addWrites == adds0 && s2dev.editWrites == edits0 && s2dev.deleteWrites == dels0);
     press('\n');
     editor.tick(false);
@@ -1780,7 +1866,7 @@ int main() {
     const unsigned adds0 = s2dev.addWrites, edits0 = s2dev.editWrites, dels0 = s2dev.deleteWrites;
     ctrlVKey();
     drawNow();
-    assert(hasNow("OLD 2 NEW 1 S1 D0"));
+    assert(hasNow("-2 CUT 1 +1 S1 D0"));
     press('\n');
     editor.tick(false);
     for (unsigned i = 0; i < 4000; ++i) {
@@ -1826,7 +1912,7 @@ int main() {
       const unsigned writes = s2dev.addWrites + s2dev.editWrites + s2dev.deleteWrites;
       ctrlVKey();
       drawNow();
-      assert(editor.barPreview() && hasNow("OLD 1 NEW 6 S1 D0") && hasNow("ENTER WRITE"));
+      assert(editor.barPreview() && hasNow("-1 CUT 1 +6 S1 D0") && hasNow("ENTER WRITE"));
       assert(s2dev.addWrites + s2dev.editWrites + s2dev.deleteWrites == writes);
     };
     auto verifyFreshRead = [&](const std::vector<Row>& want) {

@@ -593,7 +593,7 @@ def test_project_midi_import_and_persistence_contracts() -> None:
     )
 
     auto_start = project.index("void ProjectPage::autoRouteMidi()")
-    auto_end = project.index("void ProjectPage::openConfirmClearDialog()", auto_start)
+    auto_end = project.index("GroovePuterState::ProjectEdits ProjectPage::projectEdits() const", auto_start)
     auto_route = project[auto_start:auto_end]
     require("channels[9].used() ? 10 : -1" in auto_route,
             "MIDI auto-route must reserve unconditional drums for GM channel 10")

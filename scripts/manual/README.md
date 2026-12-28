@@ -15,4 +15,4 @@ Both commands accept `--out DIRECTORY` and default to `build/manual-pdf`. Run wi
 
 ## Edit
 
-Pages 3–44 come from `start.txt`, `song.txt`, `midi.txt` and `care.txt`. Each block has a page number, chapter, [screenshot](../../docs/screenshots/0.9.75-polish.1/README.md) stem and two titles, then four rows with a shared key and instructions in English and Russian. The final row begins with `!` and contains the safety or listening tip. Keep UI labels in English to match the device. Update the cover, contents and verification targets together if page numbers change.
+Pages 3–44 come from `start.txt`, `song.txt`, `midi.txt` and `care.txt`. Each block has a page number, chapter, [screenshot](../../docs/screenshots/0.9.77-dev/README.md) stem and two titles, then four rows with a shared key and instructions in English and Russian. The final row begins with `!` and contains the safety or listening tip. Keep UI labels in English to match the device. Update the cover, contents and verification targets together if page numbers change.

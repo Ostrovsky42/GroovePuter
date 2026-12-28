@@ -122,10 +122,34 @@ EM_JS(int, wasm_list_scene_names, (char* out, int maxLen), {
 
 SceneStorageSdl::SceneStorageSdl() : currentSceneName_(kDefaultSceneName) {}
 
+namespace {
+#ifndef __EMSCRIPTEN__
+bool filePresentOrInaccessible(const std::string& path) {
+  std::error_code error;
+  return std::filesystem::exists(path, error) || error;
+}
+#endif
+}  // namespace
+
 void SceneStorageSdl::initializeStorage() {
+  if (recoveryBlocked_) return;
   loadStoredSceneName();
-  if (!PatternPagingService::recoverClear(*this)) return;
-  PatternPagingService::setProjectName(currentSceneName_);
+  recoveryBlocked_ = !PatternPagingService::recoverAtBoot(*this);
+}
+
+void SceneStorageSdl::onBootReadFailed() {
+  if (recoveryBlocked_) return;
+#ifdef __EMSCRIPTEN__
+  recoveryBlocked_ = (!stagedFirstName_ && wasm_read_current_scene_name(nullptr, 0) != -1) ||
+                     wasm_scene_name_taken(currentSceneName_.c_str()) != 0;
+#else
+  recoveryBlocked_ = (!stagedFirstName_ && filePresentOrInaccessible(kSceneNameFile)) ||
+                     filePresentOrInaccessible(std::string(kSceneNameFile) + ".bak") ||
+                     filePresentOrInaccessible(sceneFilePath()) ||
+                     filePresentOrInaccessible(sceneFilePath() + ".bak") ||
+                     filePresentOrInaccessible(autoSceneFilePath()) ||
+                     filePresentOrInaccessible(autoSceneFilePath() + ".bak");
+#endif
 }
 
 std::string SceneStorageSdl::normalizeSceneName(const std::string& name) const {
@@ -174,8 +198,12 @@ void SceneStorageSdl::loadStoredSceneName() {
     file.clear();
     file.open(std::string(kSceneNameFile) + ".bak", std::ios::in);
     if (file.is_open()) std::getline(file, storedName);
+    if (!storedName.empty()) recordRecovery("BACKUP");
   }
-  if (!storedName.empty()) currentSceneName_ = normalizeSceneName(storedName);
+  if (!storedName.empty()) {
+    currentSceneName_ = normalizeSceneName(storedName);
+    restorePointer_ = !filePresentOrInaccessible(kSceneNameFile);
+  }
 #endif
 }
 
@@ -237,6 +265,7 @@ std::string SceneStorageSdl::sceneKeyForStorage(const std::string& name) const {
 }
 
 bool SceneStorageSdl::readScene(std::string& out) {
+  if (recoveryBlocked_) return false;
 #ifdef __EMSCRIPTEN__
   std::string key = sceneKeyForStorage(currentSceneName_);
   int length = wasm_read_scene(key.c_str(), nullptr, 0);
@@ -249,6 +278,8 @@ bool SceneStorageSdl::readScene(std::string& out) {
   out = buffer;
   return true;
 #else
+  std::error_code ec;
+  if (!std::filesystem::is_regular_file(sceneFilePath(), ec)) return false;
   std::ifstream file(sceneFilePath(), std::ios::in);
   if (!file.is_open()) return false;
 
@@ -276,8 +307,10 @@ bool SceneStorageSdl::readScene(SceneManager& manager, const SceneSynthPreparati
   if (!GroovePuterOutput::captureOutputModesFromScene(serialized, outputModes)) {
     return false;
   }
-  return manager.loadScene(serialized, true,
+  const bool loaded = manager.loadScene(serialized, true,
       [&]() { return finishSceneRead(outputModes, publishSelection); }, prepare);
+  if (loaded && publishSelection) recordRecovery(nullptr);
+  return loaded;
 }
 
 bool SceneStorageSdl::writeScene(const std::string& data) {
@@ -285,6 +318,7 @@ bool SceneStorageSdl::writeScene(const std::string& data) {
 }
 
 bool SceneStorageSdl::writeSceneData(const std::string& data, bool newProject) {
+  if (recoveryBlocked_) return false;
 #ifdef __EMSCRIPTEN__
   const std::string key = sceneKeyForStorage(currentSceneName_);
   if (wasm_write_scene(key.c_str(), data.c_str()) <= 0) return false;
@@ -358,6 +392,7 @@ std::vector<std::string> SceneStorageSdl::findSceneNamesLocalStorage() const {
 // file names of the working directory case-insensitively, uncapped, and include the
 // backup and auto files so a name that exists only as a .bak is still taken.
 bool SceneStorageSdl::sceneNameTaken(const std::string& name) const {
+  if (recoveryBlocked_) return true;
   const std::string base = normalizeSceneName(name);
   if (sameSceneName(base, currentSceneName_) ||
       PatternPagingService::projectSidecarsExist(base)) return true;
@@ -401,6 +436,14 @@ std::string SceneStorageSdl::getCurrentSceneName() const {
 }
 
 bool SceneStorageSdl::setCurrentSceneName(const std::string& name) {
+  if (recoveryBlocked_) return false;
+  // An explicit first selection in this process can precede any scene data.
+  // A fresh process reading the same pointer must require a valid file.
+#ifdef __EMSCRIPTEN__
+  stagedFirstName_ = wasm_read_current_scene_name(nullptr, 0) == -1;
+#else
+  stagedFirstName_ = !filePresentOrInaccessible(kSceneNameFile);
+#endif
   const std::string normalized = normalizeSceneName(name);
   const std::string previous = currentSceneName_;
   if (normalized == previous) {
@@ -420,6 +463,7 @@ bool SceneStorageSdl::setCurrentSceneName(const std::string& name) {
 }
 
 bool SceneStorageSdl::beginSceneLoad(const std::string& name) {
+  if (!PatternPagingService::finishPendingCopy(*this)) return false;
   const std::string previous = currentSceneName_;
   currentSceneName_ = normalizeSceneName(name);
   if (!PatternPagingService::recoverClear(*this) ||
@@ -432,11 +476,13 @@ bool SceneStorageSdl::beginSceneLoad(const std::string& name) {
 }
 
 void SceneStorageSdl::restoreSceneSelection(const std::string& name) {
+  if (recoveryBlocked_) return;
   currentSceneName_ = normalizeSceneName(name);
   PatternPagingService::restoreProjectNameInMemory(currentSceneName_);
 }
 
 bool SceneStorageSdl::writeSceneAuto(const SceneManager& manager) {
+  if (recoveryBlocked_) return false;
   std::string base;
   if (!manager.writeSceneJson(base)) return false;
   std::string serialized;
@@ -456,6 +502,7 @@ bool SceneStorageSdl::writeSceneAuto(const SceneManager& manager) {
 }
 
 bool SceneStorageSdl::readSceneAuto(SceneManager& manager, const SceneSynthPreparation& prepare, bool publishSelection) {
+  if (recoveryBlocked_) return false;
   std::string serialized;
 #ifdef __EMSCRIPTEN__
   const std::string key = autoSceneKeyForStorage();
@@ -466,6 +513,8 @@ bool SceneStorageSdl::readSceneAuto(SceneManager& manager, const SceneSynthPrepa
   if (written <= 0) return false;
   serialized.resize(static_cast<size_t>(written));
 #else
+  std::error_code ec;
+  if (!std::filesystem::is_regular_file(autoSceneFilePath(), ec)) return false;
   std::ifstream file(autoSceneFilePath(), std::ios::in);
   if (!file.is_open()) return false;
   serialized.assign(std::istreambuf_iterator<char>(file),
@@ -476,11 +525,14 @@ bool SceneStorageSdl::readSceneAuto(SceneManager& manager, const SceneSynthPrepa
   if (!GroovePuterOutput::captureOutputModesFromScene(serialized, outputModes)) {
     return false;
   }
-  return manager.loadScene(serialized, true,
+  const bool loaded = manager.loadScene(serialized, true,
       [&]() { return finishSceneRead(outputModes, publishSelection); }, prepare);
+  if (loaded && publishSelection) recordRecovery(nullptr);
+  return loaded;
 }
 
 bool SceneStorageSdl::hasSceneAuto() const {
+  if (recoveryBlocked_) return false;
 #ifdef __EMSCRIPTEN__
   const std::string key = autoSceneKeyForStorage();
   return wasm_read_scene(key.c_str(), nullptr, 0) > 0;
@@ -490,6 +542,7 @@ bool SceneStorageSdl::hasSceneAuto() const {
 }
 
 bool SceneStorageSdl::clearSceneFiles(ClearPhase phase, bool recoveryOnly) {
+  if (recoveryBlocked_) return false;
 #ifdef __EMSCRIPTEN__
   // LocalStorage has no rename. Retain both snapshots until the SD stage
   // succeeds, then either restore the original values or drop the copies.
@@ -524,6 +577,7 @@ bool SceneStorageSdl::clearSceneFiles(ClearPhase phase, bool recoveryOnly) {
 }
 
 bool SceneStorageSdl::clearSceneAuto() {
+  if (recoveryBlocked_) return false;
 #ifdef __EMSCRIPTEN__
   const std::string key = autoSceneKeyForStorage();
   return wasm_remove_scene(key.c_str()) > 0;

@@ -108,6 +108,14 @@ int main() {
   assert(GroovePuterOutput::state(GroovePuterOutput::Track::SynthA).mode ==
          GroovePuterOutput::Mode::Midi);
 
+  // Reopen both after editing the copy. The saved routes and notes are independent.
+  for (const bool copy : {false, true}) {
+    assert(engine.loadSceneByName(copy ? "target-b" : "source-a"));
+    assert(engine.sceneManager().currentScene().synthABanks[0].patterns[0].steps[0].note ==
+           (copy ? 41 : 73));
+    assert(GroovePuterOutput::state(GroovePuterOutput::Track::SynthA).mode ==
+           (copy ? GroovePuterOutput::Mode::Midi : GroovePuterOutput::Mode::Internal));
+  }
   fs::remove_all(root);
   puts("G6 load selection rollback/pointer publication: PASS");
 }

@@ -173,7 +173,14 @@ int main() {
  assert(engine.loadSceneByName("source"));
  assert(engine.sceneManager().currentScene().synthABanks[0].patterns[0].steps[0].note==61);
  assert(read(root/"source.json.bak")==source);
- assert(!engine.saveSceneAs("SOURCE"));
+ const auto writesBeforeAlias = storage.writes;
+ for (const char* alias : {"SOURCE", "source.json", "Source.json"}) {
+   assert(!engine.saveSceneAs(alias));
+   assert(storage.writes == writesBeforeAlias);
+   assert(engine.currentSceneName() == "source");
+   assert(PatternPagingService::currentProjectName() == "source");
+   assert(read(root / "grooveputer_scene_name.txt") == "source");
+ }
 
  // An existing Save As destination owns four independent Melody files.
  engine.setSongMode(false);

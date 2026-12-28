@@ -1117,6 +1117,14 @@ void SmfPlayerPage::drawPerformance(IGfx& gfx) {
           "REJECT %lu  QMIN %s/%u", (unsigned long)usb.txRejected, depth, perf.queueFillLimit);
     print(p.text, "BUSY %lu  STALL %lu",
           (unsigned long)usb.txRejectedEndpointBusy, (unsigned long)usb.txRejectedEndpointStalled);
+    if (state.state == SmfPlayerState::Unloaded) {
+        print(p.ink, "DIN OPEN = LOCAL PORT ONLY");
+        print(p.text, "STUCK NOTES?");
+        print(p.text, "1 RECONNECT CABLE");
+        print(p.text, "2 PROJECT > MIDI > MIDI OUT");
+        print(p.text, "3 ALT+SPACE PANIC");
+        return;
+    }
     print(p.ink, "2S %u TRK  %u B/TRK  %s", perf.trackCount, perf.cacheBytesPerTrack,
           state.tempoMode == SmfTempoMode::Project ? "PROJECT" : "FILE");
     print(p.text, "READ %lu  SEEK %lu", (unsigned long)perf.reads, (unsigned long)perf.seeks);

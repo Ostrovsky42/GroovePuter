@@ -39,7 +39,7 @@ class ProjectPage : public IPage, public IMultiHelpFramesProvider {
   };
 
  private:
-  enum class DialogType { None = 0, Load, SaveAs, ImportMidi, MidiImportTracks, MidiAdvance, ConfirmClear, Rename, NewProject };
+  enum class DialogType { None = 0, Load, SaveAs, ImportMidi, MidiImportTracks, MidiAdvance, ConfirmClear, ConfirmNew, ConfirmLoad, Rename, NewProject };
   enum class DialogFocus { List = 0, Cancel };
   enum class SaveDialogFocus { Input = 0, Randomize, Save, Cancel, Replace };
   enum class MidiImportProfile { Clean = 0, Loud };
@@ -78,8 +78,10 @@ class ProjectPage : public IPage, public IMultiHelpFramesProvider {
   void drawMidiImportTracks(IGfx& gfx);
   bool handleMidiImportTracks(UIEvent& ui_event);
   void applyMidiImportScreen();
-  void openConfirmClearDialog();
-  void drawConfirmClearDialog(IGfx& gfx);
+  GroovePuterState::ProjectEdits projectEdits() const;
+  bool confirmReplacement(DialogType action);
+  bool confirmingReplacement() const;
+  void drawReplacementDialog(IGfx& gfx);
   bool clearProject();
   bool deleteSelectionInDialog();
   void openRenameDialog();

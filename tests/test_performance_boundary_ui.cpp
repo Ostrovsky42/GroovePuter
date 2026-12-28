@@ -258,6 +258,34 @@ int main() {
       assert(engine.performanceMacroState().energy == 15);
       assert(!display.reconcileLiveControlKeys(0, 0, false));
     }
+    // Stop and restart can land in different audio blocks before a single
+    // frame is drawn. The restarted transport must not inherit held controls.
+    const bool hatMuted = !engine.isTrackActive(4);
+    engine.setTrackMuted(4, true);
+    const auto initialMask = engine.liveControlActiveMask();
+    for (bool external : {true, false}) {
+      if (external) engine.start();
+      assert(display.handleEvent(enterLive));
+      if (!external) engine.start();  // The panel opened before transport.
+      assert(display.handleEvent(muteKick));
+      assert(display.handleEvent(key('1')) && display.handleEvent(key('3')));
+      assert(display.handleEvent(key('q')) && display.handleEvent(key('w')));
+      assert(engine.liveControlActiveMask() == 5);
+      assert(engine.performanceMacroState().tension == 60);
+      assert(engine.performanceMacroState().energy == 55);
+      if (external) engine.pauseTransport();
+      else engine.stop();
+      engine.start();
+      display.update();
+      assert(engine.isPlaying() && !display.liveControlVisible());
+      assert(engine.liveControlActiveMask() == initialMask);
+      assert(engine.performanceMacroState().tension == -20);
+      assert(engine.performanceMacroState().energy == 15);
+      assert(!display.reconcileLiveControlKeys(0, 0, false));
+      engine.stop();
+    }
+    engine.setTrackMuted(4, hatMuted);
+    assert(engine.liveControlActiveMask() == beforeMix);
     assert(engine.setPerformanceMacroState(beforeMacro));
   }
   overlayGfx = &gfx;

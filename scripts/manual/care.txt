@@ -5,9 +5,9 @@ v0.9.38|Keep the existing /grooveputer/ layout. If two folders share a name, com
 M5Launcher|Select the application .bin. A full .merged.bin overwrites the launcher and saved USB role.|Выбери приложение .bin. Полный образ .merged.bin перезаписывает загрузчик и сохранённый режим USB.
 !|If projects are missing, check the card layout before using Clear Project or saving under an old name. Test with a copy first.|Если проекты пропали, проверь папки на карте. Не нажимай Clear Project и не сохраняй новый проект под старым именем.
 
-@44|CARE|saved|Recover your work|Восстановление проекта
+@44|CARE|recovered|Recover your work|Восстановление проекта
 Stop|Stop and finish any TAKE draft. After five idle seconds GroovePuter tries a recovery save.|Останови музыку и заверши TAKE. Через пять секунд без правок устройство попробует сохранить копию.
-Load Scene|After a restart, inspect any recovered project. Check the tempo, first bar and last change.|После перезапуска проверь восстановленный проект. Сверь темп, первый такт и последнюю правку.
-Save As|If you want to keep both versions, press A on the Save row and use an unused name.|Чтобы оставить обе версии, выдели строку Save, нажми A и выбери свободное имя.
-Check SD|If a write fails, keep the project open, check the card and retry. Wait for confirmation.|Если запись не удалась, оставь проект открытым. Проверь карту, повтори Save и дождись подтверждения.
-!|Recent edits may be missing. Accept Working and save before power-off. After a Yamaha disconnect, reconnect and read the pattern again.|Последние правки могут пропасть. Перед выключением прими Working и сохрани проект. После обрыва связи с Yamaha подключись и перечитай паттерн.
+Load Scene|RECOVERED shows the source. ORIGINAL means Save As stopped before the switch. Check the Song.|RECOVERED указывает источник. При ORIGINAL копирование прервалось до смены проекта. Проверь Song.
+Save As|SAVE AS after RECOVERED means the copy is open. To keep both versions use A and a fresh name.|RECOVERED SAVE AS означает, что открыта копия. Для отдельной версии нажми A и введи новое имя.
+Check SD|After a failed write, keep the project open. Check the card and retry Save.|При ошибке записи оставь проект открытым. Проверь карту и повтори Save.
+!|SD ERROR / RESTART blocks saving to protect unreadable work. Power down, back up the card and check it before restarting.|При SD ERROR / RESTART запись заблокирована. Выключи устройство, сделай копию карты и проверь её перед перезапуском.

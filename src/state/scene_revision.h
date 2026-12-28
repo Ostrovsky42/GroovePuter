@@ -58,6 +58,17 @@ inline void markSceneLoadSucceeded() {
     sceneRevisionState().markLoadSucceeded();
 }
 
+// Working edits live outside the project JSON. Never count them as a
+// persistent mutation or clear them when Save advances persistedRevision.
+struct ProjectEdits {
+    bool scene;
+    bool a;
+    bool b;
+
+    bool working() const { return a || b; }
+    bool any() const { return scene || working(); }
+};
+
 inline bool sceneDirty() {
     return sceneRevisionState().dirty();
 }

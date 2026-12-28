@@ -7,6 +7,9 @@ namespace seqtrak {
 enum class LengthPreviewError : uint8_t {
   Ok, InvalidPattern, InvalidLength, NoteOutsidePattern
 };
+struct LengthImpact {
+  uint8_t removed{}, shortened{};
+};
 
 inline uint16_t nextLengthPreset(uint16_t steps, int direction) {
   if (steps < 1 || steps > 128 || direction == 0) return 0;
@@ -21,13 +24,16 @@ inline uint16_t nextLengthPreset(uint16_t steps, int direction) {
 
 inline LengthPreviewError previewPatternLength(const Snapshot& snapshot,
                                                uint16_t newSteps,
-                                               int32_t origin) {
+                                               int32_t origin,
+                                               LengthImpact* impact = nullptr) {
+  if (impact) *impact = {};
   if (snapshot.isDrum() || snapshot.localPart > 3 || snapshot.globalPart != 7 + snapshot.localPart ||
       snapshot.count > 127 || snapshot.steps < 1 || snapshot.steps > 128 ||
       origin < 0 || origin >= 120) return LengthPreviewError::InvalidPattern;
   if (newSteps < 1 || newSteps > 128) return LengthPreviewError::InvalidLength;
   const int32_t oldEnd = int32_t(snapshot.steps) * 120;
   const int32_t newEnd = int32_t(newSteps) * 120;
+  LengthImpact affected{};
   for (unsigned i = 0; i < snapshot.count; ++i) {
     const auto& note = snapshot.raw[i];
     for (uint8_t byte : note) if (byte > 127) return LengthPreviewError::InvalidPattern;
@@ -42,9 +48,11 @@ inline LengthPreviewError previewPatternLength(const Snapshot& snapshot,
     // Increasing the loop cannot truncate an existing note, including a note
     // that already wraps past the old loop end.
     if (newSteps >= snapshot.steps) continue;
-    if (start >= newEnd || start + gate > newEnd)
-      return LengthPreviewError::NoteOutsidePattern;
+    if (start >= newEnd) ++affected.removed;
+    else if (start + gate > newEnd) ++affected.shortened;
   }
+  if (impact) *impact = affected;
+  if (affected.removed || affected.shortened) return LengthPreviewError::NoteOutsidePattern;
   return LengthPreviewError::Ok;
 }
 

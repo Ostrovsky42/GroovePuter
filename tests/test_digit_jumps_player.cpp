@@ -27,6 +27,7 @@
 
 #include "platform_sdl/scene_storage_sdl.h"
 #include "src/audio/pattern_paging.h"
+#include "src/input/global_panic.h"
 #include "src/input/performance_keyboard.h"
 #include "src/input/musical_event_router.h"
 #include "src/ui/ui_common.h"
@@ -390,7 +391,7 @@ int main() {
     frame();
     CHECK(shows("REJECT") && shows("STALL") && shows("D PLAYER"));
     CHECK(shows("REAPER  CLK INT") && shows("DIN OFF") && !shows("CONNECTED"));
-    CHECK(shows("USB TX 0  RX 0") && shows("QMIN"));
+    CHECK(shows("USB TX 0  RX 0") && shows("QMIN") && shows("SCHED"));
     key('d');
   }
   midiDeviceProfileRuntime().applyProfile(previousProfile);
@@ -499,16 +500,81 @@ int main() {
   }
   registerSmfPlayerService(nullptr);
   // Setup diagnostics must work even without a card or a loaded SMF.
+  ui.goToPage(WorkflowPages::kProject);
+  CHECK(ui.handleEvent(alt('p')));
+  CHECK(ui.currentPageIndex() == WorkflowPages::kPlayer);
   frame();
   CHECK(shows("D HEALTH"));
   key('d');
   frame();
   CHECK(shows("D FILES") && shows("DIN OFF") && shows("USB TX 0  RX 0"));
+  CHECK(shows("USB WAIT") && shows("1 RECONNECT CABLE"));
+  CHECK(shows("2 PROJECT > MIDI > MIDI OUT") && shows("3 ALT+SPACE PANIC"));
+  CHECK(!shows("SCHED") && !shows("CONNECTED"));
+
+  auto& endpoint = simulatedCardputerUsbMidiStatus();
+  endpoint.registered = endpoint.started = endpoint.mounted = true;
+  endpoint.dinOutputEnabled = endpoint.dinOpen = true;
+  endpoint.txAccepted = UINT32_MAX;
+  endpoint.rxPackets = UINT32_MAX - 1;
+  endpoint.txRejected = 35;
+  endpoint.txRejectedEndpointBusy = 12;
+  endpoint.txRejectedEndpointStalled = 23;
+  endpoint.queuedSmfEvents = 17;
+  midiDeviceProfileRuntime().applyProfile(MidiDeviceProfile::Reaper);
+  runtime.setSource(TransportClockSource::SeqtrakExternal);
+  runtime.setExternalFollowEnabled(true);
+  frame();
+  CHECK(shows("REAPER  CLK EXT") && shows("USB READY M1  DIN OPEN  Q17"));
+  CHECK(shows("USB TX 4294967295  RX 4294967294"));
+  CHECK(shows("REJECT 35") && shows("BUSY 12  STALL 23"));
+  CHECK(shows("DIN OPEN = LOCAL PORT ONLY") && !shows("CONNECTED"));
+  endpoint.suspended = true;
+  frame();
+  CHECK(shows("USB SLEEP"));
+  endpoint.suspended = false;
+  endpoint.stalled = true;
+  frame();
+  CHECK(shows("USB BLOCKED"));
+  endpoint.usbOutputEnabled = false;
+  endpoint.dinOpen = false;
+  frame();
+  CHECK(shows("USB OFF M1  DIN WAIT") && !shows("CONNECTED"));
+  endpoint = {};
+
+  // The advertised shortcut must reach the dispatcher even over Health and
+  // its Help overlay. Plain Space stops or mutes without a global panic.
+  MidiIoState io;
+  MidiInputQueue input;
+  MidiInputDispatcher dispatcher(router, io);
+  CHECK(!GlobalPanic::drain(input, dispatcher));
+  runtime.setFollowOutputMuted(false);
+  CHECK(ui.handleEvent(alt(' ')));
+  CHECK(GlobalPanic::drain(input, dispatcher) && !GlobalPanic::drain(input, dispatcher));
+  CHECK(runtime.followOutputMuted());
+  CHECK(ui.handleEvent(alt('h')) && ui.global_help_overlay_.isVisible());
+  key(' ');
+  CHECK(!GlobalPanic::drain(input, dispatcher));
+  CHECK(ui.handleEvent(alt(' ')));
+  CHECK(GlobalPanic::drain(input, dispatcher) && !GlobalPanic::drain(input, dispatcher));
+  CHECK(ui.handleEvent(alt('h')) && !ui.global_help_overlay_.isVisible());
+  runtime.setFollowOutputMuted(originalMute);
+  runtime.setSource(originalClock);
+  runtime.setExternalFollowEnabled(originalFollow);
+  midiDeviceProfileRuntime().applyProfile(previousProfile);
   key('x');
   CHECK(files.mode() == Manager::Mode::Browse);
   key('d');
   frame();
   CHECK(shows("MIDI FILES") && !shows("QMIN"));
+
+  ui.goToPage(WorkflowPages::kSynthA);
+  runtime.setSource(TransportClockSource::GroovePuterInternal);
+  engine.start();
+  CHECK(engine.isPlaying());
+  key(' ');
+  CHECK(!engine.isPlaying() && !GlobalPanic::drain(input, dispatcher));
+  runtime.setSource(originalClock);
   std::puts("digit jumps (table, TEMPO, MIDI PLAYER): PASS");
   return 0;
 }

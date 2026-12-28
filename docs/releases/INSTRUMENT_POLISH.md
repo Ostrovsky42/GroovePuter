@@ -1,6 +1,8 @@
-# Instrument Polish · 0.9.75-polish.1
+# Instrument Polish · 0.9.77-dev
 
 This unpublished Cardputer ADV build combines the `899bc48a` baseline (including #536), #538 at `f2987f7e` and #539 at `57a1dbbb`. The eight device profiles stay unchanged. The three acceptance paths are standalone use, Yamaha SEQTRAK and recording in REAPER. Hardware acceptance is pending.
+
+The 0.9.77-dev work follows the 0.9.75-polish.1 integration and the 0.9.76-dev editor fixes. Review the [plan and outstanding checks](../superpowers/plans/2026-12-28-0985-instrument-polish.md), [screen captures](../screenshots/0.9.77-dev/README.md) and [SEQTRAK write limits](../testing/SEQTRAK_WRITE_SAFETY.md). The host suite now exercises interrupted Save As on both storage adapters, including two cold starts after each interruption. The Cardputer adapter runs with a simulated card. Physical power cuts require a spare card.
 
 ## What to try
 
@@ -26,7 +28,7 @@ The ADV build uses the project's FS1B FatFs build, the M5Stack ESP32 board packa
 ```sh
 export FQBN='m5stack:esp32:m5stack_cardputer:PSRAM=disabled,PartitionScheme=huge_app,USBMode=default,CDCOnBoot=default,UploadMode=cdc'
 export GROOVEPUTER_BUILD_EXTRA_CPP_FLAGS=-DGROOVEPUTER_TILT=1
-export GROOVEPUTER_BUILD_VERSION=0.9.75-polish.1
+export GROOVEPUTER_BUILD_VERSION=0.9.77-dev
 export BUILD_PATH="$PWD/build/polish-adv"
 bash scripts/build_cardputer_dynbuffers.sh --jobs 3
 sha256sum "$BUILD_PATH/GroovePuter.ino.bin"

@@ -131,7 +131,12 @@ std::string SceneStorageCardputer::currentAutoScenePath() const {
 
 void SceneStorageCardputer::loadStoredSceneName() {
   if (!isInitialized_) return;
-  File file = openMainOrBackup(kSceneNamePath);
+  File file = SD.open(kSceneNamePath, FILE_READ);
+  if (!file || !file.size()) {
+    file.close();
+    file = SD.open(siblingPath(kSceneNamePath, kBackupSuffix).c_str(), FILE_READ);
+    if (file && file.size()) recordRecovery("BACKUP");
+  }
   if (!file) return;
 
   std::string storedName;
@@ -145,6 +150,8 @@ void SceneStorageCardputer::loadStoredSceneName() {
   storedName = trimWhitespace(storedName);
   if (!storedName.empty()) {
     currentSceneName_ = normalizeSceneName(storedName);
+    // Repair a missing pointer only after the selected scene validates.
+    restorePointer_ = !SD.exists(kSceneNamePath);
   }
 }
 
@@ -169,6 +176,7 @@ bool SceneStorageCardputer::persistCurrentSceneName() const {
 }
 
 void SceneStorageCardputer::initializeStorage() {
+  if (recoveryBlocked_) return;
   if (isInitialized_ && GroovePuterPlatform::cardputerSdMounted()) return;
 
   if (!GroovePuterPlatform::ensureCardputerSdMounted()) {
@@ -204,15 +212,21 @@ void SceneStorageCardputer::initializeStorage() {
   }
 
   loadStoredSceneName();
-  if (!PatternPagingService::recoverClear(*this)) {
-    Serial.println("Project clear recovery failed");
+  if (!PatternPagingService::recoverAtBoot(*this)) {
+    Serial.println("Project recovery failed. Check SD and restart.");
+    recoveryBlocked_ = true;
     isInitialized_ = false;
-    return;
   }
-  if (!PatternPagingService::setProjectName(currentSceneName_)) {
-    Serial.printf("Failed to select pattern namespace: %s\n",
-                  currentSceneName_.c_str());
-  }
+}
+
+void SceneStorageCardputer::onBootReadFailed() {
+  if (!isInitialized_) return;
+  const auto path = currentScenePath();
+  if (!SD.exists(kSceneNamePath) && !SD.exists(siblingPath(kSceneNamePath, kBackupSuffix).c_str()) &&
+      !SD.exists(path.c_str()) && !SD.exists(siblingPath(path, kBackupSuffix).c_str()) &&
+      !hasSceneAuto()) return;
+  recoveryBlocked_ = true;
+  isInitialized_ = false;
 }
 
 bool SceneStorageCardputer::readScene(std::string& out) {
@@ -260,6 +274,7 @@ bool SceneStorageCardputer::writeScene(const std::string& data) {
 bool SceneStorageCardputer::readScene(SceneManager& manager, const SceneSynthPreparation& prepare, bool publishSelection) {
   if (!isInitialized_) return false;
 
+  readingBackup_ = false;
   const std::string path = currentScenePath();
   File file = SD.open(path.c_str(), FILE_READ);
   if (file) {
@@ -273,6 +288,7 @@ bool SceneStorageCardputer::readScene(SceneManager& manager, const SceneSynthPre
   const std::string backupPath = siblingPath(path, kBackupSuffix);
   File backup = SD.open(backupPath.c_str(), FILE_READ);
   if (!backup) return false;
+  readingBackup_ = true;
   GroovePuterSampler::SamplerSceneReadFilter<File> filteredBackup(backup);
   const bool recovered = manager.loadSceneEvented(filteredBackup, true, [&]() { return finishSceneRead(filteredBackup, publishSelection); }, prepare);
   backup.close();
@@ -343,6 +359,7 @@ bool SceneStorageCardputer::writeSceneAuto(const SceneManager& manager) {
 bool SceneStorageCardputer::readSceneAuto(SceneManager& manager, const SceneSynthPreparation& prepare, bool publishSelection) {
   if (!isInitialized_) return false;
 
+  readingBackup_ = false;
   const std::string autoPath = currentAutoScenePath();
   File autoFile = SD.open(autoPath.c_str(), FILE_READ);
   if (autoFile) {
@@ -355,6 +372,7 @@ bool SceneStorageCardputer::readSceneAuto(SceneManager& manager, const SceneSynt
   const std::string autoBackup = siblingPath(autoPath, kBackupSuffix);
   File autoBackupFile = SD.open(autoBackup.c_str(), FILE_READ);
   if (autoBackupFile) {
+    readingBackup_ = true;
     GroovePuterSampler::SamplerSceneReadFilter<File> filteredBackup(
         autoBackupFile);
     const bool ok = manager.loadSceneEvented(filteredBackup, true, [&]() { return finishSceneRead(filteredBackup, publishSelection); }, prepare);
@@ -463,6 +481,7 @@ std::string SceneStorageCardputer::getCurrentSceneName() const {
 }
 
 bool SceneStorageCardputer::setCurrentSceneName(const std::string& name) {
+  if (recoveryBlocked_) return false;
   const std::string normalized = normalizeSceneName(name);
   if (!isInitialized_) {
     currentSceneName_ = normalized;
@@ -499,7 +518,7 @@ bool SceneStorageCardputer::setCurrentSceneName(const std::string& name) {
 }
 
 bool SceneStorageCardputer::beginSceneLoad(const std::string& name) {
-  if (!isInitialized_) return false;
+  if (!isInitialized_ || !PatternPagingService::finishPendingCopy(*this)) return false;
   const std::string previous = currentSceneName_;
   currentSceneName_ = normalizeSceneName(name);
   if (!PatternPagingService::recoverClear(*this) ||
@@ -512,6 +531,7 @@ bool SceneStorageCardputer::beginSceneLoad(const std::string& name) {
 }
 
 void SceneStorageCardputer::restoreSceneSelection(const std::string& name) {
+  if (recoveryBlocked_) return;
   currentSceneName_ = normalizeSceneName(name);
   PatternPagingService::restoreProjectNameInMemory(currentSceneName_);
 }

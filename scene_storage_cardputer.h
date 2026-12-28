@@ -18,6 +18,7 @@ public:
   bool clearSceneAuto() override;
   bool clearSceneFiles(ClearPhase phase, bool recoveryOnly = false) override;
   void initializeStorage() override;
+  void onBootReadFailed() override;
   std::vector<std::string> getAvailableSceneNames() const override;
   bool sceneNameTaken(const std::string& name) const override;
   std::string getCurrentSceneName() const override;
@@ -44,10 +45,17 @@ private:
   bool finishSceneRead(Reader& reader, bool publishSelection) {
     if (!reader.validateRead()) return false;
     if (publishSelection && !persistCurrentSceneName()) return false;
+    if (restorePointer_ && !reader.failed()) {
+      if (publishSelection || persistCurrentSceneName()) restorePointer_ = false;
+    }
+    if (!reader.failed() && (readingBackup_ || publishSelection))
+      recordRecovery(readingBackup_ ? "BACKUP" : nullptr);
     return !reader.failed();
   }
 
   bool isInitialized_;
+  bool readingBackup_ = false;
+  bool restorePointer_ = false;
   std::string currentSceneName_;
 
 };

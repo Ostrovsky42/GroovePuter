@@ -72,10 +72,13 @@ void seqtrak::Editor::draw(IGfx& gfx) {
     if (reader.editUnknown()) {
       std::snprintf(text, sizeof(text), "PROJECT %u  %s  PATTERN %u",
                     unsigned(reader.unknownProject()) + 1,
+                    reader.unknownPart() == 3 ? "SAMPLER" :
                     reader.unknownPart() == 2 ? "DX" : reader.unknownPart() ? "S2" : "S1",
                     unsigned(reader.unknownSlot()) + 1);
       gfx.drawText(4, y + 40, text);
       gfx.drawText(4, y + 54, "RESULT UNKNOWN");
+      if (state_->interrupted_)
+        gfx.drawText(4, y + 68, "CHECK SAME UNIT / ENTER READ");
       showKeys("ENTER READ", "CHECK SEQTRAK");
     } else
 #endif
@@ -96,7 +99,13 @@ void seqtrak::Editor::draw(IGfx& gfx) {
         : lengthProposalError_ == LengthPreviewError::NoteOutsidePattern
             ? "NOTE OUTSIDE LENGTH" : "INVALID PATTERN";
     gfx.drawText(4, y + 32, why);
-    gfx.drawText(4, y + 48, "L/ALT+L CHANGE  ESC CANCEL");
+    if ((originKnown_ || !s->count) && (lengthProposalError_ == LengthPreviewError::Ok ||
+        lengthProposalError_ == LengthPreviewError::NoteOutsidePattern)) {
+      std::snprintf(text, sizeof(text), "REMOVE %u  CUT %u  ADD 0",
+                    unsigned(lengthImpact_.removed), unsigned(lengthImpact_.shortened));
+      gfx.drawText(4, y + 48, text);
+    }
+    gfx.drawText(4, y + 64, "L/ALT+L CHANGE  ESC CANCEL");
     showKeys(lengthProposalError_ == LengthPreviewError::Ok &&
                      (originKnown_ || !s->count) && lengthProposalSteps_ != s->steps
                  ? "ENTER WRITE" : "L CHANGE", "ESC CANCEL");
@@ -595,7 +604,9 @@ void seqtrak::Editor::draw(IGfx& gfx) {
         gfx.drawText(4, detailY, left);
         gfx.drawText(236 - gfx.textWidth(right), detailY, right);
       } else {
-        gfx.drawText(4, detailY, state_->pasteWriting_ ? "WRITING... ESC STOP" : "ENTER WRITE  ESC CANCEL");
+        std::snprintf(text, sizeof(text), "ADD %u  %s", unsigned(state_->pasteTotal_),
+                      state_->pasteWriting_ ? "WRITING... ESC STOP" : "ENTER WRITE  ESC CANCEL");
+        gfx.drawText(4, detailY, text);
       }
     } else if (hardwareConfirm_) {
       clearDetail();

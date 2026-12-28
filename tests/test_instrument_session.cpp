@@ -1,4 +1,4 @@
-// Run three separate processes sharing a fresh SDL storage directory.
+// Run separate processes sharing a fresh SDL storage directory.
 // The second export must reproduce the first before the musician continues.
 #include <cassert>
 #include <cstdio>
@@ -23,7 +23,9 @@ int main(int argc, char** argv) {
   assert(argc == 2);
   const bool create = std::string(argv[1]) == "create";
   const bool resume = std::string(argv[1]) == "resume";
-  assert(create || resume || std::string(argv[1]) == "reopen");
+  const bool copy = std::string(argv[1]) == "copy";
+  const bool verify = std::string(argv[1]) == "verify";
+  assert(create || resume || copy || verify || std::string(argv[1]) == "reopen");
   SD.setRoot(std::filesystem::current_path());
   SceneStorageSdl storage;
   MiniAcid engine(44100.0f, &storage);
@@ -86,6 +88,31 @@ int main(int argc, char** argv) {
     assert(!display.liveControlVisible() && engine.liveControlActiveMask() == active);
     press(' ');
     save();
+  }
+  if (copy || verify) {
+    MidiSongExportFileResult file{};
+    if (copy) {
+      assert(engine.currentSceneName() == "Session");
+      page(WorkflowPages::kProject);
+      press(0, GROOVEPUTER_DOWN);
+      press('a'); // Save As, then append X to the current name
+      press('X');
+      press('\n');
+      assert(engine.currentSceneName() == "SessionX");
+      assert(exportCurrentSongAsMidi(engine, file));
+      engine.setBpm(137.0f);
+      page(WorkflowPages::kArrange);
+      save();
+      assert(exportCurrentSongAsMidi(engine, file));
+    } else {
+      assert(engine.currentSceneName() == "SessionX" && engine.projectBpm() == 137);
+      assert(engine.songLength() == 8);
+      assert(exportCurrentSongAsMidi(engine, file));
+      assert(engine.loadSceneByName("Session"));
+      assert(engine.projectBpm() == 124 && engine.songLength() == 8);
+      assert(exportCurrentSongAsMidi(engine, file));
+    }
+    return 0;
   }
   assert(engine.currentSceneName() == "Session");
   assert(engine.songLength() == (create || resume ? 4 : 8));

@@ -297,6 +297,7 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
           lane_ = editLane_;
           step_ = editStep_;
           if (editOp_ == 2) {
+            grid_->lockedHit = reader.drumEditReadback();
             confirmLocked_ = true;
             UI::showToast("CUSTOM/LOCKED: ENT DEL", 1200);
           } else {
@@ -1067,6 +1068,7 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
 
   struct GridState {
     std::array<DrumGridRow, kDrumLanes> rows{};
+    std::array<uint8_t, 8> lockedHit{};
     SeqtrakDrumPaste::BarClip barClip{};
     std::array<std::unique_ptr<SeqtrakDrumPaste::Cell[]>, kDrumLanes> cells{};
     std::array<uint8_t, kDrumLanes> laneRetries{};
@@ -1099,9 +1101,10 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
         step_ < 0 || step_ >= int(row.steps)) {
       return;
     }
-    if (deviceReader().applyDrumEdit({generation_, project_, lane_, row.slot,
-                                      row.steps, uint8_t(step_), op, 60, 100,
-                                      120, forceDeleteLocked})) {
+    DrumEditRequest request{generation_, project_, lane_, row.slot, row.steps,
+                            uint8_t(step_), op, 60, 100, 120, forceDeleteLocked};
+    if (forceDeleteLocked) request.expectedRaw = grid_->lockedHit;
+    if (deviceReader().applyDrumEdit(request)) {
       editing_ = true;
       editLane_ = lane_;
       editStep_ = uint8_t(step_);

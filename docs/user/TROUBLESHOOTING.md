@@ -1,8 +1,12 @@
 # Troubleshooting
 
-**GroovePuter 0.9.75-polish.1** · [Quick start](QUICKSTART.md) · [MIDI setup](MIDI_SETUP.md) · [Studio keys](../../keys_sheet.md)
+**GroovePuter 0.9.77-dev** · [Quick start](QUICKSTART.md) · [MIDI setup](MIDI_SETUP.md) · [Studio keys](../../keys_sheet.md)
 
 ## Project and SD card
+
+**SD ERROR / RESTART.** Saving is blocked to protect unreadable work. Power down. Back up the card, check the copy on a computer and restart with a readable card. A new scene at startup does not prove that the original project was empty.
+
+**SAVE AS requires a different name.** Use Enter on Save to update the current project. For a separate copy, press A on that row and choose a fresh name. A name can remain reserved by a backup, pattern page or Melody.
 
 **Missing projects after an update.** Stop before using Clear Project or saving under an old name. Power down, back up the card and look for `/grooveputer/projects/`. If upgrading from v0.9.24 or earlier, follow the [folder migration steps](../releases/0_9_38_RELEASE.md). Keep the original card until you have checked the copy.
 

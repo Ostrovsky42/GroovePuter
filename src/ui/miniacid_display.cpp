@@ -308,8 +308,10 @@ void MiniAcidDisplay::update(void (*frameOverlay)()) {
     // An external MIDI Stop or hardware transport button may stop playback
     // without visiting the overlay's Space handler.
     if (liveControlVisible_) {
-        if (liveControlWasPlaying_ && !mini_acid_.isPlaying()) closeLiveControl();
-        else {
+        if (liveControlStopCount_ != mini_acid_.transportStopCount() ||
+            (liveControlWasPlaying_ && !mini_acid_.isPlaying())) {
+            closeLiveControl();
+        } else {
             liveControlWasPlaying_ = mini_acid_.isPlaying();
             if (liveSp12_ != (mini_acid_.currentDrumEngineName() == "SP12")) applyLiveControl_();
         }
@@ -1277,6 +1279,7 @@ int liveMacroValue(const GroovePuterPerformance::Macros::State& state, unsigned 
 void MiniAcidDisplay::openLiveControl_() {
     if (liveControlVisible_) return;
     liveControlVisible_ = true;
+    liveControlStopCount_ = mini_acid_.transportStopCount();
     liveControlWasPlaying_ = mini_acid_.isPlaying();
     liveHeldDigits_ = 0;
     liveHeldPunches_ = 0;

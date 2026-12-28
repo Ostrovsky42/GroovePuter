@@ -1,4 +1,4 @@
-# GroovePuter Key Map — Cardputer ADV · v0.9.75-polish.1
+# GroovePuter Key Map — Cardputer ADV · v0.9.77-dev
 
 This key map covers the Instrument Polish pre-release. Press `Alt+H` for help on the current page.
 
@@ -755,7 +755,8 @@ channels and therefore does not accept explicit SEQTRAK destination overrides.
 | `G` | Jump to GENRE |
 | `Esc` / `Backspace` | Close dialog/go up directory |
 | `Enter` on Save | Save under the current name (unnamed project: asks for a name) |
-| `A` on Save | Save As: type a new name |
+| `Esc` at a discard prompt | Keep edits. Review the synth marked WORKING, accept with Alt+Enter and save again. |
+| `A` on Save | Save As requires a different name. Esc cancels a replacement prompt. |
 | `Enter` on New | NEW PROJECT: type the name (prefilled, random), `Enter` creates a blank project, `Esc` cancels and creates nothing; an existing name is refused and the dialog stays open |
 | `Enter` on Export MIDI | Export the selected committed Song to the SD card; playback must be stopped |
 

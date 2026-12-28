@@ -5,12 +5,12 @@ Space|Press once to listen and again to stop. The built-in speaker is enough for
 Alt+H|Open help for the current page. Press the same keys again to close it.|Открой справку по текущему экрану. Нажми те же клавиши ещё раз, чтобы закрыть её.
 !|Coming from v0.9.24? Read page 43 before opening a project. The folders on the card have moved.|Переходишь с v0.9.24? До загрузки проекта прочти страницу 43. Расположение папок на карте изменилось.
 
-@04|START|new|Start a new project|Новый проект
+@04|START|name-project|Start a new project|Новый проект
 Alt+0|Open PROJECT. Press Tab until SCENES is selected. Check the current scene name below.|Открой PROJECT и клавишей Tab выбери SCENES. Проверь имя текущего проекта внизу экрана.
-Save|On Save, press A for a copy under a new name or Enter to update the original.|На строке Save нажми A для копии под новым именем или Enter для обновления оригинала.
-WORKING UNSAVED|If shown, accept wanted edits with Alt+Enter on each local synth. Save again before New.|Если видишь это сообщение, прими нужные правки на каждом локальном синтезаторе через Alt+Enter. Повтори Save до New.
+Save|Enter updates this project. For a separate copy press A and enter a different name.|Enter обновит этот проект. Для отдельной копии нажми A и введи другое имя.
+WORKING UNSAVED|Press Esc at a discard prompt. Accept each part you want to keep, then save again.|При вопросе о сбросе нажми Esc. Прими каждую нужную партию и снова сохрани проект.
 New|Choose New and press Enter. Type a name such as NightRide, then press Enter again.|Выбери New и нажми Enter. Введи имя, например NightRide, и снова нажми Enter.
-!|If NAME USED appears, press Esc and pick another name. Confirming can replace a project you meant to keep.|Если видишь NAME USED, нажми Esc и придумай другое имя. Подтверждение может заменить существующий проект.
+!|Save As refuses the current name. If NAME USED appears, Esc protects the other project. Choose an unused name.|Save As отклонит текущее имя. При NAME USED нажми Esc, чтобы сохранить другой проект. Выбери свободное имя.
 
 @05|START|genre|Choose the groove|Выбери ритм
 Alt+V|Open GENRE. Use Up and Down to pick a row, then Left and Right to change its value.|Открой GENRE. Стрелками вверх и вниз выбери строку, вправо и влево меняй значение.
@@ -26,12 +26,12 @@ G|Press once. LAST shows bars 1 to 4. APPEND A5 is where the next take would beg
 Space|Listen through all four bars and stop. To develop this take before editing, see page 19.|Прослушай четыре такта и остановись. Чтобы развить фразу до первых правок, открой страницу 19.
 !|Check FREE before pressing G again. A four-bar take needs four consecutive pattern slots on one page.|Перед следующим G проверь FREE. Для четырёх тактов нужны четыре соседних слота на одной странице паттернов.
 
-@07|START|save|Save and reopen|Сохрани и открой снова
+@07|START|project-working|Save and reopen|Сохрани и открой снова
 Space|Stop playback. Press Alt+5 and check the rows you want to keep in SONG.|Останови воспроизведение. Нажми Alt+5 и проверь нужные строки в SONG.
-Alt+0|Find SCENES, highlight Save and press Enter. Wait until the save finishes.|Открой SCENES, выдели Save и нажми Enter. Дождись завершения записи на карту.
-Alt+Enter|If WORKING UNSAVED appears, review the synth edit. Accept it there, then save again.|При WORKING UNSAVED проверь правку на синтезаторе. Если она нужна, прими её и снова сохрани проект.
+Alt+0|In SCENES select Save and press Enter. SAVED covers the accepted parts and Song.|В SCENES выбери Save и нажми Enter. SAVED означает, что принятые партии и Song сохранены.
+Alt+Enter|WORKING A+B* means both edits are temporary. Accept on each local synth. Save again.|WORKING A+B* означает, что обе правки временные. Прими их на каждом синтезаторе и повтори Save.
 Load Scene|Select the name you just saved. Return to SONG and listen from the first row.|Выбери только что сохранённый проект. Вернись в SONG и послушай с первой строки.
-!|If saving fails, keep the current project open. Check the card and retry before loading, restarting or clearing anything.|Если запись не удалась, оставь проект открытым. Проверь карту и повтори Save до загрузки другого проекта или перезапуска.
+!|New, Load and Clear can discard edits. Cancel with Esc. A USB role restart waits until you deal with the remaining edits.|New, Load и Clear могут сбросить правки. Для отмены нажми Esc. Перезапуск через USB подождёт, пока ты решишь, что сохранить.
 
 @08|START|export|Export a MIDI file|Экспорт MIDI
 Alt+5|Check that the parts to export are in the Song. Stop playback before exporting.|Проверь, что нужные партии уже входят в SONG. Перед экспортом останови воспроизведение.

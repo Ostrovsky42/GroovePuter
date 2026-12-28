@@ -1,6 +1,6 @@
 # GroovePuter Documentation
 
-## Instrument Polish · v0.9.75-polish.1
+## Instrument Polish · v0.9.77-dev
 
 This pre-release is for M5Stack Cardputer ADV. The firmware package includes PDF manuals in English and Russian. The [online manual](../MANUAL.md) and both quick starts cover the same version. Screenshots come from the SDL simulator. [Hardware checks for this build](releases/INSTRUMENT_POLISH.md#one-hour-physical-acceptance) are still pending.
 
@@ -25,7 +25,7 @@ This pre-release is for M5Stack Cardputer ADV. The firmware package includes PDF
 
 - [Instrument Polish · 0.9.76–0.9.85.n](superpowers/plans/2026-12-28-0985-instrument-polish.md) covers assignments, dependencies, test cases and release criteria in Russian.
 
-- [Instrument Polish · v0.9.75-polish.1](releases/INSTRUMENT_POLISH.md) covers write protection, repeatable tests and the one-hour hardware session.
+- [Instrument Polish · v0.9.77-dev](releases/INSTRUMENT_POLISH.md) covers write protection, repeatable tests and the one-hour hardware session.
 - [SONG and JAM on Cardputer ADV](tests/SONG_JAM_CARDPUTER_ADV.md) and [SEQTRAK device checks](research/seqtrak/ACCEPTANCE.md) describe the physical tests.
 
 ### Earlier builds

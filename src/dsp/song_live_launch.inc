@@ -154,7 +154,16 @@ bool MiniAcid::consumeLiveLaunch_(uint32_t tick) {
       valid = SongPageTransition::tryResident(*this,page);
     }
   }
-  if (!valid) { finishLiveLaunch_(Result::NotReady); return false; }
+  if (!valid) {
+    // At a row end the failed launch still owns this boundary. Let the normal
+    // bar handler wrap the current row without selecting its successor.
+    if (songMode_ && !draftMask_ && (tick - matrixPhase_) % 384u == 0 &&
+        nextSongCycleBoundary(songBarIndex_, feel.patternBars).advanceRow) {
+      songBarIndex_ = -1;
+    }
+    finishLiveLaunch_(Result::NotReady);
+    return false;
+  }
   const int row = r.row;
   matrixWindow_ = r.view;
   finishLiveLaunch_(Result::Started);

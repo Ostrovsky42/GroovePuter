@@ -72,6 +72,11 @@ public:
     // Keep the live scene and the selected page untouched until commit.
     static bool replaceWithBlank(SceneStorage& storage, const SceneManager& blank);
     static bool recoverClear(SceneStorage& storage);
+    // Run after reading the durable boot selection, before admitting its pages.
+    static bool recoverAtBoot(SceneStorage& storage);
+    static void blockProjectAccess();
+    // Resolve a pending Save As while the previous selection is still known.
+    static bool finishPendingCopy(SceneStorage& storage);
     // Save stages just the resident page. Save As owns the entire destination.
     enum class SaveKind { Manual, Recovery };
     static bool saveProject(SceneStorage& storage, const SceneManager& manager,

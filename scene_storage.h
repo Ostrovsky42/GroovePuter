@@ -72,6 +72,14 @@ public:
   // Select a namespace in RAM only, for failure rollback or a staged New.
   virtual void restoreSceneSelection(const std::string& name) = 0;
 
+  // A boot recovery notice lasts until the next explicit successful load/save.
+  virtual const char* recoverySource() const { return recoveryBlocked_ ? nullptr : recoverySource_; }
+  bool recoveryBlocked() const { return recoveryBlocked_; }
+  void recordRecovery(const char* source) { recoverySource_ = source; }
+  // Only after both autosave and manual reads fail. An empty first boot is
+  // writable, a failed read of a previously selected project is not.
+  virtual void onBootReadFailed() {}
+
   static bool sameSceneName(const std::string& a, const std::string& b) {
     if (a.size() != b.size()) return false;
     for (std::size_t i = 0; i < a.size(); ++i) {
@@ -83,6 +91,10 @@ public:
 
 protected:
   bool clearingCurrent_ = false;
+  // A fallback scene after failed journal recovery must never be saved over
+  // either project, even if the SD card becomes readable again mid-session.
+  bool recoveryBlocked_ = false;
+  const char* recoverySource_ = nullptr;
 };
 
 #endif // SCENE_STORAGE_H

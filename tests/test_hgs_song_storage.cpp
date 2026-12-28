@@ -141,6 +141,11 @@ int main() {
              1, 5, newState.participants,
              newState.participantCount, loaded) ==
          SongHarmonicStorageStatus::NotFound);
+  assert(PatternPagingService::setProjectName("hgs-song-src"));
+  assert(PatternPagingService::loadSongHarmonicState(
+             1, 5, newState.participants, newState.participantCount, loaded) ==
+         SongHarmonicStorageStatus::Ok);
+  assert(loaded.harmony.materialId == newState.harmony.materialId);
   std::filesystem::remove_all(root);
   std::puts("HGS project storage/placement/version history: PASS");
   return 0;

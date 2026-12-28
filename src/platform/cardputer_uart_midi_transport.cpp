@@ -77,6 +77,7 @@ bool CardputerUartMidiTransport::queueChannelMessage(
 bool CardputerUartMidiTransport::sendNoteOn(uint8_t zeroBasedChannel,
                                             uint8_t note,
                                             uint8_t velocity) {
+    if (panicChannels_ & (1u << clampChannel(zeroBasedChannel))) return false;
     // Musical priority: a refused NoteOn never reached the wire, so it carries
     // no cleanup obligation.
     return queueChannelMessage(kStatusNoteOn, zeroBasedChannel, note, velocity,
@@ -166,11 +167,13 @@ void CardputerUartMidiTransport::retryChannelPanics() {
 bool CardputerUartMidiTransport::sendControlChange(uint8_t zeroBasedChannel,
                                                    uint8_t controller,
                                                    uint8_t value) {
-    // The only CC the output path uses is the all-notes-off recovery, so it
-    // shares NoteOff priority.
-    return queueChannelMessage(kStatusControlChange, zeroBasedChannel,
-                               controller, value,
-                               UartMidiPriority::Critical);
+    if (queueChannelMessage(kStatusControlChange, zeroBasedChannel,
+                            controller, value, UartMidiPriority::Critical)) return true;
+    // A successful USB write can mask a full DIN queue. Retain CC123 locally,
+    // just like a deferred NoteOff, until service() has room to send it.
+    if (!begun_ || controller != 123 || value != 0) return false;
+    requestChannelPanics(static_cast<uint16_t>(1u << clampChannel(zeroBasedChannel)));
+    return true;
 }
 
 bool CardputerUartMidiTransport::sendTimingClock() {

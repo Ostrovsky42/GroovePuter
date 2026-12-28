@@ -2,7 +2,7 @@
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-TRANSPORT = (ROOT / "src/midi/usb_midi_transport.h").read_text(encoding="utf-8")
+TRANSPORT = (ROOT / "src/midi/midi_transport.h").read_text(encoding="utf-8")
 CAPABILITIES = (ROOT / "src/midi/midi_transport_capabilities.h").read_text(encoding="utf-8")
 
 
@@ -20,7 +20,8 @@ def main() -> None:
     )
     require(CAPABILITIES, "struct MidiTransportCapabilities", "capability model")
     require(CAPABILITIES, "MidiContinueBehavior", "Continue behavior model")
-    require(CAPABILITIES, "songPositionPointerTx", "SPP TX capability")
+    require(CAPABILITIES, "bool songPositionTx = false", "SPP TX disabled by default")
+    require(CAPABILITIES, "bool continueTx = false", "Continue TX disabled by default")
     require(CAPABILITIES, "clampSongPositionPointer", "14-bit SPP clamp")
     require(CAPABILITIES, "0x3FFFu", "14-bit SPP maximum")
     require(CAPABILITIES, "& 0x7Fu", "SPP LSB encoding")
@@ -29,9 +30,8 @@ def main() -> None:
     seqtrak_start = CAPABILITIES.index(
         "constexpr MidiTransportCapabilities seqtrakValidatedTransportCapabilities()"
     )
-    seqtrak_end = CAPABILITIES.index(
-        "constexpr uint16_t clampSongPositionPointer", seqtrak_start
-    )
+    # Other profiles may support Continue or SPP independently.
+    seqtrak_end = CAPABILITIES.index("\n}", seqtrak_start)
     seqtrak_profile = CAPABILITIES[seqtrak_start:seqtrak_end]
     if "capabilities.continueTx = true" in seqtrak_profile:
         raise AssertionError("SEQTRAK Continue TX must remain disabled before hardware validation")

@@ -352,6 +352,13 @@ int main() {
     peer.pushNotify({0x70, 0x03, 0x00, 0x02, 60, 115, 0x00, 0x78});
     expectFreshHat("HAT1 STEP 3/16 P1");
     expectLockedPrompt('\n');
+    // No unsolicited dirty notification. The device changed the hit under the
+    // same cursor, so the confirmation must fail during its own preflight.
+    peer.lanes[3].raw[0][2][1] = 111;
+    assert(grid.handle(keyEv('\n')));
+    expectFreshHat("HAT1 STEP 3/16 P1");
+    assert(peer.delFrames == delsBefore && peer.lanes[3].raw[0][2][1] == 111);
+    expectLockedPrompt('\n');
     assert(peer.lanes[3].hit[0][2] && peer.lanes[3].hit[1][2]);
     assert(grid.handle(keyEv(27)));
 

@@ -7,6 +7,8 @@ struct Fake {
   Frame response{};
   std::array<uint8_t,8> note{{0,60,0,60,100,64,0,120}};
   unsigned changes{}, writePackets{}, statusReads{};
+  std::array<uint8_t, 8> addition{};
+  bool removed{};
   uint8_t project{}, slot{}, steps{16}, playing{};
   bool writing{}, corruptVerify{}, silent{}, foreignFirst{};
   Frame foreign{};  // delivered as its own SysEx before the answer
@@ -25,8 +27,14 @@ struct Fake {
     const Frame f = rx.frame();
     if (f.bytes[2] == 0x30 && f.bytes[6] == 1 && f.bytes[7] == 0x10 && f.bytes[8] == 0x20) ++statusReads;
     if (f.bytes[2] == 0x10) {
-      if (f.bytes[6] == 0x30) {
-        assert(f.size == 12 && f.bytes[7] == 0x5a && f.bytes[8] == 0x16);
+      if (f.bytes[6] == 0x72) {
+        assert(f.size == 18 && !addition[4]);
+        for (unsigned i = 0; i < 8; ++i) addition[i] = f.bytes[9+i];
+      } else if (f.bytes[6] == 0x74) {
+        assert(f.size == 10 && !removed && f.bytes[8] == 0);
+        removed = true;
+      } else if (f.bytes[6] == 0x30) {
+        assert(f.size == 12 && (f.bytes[7] == 0x57 || f.bytes[7] == 0x5a) && f.bytes[8] == 0x16);
         steps = uint8_t(f.bytes[9]*128 + f.bytes[10]);
       } else {
         assert(f.size == 18 && f.bytes[6] == 0x73);
@@ -39,12 +47,14 @@ struct Fake {
     assert(f.bytes[2] == 0x30);
     response = f; response.bytes[2] = 0x10; response.size = 9;
     if (f.bytes[6] == 0x75) {
-      if (f.bytes[8] == 0) {
+      if (f.bytes[8] == 1 && addition[4]) {
+        for (auto b : addition) response.bytes[response.size++] = b;
+      } else if (f.bytes[8] == 0 && !removed) {
         auto replyNote=note;
         if (changes && corruptVerify) ++replyNote[5];
         for (auto b:replyNote) response.bytes[response.size++]=b;
       }
-    } else if (f.bytes[8] == 0x16) {
+    } else if (f.bytes[8] == 0x16 || f.bytes[8] == 0x18) {
       response.bytes[response.size++]=steps / 128; response.bytes[response.size++]=steps % 128;
     } else if (f.bytes[6] == 0x30 && f.bytes[8] == 0x0f)
       response.bytes[response.size++]=slot;
@@ -63,12 +73,12 @@ struct Fake {
     if (silent) response={};
     return true;
   }
-  static void sendFrame(Reader& r, const Frame& f, unsigned t) {
+  static void sendFrame(Reader& r, const Frame& f, unsigned t, unsigned generation = 1) {
     for (unsigned i=0;i<f.size;i+=3) {
       const unsigned n=f.size-i;
       Packet p{}; p.bytes[0]=n>3 ? 4 : 4+n;
       for (unsigned j=0;j<3 && j<n;++j) p.bytes[j+1]=f.bytes[i+j];
-      if (r.engaged()) r.receive(p,t,1);  // the USB dispatcher drops SysEx when not engaged
+      if (r.engaged()) r.receive(p,t,generation);  // the USB dispatcher drops SysEx when not engaged
     }
   }
   void deliver(Reader& r, unsigned t) {
@@ -78,7 +88,92 @@ struct Fake {
     response={};
   }
 };
+// Cut the cable after each USB packet, including requests during preflight
+// and readback. A complete outgoing message can still have a missing reply.
+static void testEditDisconnects() {
+  unsigned cuts = 0;
+  for (const auto field : {DeviceField::Gate, DeviceField::Pitch, DeviceField::Velocity,
+                           DeviceField::Move, DeviceField::Add, DeviceField::Delete,
+                           DeviceField::Length}) {
+    for (unsigned cut = 1; ; ++cut) {
+      Reader r({true, false, false, true, 0}, 0xfffffffu);
+      Fake peer;
+      const auto original = peer.note;
+      unsigned now = 0, packets = 0;
+      auto send = [&](Packet p) { ++packets; return peer.send(p); };
+      assert(r.request(0));
+      while (!r.view() && now < 500) {
+        r.service(now, 1, true, true, true, send);
+        peer.deliver(r, now++);
+      }
+      assert(r.view());
+      const auto revision = r.view()->revision;
+      const int delta = field == DeviceField::Add ? 4 : field == DeviceField::Length ? 32 : 1;
+      assert(r.applyEdit(revision, field == DeviceField::Add ? 1 : 0, field, delta));
+      packets = 0;
+      while (!r.editFinished() && now < 3000) {
+        r.service(now, 1, true, true, true, send);
+        if (packets == cut) break;
+        peer.deliver(r, now++);
+      }
+      if (packets < cut) {
+        assert(r.editSucceeded() && peer.changes == 1);
+        break;
+      }
+      ++cuts;
+      const auto late = peer.response;
+      peer.response = {};
+      r.service(++now, 1, false, false, true, send);
+      assert(!r.view() && !r.editSucceeded() && r.editFinished());
+      assert(r.editUnknown() == (peer.writePackets != 0));
+      const unsigned written = peer.writePackets;
+      peer.rx.reset();
+      peer.writing = false;
+      r.service(++now, 2, true, true, true, send);
+      assert(!r.applyEdit(revision, 0, DeviceField::Gate, 1));
+      auto read = [&] {
+        assert(r.request(0));
+        for (unsigned i = 0; i < 500 && r.status() == SessionState::Reading; ++i) {
+          r.service(++now, 2, true, true, true, send);
+          if (!peer.response.size) continue;
+          // A queued answer from the previous USB session cannot complete a pull.
+          Fake::sendFrame(r, late, now, 1);
+          if (peer.response.bytes[6] == 0x75 && peer.response.size == 18) {
+            auto stale = peer.response;
+            ++stale.bytes[13];  // same event address but a different velocity
+            Fake::sendFrame(r, stale, now, 1);
+          }
+          Fake::sendFrame(r, peer.response, now, 2);
+          peer.response = {};
+        }
+      };
+      if (r.editUnknown()) {
+        peer.slot = 1;
+        read();
+        assert(!r.view() && r.editUnknown());
+        peer.slot = 0;
+      }
+      read();
+      const auto* view = r.view();
+      assert(view && view->usbGeneration == 2 && !r.editUnknown() && !r.editSucceeded());
+      assert(view->count == 1u + bool(peer.addition[4]) - peer.removed);
+      if (!peer.removed) assert(view->raw[0] == peer.note);
+      if (field == DeviceField::Add || field == DeviceField::Length) assert(peer.note == original);
+      assert(view->steps == peer.steps);
+      if (peer.addition[4]) {
+        assert(view->raw[1] == peer.addition);
+        std::array<uint8_t, 8> out{};
+        assert(DeviceEdit::previewDetailed(*view, view->count, DeviceField::Add, 4, out) ==
+               PreviewError::SamePitchOverlap);
+      }
+      assert(peer.writePackets == written && peer.changes <= 1);
+    }
+  }
+  std::printf("SEQTRAK disconnected after %u synth TX packet boundaries PASS\n", cuts);
+}
+
 int main() {
+  testEditDisconnects();
   // Sampler command 8 is distinct from close and every mutation stays denied.
   {
     Reader r({true,true,true,true,0,false,true}, 0x3ffffu);

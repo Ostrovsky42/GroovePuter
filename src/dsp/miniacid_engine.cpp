@@ -726,6 +726,7 @@ void MiniAcid::stop() {
   }
   LOG_PRINTLN("[DSP] STOP command received");
   hardBarrierPatternPlayback_();
+  const bool wasPlaying = playing;
   playing = false;
   currentStepIndex = -1;
   tickPhaseAccum_ = 0;
@@ -743,6 +744,7 @@ void MiniAcid::stop() {
     sceneManager_.setSongPosition(clampSongPosition(songPlayheadPosition_));
   }
   if (sounds_) { followSound(0); followSound(1); }
+  if (wasPlaying) transportStopCount_.fetch_add(1, std::memory_order_release);
 }
 
 void MiniAcid::pauseTransport() {
@@ -765,6 +767,7 @@ void MiniAcid::pauseTransport() {
   if (songMode_) {
     sceneManager_.setSongPosition(clampSongPosition(songPlayheadPosition_));
   }
+  transportStopCount_.fetch_add(1, std::memory_order_release);
 }
 
 double MiniAcid::advanceStartPhase(double steps) {
@@ -3277,7 +3280,14 @@ void MiniAcid::processSequencerEvents(uint32_t absoluteTick) {
       GroovePuterRhythm::QuantizedGenerationDetail::g_auditionSession.load(std::memory_order_acquire);
   const bool auditionSolo = rhythmAuditionSolo(auditionSession);
 
+  // Editing the playing SONG row commits its cells immediately. Keep both
+  // the old drum hits and the old lane's presence until the row boundary.
+  const auto* pendingSong = songMode_
+      ? GroovePuterRhythm::LiveSongArrangementDetail::pendingSongMetadata(*this)
+      : nullptr;
   const DrumPatternSet* pendingDrums = previewDrums;
+  if (!pendingDrums && pendingSong) pendingDrums =
+      GroovePuterRhythm::LiveSongArrangementDetail::pendingAudibleSongDrumPatternSet(*this);
   if (!pendingDrums) pendingDrums =
       GroovePuterRhythm::QuantizedGenerationDetail::pendingAudibleDrumPatternSet(*this);
   const DrumPatternSet& dSet = pendingDrums
@@ -3288,7 +3298,9 @@ void MiniAcid::processSequencerEvents(uint32_t absoluteTick) {
   const GroovePuterDsp::DrumTiming timing(dSet.groove, swingPct, feel.swingMask);
   // start() schedules the first downbeat at absolute tick 384 (bar one).
   const uint32_t barNumber = (absoluteTick - matrixPhase_) / 384u;
-  const bool drumsActive = songPatternIndexForTrack(SongTrack::Drums) >= 0;
+  const bool drumsActive = pendingSong
+      ? (pendingSong->audibleTrackMask & (1u << 2)) != 0
+      : songPatternIndexForTrack(SongTrack::Drums) >= 0;
 
   int nominalStep = barTick / 24;
   for (int sIdx = nominalStep - 1; sIdx <= nominalStep + 1; ++sIdx) {
@@ -4094,6 +4106,7 @@ bool MiniAcid::loadSceneByName(const std::string& name) {
     sceneStorage_->restoreSceneSelection(previousName);
     return false;
   }
+  savedProjectAvailable_ = true;
   lastSceneLoadRecoveredAutosave_ = recoveredAuto;
   // Invalidate session origin only after a successful replacement.
   clearGeneratedSynthAOrigin();
@@ -4144,6 +4157,7 @@ bool MiniAcid::saveSceneAs(const std::string& name) {
   GP_MARK(SceneSave, 2);
   syncSceneStateToManager();
   if (PatternPagingService::saveProject(*sceneStorage_, sceneManager_, currentPageIndex(), previousName)) {
+    savedProjectAvailable_ = true;
     lastSceneLoadRecoveredAutosave_ = false;
     GP_MARK(SceneSave, 4);
     return true;
@@ -4156,6 +4170,7 @@ bool MiniAcid::saveSceneAs(const std::string& name) {
 
 MiniAcid::NewProjectResult MiniAcid::createBlankProject(const std::string& name) {
   if (!sceneStorage_ || draftMask_) return NewProjectResult::SaveFailed;
+  if (!PatternPagingService::finishPendingCopy(*sceneStorage_)) return NewProjectResult::SaveFailed;
   if (sceneNameTaken(name)) return NewProjectResult::NameTaken;
 
   const std::string previousName = sceneStorage_->getCurrentSceneName();
@@ -4172,6 +4187,7 @@ MiniAcid::NewProjectResult MiniAcid::createBlankProject(const std::string& name)
   }
 
   GroovePuterRhythm::QuantizedGenerationDetail::cancelPendingGenerationActivation(*this);
+  sceneStorage_->recordRecovery(nullptr);
   activateBlankProject_(std::move(candidate));
   return NewProjectResult::Created;
 }
@@ -4193,6 +4209,7 @@ void MiniAcid::activateBlankProject_(SceneManager&& candidate) {
   patternRuntimeBank_.publishPageIdentity(0);
   setCurrentPage(0);
   applySceneStateFromManager();
+  savedProjectAvailable_ = true;
   lastSceneLoadRecoveredAutosave_ = false;
 }
 
@@ -4214,6 +4231,7 @@ void MiniAcid::loadSceneFromStorage() {
   clearGeneratedPatternHarmony();
   clearGeneratedPhraseRecipe();
   clearReuseMarks();
+  savedProjectAvailable_ = false;
   lastSceneLoadRecoveredAutosave_ = false;
   PhraseRuntime::RuntimeSynthEventBuffer prepared[2]{};
   const SceneSynthPreparation prepare = [&](const Scene& candidate, uint8_t a, uint8_t b) {
@@ -4228,15 +4246,21 @@ void MiniAcid::loadSceneFromStorage() {
       return;
     }
     if (sceneStorage_->readScene(sceneManager_, prepare)) {
+      savedProjectAvailable_ = true;
       hydrateAcceptedMaterialAtBoot_(prepared);
       return;
     }
+    sceneStorage_->onBootReadFailed();
     LOG_PRINTLN("  - loadSceneFromStorage: Streaming parse failed, loading default scene");
   }
   sceneManager_.loadDefaultScene();
 #if !GROOVEPUTER_ENABLE_SAMPLER
   GroovePuterSampler::clearSceneSampleReferences();
 #endif
+  if (sceneStorage_ && sceneStorage_->recoveryBlocked()) {
+    PatternPagingService::blockProjectAccess();
+    return;
+  }
   PatternPagingService::loadPage(0, sceneManager_.currentScene());
   hydrateAcceptedMaterialAtBoot_();
 }
@@ -4318,6 +4342,7 @@ bool MiniAcid::saveSceneToStorage() {
   GP_MARK(SceneSave, 3);
   if (!PatternPagingService::saveProject(*sceneStorage_, sceneManager_, currentPageIndex(),
                                          sceneStorage_->getCurrentSceneName())) return false;
+  savedProjectAvailable_ = true;
   lastSceneLoadRecoveredAutosave_ = false;
   return true;
 }

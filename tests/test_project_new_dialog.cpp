@@ -152,6 +152,23 @@ int main() {
 
   const std::vector<std::string> before = engine.availableSceneNames();
 
+  // Save As must never become Save on the original, even after normalization.
+  const auto originalWrites = storage.writeAttempts;
+  const auto originalJson = readFile("new-dialog-base.json");
+  page->main_focus_ = ProjectPage::MainFocus::SaveAs;
+  CHECK(ui.handleEvent(key('a')));
+  for (auto alias : {"new-dialog-base", "New-Dialog-Base", "_new-dialog-base_"}) {
+    page->save_name_ = alias;
+    CHECK(ui.handleEvent(key('\n')));
+    CHECK(page->dialog_type_ == ProjectPage::DialogType::SaveAs);
+    CHECK(page->save_dialog_focus_ == ProjectPage::SaveDialogFocus::Input);
+    CHECK(storage.writeAttempts == originalWrites);
+    CHECK(readFile("new-dialog-base.json") == originalJson);
+  }
+  CHECK(ui.handleEvent(scan(GROOVEPUTER_ESCAPE)));
+  CHECK(ui.handleEvent(key('\n'))); // Ordinary Save still works.
+  CHECK(storage.writeAttempts == originalWrites + 1);
+
   // Save As over a different project must be deliberate, even with held Enter.
   page->openSaveDialog();
   page->save_name_ = "new-dialog-taken";
@@ -168,6 +185,42 @@ int main() {
   CHECK(engine.currentSceneName() == "new-dialog-base");
   CHECK(page->dialog_type_ == ProjectPage::DialogType::None);
   page->main_focus_ = ProjectPage::MainFocus::New;
+
+  // Rename resolves names the same way as Save As. No hidden replacement,
+  // including when only a recovery file reserves the destination.
+  {
+    const auto writes = storage.writeAttempts;
+    const auto taken = readFile("new-dialog-taken.json");
+    std::ofstream("reserved.json.bak") << "backup";
+    page->openLoadDialog();
+    CHECK(ui.handleEvent(key('r')));
+    for (const char* name : {"_new-dialog-taken_", "RESERVED"}) {
+      page->save_name_ = name;
+      CHECK(ui.handleEvent(key('\n')));
+      CHECK(page->dialog_type_ == ProjectPage::DialogType::Rename);
+      CHECK(storage.writeAttempts == writes);
+      CHECK(readFile("new-dialog-taken.json") == taken);
+      CHECK(readFile("reserved.json.bak") == "backup");
+      CHECK(engine.currentSceneName() == "new-dialog-base");
+    }
+    CHECK(ui.handleEvent(scan(GROOVEPUTER_ESCAPE)));
+    CHECK(ui.handleEvent(scan(GROOVEPUTER_ESCAPE)));
+
+    // A failed removal of the main file must not also remove its recovery.
+    std::filesystem::create_directories("grooveputer/scenes");
+    const char* recovery = "grooveputer/scenes/new-dialog-taken.auto.json";
+    std::ofstream(recovery) << "last edits";
+    page->openLoadDialog();
+    CHECK(ui.handleEvent(scan(GROOVEPUTER_DOWN)));
+    CHECK(page->scenes_[page->selection_index_] == "new-dialog-taken");
+    CHECK(ui.handleEvent(key('x')));
+    CHECK(ui.handleEvent(held));
+    CHECK(page->delete_pending_);
+    CHECK(ui.handleEvent(key('\n')));
+    CHECK(!page->delete_pending_);
+    CHECK(readFile(recovery) == "last edits");
+    CHECK(ui.handleEvent(scan(GROOVEPUTER_ESCAPE)));
+  }
 
   // 1. Enter on New opens the dialog and creates nothing.
   CHECK(ui.handleEvent(key('\n')));
@@ -247,6 +300,16 @@ int main() {
   CHECK(ui.handleEvent(scan(GROOVEPUTER_ESCAPE)));
   CHECK(engine.currentSceneName() == "Zed-Lab");
   CHECK(!listed(engine, "bak-only"));
+
+  // Save As cannot silently take a backup-only name through Replace.
+  page->openSaveDialog();
+  page->save_name_ = "bak-only";
+  CHECK(ui.handleEvent(key('\n')));
+  CHECK(ui.handleEvent(key('\n')));
+  CHECK(page->save_dialog_focus_ == ProjectPage::SaveDialogFocus::Input);
+  CHECK(readFile("bak-only.json.bak") == "{}");
+  CHECK(!listed(engine, "bak-only"));
+  CHECK(ui.handleEvent(scan(GROOVEPUTER_ESCAPE)));
 
   // 8. Recoverable artefacts claim a name even when the JSON is missing.
   namespace fs = std::filesystem;

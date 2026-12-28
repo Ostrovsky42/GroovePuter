@@ -219,15 +219,11 @@ bool ProjectPage::renameSelectedScene() {
     return true;
   }
   const std::string oldName = scenes_[selection_index_];
-  const std::string newName = save_name_;
-  if (newName.empty()) { UI::showToast("Name is empty", 1200); return true; }
-  if (ProjectUx::nameUsedByOther(scenes_, newName, selection_index_)) {
-    UI::showToast("Name already used", 1200);
-    return true;
-  }
+  if (save_name_.empty()) { UI::showToast("Name is empty", 1200); return true; }
+  const std::string newName = ProjectUx::canonicalSceneName(save_name_);
   if (newName == oldName) { dialog_type_ = DialogType::Load; return true; }
-  if (SceneStorage::sameSceneName(oldName, newName)) {
-    UI::showToast("USE A DIFFERENT NAME", 1200);
+  if (mini_acid_.sceneNameTaken(newName)) {
+    UI::showToast("NAME IN USE: PICK ANOTHER", 1600);
     return true;
   }
 
@@ -584,39 +580,64 @@ void ProjectPage::autoRouteMidi() {
   }
 }
 
-void ProjectPage::openConfirmClearDialog() {
-  dialog_type_ = DialogType::ConfirmClear;
-  dialog_focus_ = DialogFocus::Cancel;
+GroovePuterState::ProjectEdits ProjectPage::projectEdits() const {
+  const auto working = [&](int voice) {
+    return mini_acid_.hasModifiedWorking303Pattern(voice) ||
+           mini_acid_.hasUnsavedWorkingMelody(voice);
+  };
+  return {GroovePuterState::sceneDirty(), working(0), working(1)};
 }
 
-void ProjectPage::drawConfirmClearDialog(IGfx& gfx) {
-    const auto skin = UI::arrangementStyle();
-    int w = 180;
-    int h = 70;
-    int x = Layout::CONTENT.x + (Layout::CONTENT.w - w) / 2;
-    int y = Layout::CONTENT.y + (Layout::CONTENT.h - h) / 2;
+namespace {
+const char* workingLabel(GroovePuterState::ProjectEdits edits) {
+  return edits.a ? (edits.b ? "WORKING A+B" : "WORKING A") :
+         edits.b ? "WORKING B" : "";
+}
+}  // namespace
 
-    gfx.fillRect(x, y, w, h, skin.background);
-    gfx.drawRect(x, y, w, h, skin.cursor);
+bool ProjectPage::confirmReplacement(DialogType action) {
+  if (action != DialogType::ConfirmClear && !projectEdits().any()) return false;
+  dialog_type_ = action;
+  dialog_focus_ = DialogFocus::Cancel;
+  return true;
+}
 
-    gfx.setTextColor(skin.text);
-    gfx.drawText(x + 10, y + 10, "REALLY CLEAR PROJECT?");
+bool ProjectPage::confirmingReplacement() const {
+  return dialog_type_ == DialogType::ConfirmClear ||
+         dialog_type_ == DialogType::ConfirmNew ||
+         dialog_type_ == DialogType::ConfirmLoad;
+}
 
-    int btnW = 60;
-    int btnH = 20;
-    int btnY = y + 35;
-
-    // YES button (reusing List focus)
-    bool yesFocus = (dialog_focus_ == DialogFocus::List);
-    gfx.fillRect(x + 20, btnY, btnW, btnH, yesFocus ? skin.cellOff : skin.rule);
-    gfx.setTextColor(yesFocus ? skin.cursor : skin.secondary);
-    gfx.drawText(x + 40, btnY + 4, "YES");
-
-    // NO button (reusing Cancel focus)
-    bool noFocus = (dialog_focus_ == DialogFocus::Cancel);
-    gfx.fillRect(x + w - btnW - 20, btnY, btnW, btnH, noFocus ? skin.cellOff : skin.rule);
-    gfx.setTextColor(noFocus ? skin.cursor : skin.secondary);
-    gfx.drawText(x + w - btnW, btnY + 4, "NO");
+void ProjectPage::drawReplacementDialog(IGfx& gfx) {
+  const auto skin = UI::arrangementStyle();
+  const auto edits = projectEdits();
+  const bool clear = dialog_type_ == DialogType::ConfirmClear;
+  const bool load = dialog_type_ == DialogType::ConfirmLoad;
+  constexpr int w = 218, h = 76;
+  const int x = Layout::CONTENT.x + (Layout::CONTENT.w - w) / 2;
+  const int y = Layout::CONTENT.y + (Layout::CONTENT.h - h) / 2;
+  gfx.fillRect(x, y, w, h, skin.background);
+  gfx.drawRect(x, y, w, h, skin.cursor);
+  gfx.setTextColor(skin.text);
+  gfx.drawText(x + 7, y + 6, clear ? "CLEAR THIS PROJECT?" :
+               load ? "LOAD AND DISCARD EDITS?" : "NEW PROJECT AND DISCARD EDITS?");
+  gfx.setTextColor(skin.warning);
+  char line[36];
+  std::snprintf(line, sizeof(line), "UNSAVED  %s%s%s", edits.scene ? "PROJECT" : "",
+                edits.scene && edits.working() ? " + " : "", workingLabel(edits));
+  gfx.drawText(x + 7, y + 20, edits.any() ? line : "ALL SAVED PARTS WILL BE ERASED");
+  gfx.setTextColor(skin.secondary);
+  gfx.drawText(x + 7, y + 34, edits.working() ? "SYNTH: ALT+ENTER, THEN SAVE"
+                  : edits.scene ? "KEEP: ESC, THEN SAVE" : "ESC KEEPS THIS PROJECT");
+  const auto button = [&](int left, const char* label, DialogFocus focus) {
+    const bool active = dialog_focus_ == focus;
+    gfx.fillRect(left, y + 50, 95, 18, active ? skin.cursor : skin.rule);
+    gfx.setTextColor(active ? skin.background : skin.text);
+    gfx.drawText(left + (95 - gfx.measureText(label)) / 2, y + 55, label);
+  };
+  button(x + 8, clear ? "CLEAR" : "DISCARD", DialogFocus::List);
+  button(x + w - 103, "CANCEL", DialogFocus::Cancel);
+  UI::publishShellInfo("LEFT/RIGHT CHOOSE   ESC CANCEL");
 }
 
 bool ProjectPage::clearProject() {
@@ -624,14 +645,16 @@ bool ProjectPage::clearProject() {
       mini_acid_.hasPendingMaterial(0) || mini_acid_.hasPendingMaterial(1) ||
       mini_acid_.isGoQueued(0) || mini_acid_.isGoQueued(1);
   bool cleared = false;
-  withAudioGuard([&]() {
+  const auto replace = [&]() {
     cleared = mini_acid_.createNewSceneWithName(mini_acid_.currentSceneName());
-  });
+  };
+  if (audio_guard_) audio_guard_(replace);
+  else replace();
   if (!cleared) {
     UI::showToast("PROJECT CLEAR FAILED", 1500);
     return true;
   }
-  GroovePuterState::markSceneSaveSucceeded();
+  GroovePuterState::markSceneLoadSucceeded();
   UI::showToast(hadUserNext ? "PROJECT CLEARED; NEXT CLEARED"
                             : "Project cleared to zero");
   closeDialog();
@@ -686,8 +709,11 @@ bool ProjectPage::activateUsbRole() {
         UI::showToast("USB: ACTIVE", 900);
         return true;
     }
-    if (GroovePuterState::sceneRevisionSnapshot().dirty()) {
-        UI::showToast("SAVE PROJECT FIRST (SAVE AS)", 2000);
+    const auto edits = projectEdits();
+    if (edits.any()) {
+        char warning[40];
+        std::snprintf(warning, sizeof(warning), "%s: ACCEPT THEN SAVE", workingLabel(edits));
+        UI::showToast(edits.working() ? warning : "SAVE PROJECT BEFORE RESTART", 2000);
         return true;
     }
     withAudioGuard([&]() {
@@ -888,12 +914,15 @@ bool ProjectPage::deleteSelectionInDialog() {
   }
 
   const std::string name = scenes_[selection_index_];
+  if (SceneStorage::sameSceneName(name, mini_acid_.currentSceneName())) {
+    UI::showToast("LOAD ANOTHER PROJECT FIRST", 1800);
+    return true;
+  }
   const std::string path = GROOVEPUTER_DATA_ROOT "/scenes/" + name + ".json";
   const std::string autoPath = GROOVEPUTER_DATA_ROOT "/scenes/" + name + ".auto.json";
-  const bool removed = SD.remove(path.c_str());
-  SD.remove(autoPath.c_str());
-  if (removed) {
-    UI::showToast("Scene deleted");
+  if (SD.remove(path.c_str())) {
+    const bool recoveryLeft = SD.exists(autoPath.c_str()) && !SD.remove(autoPath.c_str());
+    UI::showToast(recoveryLeft ? "DELETED / AUTOSAVE KEPT" : "Scene deleted");
     refreshScenes();
     if (selection_index_ >= static_cast<int>(scenes_.size())) {
       selection_index_ = static_cast<int>(scenes_.size()) - 1;
@@ -1014,12 +1043,8 @@ bool ProjectPage::saveCurrentScene() {
     GroovePuterState::markSceneSaveSucceeded();
     closeDialog();
     refreshScenes();
-    const bool workingUnsaved = mini_acid_.hasModifiedWorking303Pattern(0) ||
-        mini_acid_.hasModifiedWorking303Pattern(1) ||
-        mini_acid_.hasUnsavedWorkingMelody(0) ||
-        mini_acid_.hasUnsavedWorkingMelody(1);
-    UI::showToast(workingUnsaved ? "PROJECT SAVED; WORKING UNSAVED"
-                                : "Project and songs saved");
+    UI::showToast(projectEdits().working() ? "PROJECT SAVED; WORKING UNSAVED"
+                                         : "Project and songs saved");
   } else {
     GroovePuterState::restoreSceneRevision(revisionBefore);
     UI::showToast("SAVE FAILED / CHECK SD AND RETRY", 2300);
@@ -1381,6 +1406,26 @@ bool ProjectPage::stepSeqtrakBootView(int delta) {
 bool ProjectPage::handleEvent(UIEvent& ui_event) {
     if (ui_event.event_type != GROOVEPUTER_KEY_DOWN) return false;
 
+    if (confirmingReplacement()) {
+        if (ui_event.scancode == GROOVEPUTER_ESCAPE || ui_event.key == '\b') closeDialog();
+        else if (ui_event.scancode == GROOVEPUTER_LEFT) dialog_focus_ = DialogFocus::List;
+        else if (ui_event.scancode == GROOVEPUTER_RIGHT) dialog_focus_ = DialogFocus::Cancel;
+        else if (!ui_event.repeat && (ui_event.key == '\n' || ui_event.key == '\r')) {
+            if (dialog_focus_ == DialogFocus::Cancel) closeDialog();
+            else if (dialog_type_ == DialogType::ConfirmLoad) {
+                dialog_type_ = DialogType::Load;
+                return loadSceneAtSelection();
+            } else if (dialog_type_ == DialogType::ConfirmNew) {
+                dialog_type_ = DialogType::NewProject;
+                return createNewSceneNamed();
+            } else {
+                dialog_focus_ = DialogFocus::Cancel;
+                return clearProject();
+            }
+        }
+        return true;
+    }
+
     if (dialog_type_ == DialogType::ImportMidi) {
         if (ui_event.key == '\t' &&
             GroovePuterUi::midiFileManager().mode() == GroovePuterUi::MidiFileManager::Mode::Browse) {
@@ -1404,6 +1449,7 @@ bool ProjectPage::handleEvent(UIEvent& ui_event) {
 
     if (dialog_type_ == DialogType::Load) {
         if (delete_pending_) {
+            if (ui_event.repeat) return true;
             // Only Enter confirms; any other key (Esc included) cancels.
             if (ui_event.key == '\n' || ui_event.key == '\r') {
                 return deleteSelectionInDialog();
@@ -1446,7 +1492,8 @@ bool ProjectPage::handleEvent(UIEvent& ui_event) {
                 closeDialog();
                 return true;
             }
-            return loadSceneAtSelection();
+            if (ui_event.repeat || scenes_.empty()) return true;
+            return confirmReplacement(DialogType::ConfirmLoad) || loadSceneAtSelection();
         }
         return true;
     }
@@ -1625,18 +1672,6 @@ bool ProjectPage::handleEvent(UIEvent& ui_event) {
 
         return true; // Consume all keys in advanced dialog
     }
-    if (dialog_type_ == DialogType::ConfirmClear) {
-        if (ui_event.scancode == GROOVEPUTER_LEFT) { dialog_focus_ = DialogFocus::List; return true; }
-        if (ui_event.scancode == GROOVEPUTER_RIGHT) { dialog_focus_ = DialogFocus::Cancel; return true; }
-        char key = ui_event.key;
-        if (key == '\r' || key == '\n') {
-            if (dialog_focus_ == DialogFocus::List) return clearProject();
-            else { closeDialog(); return true; }
-        }
-        if (key == '\b') { closeDialog(); return true; }
-        return true;
-    }
-
     if (dialog_type_ == DialogType::SaveAs || dialog_type_ == DialogType::Rename ||
         dialog_type_ == DialogType::NewProject) {
         const bool renaming = dialog_type_ == DialogType::Rename;
@@ -1694,15 +1729,28 @@ bool ProjectPage::handleEvent(UIEvent& ui_event) {
             }
             if (save_dialog_focus_ == SaveDialogFocus::Randomize) { randomizeSaveName(); name_caret_ = static_cast<uint8_t>(save_name_.size()); return true; }
             if (save_dialog_focus_ == SaveDialogFocus::Save || save_dialog_focus_ == SaveDialogFocus::Input) {
-                if (dialog_type_ == DialogType::NewProject) return createNewSceneNamed();
+                if (dialog_type_ == DialogType::NewProject)
+                    return confirmReplacement(DialogType::ConfirmNew) || createNewSceneNamed();
                 if (renaming) return renameSelectedScene();
+                if (save_name_.empty()) randomizeSaveName();
                 save_name_ = ProjectUx::canonicalSceneName(save_name_);
-                const auto current = mini_acid_.currentSceneName();
-                if (save_name_ != current && ProjectUx::sameNameIgnoringCase(save_name_, current)) {
-                    UI::showToast("USE A DIFFERENT NAME", 1200);
+                name_caret_ = static_cast<uint8_t>(save_name_.size());
+                save_dialog_focus_ = SaveDialogFocus::Input;
+                if (SceneStorage::sameSceneName(save_name_, mini_acid_.currentSceneName())) {
+                    UI::showToast("SAVE AS: USE A DIFFERENT NAME", 1600);
                     return true;
                 }
-                if (!save_name_.empty() && save_name_ != current && mini_acid_.sceneNameTaken(save_name_)) {
+                if (mini_acid_.sceneNameTaken(save_name_)) {
+                    // An orphaned backup, page or Melody must stay recoverable.
+                    refreshScenes();
+                    auto target = std::find_if(scenes_.begin(), scenes_.end(), [&](const auto& name) {
+                        return SceneStorage::sameSceneName(name, save_name_);
+                    });
+                    if (target == scenes_.end()) {
+                        UI::showToast("NAME RESERVED: PICK ANOTHER", 1600);
+                        return true;
+                    }
+                    save_name_ = *target;
                     save_dialog_focus_ = SaveDialogFocus::Replace;
                     UI::showToast("NAME USED: ENTER REPLACES", 1600);
                     return true;
@@ -1898,6 +1946,11 @@ bool ProjectPage::handleEvent(UIEvent& ui_event) {
         default: break;
     }
 
+    if (section_ == ProjectSection::Scenes && mini_acid_.projectRecoveryBlocked() &&
+        (key == '\n' || key == '\r' || key == 'a' || key == 'A')) {
+        UI::showToast("CHECK SD AND RESTART", 2000);
+        return true;
+    }
     if ((key == 'a' || key == 'A') && main_focus_ == MainFocus::SaveAs) {
         openSaveDialog();  // Save As: a new name
         return true;
@@ -1969,7 +2022,7 @@ bool ProjectPage::handleEvent(UIEvent& ui_event) {
         if (main_focus_ == MainFocus::New) return createNewScene();
         if (main_focus_ == MainFocus::ImportMidi) { openImportMidiDialog(); return true; }
         if (main_focus_ == MainFocus::ExportMidi) return exportMidiAtSelection();
-        if (main_focus_ == MainFocus::ClearProject) { openConfirmClearDialog(); return true; }
+        if (main_focus_ == MainFocus::ClearProject) return confirmReplacement(DialogType::ConfirmClear);
 
         if (main_focus_ == MainFocus::VisualStyle) { UI::currentStyle = nextStyle(UI::currentStyle); return true; }
         
@@ -2065,8 +2118,8 @@ void ProjectPage::draw(IGfx& gfx) {
     drawMidiAdvanceDialog(gfx);
     return;
   }
-  if (dialog_type_ == DialogType::ConfirmClear) {
-    drawConfirmClearDialog(gfx);
+  if (confirmingReplacement()) {
+    drawReplacementDialog(gfx);
     return;
   }
 
@@ -2168,7 +2221,8 @@ void ProjectPage::draw(IGfx& gfx) {
     gfx.drawText(dialogX + 4, dialogY + 2,
                  dialog_type_ == DialogType::Rename     ? "Rename Project"
                  : dialog_type_ == DialogType::NewProject ? "NEW PROJECT"
-                                                           : "Save Scene");
+                 : save_dialog_focus_ == SaveDialogFocus::Replace ? "REPLACE? ENTER YES / ESC NO"
+                                                           : "SAVE AS");
     const int inputH = line_h + 8;
     const int inputY = dialogY + line_h + 6;
     gfx.fillRect(dialogX + 4, inputY, dialogW - 8, inputH, skin.cellOff);
@@ -2235,6 +2289,7 @@ void ProjectPage::draw(IGfx& gfx) {
   constexpr int labelX = Layout::COL_1 + 3;
   constexpr int valueX = 98;
   const bool device = section_ == ProjectSection::Device;
+  const auto edits = projectEdits();
   const int firstRowY = tabY + (device ? 19 : 14);
   const int rowPitch = device ? 18 : 11;
   section_row_offset_ = ProjectUx::windowStart(
@@ -2275,7 +2330,21 @@ void ProjectPage::draw(IGfx& gfx) {
     bool available = true;
     switch (focus) {
       case MainFocus::Load:
+        if (mini_acid_.projectRecoveryBlocked())
+          std::snprintf(line, sizeof(line), "SD ERROR / RESTART");
+        else if (const char* source = mini_acid_.projectRecoverySource())
+          std::snprintf(line, sizeof(line), "RECOVERED %s", source);
+        break;
       case MainFocus::SaveAs:
+        if (mini_acid_.projectRecoveryBlocked()) {
+          std::snprintf(line, sizeof(line), "BLOCKED");
+        } else {
+          std::snprintf(line, sizeof(line), "%s%s%s%s", edits.scene ? "UNSAVED" :
+                        mini_acid_.savedProjectAvailable() ? "SAVED" : "NEW",
+                        edits.working() ? " | " : "", workingLabel(edits),
+                        edits.working() ? "*" : "");
+        }
+        break;
       case MainFocus::New:
       case MainFocus::ImportMidi:
       case MainFocus::ExportMidi:
@@ -2393,7 +2462,8 @@ void ProjectPage::draw(IGfx& gfx) {
                      (action || selected) ? style.text : style.secondary);
     gfx.drawText(labelX, rowY, label);
     if (*line) {
-      gfx.setTextColor(!available || action ? style.secondary :
+      gfx.setTextColor((focus == MainFocus::SaveAs && edits.any()) || focus == MainFocus::Load
+                       ? skin.warning : !available || action ? style.secondary :
                        selected ? style.background : style.ink);
       gfx.drawText(valueX, rowY, line);
     }
@@ -2427,6 +2497,8 @@ void ProjectPage::draw(IGfx& gfx) {
   char hint[64] = "ENT SELECT  TAB SECTION";
   if (device) {
     std::snprintf(hint, sizeof(hint), "L/R CHANGE  TAB SECTION");
+  } else if (section_ == ProjectSection::Scenes && mini_acid_.projectRecoveryBlocked()) {
+    std::snprintf(hint, sizeof(hint), "CHECK SD AND RESTART");
   } else if (section_ == ProjectSection::Scenes && main_focus_ == MainFocus::SaveAs) {
     std::snprintf(hint, sizeof(hint), "ENT SAVE  A SAVE AS  TAB SECTION");
   } else if (section_ == ProjectSection::Scenes &&
@@ -2442,6 +2514,9 @@ void ProjectPage::draw(IGfx& gfx) {
         std::snprintf(hint, sizeof(hint), "USB ROLE FIXED IN THIS BUILD");
       } else if (selected != pending) {
         std::snprintf(hint, sizeof(hint), "ENTER SAVE; THEN ENTER RESTART");
+      } else if (CardputerUsbRoleRuntime::restartPending() && edits.any()) {
+        std::snprintf(hint, sizeof(hint), "%s  SAVE BEFORE RESTART",
+                      edits.working() ? workingLabel(edits) : "UNSAVED");
       } else if (CardputerUsbRoleRuntime::restartPending()) {
         std::snprintf(hint, sizeof(hint), "NOW %s; ENTER RESTART", usbRoleLabel(CardputerUsbRoleRuntime::activeRole()));
       } else {

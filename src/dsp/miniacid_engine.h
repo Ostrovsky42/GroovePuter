@@ -174,6 +174,10 @@ public:
   void stop();
   void pauseTransport();
   void continueTransport();
+  // A Stop and a new Start can both occur between display frames.
+  uint32_t transportStopCount() const {
+    return transportStopCount_.load(std::memory_order_acquire);
+  }
 
   void liveNoteOn(int synthIndex, uint8_t midiNote, uint8_t velocity,
                   bool overlap = false, bool manual = true);
@@ -782,6 +786,14 @@ public:
   // True when a new project under this name would reuse existing files (any case, or a backup).
   bool sceneNameTaken(const std::string& name) const;
   bool autoSaveSceneRecovery();
+  bool projectRecoveryBlocked() const {
+    return sceneStorage_ && sceneStorage_->recoveryBlocked();
+  }
+  bool savedProjectAvailable() const { return savedProjectAvailable_; }
+  const char* projectRecoverySource() const {
+    if (lastSceneLoadRecoveredAutosave_) return "AUTOSAVE";
+    return sceneStorage_ && savedProjectAvailable_ ? sceneStorage_->recoverySource() : nullptr;
+  }
   bool lastSceneLoadRecoveredAutosave() const {
     return lastSceneLoadRecoveredAutosave_;
   }
@@ -1168,6 +1180,7 @@ private:
   int16_t chordInternalNote_[NUM_303_VOICES] = {-1, -1};
   std::atomic<uint8_t> patternOwnedMask_{0};
   std::atomic<uint32_t> performanceMacroStatePacked_{0};
+  std::atomic<uint32_t> transportStopCount_{0};
   uint32_t liveInputEpoch_ = 0;
 
   // P3: Bounded Phrase Source, owned per synth voice.
@@ -1482,6 +1495,7 @@ private:
   float testTonePhase_ = 0.0f;
   float masterBeforeLearn_ = -1.f;
   bool deviceMasterVolumeOverride_ = false;
+  bool savedProjectAvailable_ = false;  // default scene may have no file on SD
   bool lastSceneLoadRecoveredAutosave_ = false;
 
   static float softLimit(float x) {

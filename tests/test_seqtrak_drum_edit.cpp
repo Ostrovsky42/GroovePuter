@@ -683,8 +683,16 @@ void testPreflightRefusalsAndLocks() {
   expectRefusedZeroWrites({1, 3, 0, 0, 16, 4, DrumEditOp::Add}, 2);
   assert(!reader.drumLockReadFailed());
 
-  // Forced Delete succeeds on locked step!
-  assert(reader.applyDrumEdit({1, 3, 0, 0, 16, 4, DrumEditOp::Delete, 60, 100, 120, true}));
+  // A second Enter confirms exactly the hit read when the lock was reported.
+  // An external edit can arrive without a notification between those keys.
+  DrumEditRequest confirmed{1, 3, 0, 0, 16, 4, DrumEditOp::Delete, 60, 100, 120, true};
+  expectRefusedZeroWrites({1, 3, 0, 0, 16, 4, DrumEditOp::Delete}, 4);
+  confirmed.expectedRaw = reader.drumEditReadback();
+  peer.lanes[0].raw[0][4][1] = 121;
+  expectRefusedZeroWrites(confirmed);
+  assert(peer.lanes[0].hasHit[0][4]);
+  peer.lanes[0].raw[0][4][1] = 100;
+  assert(reader.applyDrumEdit(confirmed));
   peer.run(reader, now);
   assert(reader.editFinished() && reader.editSucceeded());
   assert(!peer.lanes[0].hasHit[0][4]);
@@ -734,6 +742,68 @@ void testSilentLockProbesAndCancel() {
   assert(reader.editOutcomeCode() == 2);
   assert(!reader.drumLockReadFailed());
   assert(peer.txWrites == writesBeforeCancel);
+}
+
+void testDrumDisconnects() {
+  unsigned cuts = 0;
+  for (const auto op : {DrumEditOp::Add, DrumEditOp::Delete}) {
+    for (unsigned cut = 1; ; ++cut) {
+      Reader reader({true, true, true, true, 0}, 0x3ffffu);
+      Peer peer;
+      auto& lane = peer.lanes[0];
+      const std::array<uint8_t, 6> neighbor{60, 91, 0, 60, 0, 120};
+      lane.hasHit[0][5] = true;
+      lane.raw[0][5] = neighbor;
+      if (op == DrumEditOp::Delete) {
+        lane.hasHit[0][4] = true;
+        lane.raw[0][4] = {60, 100, 0, 60, 0, 120};
+      }
+      uint32_t now = 0;
+      peer.pullLane(reader, 0, now);
+      const DrumEditRequest request{1, 3, 0, 0, 16, 4, op};
+      assert(reader.applyDrumEdit(request));
+      unsigned sent = 0;
+      bool started = false;
+      while (now < 3000 && !reader.editFinished()) {
+        reader.service(++now, 1, true, true, true, [&](const Packet& p) {
+          if (p.bytes[1] == 0xf0 && p.bytes[3] == 0x10) started = true;
+          return peer.acceptPacket(p, ++sent);
+        });
+        // An edit already being checked or verified must keep ownership.
+        if (sent && !reader.editFinished()) assert(!reader.applyDrumEdit(request));
+        if (sent == cut) break;
+        for (const auto& p : peer.txToHost) reader.receive(p, now, 1);
+        peer.txToHost.clear();
+      }
+      if (sent < cut) {
+        assert(reader.editSucceeded() && peer.txWrites == 1);
+        break;
+      }
+      ++cuts;
+      reader.service(++now, 1, false, false, true, [](Packet) { assert(false); return false; });
+      assert(!reader.editSucceeded() && reader.editFinished() && reader.editUnknown() == started);
+      const auto writes = peer.txWrites;
+      peer.rxAsm.reset();
+      const auto late = std::move(peer.txToHost);
+      peer.txToHost.clear();
+      ++peer.generation;
+      reader.service(++now, 2, true, true, true, [](Packet) { assert(false); return false; });
+      for (const auto& p : late) reader.receive(p, now, 1);
+      if (started) assert(!reader.applyDrumEdit(request));
+      peer.pullLane(reader, 0, now);
+      assert(!reader.editUnknown() && !reader.editSucceeded());
+      assert(reader.drumView()->usbGeneration == 2 && reader.drumView()->hit(4) == lane.hasHit[0][4]);
+      assert(peer.txWrites == writes && writes <= 1 && lane.hasHit[0][5] && lane.raw[0][5] == neighbor);
+      if (op == DrumEditOp::Add && writes) {
+        auto duplicate = request;
+        duplicate.usbGeneration = 2;
+        assert(reader.applyDrumEdit(duplicate));
+        peer.run(reader, now);
+        assert(!reader.editSucceeded() && peer.txWrites == 1);
+      }
+    }
+  }
+  std::printf("SEQTRAK disconnected after %u drum TX packet boundaries PASS\n", cuts);
 }
 
 void testUnknownLocksAndResolution() {
@@ -1079,12 +1149,26 @@ int main() {
   testHappyBoundariesAndMixedLengths();
   testPreflightRefusalsAndLocks();
   testUnknownLocksAndResolution();
+  testDrumDisconnects();
   testSilentLockProbesAndCancel();
   testInactiveLaneNotifications();
   testBusyUsbReadRecoveryAndDuringWriteNotify();
-  testMicroTimingStage();
-  testReplaceExpected();
-  testHitTimingEdit();
+  if (kBenchWrites) {
+    testMicroTimingStage();
+    testReplaceExpected();
+    testHitTimingEdit();
+  } else {
+    Reader reader({true, true, true, true, 0}, 0x3ffffu);
+    DrumEditRequest req{1, 3, 0, 0, 16, 4, DrumEditOp::Timing};
+    req.replaceExpected = true;
+    assert(!reader.applyDrumEdit(req));
+    req.op = DrumEditOp::Delete;
+    assert(!reader.applyDrumEdit(req));
+    req.op = DrumEditOp::Add;
+    req.replaceExpected = false;
+    req.withTiming = true;
+    assert(!reader.applyDrumEdit(req));
+  }
   std::printf("sizeof(DrumStepEdit)=%zu sizeof(Reader)=%zu\n",
               sizeof(DrumStepEdit), sizeof(Reader));
   std::puts("SEQTRAK drum edit protocol PASS");

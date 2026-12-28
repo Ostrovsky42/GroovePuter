@@ -85,6 +85,9 @@ int stagedIndex = -1;
 uint32_t stagedHash = 0;
 int residentIndex = -1;
 uint32_t residentHash = 0;
+// Page edits can also arrive without a SceneStorage argument. Guard the
+// shared page namespace until a fresh boot successfully selects a project.
+bool pageRecoveryBlocked = false;
 
 std::string& activeProjectNameStorage() {
     static std::string projectName = kDefaultProjectName;
@@ -308,6 +311,7 @@ bool ensureRootDirectory() {
 }
 
 bool ensureProjectDirectory(const std::string& projectName) {
+    if (pageRecoveryBlocked) return false;
     if (!ensureRootDirectory()) return false;
     const std::string directory = projectDirectoryFor(projectName);
     return SD.exists(directory.c_str()) || SD.mkdir(directory.c_str());
@@ -871,6 +875,7 @@ bool readAndValidatePage(const std::string& path, Scene& staging, uint32_t* gene
 
 template <typename Read>
 bool readPageCandidate(int pageIndex, Read&& read) {
+    if (pageRecoveryBlocked) return false;
     const std::string& proj = activeProjectNameStorage();
     bool loaded = false;
 
@@ -1025,7 +1030,7 @@ bool PatternPagingService::ensureDirectory() {
 
 bool PatternPagingService::clearSongHarmonicStorage(
     const std::string& projectName) {
-    return clearSongHarmonicFilesFor(projectName);
+    return !pageRecoveryBlocked && clearSongHarmonicFilesFor(projectName);
 }
 
 std::string PatternPagingService::projectDirectory(
@@ -1124,6 +1129,7 @@ bool PatternPagingService::saveInitialProjectPage(const Scene& scene) {
 }
 
 void PatternPagingService::discardInitialProjectPage() {
+    if (pageRecoveryBlocked) return;
     invalidateResidentPage();
     SD.remove(pagePath(0).c_str());
 }
@@ -1669,6 +1675,7 @@ SongHarmonicStorageStatus PatternPagingService::removeSongHarmonicState(
 
 
 bool PatternPagingService::restoreBackup(int pageIndex) {
+    if (pageRecoveryBlocked) return false;
     invalidateResidentPage();
     if (!validPageIndex(pageIndex)) return false;
     const std::string mainPath = pagePath(pageIndex);
@@ -1697,6 +1704,7 @@ bool PatternPagingService::pageExists(int pageIndex) {
 }
 
 bool PatternPagingService::removePage(int pageIndex) {
+    if (pageRecoveryBlocked) return false;
     invalidateResidentPage();
     if (!validPageIndex(pageIndex)) return false;
     const std::string mainPath = pagePath(pageIndex);
@@ -2006,27 +2014,149 @@ struct ClearJournal {
 
     const std::string project, base, holding, writing, done;
 };
+
+// Save As spans two namespaces. A boot that still selects the source must
+// also find the destination's journal. Publish its checked name before moving
+// any files. A torn temporary file therefore owns nothing.
+constexpr char kPendingCopy[] = GROOVEPUTER_DATA_ROOT "/save-as.pending";
+constexpr char kPendingTemp[] = GROOVEPUTER_DATA_ROOT "/save-as.tmp";
+
+bool readCopyIntent(std::string& target, bool& fresh) {
+    File file = SD.open(kPendingCopy, FILE_READ);
+    if (!file) return false;
+    const auto size = file.size();
+    if (size <= sizeof(uint32_t) + 1 || size > sizeof(uint32_t) + 1 + 255) return false;
+    uint32_t expected = 0;
+    std::string record(size - sizeof(expected), '\0');
+    if (!readAll(file, &expected, sizeof(expected)) ||
+        !readAll(file, &record[0], record.size()) ||
+        finalizeCrc(crc32Update(kCrcInitial, reinterpret_cast<const uint8_t*>(record.data()),
+                                record.size())) != expected) return false;
+    fresh = record[0] == 1;
+    target = record.substr(1);
+    return (record[0] == 0 || fresh) && target != "." && target != ".." &&
+           target.find_first_of("/\\") == std::string::npos &&
+           target.find('\0') == std::string::npos;
+}
+
+bool beginCopy(const std::string& target, bool fresh) {
+    if (SD.exists(kPendingCopy) || !removeIfExists(kPendingTemp)) return false;
+    const std::string record = std::string(1, fresh ? 1 : 0) + target;
+    const auto checksum = finalizeCrc(crc32Update(
+        kCrcInitial, reinterpret_cast<const uint8_t*>(record.data()), record.size()));
+    File file = SD.open(kPendingTemp, FILE_WRITE);
+    if (!file || !writeAll(file, &checksum, sizeof(checksum)) ||
+        !writeAll(file, record.data(), record.size())) return false;
+    file.close();
+    if (!SD.rename(kPendingTemp, kPendingCopy)) return false;
+    std::string verified;
+    bool wasFresh = false;
+    if (readCopyIntent(verified, wasFresh) && verified == target && fresh == wasFresh) return true;
+    SD.remove(kPendingCopy);
+    return false;
+}
+
+bool rollbackCopy(SceneStorage& storage, const ClearJournal& journal, bool fresh) {
+    if (!journal.recover(storage)) return false;
+    // Ordinary Clear deliberately preserves the identity high-water mark.
+    // An abandoned *new* copy has never issued any identities of its own.
+    if (fresh) {
+        const auto meta = identityMetaPathFor(journal.project);
+        const auto melody = melodyDirectoryFor(journal.project);
+        if (!removeIfExists(meta) || !removeIfExists(meta + ".bak") ||
+            !removeIfExists(meta + ".tmp") ||
+            (SD.exists(melody.c_str()) && !removeEmptyDirectory(melody))) return false;
+    }
+    return removeIfExists(kPendingCopy);
+}
 }  // namespace
 
+bool PatternPagingService::finishPendingCopy(SceneStorage& storage) {
+    if (storage.recoveryBlocked()) return false;
+    if (!SD.exists(kPendingCopy)) return true;
+    const auto selected = storage.getCurrentSceneName();
+    std::string target;
+    bool fresh = false;
+    if (!readCopyIntent(target, fresh)) return false;
+    const ClearJournal copy(target);
+    if (selected == target) {
+        // The pointer was promoted last, after a complete JSON and all
+        // pages. A cut before clear.done must keep that selected copy.
+        if (SD.exists(copy.writing.c_str())) {
+            int scope;
+            if (!copy.readMarker(copy.writing, scope) || scope != ClearJournal::kAll ||
+                !SD.rename(copy.writing.c_str(), copy.done.c_str())) return false;
+        }
+        if (!copy.recover(storage) || !removeIfExists(kPendingCopy)) return false;
+        storage.recordRecovery("SAVE AS");
+    } else {
+        storage.restoreSceneSelection(target);
+        const bool restored = storage.getCurrentSceneName() == target &&
+                              rollbackCopy(storage, copy, fresh);
+        storage.restoreSceneSelection(selected);
+        if (!restored) return false;
+        storage.recordRecovery("ORIGINAL");
+    }
+    return true;
+}
+
+void PatternPagingService::blockProjectAccess() {
+    pageRecoveryBlocked = true;
+    invalidateResidentPage();
+}
+
+bool PatternPagingService::recoverAtBoot(SceneStorage& storage) {
+    pageRecoveryBlocked = false;
+    if (!finishPendingCopy(storage)) {
+        pageRecoveryBlocked = true;
+        return false;
+    }
+    const ClearJournal journal(storage.getCurrentSceneName());
+    if (SD.exists(journal.holding.c_str()) || SD.exists(journal.writing.c_str()))
+        storage.recordRecovery("PREV SAVE");
+    else if (SD.exists(journal.done.c_str())) storage.recordRecovery("SAVED");
+    pageRecoveryBlocked = !journal.recover(storage) || !setProjectName(storage.getCurrentSceneName());
+    return !pageRecoveryBlocked;
+}
+
 bool PatternPagingService::recoverClear(SceneStorage& storage) {
-    return ClearJournal(storage.getCurrentSceneName()).recover(storage);
+    return finishPendingCopy(storage) &&
+           ClearJournal(storage.getCurrentSceneName()).recover(storage);
 }
 
 bool PatternPagingService::saveProject(SceneStorage& storage, const SceneManager& manager,
                                       int page, const std::string& source, SaveKind kind) {
+    if (storage.recoveryBlocked()) return false;
     const auto project = storage.getCurrentSceneName();
     const bool copy = source != project;
     const bool recovery = kind == SaveKind::Recovery;
     if (recovery && copy) return false;
     if (!validPageIndex(page) || project != currentProjectName() ||
         (copy && SceneStorage::sameSceneName(source, project)) || !ensureDirectory()) return false;
+    if (SD.exists(kPendingCopy)) {
+        // Save As has already selected the new name in RAM. Resolve any
+        // earlier transaction against the actual previous selection.
+        if (copy) storage.restoreSceneSelection(source);
+        const bool ready = finishPendingCopy(storage);
+        if (copy) storage.restoreSceneSelection(project);
+        if (!ready) return false;
+    }
     const ClearJournal journal(project);
-    if (!journal.recover(storage) || !SD.mkdir(journal.holding.c_str())) return false;
+    if (!journal.recover(storage)) return false;
+    const bool fresh = copy && !projectSidecarsExist(project);
+    if (copy && !beginCopy(project, fresh)) return false;
+    if (!SD.mkdir(journal.holding.c_str())) {
+        if (copy) removeIfExists(kPendingCopy);
+        return false;
+    }
     const uint32_t generation = copy ? 1 : activeStorageGeneration(page) + 1;
     const int scope = recovery ? ClearJournal::kRecovery + page :
                       copy ? ClearJournal::kAll : page;
     const auto writeSnapshot = [&]() {
         if (recovery) return storage.writeSceneAuto(manager);
+        // writeScene publishes the boot pointer. For a copy it must be the
+        // final fallible operation, after all other destination work.
+        if (copy) return storage.clearSceneAuto() && storage.writeScene(manager);
         return storage.writeScene(manager) && storage.clearSceneAuto();
     };
     if (!storage.clearSceneFiles(Phase::Stage, recovery) ||
@@ -2035,18 +2165,23 @@ bool PatternPagingService::saveProject(SceneStorage& storage, const SceneManager
         (copy && !copyProjectPages(source, project)) ||
         !writePage(page, manager.currentScene(), !copy, true, generation) ||
         !writeSnapshot() ||
-        !SD.rename(journal.writing.c_str(), journal.done.c_str())) {
-        if (!journal.recover(storage)) Serial.println("[Save] rollback pending on SD");
+        (!copy && !SD.rename(journal.writing.c_str(), journal.done.c_str()))) {
+        if (!(copy ? rollbackCopy(storage, journal, fresh) : journal.recover(storage)))
+            Serial.println("[Save] rollback pending on SD");
         return false;
     }
+    if (!recovery) storage.recordRecovery(nullptr);
     GroovePuterPlatform::clearMaterialPublication(project, page);
     activePageIndexStorage() = page;
     residentIndex = page;
-    if (!journal.recover(storage)) Serial.println("[Save] cleanup pending on SD");
+    if ((copy && !SD.rename(journal.writing.c_str(), journal.done.c_str())) ||
+        !journal.recover(storage) || (copy && !removeIfExists(kPendingCopy)))
+        Serial.println("[Save] cleanup pending on SD");
     return true;
 }
 
 bool PatternPagingService::replaceWithBlank(SceneStorage& storage, const SceneManager& blank) {
+    if (!finishPendingCopy(storage)) return false;
     const auto& project = activeProjectNameStorage();
     if (storage.getCurrentSceneName() != project || !ensureDirectory()) return false;
     const ClearJournal journal(project);
@@ -2065,6 +2200,7 @@ bool PatternPagingService::replaceWithBlank(SceneStorage& storage, const SceneMa
     // deletion of retired files is retried the next time the project opens.
     for (int page = 0; page < kMaxPages; ++page)
         GroovePuterPlatform::clearMaterialPublication(project, page);
+    storage.recordRecovery(nullptr);
     if (!journal.recover(storage)) Serial.println("[Clear] cleanup pending on SD");
     return true;
 }

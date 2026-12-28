@@ -1,4 +1,4 @@
-# GroovePuter Manual — v0.9.75-polish.1
+# GroovePuter Manual — v0.9.77-dev
 
 **Instrument Polish · M5Stack Cardputer ADV**
 
@@ -59,7 +59,7 @@ Press `Alt+\` or choose **PROJECT → DEVICE → Theme**. CLEAN highlights the s
 
 | SONG in CLEAN | The same arrangement in CYBER |
 | --- | --- |
-| ![SONG in CLEAN](docs/screenshots/0.9.75-polish.1/clean-song.png) | ![The same arrangement in CYBER](docs/screenshots/0.9.75-polish.1/song.png) |
+| ![SONG in CLEAN](docs/screenshots/0.9.77-dev/clean-song.png) | ![The same arrangement in CYBER](docs/screenshots/0.9.77-dev/song.png) |
 
 The English and Russian A5 manuals in the release package include a page index and a walkthrough from a blank project to MIDI export. The screenshots here use the same 240 × 135 interface. Yamaha and MIDI Player examples use simulated input. REAPER examples use a virtual MIDI port.
 
@@ -109,7 +109,7 @@ Choose a style and recipe in GENRE, decide which part to generate in GEN and sha
 
 | Electro Funk at 124 BPM | Choose what G changes |
 | --- | --- |
-| ![Electro Funk at 124 BPM](docs/screenshots/0.9.75-polish.1/genre.png) | ![Choose what G changes](docs/screenshots/0.9.75-polish.1/gen.png) |
+| ![Electro Funk at 124 BPM](docs/screenshots/0.9.77-dev/genre.png) | ![Choose what G changes](docs/screenshots/0.9.77-dev/gen.png) |
 
 Open GENRE with `Alt+V` and read the line beside **G**. It shows what the next press will generate. Use `Tab` to change the target in GEN and `Esc` to return.
 
@@ -378,7 +378,7 @@ for example `2B7`.
 
 `Alt+R` switches a Synth slot between STEPS and MELODY source. If no accepted Melody exists yet, the conversion path creates one from the Pattern steps first. In Song mode, switching temporarily to STEPS lasts until the next Song selection. Use `Opt` on the synth cell in SONG to store a STEPS override for that row.
 
-**Slot selection in 0.9.76-dev.** In local Pattern mode, leave NOTE ENTRY and select another slot with `Q..I` or bank with `B`. A slot with steps only opens STEPS. Press `Alt+N` to start an empty Melody or `Alt+R` to copy its steps. Returning to a saved Melody loads its notes. If you switched to STEPS with an unsaved Melody, both Alt+N and MAKE MELODY leave that draft intact. Press `Alt+R` to return to it. If you see `SAVE STEPS FIRST`, review your changes before accepting or discarding them. In 0.9.75-polish.1 a steps-only destination opens an empty draft immediately. Press `Alt+Backspace` to leave that draft without replacing the steps.
+**Slot selection in 0.9.76-dev.** In local Pattern mode, leave NOTE ENTRY and select another slot with `Q..I` or bank with `B`. A slot with steps only opens STEPS. Press `Alt+N` to start an empty Melody or `Alt+R` to copy its steps. Returning to a saved Melody loads its notes. If you switched to STEPS with an unsaved Melody, both Alt+N and MAKE MELODY leave that draft intact. Press `Alt+R` to return to it. If you see `SAVE STEPS FIRST`, review your changes before accepting or discarding them. In 0.9.77-dev a steps-only destination opens an empty draft immediately. Press `Alt+Backspace` to leave that draft without replacing the steps.
 
 ### Melody note TIME and LENGTH (Alt+E)
 
@@ -409,7 +409,7 @@ Unavailable moves are skipped. STEPS also offers whole-octave changes when the s
 
 | Hear Saved while viewing Working | Discard restores the saved notes |
 | --- | --- |
-| ![Hear Saved while viewing Working](docs/screenshots/0.9.75-polish.1/audition.png) | ![Discard restores the saved notes](docs/screenshots/0.9.75-polish.1/reverted.png) |
+| ![Hear Saved while viewing Working](docs/screenshots/0.9.77-dev/audition.png) | ![Discard restores the saved notes](docs/screenshots/0.9.77-dev/reverted.png) |
 
 The current part keeps playing while you prepare NEXT. On STEPS, `D` prepares a variation and `Alt+D` prepares CONNECT. Press `Enter` to activate it immediately while stopped or at the next bar during playback. `GO: QUEUED` means the current part is still playing. Press `Esc` once to disarm a queued GO and keep NEXT, then again to discard NEXT.
 
@@ -457,7 +457,7 @@ These tabs own Synth TYPE, engine parameters and supported FX/sound editing. The
 
 | SEQTRAK piano roll | The same notes in List view |
 | --- | --- |
-| ![SEQTRAK piano roll](docs/screenshots/0.9.75-polish.1/melody-roll.png) | ![The same notes in List view](docs/screenshots/0.9.75-polish.1/melody-list.png) |
+| ![SEQTRAK piano roll](docs/screenshots/0.9.77-dev/melody-roll.png) | ![The same notes in List view](docs/screenshots/0.9.77-dev/melody-list.png) |
 
 #### Edit a device pattern
 
@@ -514,7 +514,7 @@ A note cell with a 2x2 dot is a step whose `PROB`, `VEL` or `FLAM/ROLL` differs 
 
 | Preview a rhythm | A local swing setting of 25% |
 | --- | --- |
-| ![Preview a rhythm](docs/screenshots/0.9.75-polish.1/rhythms.png) | ![A local swing setting of 25%](docs/screenshots/0.9.75-polish.1/swing.png) |
+| ![Preview a rhythm](docs/screenshots/0.9.77-dev/rhythms.png) | ![A local swing setting of 25%](docs/screenshots/0.9.77-dev/swing.png) |
 
 On the local DRUMS grid, `Alt+R`, `Opt` or `Aa` opens the browser. `Esc` closes it. On the synth pages `Aa` still changes the Melody grid. The browser remembers your rhythm, group and variant.
 
@@ -534,7 +534,7 @@ A corner mark identifies an early or late hit. `Alt+E` reports `HIT TIMING READ 
 
 | KICK on the first step | Deletion blocked at preview |
 | --- | --- |
-| ![KICK on the first step](docs/screenshots/0.9.75-polish.1/drums-kick.png) | ![Deletion blocked at preview](docs/screenshots/0.9.75-polish.1/drum-protected.png) |
+| ![KICK on the first step](docs/screenshots/0.9.77-dev/drums-kick.png) | ![Deletion blocked at preview](docs/screenshots/0.9.77-dev/drum-protected.png) |
 
 1. `Ctrl+C` copies all seven lanes in the current bar, including note, velocity, gate and microtiming. Move by one bar with `Ctrl+Left/Right`. `Ctrl+V` previews the paste.
 2. Check `PASTE BAR X -> BAR Y` and the ADD, REPLACE and DELETE counts. Target locks are skipped. Source locks stay behind. A short source leaves later steps alone. Unavailable or dirty lanes can be skipped.
@@ -602,7 +602,7 @@ A Working Melody can keep sounding while you edit. Return to its local synth pag
 
 | Preview before inserting | Queue a row during playback |
 | --- | --- |
-| ![Preview before inserting](docs/screenshots/0.9.75-polish.1/form.png) | ![Queue a row during playback](docs/screenshots/0.9.75-polish.1/launch.png) |
+| ![Preview before inserting](docs/screenshots/0.9.77-dev/form.png) | ![Queue a row during playback](docs/screenshots/0.9.77-dev/launch.png) |
 
 FORM builds ordinary Song rows from existing material using an energy curve. Press `F` on SONG to open it. The lanes below the curve preview the parts in each new row. Read the source range and total added bars at the top, the selected section's length below the lanes and the insertion row at the bottom. At two bars per row, inserting 32 rows adds 64 bars.
 
@@ -623,7 +623,7 @@ In `Fn+M`, select SONG with up/down, then MATERIAL with left/right. Press `Enter
 
 | SONG in the launcher | MATERIAL before the first take |
 | --- | --- |
-| ![SONG in the launcher](docs/screenshots/0.9.75-polish.1/launcher.png) | ![MATERIAL before the first take](docs/screenshots/0.9.75-polish.1/material.png) |
+| ![SONG in the launcher](docs/screenshots/0.9.77-dev/launcher.png) | ![MATERIAL before the first take](docs/screenshots/0.9.77-dev/material.png) |
 
 ### Develop a four-bar take
 
@@ -642,7 +642,7 @@ The rhythm and recipe matter. For another example try House with Original or Clu
 
 | All slots used by SONG | Confirm reuse of eligible slots |
 | --- | --- |
-| ![All slots used by SONG](docs/screenshots/0.9.75-polish.1/room.png) | ![Confirm reuse of eligible slots](docs/screenshots/0.9.75-polish.1/reuse.png) |
+| ![All slots used by SONG](docs/screenshots/0.9.77-dev/room.png) | ![Confirm reuse of eligible slots](docs/screenshots/0.9.77-dev/reuse.png) |
 
 Check `FREE n/16` on MATERIAL before pressing `G`. A four-bar TAKE needs four consecutive slots on the current pattern page. `NO ROOM IN SONG` is a different limit. Move `TO` to a suitable Song position.
 
@@ -693,7 +693,7 @@ LOOP holds the whole looper, nine rows (six visible, a scroll bar on the right):
 
 | PERFORM keyboard | Recording and layers |
 | --- | --- |
-| ![PERFORM keyboard](docs/screenshots/0.9.75-polish.1/perform.png) | ![Recording and layers](docs/screenshots/0.9.75-polish.1/loop.png) |
+| ![PERFORM keyboard](docs/screenshots/0.9.77-dev/perform.png) | ![Recording and layers](docs/screenshots/0.9.77-dev/loop.png) |
 
 Press `Z` **before** playing the phrase you want to keep. The looper records only after you arm it. To keep a take across restarts, use [TO MELODY](#to-melody), accept the result on the synth page and save the project.
 
@@ -778,9 +778,12 @@ A-B loop marks are bar-based. Without explicit marks, A-B starts as a four-bar l
 
 ### MIDI Health
 
+If a cable came loose, reconnect it, select the intended **PROJECT → MIDI → MIDI OUT** and press `Alt+Space` for Panic. Ordinary Stop controls playback. DIN cannot confirm delivery. Check the receiver itself.
+
+
 | Open D HEALTH with no card | REAPER profile and internal clock |
 | --- | --- |
-| ![Open D HEALTH with no card](docs/screenshots/0.9.75-polish.1/files.png) | ![REAPER profile and internal clock](docs/screenshots/0.9.75-polish.1/reaper-health.png) |
+| ![Open D HEALTH with no card](docs/screenshots/0.9.77-dev/files.png) | ![REAPER profile and internal clock](docs/screenshots/0.9.77-dev/reaper-health.png) |
 
 Press `Alt+P`, then `D`. You can do this from an empty file browser, even without a card. Press `D` again to return to the browser or player. The bottom right shows the **active profile** and clock source. A pending profile change may still need a restart.
 
@@ -806,7 +809,7 @@ See [MIDI setup](docs/user/MIDI_SETUP.md#record-live-midi-in-reaper) for input s
 
 | Select a part and bars | Inspect the notes before saving |
 | --- | --- |
-| ![Select a part and bars](docs/screenshots/0.9.75-polish.1/hub-midi.png) | ![Inspect the notes before saving](docs/screenshots/0.9.75-polish.1/hub-grab.png) |
+| ![Select a part and bars](docs/screenshots/0.9.77-dev/hub-midi.png) | ![Inspect the notes before saving](docs/screenshots/0.9.77-dev/hub-grab.png) |
 
 With a loaded MIDI session:
 
@@ -860,11 +863,13 @@ The selected profile supplies the default routes for SYNTH A/B, DRUMS and PERFOR
 - **SYNTH A/B MIDI** shares nine controls across profiles. They are CUTOFF, REVERB, DELAY, RESO, VOLUME, ATTACK, RELEASE, PAN and EXPR. Check how the receiving instrument interprets each CC. Individual synth control templates are unavailable.
 - **MIDI Player** has its own routing choice. `M` switches between RAW and SEQTRAK. `H` opens HUB MIDI to inspect and adjust layers. Changing the project profile does not add another Player routing mode.
 
+For the actions that write immediately, the meaning of `CUT`, and how to read back a partial paste, see [SEQTRAK write safety](docs/testing/SEQTRAK_WRITE_SAFETY.md).
+
 ## 11. Save and Undo
 
 | Save the current project | Export the committed Song |
 | --- | --- |
-| ![Save the current project](docs/screenshots/0.9.75-polish.1/save.png) | ![Export the committed Song](docs/screenshots/0.9.75-polish.1/export.png) |
+| ![Save the current project](docs/screenshots/0.9.77-dev/save.png) | ![Export the committed Song](docs/screenshots/0.9.77-dev/export.png) |
 
 **Accept the part, then save the project.** A local synth’s Working version is what you are editing. Its saved slot holds the last accepted version. A project save includes the accepted material, Song rows and project settings. It can succeed while Working edits are still outstanding.
 
@@ -880,9 +885,21 @@ The selected profile supplies the default routes for SYNTH A/B, DRUMS and PERFOR
 | **New** + `Enter` | Proposes a name for a blank project. Confirm with `Enter` or cancel with `Esc`. Existing project, backup and pattern files reserve their names. |
 | **Clear Project** | Clears the current project after confirmation. Use New for a fresh session. |
 
-**Keep an original.** Use Save As before experimenting. The dialog may start with the current name. Replace it with an unused name. If you see `NAME USED: ENTER REPLACES`, another `Enter` overwrites that project. Press `Esc` and choose a new name to keep it.
+**Read the Save row.** `NEW` means there is no saved project yet. `UNSAVED` refers to changes in the project. `SAVED | WORKING A+B*` means the project is on the card and both synth edits are still temporary. After accepting A and saving again, only `WORKING B*` remains. A Melody hidden behind STEPS counts too. Use `Alt+R` on the local synth to return to it.
+
+| Both synths have temporary edits | New starts with CANCEL selected |
+| --- | --- |
+| ![SAVED and WORKING A+B](docs/screenshots/0.9.77-dev/working.png) | ![Cancel a change of project](docs/screenshots/0.9.77-dev/cancel.png) |
+
+New and Load ask before discarding edits. Clear also erases the saved project. `Esc` returns to the project. To continue without keeping the edits, select the left button and press `Enter`. A USB role restart waits for you to accept or discard each temporary edit and save any project changes.
+
+**Keep an original.** Use Save As before experimenting. Replace the proposed name with an unused one. The current name and its spelling variants are refused. An orphaned backup or pattern also reserves a name. If you see `NAME USED: ENTER REPLACES`, another `Enter` overwrites that project. Press `Esc` and choose a new name to keep it.
 
 ### Recover after an interrupted save
+
+Look next to **Load Scene**. `RECOVERED ORIGINAL` means the copy was interrupted before the switch. `RECOVERED SAVE AS` means the new project was selected. `PREV SAVE` and `SAVED` identify the earlier and later complete versions. `AUTOSAVE` or `BACKUP` identifies the recovery source. Check the name, tempo and both ends of the Song before deciding which version to keep.
+
+**SD ERROR / RESTART.** If the recovery record or the selected project cannot be read, the startup scene is protected against saving over your work. Power down, make a backup of the card, check it on a computer and restart with a readable copy. Keep the original card intact.
 
 After an edit, GroovePuter waits for about five seconds of inactivity before attempting a recovery save. Playback and an open TAKE draft defer it. Recovery saves pair the project with the current pattern page. They cannot guarantee the last few edits or preserve a live performance. Use Save before switching off.
 

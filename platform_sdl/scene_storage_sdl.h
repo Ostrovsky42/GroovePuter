@@ -17,6 +17,7 @@ public:
   bool clearSceneAuto() override;
   bool clearSceneFiles(ClearPhase phase, bool recoveryOnly = false) override;
   void initializeStorage() override;
+  void onBootReadFailed() override;
   std::vector<std::string> getAvailableSceneNames() const override;
   bool sceneNameTaken(const std::string& name) const override;
   std::string getCurrentSceneName() const override;
@@ -40,6 +41,7 @@ private:
   template <typename ReadState>
   bool finishSceneRead(ReadState& readState, bool publishSelection) {
     if (publishSelection && !persistCurrentSceneName()) return false;
+    if (restorePointer_ && (publishSelection || persistCurrentSceneName())) restorePointer_ = false;
     return readState.commit();
   }
   std::vector<std::string> findSceneNamesOnDisk() const;
@@ -47,4 +49,6 @@ private:
   std::string sceneKeyForStorage(const std::string& name) const;
 
   std::string currentSceneName_;
+  bool restorePointer_ = false;
+  bool stagedFirstName_ = false;
 };

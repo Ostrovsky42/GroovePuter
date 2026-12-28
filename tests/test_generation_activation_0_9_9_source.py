@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -94,10 +95,41 @@ require("targetStillActive" in drum_overlay,
         "drum old-material overlay must validate exact target identity")
 require("pendingAudibleSynthPattern" in ENGINE,
         "synth source-step compatibility path must consult pending audible overlay")
-require(ENGINE.count("pendingAudibleDrumPatternSet") >= 3,
-        "all drum playback/timing paths must consult pending audible overlay")
-require("audibleGenerationSwingPct" in ENGINE,
-        "swing must remain old audible truth until activation")
+
+# Since #509 the sequencer resolves a drum step once and passes it to the
+# trigger. The accessor and the sequencer still need independent checks.
+def drum_body(signature: str) -> str:
+    body = between(ENGINE, signature, "\n}\n")
+    return re.sub(r"//[^\n]*|/\*.*?\*/|\s+", "", body, flags=re.S)
+
+
+def contains_code(body: str, fragment: str) -> bool:
+    return "".join(fragment.split()) in body
+
+
+accessor = drum_body("const DrumPattern& MiniAcid::activeDrumPattern(")
+require(contains_code(accessor, "pendingAudibleDrumPatternSet(*this)) { return pending->voices[idx]; }"),
+        "the active drum voice must come from the pending audible pattern")
+sequencer = drum_body("void MiniAcid::processSequencerEvents(")
+require(contains_code(sequencer, "pendingDrums = previewDrums;") and
+        contains_code(sequencer, "if (!pendingDrums) pendingDrums = GroovePuterRhythm::"
+                      "QuantizedGenerationDetail::pendingAudibleDrumPatternSet(*this);") and
+        contains_code(sequencer, "dSet = pendingDrums ? *pendingDrums : sceneManager_.getCurrentDrumPattern();"),
+        "sequencer must prefer preview and pending drums over committed material")
+require(contains_code(sequencer, "pendingAudibleSongDrumPatternSet(*this)") and
+        contains_code(sequencer, "drumsActive = pendingSong ? (pendingSong->audibleTrackMask & (1u << 2)) != 0 :"),
+        "editing the playing Song must preserve its old drum hits and lane until activation")
+require(contains_code(sequencer, "audibleGenerationSwingPct(*this, feel.swingPct)") and
+        contains_code(sequencer, "DrumTiming timing(dSet.groove, swingPct, feel.swingMask);"),
+        "swing and groove must use the audible snapshot until activation")
+require(contains_code(sequencer, "const DrumStep& step = dSet.voices[v].steps[s];") and
+        contains_code(sequencer, "if (step.hit && timing.tick(step, v, s, barNumber) == barTick) "
+                      "{ triggerDrumVoice_(v, step); }"),
+        "the trigger must receive the exact drum step selected for timing")
+trigger = drum_body("void MiniAcid::triggerDrumVoice_(")
+require(contains_code(trigger, "const DrumStep& step)") and "step.velocity" in trigger and
+        "getCurrentDrumPattern(" not in trigger and "getDrumPatternSet(" not in trigger,
+        "the trigger must play the supplied step without re-reading committed drums")
 require("activation.synthRuntime[0] = engine.activePatternRuntimeEvents(0)" in OWNER and
         "activation.synthRuntime[1] = engine.activePatternRuntimeEvents(1)" in OWNER,
         "pending full activation must snapshot exact audible synth runtime events")

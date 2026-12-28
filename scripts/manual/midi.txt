@@ -23,7 +23,7 @@ Space|After enabling a port mid-song, stop and start again to send clock to that
 Alt+P, D|Open MIDI Stats even with no file loaded. Check the active profile and clock at bottom right.|Открой MIDI Stats даже без файла. Внизу справа проверь активный профиль и источник темпа.
 USB / M|M1 means USB is mounted. WAIT means the port is waiting. Check the data cable and host.|M1 означает, что USB подключён. При WAIT проверь кабель передачи данных и принимающее устройство.
 TX / RX|Play a few notes. TX counts USB sends accepted here. RX counts incoming packets.|Сыграй несколько нот. TX считает принятые к отправке пакеты USB, RX считает входящие пакеты.
-DIN OPEN|GroovePuter cannot detect a DIN cable. Play a note and listen at the receiver.|Порт открыт, но состояние кабеля неизвестно. Сыграй ноту и проверь, слышно ли её на приёмнике.
+DIN OPEN|Only the port is open. Reconnect the cable, select MIDI OUT and use Alt+Space for Panic.|Открыт сам порт. Подключи кабель, выбери выход MIDI OUT и нажми Alt+Space для сброса нот.
 !|Q counts queued file events. If REJECT, BUSY or STALL keeps rising, stop and check the USB link. Press D to return.|Q показывает очередь событий файла. Если растут REJECT, BUSY или STALL, останови воспроизведение и проверь USB. Нажми D для возврата.
 
 @33|MIDI|tempo|Tempo and external clock|Темп и синхронизация
@@ -70,10 +70,10 @@ Enter / Esc|Enter sends the edit. Wait for VERIFIED before switching patterns. E
 
 @39|YAMAHA|paste-read-only|Preview a whole Melody|Проверка перед вставкой
 Ctrl+Fn+C|Copy the entire Melody. For just one bar, use Ctrl+C. Keep both devices stopped.|Скопируй всю мелодию. Для одного такта нажми Ctrl+C. Останови оба устройства.
-Ctrl+V|Preview from the cursor. OLD counts notes to remove. NEW counts notes to add.|Открой предпросмотр от курсора. OLD показывает число удаляемых нот, NEW показывает число новых.
+Ctrl+V|Preview at the cursor. OLD and NEW count removals and additions. CUT counts shortened notes.|Проверь вставку от курсора. OLD и NEW показывают число удалений и добавлений. CUT считает укороченные ноты.
 READ ONLY|If a note would be removed or shortened, press Esc and find bars clear of held notes.|Если вставка удалит или укоротит ноту, нажми Esc и найди пустые такты без тянущихся нот.
 Enter|Confirm additions only. Each note is read back. Esc stops the transfer and keeps earlier writes.|Подтверди добавление. Каждая нота проверяется. Esc прервёт передачу, но записанные ноты останутся.
-!|Even OLD 0 can hide a held note from the previous bar. After CHECK DEVICE, inspect the Yamaha and press R before retrying.|Даже при OLD 0 может звучать нота из прошлого такта. При CHECK DEVICE проверь ноты на Yamaha и нажми R перед новой попыткой.
+!|After CHECK DEVICE, reconnect the same Yamaha and press R. READ +2/3 means two additions are present. Preview the rest again.|При CHECK DEVICE подключи ту же Yamaha и нажми R. При +2/3 нашлись две ноты из трёх. Заново проверь оставшуюся вставку.
 
 @40|YAMAHA|drum-protected|Protect Yamaha drum hits|Защита ударных Yamaha
 4|From MELODY open DRUMS. Use 1–7 to select a lane. Press R to refresh all seven lanes.|Из MELODY открой DRUMS. Клавишами 1–7 выбери дорожку. Нажми R, чтобы обновить все семь.

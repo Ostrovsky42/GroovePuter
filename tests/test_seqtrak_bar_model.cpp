@@ -70,6 +70,15 @@ int main() {
   assert(verifyPatternLengthSnapshot(source, verified, 64));
   ++verified.raw[0][4];
   assert(!verifyPatternLengthSnapshot(source, verified, 64));
+  changed = source;
+  changed.raw[0] = note(1805, 60, 121);  // crosses the new end by one tick
+  changed.raw[1] = note(1925, 64, 120);  // starts exactly at the new end
+  LengthImpact impact{};
+  assert(previewPatternLength(changed, 16, 5, &impact) == LengthPreviewError::NoteOutsidePattern);
+  assert(impact.removed == 1 && impact.shortened == 1);
+  assert(!preparePatternLengthFrame(changed, 16, 5, lengthFrame) && lengthFrame.size == 0);
+  assert(previewPatternLength(changed, 64, 5, &impact) == LengthPreviewError::Ok);
+  assert(impact.removed == 0 && impact.shortened == 0);
   verified = source; verified.steps = 64; ++verified.slot;
   assert(!verifyPatternLengthSnapshot(source, verified, 64));
   verified = source; verified.steps = 64; ++verified.usbGeneration;

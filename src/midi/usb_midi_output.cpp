@@ -428,6 +428,7 @@ GroovePuterMidi::PatternRouteView UsbMidiOutput::patternRouteView() const {
 }
 
 bool UsbMidiOutput::begin() {
+    reconnectChannels_ = 0;
     configureLanes();
     pendingChannelPanics_ = 0;
     clearActiveState();
@@ -460,7 +461,8 @@ void UsbMidiOutput::pollConnection() {
         // The endpoint may keep sounding notes after our local ownership is
         // discarded. Remember every sounding channel so reconnect can send a
         // bounded panic cleanup before any still-pending SMF cleanup is lost.
-        pendingChannelPanics_ |= owners_.channelMask();
+        reconnectChannels_ |= owners_.channelMask();
+        pendingChannelPanics_ |= reconnectChannels_;
         abandonAllSmfNotes();
     }
     clearActiveState();
@@ -614,7 +616,7 @@ bool UsbMidiOutput::acquireActiveNote(MidiVoiceLane& lane,
     auto* cell = owners_.open(lane.channel, note);
     if (cell == nullptr) return false;
     if (cell->wire == 0) {
-        if (!transport_.sendNoteOn(lane.channel, note, velocity)) {
+        if (!sendNoteOnAfterCleanup(lane.channel, note, velocity)) {
             owners_.prune();
             return false;
         }
@@ -696,7 +698,7 @@ bool UsbMidiOutput::acquirePercussiveNote(MidiVoiceLane& lane,
         owners_.prune();
         return false;
     }
-    if (!transport_.sendNoteOn(lane.channel, note, velocity)) {
+    if (!sendNoteOnAfterCleanup(lane.channel, note, velocity)) {
         owners_.prune();
         return false;
     }
@@ -827,7 +829,7 @@ bool UsbMidiOutput::acquireGeneratedNote(MusicalEventTarget target,
             setGeneratedNotePendingRelease(targetIndex, note, true);
             return false;
         }
-        if (!transport_.sendNoteOn(channel, note, velocity)) {
+        if (!sendNoteOnAfterCleanup(channel, note, velocity)) {
             // The previous note was released; retain a retryable release so
             // bookkeeping is cleared before the next onset.
             setGeneratedNotePendingRelease(targetIndex, note, true);
@@ -847,7 +849,7 @@ bool UsbMidiOutput::acquireGeneratedNote(MusicalEventTarget target,
         return false;
     }
     if (cell->wire == 0u) {
-        if (!transport_.sendNoteOn(channel, note, velocity)) {
+        if (!sendNoteOnAfterCleanup(channel, note, velocity)) {
             owners_.prune();
             return false;
         }
@@ -910,6 +912,13 @@ bool UsbMidiOutput::releaseGeneratedTarget(MusicalEventTarget target) {
     return allReleased;
 }
 
+bool UsbMidiOutput::sendNoteOnAfterCleanup(uint8_t channel, uint8_t note, uint8_t velocity) {
+    // A refused reconnect cleanup must not be overtaken by a fresh NoteOn.
+    // Other channels and scoped stops with shared owners keep working.
+    if (reconnectChannels_ & (1u << channel)) return false;
+    return transport_.sendNoteOn(channel, note, velocity);
+}
+
 void UsbMidiOutput::requestChannelPanic(uint8_t channel) {
     pendingChannelPanics_ |=
         static_cast<uint16_t>(1u << clampChannel(channel));
@@ -948,6 +957,13 @@ void UsbMidiOutput::releaseTargetAllNotes(MusicalEventSource source,
         }
     }
     releasePendingChannelPanics();
+}
+
+void UsbMidiOutput::panicLiveOutputs() {
+    // Explicit Panic also reaches a reconnected DIN receiver whose NoteOff
+    // was accepted locally with the cable out. Ordinary Stop stays scoped.
+    if (begun_ && enabled_) pendingChannelPanics_ = 0xffffu;
+    releaseAllActiveNotes();
 }
 
 void UsbMidiOutput::releaseAllActiveNotes() {
@@ -1031,7 +1047,7 @@ void UsbMidiOutput::handleLoopLaneEvent(const MusicalEvent& event) {
             found->pending = true;
             return;
         }
-        if (!transport_.sendNoteOn(channel, note, velocity)) {
+        if (!sendNoteOnAfterCleanup(channel, note, velocity)) {
             found->pending = true;
             return;
         }
@@ -1042,7 +1058,7 @@ void UsbMidiOutput::handleLoopLaneEvent(const MusicalEvent& event) {
     if (!vacant) return;
     auto* cell = owners_.open(channel, note);
     if (!cell || cell->wire == 255u) return;
-    if (cell->wire == 0 && !transport_.sendNoteOn(channel, note, velocity)) {
+    if (cell->wire == 0 && !sendNoteOnAfterCleanup(channel, note, velocity)) {
         owners_.prune();
         return;
     }
@@ -1147,7 +1163,7 @@ bool UsbMidiOutput::acquirePatternChordNote(MidiVoiceLane& lane, int index,
             setPatternChordNote(patternChordPending_, index, note, true);
             return false;
         }
-        if (!transport_.sendNoteOn(lane.channel, note, velocity)) return false;
+        if (!sendNoteOnAfterCleanup(lane.channel, note, velocity)) return false;
         transport_.flush();
         setPatternChordNote(patternChordPending_, index, note, false);
         return true;
@@ -1159,7 +1175,7 @@ bool UsbMidiOutput::acquirePatternChordNote(MidiVoiceLane& lane, int index,
         return false;
     }
     if (cell->wire == 0u) {
-        if (!transport_.sendNoteOn(lane.channel, note, velocity)) {
+        if (!sendNoteOnAfterCleanup(lane.channel, note, velocity)) {
             owners_.prune();
             return false;
         }
@@ -1246,7 +1262,7 @@ bool UsbMidiOutput::handleSmfNoteOn(uint8_t zeroBasedChannel,
         cell->wire = 0;
     }
 
-    if (!transport_.sendNoteOn(channel, note, velocity)) {
+    if (!sendNoteOnAfterCleanup(channel, note, velocity)) {
         owners_.prune();
         return false;
     }
@@ -1371,6 +1387,7 @@ bool UsbMidiOutput::releasePendingChannelPanics() {
         }
         transport_.flush();
         pendingChannelPanics_ &= static_cast<uint16_t>(~mask);
+        reconnectChannels_ &= static_cast<uint16_t>(~mask);
     }
     return allReleased;
 }

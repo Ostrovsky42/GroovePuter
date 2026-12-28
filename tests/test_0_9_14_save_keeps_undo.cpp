@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstring>
 #include <set>
+#include <filesystem>
 #include <vector>
 
 #define private public
@@ -73,13 +74,21 @@ const auto kGuard = [](auto&& body) { body(); };
     }                                                                        \
   } while (0)
 
+struct ObservedStorage : SceneStorageSdl {
+  bool refuseSave = false;
+  unsigned writes = 0;
+  bool writeScene(const SceneManager& scene) override {
+    ++writes;
+    return !refuseSave && SceneStorageSdl::writeScene(scene);
+  }
+};
+
 struct Fixture {
-  SceneStorageSdl storage;
+  ObservedStorage storage;
   MiniAcid engine{kSampleRate, &storage};
   explicit Fixture(const char* project, R::RealizationLevel level) {
-    CHECK(PatternPagingService::setProjectName(project));
-    CHECK(PatternPagingService::clearProjectPages());
     engine.init();
+    CHECK(engine.createBlankProject(project) == MiniAcid::NewProjectResult::Created);
     engine.setSongMode(false);
     Scene& scene = engine.sceneManager().currentScene();
     scene.genre.generativeMode = static_cast<uint8_t>(GenerativeMode::Techno);
@@ -181,19 +190,26 @@ void runSaveKeepsUndo(const char* project, bool viaGenre) {
   guard.unlock = [](void*) {};
   guard.context = nullptr;
   ui.setAudioGuard(guard);
+  ui.dismissSplash();
   for (int i = 0; i < 3; ++i) ui.update();
-  ui.goToPage(14);
+  ui.goToPage(WorkflowPages::kPhrase);
   std::printf("start: page=%d revision=%u hasUndo=%d\n", ui.currentPageIndex(), rev(),
               GroovePuterUndo::undoOwner().hasUndo() ? 1 : 0);
-  ui.goToPage(10);
+  ui.goToPage(WorkflowPages::kProject);
   for (int i = 0; i < 3; ++i) ui.update();
   std::printf("  goToPage(10)                 page=%2d revision %u hasUndo=%d\n", ui.currentPageIndex(), rev(), GroovePuterUndo::undoOwner().hasUndo() ? 1 : 0);
-  step(ui, "Down", scan(GROOVEPUTER_DOWN));
-  step(ui, "Down", scan(GROOVEPUTER_DOWN));  // focus: Load -> Save As (second Down)
-  step(ui, "Enter (open Save As)", key('\n'));
+  step(ui, "Down to Save", scan(GROOVEPUTER_DOWN));
   const unsigned revisionBeforeSave = rev();
-  step(ui, "Enter (save)", key('\n'));
-  CHECK(rev() == revisionBeforeSave);
+  const auto beforeSave = f.storage.writes;
+  f.storage.refuseSave = true;
+  step(ui, "Enter (SD failure)", key('\n'));
+  CHECK(f.storage.writes == beforeSave + 1);
+  CHECK(rev() == revisionBeforeSave && GroovePuterState::sceneDirty());
+  CHECK(GroovePuterUndo::undoOwner().hasUndo());
+  f.storage.refuseSave = false;
+  step(ui, "Enter (retry Save)", key('\n'));
+  CHECK(f.storage.writes == beforeSave + 2);
+  CHECK(rev() == revisionBeforeSave && !GroovePuterState::sceneDirty());
   CHECK(GroovePuterUndo::undoOwner().hasUndo());
   step(ui, "Alt+5 (SONG)", key('5', true));  // owner digit map: 5 = SONG
   CHECK(ui.currentPageIndex() == WorkflowPages::kArrange);
@@ -205,14 +221,12 @@ void runSaveKeepsUndo(const char* project, bool viaGenre) {
     step(ui, "Ctrl+Z on GENRE", key('z', false, true));
     CHECK(GroovePuterUndo::undoOwner().hasUndo());  // receipt kept
     CHECK(f.scene().songs[0].length == cycledLength);  // no-op on GENRE
-    ui.goToPage(14);  // MATERIAL
+    ui.goToPage(WorkflowPages::kPhrase);  // MATERIAL
     for (int i = 0; i < 3; ++i) ui.update();
     CHECK(ui.currentPageIndex() == 14);
   }
   const bool before = GroovePuterUndo::undoOwner().hasUndo();
   step(ui, "Ctrl+Z", key('z', false, true));
-  const bool restored = f.rowHash(4) == 0 || true;
-  (void)restored;
   std::printf("result: hadUndo=%d songLength=%d\n", before ? 1 : 0, f.scene().songs[0].length);
   CHECK(before);
   CHECK(f.scene().songs[0].length == 4);  // the cycle (8 rows) is gone, the kept phrase stays
@@ -222,6 +236,7 @@ void runSaveKeepsUndo(const char* project, bool viaGenre) {
 }  // namespace
 
 int main() {
+  SD.setRoot(std::filesystem::current_path());
   runSaveKeepsUndo("save-undo-ui-genre", true);
   runSaveKeepsUndo("save-undo-ui-song", false);
   std::puts("0.9.14 Save keeps the cycle Undo (UI path): PASS");

@@ -53,6 +53,11 @@ int main() {
       std::fprintf(stderr, "COPY FAIL: 8-bar Melody v%u g%u missing or stale after Save As\n", address.voice, address.globalSlot);
       ++failures;
     }
+    uint32_t generation = 0;
+    assert(MelodyPromotion::commitMelodyCandidate(io, target, address, melody(72), generation)
+           == MelodyPromotion::Error::None);
+    assert(MelodyPromotion::loadMaterial(io, target, address, restored));
+    assert(MelodyPromotion::sameMelody(restored, melody(72)));
     Buffer original{};
     assert(MelodyPromotion::loadMaterial(io, source, address, original));
     assert(MelodyPromotion::sameMelody(original, melody(65)));

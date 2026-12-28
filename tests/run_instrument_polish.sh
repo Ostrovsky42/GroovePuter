@@ -11,7 +11,9 @@ cxx="${CXX:-g++}"
 cases=(instrument_session local_melody_compare performance_boundary_ui perform_page_arrows digit_jumps_player
        melody_new_empty_ui melody_slot_navigation more_melody_undo melody_vary_bar cr_phase10_menu
        drum_sound_groove 0_9_14_pml_e_ui 0_9_14_pml_c_reuse 0_9_9_phw_p1_placement
-       h5_sdl_process_restart project_new_dialog g6_failed_save 0975_matrix
+       h5_sdl_process_restart project_new_dialog g6_failed_save 0975_matrix 0980_song_drum_boundary
+       project_protection project_melody_copy project_melody_reload g6_selection_rollback
+       project_usb_role_ui 0_9_14_save_keeps_undo hgs_song_storage
        u4b6_make_phrase_entry looper_melody_undo)
 make -s -C platform_sdl -j"${JOBS:-3}" -f - OUT="$out" SEQTRAK_FLAGS= CASES="${cases[*]}" polish <<'MAKE'
 include ../tests/seqtrak_sdl.mk
@@ -25,12 +27,24 @@ for name in "${cases[@]}"; do
     cd "$GP_WORK/$name"
     export GROOVEPUTER_LEARN_PATH="$PWD/cc.dat"
     if [[ "$name" == instrument_session ]]; then
-      for action in create resume reopen; do "$out/test_$name" "$action"; done
+      for action in create resume reopen copy verify; do "$out/test_$name" "$action"; done
       song=grooveputer/midi/Session-Song1
       cmp "$song.mid" "$song-2.mid"
       cmp "$song-3.mid" "$song-4.mid"
       if cmp -s "$song.mid" "$song-3.mid"; then echo "Missing continuation" >&2; exit 1; fi
-      sha256sum "$song"*.mid
+      copy=grooveputer/midi/SessionX-Song1
+      cmp "$song-4.mid" "$copy.mid"
+      cmp "$song-4.mid" "$song-5.mid"
+      cmp "$copy-2.mid" "$copy-3.mid"
+      if cmp -s "$copy.mid" "$copy-2.mid"; then echo "Missing copy edits" >&2; exit 1; fi
+      sha256sum "$song"*.mid "$copy"*.mid
+    elif [[ "$name" == project_protection ]]; then
+      "$out/test_$name" edit
+      "$out/test_$name" boot
+      cp Guard.json before.json
+      printf broken >grooveputer/save-as.pending
+      "$out/test_$name" blocked
+      cmp before.json Guard.json
     else
       "$out/test_$name"
     fi
@@ -59,8 +73,8 @@ done
 midi_check_case midi_song_export src/midi/midi_song_export.cpp src/midi/smf_export_writer.cpp \
   src/midi/smf_document.cpp src/phrase/runtime_synth_events.cpp
 for name in pattern_phrase_p2_executor_contract genre_cant_grow_source_regressions ui_session_source_regressions \
-            looper_source_regressions cardputer_memory_baseline_source_regressions \
-            release_version_resolution build_identity hardware_candidate_packaging; do
+            looper_source_regressions synth_persistence_source_regressions cardputer_memory_baseline_source_regressions \
+            release_version_resolution build_identity hardware_candidate_packaging generation_activation_0_9_9_source; do
   python3 "tests/test_$name.py"
 done
 bash tests/run_smart_play_tests.sh looper_engine looper_record_sound
@@ -68,4 +82,6 @@ bash tests/run_0975_live.sh
 bash tests/run_performance_macro_engine_tests.sh
 bash tests/run_0_9_11_c4_midi_convergence_tests.sh
 bash tests/run_midi_output_destination_tests.sh
+OUT="$out/p79-midi" bash tests/run_0979_midi_matrix.sh
+OUT="$out/p77-storage" bash tests/run_project_power_loss.sh
 echo 'Instrument Polish host checks PASS'

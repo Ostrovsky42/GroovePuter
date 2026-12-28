@@ -123,7 +123,7 @@ public:
         return enabled_ && begun_ && mounted_ &&
                transport_.sendSongPositionPointer(midiBeats);
     }
-    void panicLiveOutputs() { releaseAllActiveNotes(); }
+    void panicLiveOutputs();
     bool releaseAllSmfNotes();
     void abandonAllSmfNotes();
 
@@ -223,6 +223,7 @@ private:
     bool releasePatternChordNote(MidiVoiceLane& lane, int index,
                                  uint8_t note, uint8_t velocity = 0);
     bool releasePatternChordNotes(MidiVoiceLane& lane, int index);
+    bool sendNoteOnAfterCleanup(uint8_t channel, uint8_t note, uint8_t velocity);
     void requestChannelPanic(uint8_t channel);
     bool releasePendingChannelPanics();
     void clearActiveState();
@@ -256,6 +257,8 @@ private:
     uint8_t patternDrumNotes_[kPatternDrumVoiceCount];
     uint8_t performanceDrumNotes_[kSeqtrakDrumLaneCount];
     uint16_t pendingChannelPanics_;
+    // A disconnected receiver can still sound notes we no longer own.
+    uint16_t reconnectChannels_ = 0;
     // Per wire channel: MONO + portamento time sent for Pattern slide, and
     // whether PORTAMENTO SWITCH is currently on.
     uint16_t patternSlideReady_;

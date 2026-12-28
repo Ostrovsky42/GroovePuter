@@ -112,8 +112,9 @@ class Reader {
   }
   bool applyDrumEdit(const DrumEditRequest& req) {
     if (!permittedDrumEdit(req)) return false;
-    // A status probe owns the link until its answer; the edit is refused, not queued.
-    if (command_.load(std::memory_order_acquire) || editUnknown() ||
+    // A consumed command no longer occupies the mailbox. Its transaction
+    // still owns the reader through the final readback.
+    if (status() == SessionState::Reading || editUnknown() ||
         probeWaiting_.load(std::memory_order_acquire) ||
         req.lane >= kDrumLanes || req.slot > 5 || req.steps < 1 ||
         req.steps > 128 || req.step >= req.steps) {
@@ -133,7 +134,7 @@ class Reader {
   uint8_t editOutcomeCode() const { return editResult_.load(std::memory_order_acquire); }
   // Set before the Refused code is published; valid once editFinished().
   bool drumLockReadFailed() const { return drumLockReadFailed_.load(std::memory_order_acquire); }
-  // The target step as the device read it in the last drum edit (valid for codes 1 and 5).
+  // The last target read. Code 4 on Delete pins the hit awaiting confirmation.
   const std::array<uint8_t, 8>& drumEditReadback() const { return drumEditReadback_; }
   bool unknownIsDrum() const { return editIsDrum_; }
   uint8_t unknownPart() const { return editPart_; }

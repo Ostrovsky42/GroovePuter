@@ -57,7 +57,9 @@ inline bool visibleSustainAtStep(const Snapshot& snapshot, unsigned index,
 inline void formatMelodyPasteFooter(char* left, size_t leftSize, bool writing, unsigned base,
                                     unsigned news, unsigned done, unsigned s, unsigned d,
                                     unsigned cuts = 0) {
-  if (!writing) {
+  if (!writing && cuts) {
+    std::snprintf(left, leftSize, "-%u CUT %u +%u S%u D%u", base, cuts, news, s, d);
+  } else if (!writing) {
     std::snprintf(left, leftSize, "OLD %u NEW %u S%u D%u", base, news, s, d);
   } else if (done < base) {
     std::snprintf(left, leftSize, "DEL %u/%u S%u D%u", done + 1, base, s, d);
@@ -431,6 +433,7 @@ class Editor {
         state_->displayed_.reset(new (std::nothrow) Snapshot);
       }
       if (state_->displayed_) *state_->displayed_=*s;
+      if (state_->interrupted_) showPasteReadback(*s);
 #else
       rollView_.invalidate();
       state_->focus_.load(*s,origin_);
@@ -913,7 +916,7 @@ class Editor {
       lengthProposalSteps_ = nextLengthPreset(currentProposal, e.alt ? -1 : 1);
       lengthProposalShown_ = false;
       lengthProposalRevision_ = s->revision;
-      lengthProposalError_ = previewPatternLength(*s, lengthProposalSteps_, origin_);
+      lengthProposalError_ = previewPatternLength(*s, lengthProposalSteps_, origin_, &lengthImpact_);
       notice_ = nullptr;
       return true;
     }
@@ -1821,6 +1824,7 @@ class Editor {
   bool lengthProposalShown_{};
   uint32_t lengthProposalRevision_{};
   LengthPreviewError lengthProposalError_{LengthPreviewError::Ok};
+  LengthImpact lengthImpact_{};
   uint8_t rollZoomBars_{1};
   uint8_t draftIndex_{};
   DeviceField hardwareField_{DeviceField::Gate};
@@ -1843,6 +1847,9 @@ class Editor {
     std::unique_ptr<Snapshot> displayed_;
     std::unique_ptr<BarClipboard> barClipboard_;
     std::unique_ptr<BarPastePreview> barPaste_;
+    // Only a readback can consume this copy. It cannot be confirmed or redone.
+    std::unique_ptr<BarPastePreview> interrupted_;
+    std::array<uint32_t, 4> addedRows_{};
     // Whole-melody replace: the base rows (copied at preview) and the write plan made
     // from them and the candidate. The plan holds indices, not row copies.
     std::unique_ptr<Snapshot> pasteBase_;
@@ -1926,6 +1933,36 @@ class Editor {
     UI::showToast(previewOnly(dels, gates) ? "READ ONLY / USE EMPTY BARS" :
                   (kBenchWrites ? "PASTE MELODY: REPLACE BARS  ENTER" : "PASTE MELODY / ENTER WRITE"), 2000);
   }
+  // A lost acknowledgement may hide an accepted Add. Compare the full new
+  // read, consuming each row once even when the device sorted the events.
+  void showPasteReadback(const Snapshot& read) {
+    auto& st = *state_;
+    const auto* expected = st.interrupted_->get();
+    bool changed = !expected || read.project != expected->project || read.slot != expected->slot ||
+                   read.localPart != expected->localPart || read.mode != expected->mode ||
+                   read.steps != expected->steps || read.revision == expected->revision;
+    bool used[128]{};
+    unsigned total = 0, missing = 0;
+    if (!changed) {
+      for (unsigned i = 0; i < expected->count; ++i) {
+        const bool added = st.addedRows_[i / 32] & (uint32_t{1} << (i % 32));
+        if (added) ++total;
+        unsigned j = 0;
+        while (j < read.count && (used[j] || read.raw[j] != expected->raw[i])) ++j;
+        if (j < read.count) used[j] = true;
+        else if (added) ++missing;
+        else changed = true;
+      }
+      changed |= read.count + missing != expected->count;
+    }
+    if (changed)
+      std::snprintf(st.problem_, sizeof(st.problem_), "P%u CHANGED / CHECK NOTES", unsigned(read.slot) + 1);
+    else
+      std::snprintf(st.problem_, sizeof(st.problem_), "READ P%u +%u/%u  %u MISSING",
+                    unsigned(read.slot) + 1, total - missing, total, missing);
+    notice_ = st.problem_;
+    st.interrupted_.reset();
+  }
   // Every melody summary carries the counts: "PASTE OK 12/12 S1 D0", a stopped
   // partial "MELODY PARTIAL 3/12 S1 D0". Bar summaries keep their old text.
   void finishBarPaste(const char* reason) {
@@ -1945,6 +1982,15 @@ class Editor {
                     unsigned(st.pasteDropped_), suffix);
     }
     notice_ = st.problem_;
+    if (deviceReader().editUnknown() && st.barPaste_ && st.barPaste_->get() &&
+        (!replace || (!st.pasteBaseCount_ && !st.pasteGates_))) {
+      st.addedRows_ = {};
+      for (unsigned j = 0; j < total; ++j) {
+        const unsigned i = replace ? st.pasteWhole_->add[j] : st.pasteBaseCount_ + j;
+        st.addedRows_[i / 32] |= uint32_t{1} << (i % 32);
+      }
+      st.interrupted_ = std::move(st.barPaste_);
+    }
     st.pasteWriting_ = st.pasteWaiting_ = st.pasteStop_ = false;
     st.pasteReplace_ = false;
     st.pasteBase_.reset();

@@ -24,9 +24,8 @@ class TeeMidiTransport final : public IMidiTransport {
 public:
     static constexpr uint32_t kPrimaryStallRejects = 64;
     static constexpr uint8_t kRecoveryAllNotesOffController = 123;
-    // Failed passes after which the switched-off primary's all-notes-off is
-    // abandoned. The caller paces the passes (the dispatcher uses the SMF
-    // cleanup cadence), so this bounds a host that never reads the endpoint.
+    // Bound retries while the primary is switched off. Channels still owed
+    // cleanup at this point must be reconciled when the output returns.
     static constexpr uint8_t kPrimaryDisablePanicAttemptLimit = 32;
 
     struct Diagnostics {
@@ -108,8 +107,8 @@ public:
     // Call periodically while the primary is off. One message per call - Stop
     // first, then CC123 per channel - so a pass never holds the dispatcher in
     // the USB packet pacer for more than one packet; the caller sets the
-    // cadence. After kPrimaryDisablePanicAttemptLimit refused calls the rest is
-    // abandoned, so a host that never reads cannot cause endless retries.
+    // cadence. After kPrimaryDisablePanicAttemptLimit refusals stop trying
+    // while disabled and reconcile any remaining channels on re-enable.
     // While the primary is unmounted nothing is attempted; the panic is sent
     // on remount.
     void servicePrimaryDisablePanic() {
@@ -136,6 +135,8 @@ public:
             return;
         }
         if (++primaryDisablePanicFailures_ >= kPrimaryDisablePanicAttemptLimit) {
+            primaryCleanupDebtMask_ |= primaryDisablePanicMask_;
+            primaryStopDebt_ = primaryStopDebt_ || primaryDisableStopPending_;
             primaryDisablePanicMask_ = 0;
             primaryDisableStopPending_ = false;
             ++diagnostics_.primaryDisablePanicsAbandoned;

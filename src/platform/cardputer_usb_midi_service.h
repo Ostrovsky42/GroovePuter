@@ -96,8 +96,14 @@ CardputerUsbMidiStatusSnapshot snapshotCardputerUsbMidiStatus();
 // encoding of GroovePuterMidi::MidiOutDestination; unknown values mean USB+DIN.
 void requestCardputerMidiOutDestination(uint8_t storedValue);
 #else
+// SDL has no Cardputer dispatcher. Host tests can supply a receiver snapshot
+// without opening a USB or DIN endpoint.
+inline CardputerUsbMidiStatusSnapshot& simulatedCardputerUsbMidiStatus() {
+    static CardputerUsbMidiStatusSnapshot status{};
+    return status;
+}
 inline CardputerUsbMidiStatusSnapshot snapshotCardputerUsbMidiStatus() {
-    return {};
+    return simulatedCardputerUsbMidiStatus();
 }
 inline void requestCardputerMidiOutDestination(uint8_t) {}
 #endif

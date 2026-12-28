@@ -42,6 +42,7 @@ struct DrumEditRequest {
   // REPLACE: a Delete of a hit that must still read back exactly as expectedRaw,
   // with the default retrigger, and both lock probes clear. Never forced.
   bool replaceExpected{false};
+  // A manual force-delete also pins the exact hit from the lock prompt.
   std::array<uint8_t, 8> expectedRaw{};
 };
 
@@ -64,6 +65,8 @@ class DrumStepEdit {
         req.steps < 1 || req.steps > 128 || req.step >= req.steps) {
       return false;
     }
+    if (req.forceDeleteLocked &&
+        (req.op != DrumEditOp::Delete || req.expectedRaw[1] == 0)) return false;
     if (req.replaceExpected &&
         (req.op == DrumEditOp::Add || (req.op == DrumEditOp::Delete && req.forceDeleteLocked))) {
       return false;
@@ -154,8 +157,7 @@ class DrumStepEdit {
   // read as Rest, Hit or Value 0. Such an edit is Refused with nothing sent.
   bool lockReadFailed() const { return lockReadFailed_; }
   const DrumEditRequest& request() const { return req_; }
-  // The target step as the device read it in the last verify (Timing and Add/Delete
-  // reads). The grid updates its cell from this, not from the request.
+  // The last target read, including the hit which raised a delete prompt.
   const std::array<uint8_t, 8>& readback() const { return targetRaw_; }
   bool isOwnTimingEcho(const Frame& frame) const {
     if (phase_ != Phase::Verifying || (!timingStage_ && req_.op != DrumEditOp::Timing)) {
@@ -431,6 +433,7 @@ class DrumStepEdit {
         return false;
       }
     } else if (expected == drumStepAddress(req_.lane, req_.step)) {
+      targetRaw_ = r.data;
       if (phase_ == Phase::Checking) {
         if (req_.op == DrumEditOp::Add) {
           if (r.kind != ReplyKind::Rest) {
@@ -455,7 +458,8 @@ class DrumStepEdit {
             return false;
           }
         } else {
-          if (r.kind != ReplyKind::Hit) {
+          if (r.kind != ReplyKind::Hit ||
+              (req_.forceDeleteLocked && r.data != req_.expectedRaw)) {
             fail();
             return false;
           }
@@ -498,7 +502,6 @@ class DrumStepEdit {
             fail();
             return false;
           }
-          targetRaw_ = r.data;
           if (rec.microtiming != req_.microtiming) microOnlyMismatch_ = true;
         } else {
           if (r.kind != ReplyKind::Rest) {

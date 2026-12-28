@@ -105,6 +105,7 @@ private:
   WorkspaceLauncherOverlay workspace_launcher_;
   bool liveControlVisible_{false};
   bool liveControlWasPlaying_{false};
+  uint32_t liveControlStopCount_{0};
   bool liveSp12_{false};
   bool liveTiltHeld_{false};
   uint16_t liveHeldDigits_{0};
