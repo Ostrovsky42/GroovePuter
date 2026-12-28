@@ -22,6 +22,7 @@
 #include "src/state/generation_shape_state.h"
 #include "src/state/undo_owner.h"
 #include "src/ui/components/step_timing_mark.h"
+#include "src/ui/midi_learn_view.h"
 #include "src/ui/pages/perform_page.h"
 #include "src/ui/ui_common.h"
 #include "src/ui/ui_view_continuity.h"
@@ -278,12 +279,18 @@ int main() {
     }
     assert(bar);
   }
-  // MIDI IN hint points to PROJECT > MIDI for the USB role.
+  // MIDI IN advertises Learn. Enter opens it and Esc returns to this row.
   goInput(base, row(R::MidiIn));
   gfx.texts.clear();
   page.drawContent(gfx);
-  assert(gfx.saw("USB: PROJECT>MIDI"));
+  assert(gfx.saw("ENTER MIDI LEARN"));
   assert(gfx.sawExact("--- MIDI IN ---"));
+  assert(!GroovePuterUi::midiLearnOpen());
+  send(base, key('\n'));
+  assert(GroovePuterUi::midiLearnOpen());
+  send(base, key(27));
+  assert(!GroovePuterUi::midiLearnOpen());
+  assert(inputRow(base) == row(R::MidiIn));
   // MIDI IN rows still act: LEFT/RIGHT on PLAY AS cycles the role, LEAD STYLE
   // follows LEAD only.
   goInput(base, row(R::PlayAs));

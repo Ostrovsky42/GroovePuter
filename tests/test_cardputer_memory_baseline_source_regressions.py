@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
 from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -254,5 +258,40 @@ for forbidden in (
     require(forbidden not in instrument,
             f"no operation-local largest-block monitor exists: {forbidden}")
 
+
+# Run the transformer on current product sources, not just its string literals.
+# Comparing each body without probes also protects the blank-project filter.
+with tempfile.TemporaryDirectory(prefix="cardputer-memory-") as directory:
+    staged = Path(directory)
+    shutil.copytree(ROOT / "src", staged / "src")
+    for source in ("GroovePuter.ino", "scene_storage_cardputer.cpp"):
+        shutil.copyfile(ROOT / source, staged / source)
+    subprocess.run(
+        [sys.executable, str(ROOT / "scripts/instrument_cardputer_memory_runtime.py"), str(staged)],
+        check=True,
+    )
+    original = (ROOT / "scene_storage_cardputer.cpp").read_text()
+    measured = (staged / "scene_storage_cardputer.cpp").read_text()
+    for method in ("writeScene", "writeSceneAuto"):
+        signature = f"bool SceneStorageCardputer::{method}(const SceneManager& manager)"
+        before = original.split(signature, 1)[1].split("\n}", 1)[0]
+        after = measured.split(signature, 1)[1].split("\n}", 1)[0]
+        start = "  const uint32_t saveStartedAt = micros();\n"
+        end = "  cardputerE0RecordSceneSave(micros() - saveStartedAt, bytesWritten);\n"
+        require(after.count(start) == after.count(end) == 1, f"Missing or duplicate timer in {method}")
+        require(after.index(start) < after.index("manager.writeSceneJson(filtered)") <
+                after.index("filtered.finish()") < after.index("file.flush()") <
+                after.index("bytesWritten = file.size()") < after.index(end) < after.index("file.close()"),
+                f"Wrong serialization timing window in {method}")
+        restored = after.replace(start, "").replace(end, "").replace("cardputerE0TimedSdOpen(", "SD.open(")
+        require(before == restored, f"Runtime instrumentation changed {method} behavior")
+    require(measured.count("cardputerE0RecordSceneLoad(") == 4,
+            "Both the primary and backup of each scene must be timed")
+    original_loop = (ROOT / "GroovePuter.ino").read_text().split("void loop() {", 1)[1]
+    measured_loop = (staged / "GroovePuter.ino").read_text().split("void loop() {", 1)[1]
+    poll = "  pollCardputerMemoryBaseline();\n"
+    require(measured_loop.count("  M5Cardputer.update();\n" + poll) == 1 and
+            measured_loop.replace(poll, "") == original_loop,
+            "Poll once after input update without changing BLE service or loop logic")
 
 print("Cardputer memory baseline source regressions: PASS")

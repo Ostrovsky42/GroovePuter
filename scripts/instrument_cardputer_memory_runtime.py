@@ -284,18 +284,16 @@ replace_once(
     "pattern page SD read/write latency hooks",
 )
 
+# Manual Save configures the filter for blank projects. Autosave uses the
+# default constructor. Only the serialization/flush window is common to both.
 scene_save_anchor = (
-    "  GroovePuterSampler::SamplerSceneWriteFilter<File> filtered(file);\n"
     "  const bool serialized = manager.writeSceneJson(filtered) && filtered.finish();\n"
     "  file.flush();\n"
     "  const size_t bytesWritten = file.size();"
 )
 scene_save_replacement = (
-    "  GroovePuterSampler::SamplerSceneWriteFilter<File> filtered(file);\n"
     "  const uint32_t saveStartedAt = micros();\n"
-    "  const bool serialized = manager.writeSceneJson(filtered) && filtered.finish();\n"
-    "  file.flush();\n"
-    "  const size_t bytesWritten = file.size();\n"
+    f"{scene_save_anchor}\n"
     "  cardputerE0RecordSceneSave(micros() - saveStartedAt, bytesWritten);"
 )
 scene_storage_text = scene_storage_path.read_text(encoding="utf-8")
@@ -714,17 +712,11 @@ setup_injection = '''  Serial.println("setup() complete");
   startCardputerMemoryBaseline();
   markBootStage(100, "setup-complete");'''
 
-loop_anchor = '''void loop() {
-  GP_PROGRESS(LoopTop, 1);  // phase 1: input, before the codec update
-  // Diagnostic only; compiles to (void)0 unless GROOVEPUTER_MELODY_CENSUS is set.
-  MELODY_CENSUS_TICK(g_miniAcid && g_miniAcid->isPlaying());
+# Keep any services at the start of loop() intact. The census tick distinguishes
+# the regular input update from the separate boot-time M5Cardputer.update().
+loop_anchor = '''  MELODY_CENSUS_TICK(g_miniAcid && g_miniAcid->isPlaying());
   M5Cardputer.update();'''
-loop_injection = '''void loop() {
-  GP_PROGRESS(LoopTop, 1);  // phase 1: input, before the codec update
-  // Diagnostic only; compiles to (void)0 unless GROOVEPUTER_MELODY_CENSUS is set.
-  MELODY_CENSUS_TICK(g_miniAcid && g_miniAcid->isPlaying());
-  M5Cardputer.update();
-  pollCardputerMemoryBaseline();'''
+loop_injection = loop_anchor + "\n  pollCardputerMemoryBaseline();"
 
 for anchor, replacement, label in (
     (state_anchor, state_injection, "state"),

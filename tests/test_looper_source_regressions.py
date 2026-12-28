@@ -2,7 +2,7 @@
 """LOOPER phases 0-1 (+ BARS 8 / 192 events): source contracts (docs/design/LOOPER_PLAN.md).
 
 - looper*.h: no allocation, no String/vector, no FS, no locks;
-- unrelated PARTNER files and src/audio are untouched (git, when available);
+- the PARTNER, audio, SDL and global Undo do not drive the PERFORM looper;
 - GroovePuter.ino: the looper and the PARTNER both observe PERFORM input
   (fixed two-way fan-out), the looper borrows the PARTNER player,
   serviceLooper() runs after serviceCallResponseLog();
@@ -19,7 +19,6 @@
 - help and keys.md name the looper keys.
 """
 import re
-import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -36,6 +35,8 @@ def strip_comments(text):
 
 for name in ("looper.h", "looper_layer.h", "looper_clock.h"):
     code = strip_comments(read(f"src/input/{name}"))
+    assert not re.search(r'^\s*#\s*include\s*[<"](?:[^">]*/)?(?:audio|platform_sdl|platform|ui)/',
+                         code, re.M), f"src/input/{name}: looper core must stay platform independent"
     for banned in (r"\bnew\b", r"\bmalloc\s*\(", r"std::vector", r"\bString\b", r"\bSD\.",
                    r"\bFile\b", r"mutex", r"portENTER", r"xSemaphore", r"std::string"):
         assert not re.search(banned, code), f"{name}: {banned}"
@@ -61,6 +62,8 @@ assert "sizeof(Looper) <= 1056" in looper
 # (start with a ResponsePlan) is not used by the looper.
 assert "player_->startGrid(plan.notes, plan.count, passOrigin," in looper
 assert "kTicksPerStep, true, fromTick);" in looper and "player_->start(" not in looper
+helper_headers = list((ROOT / "src/input").glob("call_response_*.h"))
+assert helper_headers, "src/input: missing call_response_*.h for looper isolation check"
 responder = read("src/input/call_response_responder.h")
 assert "bool start(const ResponsePlan& plan, uint32_t originMicros, uint32_t sixteenthMicros," in responder
 assert "static_cast<uint64_t>(unit) * sixteenthMicros / unitsPerSixteenth" in responder
@@ -68,26 +71,37 @@ assert "bars != 1 && bars != 4 && bars != 8" in looper
 assert "bars_ == 1 ? 2 : bars_ == 2 ? 4 : bars_ == 4 ? 8 : 1" in looper
 assert "startSegment(now, position)" in looper
 
-# Untouched files (looper polyphony base: 44bc76b3).
-try:
-    changed = subprocess.run(
-        ["git", "diff", "--name-only", "44bc76b3", "--",
-         "src/input/call_response_listener.h",
-         "src/input/call_response_phrase_capture.h", "src/input/call_response_planner.h",
-         "src/input/call_response_performance_plan.h",
-         "src/audio", "platform_sdl", ":(exclude)platform_sdl/sdl_main.cpp",
-         # The SDL source list grew with the MIDI settings and SMF export (bbe29a87, 3f492197);
-         # it is not part of the looper base.
-         ":(exclude)platform_sdl/Makefile", "src/ui/undo_ux.h"],
-        cwd=ROOT, capture_output=True, text=True, check=True).stdout.split()
-    # platform_sdl: 0d4d5c99 (harmony: keep context on a missed transport
-    # snapshot) legitimately changed sdl_main.cpp after the looper base.
-    changed += subprocess.run(
-        ["git", "diff", "--name-only", "0d4d5c99", "--", "platform_sdl/sdl_main.cpp"],
-        cwd=ROOT, capture_output=True, text=True, check=True).stdout.split()
-    assert changed == [], f"must stay untouched: {changed}"
-except (OSError, subprocess.CalledProcessError):
-    print("git unavailable: untouched-file check skipped")
+# The MIDI looper borrows the HELPER player, never the reverse. Its clock and
+# input are serviced on the main loop. Audio, SDL and global Undo may evolve
+# independently, including the unrelated tape looper in the DSP engine.
+def looper_dependency(source):
+    code = strip_comments(source)
+    return re.search(r'\blooper(?:_\w+)?\.(?:h|hpp|cpp)\b|'
+                     r'\b(?:GroovePuterLooper|Looper|LoopLayer|LoopClock|LoopNote|LoopPlanNote|'
+                     r'LoopPlan|serviceLooper|loopToMelody)\b|\blooper\s*\(', code)
+
+
+# Negative controls exercise both include-only coupling and calls through a
+# declaration supplied by another header. Run even from a source archive.
+assert looper_dependency('# include "../input/looper_layer.h"')
+assert looper_dependency('void render() { GroovePuterLooper::looper().panicStop(); }')
+assert looper_dependency('void tick() { serviceLooper(); }')
+assert not looper_dependency('// looper()\n/* serviceLooper(); GroovePuterLooper::LoopLayer */')
+assert not looper_dependency('#include "tape_looper.h"\nTapeLooper tape; float peakLooper;')
+assert not looper_dependency('../src/dsp/tape_looper.cpp')
+
+protected = [*helper_headers, ROOT / "src/ui/undo_ux.h", ROOT / "platform_sdl/Makefile"]
+for directory in ("src/audio", "platform_sdl"):
+    files = [p for p in (ROOT / directory).rglob("*")
+             if p.is_file() and p.suffix in (".c", ".cc", ".cpp", ".cxx", ".h", ".hpp", ".inl")]
+    assert files, f"{directory}: missing sources for looper isolation check"
+    protected.extend(files)
+for path in sorted(protected):
+    source = path.read_text(encoding="utf-8")
+    if path.name == "Makefile":
+        source = re.sub(r"#[^\n]*", "", source)
+    match = looper_dependency(source)
+    assert not match, f"{path.relative_to(ROOT)}: unexpected MIDI looper dependency {match.group()}"
 
 ino = read("GroovePuter.ino")
 assert "g_performanceKeyboard.setInputObserver(&g_performanceInputFanout);" in ino
@@ -97,10 +111,12 @@ fanout = strip_comments(read("src/input/performance_input_fanout.h"))
 for banned in (r"\bnew\b", r"\bmalloc\s*\(", r"std::vector", r"std::function"):
     assert not re.search(banned, fanout), f"fanout: {banned}"
 assert "looper().setPlayer(&GroovePuterCallResponse::callResponseListener().responder())" in ino
-body = ino[ino.index("void loop() {"):]
-cr = body.index("serviceCallResponseLog();")
-lp = body.index("serviceLooper();")
-assert cr < lp < cr + 80, "serviceLooper() right after serviceCallResponseLog()"
+firmware = strip_comments(ino)
+body = firmware[firmware.index("void loop() {"):]
+service_call = r"\bserviceLooper\s*\(\s*\)\s*;"
+assert len(re.findall(service_call, firmware)) == 1, "GroovePuter.ino: serviceLooper must run once"
+assert re.search(r"\bserviceCallResponseLog\s*\(\s*\)\s*;\s*" + service_call, body), \
+    "GroovePuter.ino: serviceLooper() right after serviceCallResponseLog()"
 # The PARTNER log body and its live-input cancel are unchanged.
 assert "GroovePuterCallResponse::callResponseListener().cancelAnswer();" in ino
 
@@ -164,7 +180,9 @@ assert "SynthSequencerPage::voiceHasUnsavedEdits(miniAcid_, voice)" in export
 assert "SAVE OR DISCARD %c FIRST" in export
 assert export.index("voiceHasUnsavedEdits") < export.index("loopToMelody(")
 assert "REPLACE MELODY %c WITH LOOP? ENTER" in export and "CTRL+Z ON SYNTH %c" in export
-assert "USB: PROJECT>MIDI" in page
+# MIDI Learn owns Enter on INPUT. USB role selection stays on PROJECT.
+assert re.search(r'case ir\(InRow::MidiIn\): return "[^"]*ENTER MIDI LEARN"', page)
+assert 'case MainFocus::UsbRole: label = "USB Role"' in read("src/ui/pages/project_page.cpp")
 assert "void onExit() override;" in read("src/ui/pages/perform_page.h")
 
 help_text = read("src/ui/global_help_content.h")
