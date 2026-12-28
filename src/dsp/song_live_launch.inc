@@ -5,7 +5,7 @@ namespace MatrixPublication = GroovePuterRhythm::QuantizedGenerationDetail;
 int MiniAcid::livePhraseVoice_() const {
   for (int i=0; i<NUM_303_VOICES; ++i) {
     if (currentSequencedSource(i)!=SequencedSource::Phrase) continue;
-    const auto* phrase = readableWorkingMelody_(i);
+    const auto* phrase = playbackMelody_(i);
     if (phrase && phrase->lengthTicks) return i;
   }
   return -1;
@@ -96,7 +96,8 @@ SongLive::Result MiniAcid::requestLiveLaunch(int row, int first, int count,
   if (when == LaunchWhen::Phrase || when == LaunchWhen::End) {
     const int voice = when == LaunchWhen::Phrase ? livePhraseVoice_() : -1;
     if (voice >= 0) {
-      remaining = readableWorkingMelody_(voice)->lengthTicks - phraseRelativeTick_(voice,currentTick_);
+      const auto length = playbackMelody_(voice)->lengthTicks;
+      remaining = length - phraseRelativeTick_(voice, currentTick_, length);
     } else {
       remaining = 384u - ((currentTick_ - matrixPhase_) % 384u);
       if (songBarIndex_ >= 0 && request.bars > songBarIndex_ + 1)

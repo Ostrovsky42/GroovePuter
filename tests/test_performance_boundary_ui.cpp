@@ -231,6 +231,33 @@ int main() {
     assert(!display.liveControlVisible() && engine.liveControlActiveMask() == beforeMix);
     assert(engine.performanceMacroState().tension == -20);
     assert(GroovePuterState::sceneRevisionState().currentRevision == beforeRevision);
+    // Leaving with keys still down must restore the pre-panel mix, even if
+    // modifiers or focus changes prevent delivery of every key-up event.
+    const int originalPage = display.currentPageIndex();
+    for (int exit = 0; exit < 4; ++exit) {
+      if (exit == 2) engine.start();
+      assert(display.handleEvent(enterLive) && display.liveControlVisible());
+      assert(display.handleEvent(muteKick));
+      assert(display.handleEvent(key('1')) && display.handleEvent(key('q')));
+      assert(engine.liveControlActiveMask() == 1 && engine.performanceMacroState().tension == 60);
+      if (exit == 0) {
+        display.goToPage(originalPage == 0 ? 1 : 0);
+        display.goToPage(originalPage);
+      } else if (exit == 1) {
+        auto panic = key(' '); panic.alt = true;
+        assert(display.handleEvent(panic));
+      } else if (exit == 2) {
+        engine.stop();
+        display.update();
+      } else {
+        display.closeLiveControl();  // SDL focus loss
+      }
+      assert(!display.liveControlVisible());
+      assert(engine.liveControlActiveMask() == beforeMix);
+      assert(engine.performanceMacroState().tension == -20);
+      assert(engine.performanceMacroState().energy == 15);
+      assert(!display.reconcileLiveControlKeys(0, 0, false));
+    }
     assert(engine.setPerformanceMacroState(beforeMacro));
   }
   overlayGfx = &gfx;
