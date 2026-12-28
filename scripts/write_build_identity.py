@@ -8,14 +8,14 @@ import re
 
 
 VERSION_RE = re.compile(
-    r"\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?(?:\+[A-Za-z0-9.-]+)?\Z"
+    r"\d+\.\d+\.\d+(?:\.\d+)?(?:-[A-Za-z0-9.-]+)?(?:\+[A-Za-z0-9.-]+)?\Z"
 )
 SHA_RE = re.compile(r"(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})\Z")
 
 
 def build_header(version: str, source_sha: str, source_state: str) -> str:
     if not VERSION_RE.fullmatch(version):
-        raise ValueError("version must be semantic MAJOR.MINOR.PATCH with optional suffix")
+        raise ValueError("version must be MAJOR.MINOR.PATCH[.REVISION] with optional suffix")
     if not SHA_RE.fullmatch(source_sha):
         raise ValueError("source SHA must be a full 40- or 64-digit hex SHA")
     if source_state not in {"clean", "dirty"}:

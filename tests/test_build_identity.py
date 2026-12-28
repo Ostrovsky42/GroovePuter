@@ -62,6 +62,17 @@ def main() -> None:
             "accepted: " + rc_result.stderr
         )
 
+        for version in ("0.9.85.1", "0.9.85.12-rc+0123456"):
+            patch = root / "patch.h"
+            result = run_generator(patch, version, SOURCE_SHA, "clean")
+            assert result.returncode == 0, result.stderr
+            assert f'kVersion[] = "{version}"' in patch.read_text(encoding="utf-8")
+
+        for version in ("0.9.85.n", "0.9.85.", "0.9.85.1.2"):
+            invalid = root / "rejected.h"
+            assert run_generator(invalid, version, SOURCE_SHA, "clean").returncode != 0
+            assert not invalid.exists()
+
         dirty = root / "dirty.h"
         dirty_result = run_generator(dirty, "0.9.35-dev", SOURCE_SHA, "dirty")
         assert dirty_result.returncode == 0, dirty_result.stderr

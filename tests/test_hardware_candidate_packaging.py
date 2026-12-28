@@ -239,6 +239,17 @@ class CandidatePackagingTests(unittest.TestCase):
             manifest = json.loads((output / "manifest.json").read_text())
             self.assertEqual(manifest["version"], version)
 
+    def test_revision_number_survives_packaging(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            version = "0.9.85.2"
+            build = self.make_build(root, version=version)
+            output, _ = self.package(root, build, "revision", version=version)
+            self.assertEqual(json.loads((output / "manifest.json").read_text())["version"], version)
+            for bad in ("0.9.85.n", "0.9.85.", "0.9.85.1.2"):
+                with self.assertRaisesRegex(ValueError, "invalid .*version"):
+                    self.package(root, build, "invalid", version=bad)
+
     def test_clean_source_gate_matches_commit_and_rejects_dirty_tree(self):
         self.assertTrue(
             callable(getattr(packager, "validate_clean_source", None)),

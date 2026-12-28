@@ -6,8 +6,10 @@ import re
 
 
 SHA_RE = re.compile(r"(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})\Z")
-TAG_RE = re.compile(r"v(\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?)\Z")
-RELEASE_BRANCH_RE = re.compile(r"release/(\d+\.\d+\.\d+)\Z")
+# A fourth numeric field identifies a maintenance build, e.g. 0.9.85.2.
+BASE_VERSION = r"\d+\.\d+\.\d+(?:\.\d+)?"
+TAG_RE = re.compile(rf"v({BASE_VERSION}(?:-[A-Za-z0-9.-]+)?(?:\+[A-Za-z0-9.-]+)?)\Z")
+RELEASE_BRANCH_RE = re.compile(rf"release/({BASE_VERSION})\Z")
 
 
 def resolve_version(ref_name: str, ref_type: str, source_sha: str) -> str:

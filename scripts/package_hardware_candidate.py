@@ -379,10 +379,10 @@ def prepare_candidate_package(
         rollback_archive = rollback_archive.resolve()
 
     if not re.fullmatch(
-        r"\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?(?:\+[A-Za-z0-9.-]+)?",
+        r"\d+\.\d+\.\d+(?:\.\d+)?(?:-[A-Za-z0-9.-]+)?(?:\+[A-Za-z0-9.-]+)?",
         version,
     ):
-        raise ValueError(f"invalid semantic version: {version}")
+        raise ValueError(f"invalid firmware version: {version}")
     if not re.fullmatch(r"(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})", source_sha):
         raise ValueError("source SHA must be a full 40- or 64-digit hex SHA")
     if dram_budget <= 0:

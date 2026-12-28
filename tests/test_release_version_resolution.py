@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Release refs resolve to deterministic firmware semantic versions."""
+"""Release refs resolve to deterministic firmware versions."""
 
 from pathlib import Path
 import subprocess
@@ -43,6 +43,17 @@ def main() -> None:
     assert branch.stdout.strip() == (
         "GROOVEPUTER_BUILD_VERSION=0.9.35-rc+0123456"
     )
+
+    for version in ("0.9.75-polish.1", "0.9.76.1", "0.9.85.12", "0.9.85.2-rc.1+0123456"):
+        result = resolve(f"v{version}", "tag")
+        assert result.returncode == 0 and result.stdout.strip() == (
+            f"GROOVEPUTER_BUILD_VERSION={version}"
+        ), (version, result.stdout)
+
+    revision = resolve("release/0.9.85.2", "branch")
+    assert revision.stdout.strip() == "GROOVEPUTER_BUILD_VERSION=0.9.85.2-rc+0123456"
+    for bad in ("v0.9.85.n", "v0.9.85.", "v0.9.85.1.2", "v0.9.85.1/extra"):
+        assert resolve(bad, "tag").stdout.strip() == "GROOVEPUTER_BUILD_VERSION=0.0.0-dev+0123456"
 
     dispatch = resolve("main", "branch")
     assert dispatch.returncode == 0, dispatch.stderr
