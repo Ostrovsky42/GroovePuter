@@ -430,31 +430,55 @@ bool PhrasePage::handleToEnter() {
   return true;
 }
 
-PhrasePage::Admissibility PhrasePage::admissibilityFor(
-    int row, int bars) const {
-  if (row < 0 || bars < 1 || row + bars > Song::kMaxPositions) {
-    return Admissibility::NoRoom;
-  }
-  const Scene& scene = mini_acid_.sceneManager().currentScene();
-  const int songSlot = std::clamp(scene.activeSongSlot, 0, 1);
-  if (!PhraseGenerator::songRowsAreAvailable(
-          scene.songs[songSlot], row, bars)) {
-    return Admissibility::Occupied;
-  }
-  if (PhraseGenerator::findSafeContiguousEmptySlots(
-          scene, mini_acid_.currentPageIndex(), bars) < 0) {
-    // A run made only of free slots and slots the musician allowed to be replaced (every holder
-    // and the content token re-verified, without changing anything).
-    const uint16_t usable = SlotReuse::usableMask(mini_acid_, scene, true);
-    int run = 0;
+namespace {
+
+// Count backing slots, not takes. Automatic reuse can help only if the
+// *combined* run of free, already allowed and newly eligible slots fits.
+struct SlotSpace {
+  int freeCount = 0, freeRun = 0, allowedRun = 0;
+  int offered = 0, autoRun = 0, manualRun = 0, inSong = 0;
+
+  explicit SlotSpace(const MiniAcid& engine, int bars, bool showOffers = false) {
+    const Scene& scene = engine.sceneManager().currentScene();
+    const uint16_t empty = SlotReuse::usableMask(engine, scene, false);
+    freeCount = __builtin_popcount(empty);
+    freeRun = SlotReuse::longestRun(empty);
+    const uint16_t usable = engine.reuseMarks().mask
+        ? SlotReuse::usableMask(engine, scene, true) : empty;
+    allowedRun = SlotReuse::longestRun(usable);
+    if (!showOffers && allowedRun >= bars) return;
+
+    const uint16_t candidates = SlotReuse::autoCandidateMask(engine) & ~usable;
+    offered = __builtin_popcount(candidates);
+    autoRun = SlotReuse::longestRun(usable | candidates);
+    if (!showOffers && autoRun >= bars) return;
+    uint16_t manual = usable | candidates;
     for (int slot = 0; slot < kPatternsPerPage; ++slot) {
-      run = (usable & (1u << slot)) ? run + 1 : 0;
-      if (run >= bars) return Admissibility::Replace;
+      if (manual & (1u << slot)) continue;
+      const auto held = SlotReuse::holders(engine, scene, slot);
+      if (held & SlotReuse::kHolderSong) ++inSong;
+      if (!held) manual |= (1u << slot);
     }
-    return Admissibility::NoSlots;
+    manualRun = SlotReuse::longestRun(manual);
   }
-  return Admissibility::Free;
-}
+
+  void explain(char* out, size_t size, int bars, bool grow) const {
+    // R previews the selected TAKE length. D can need a different
+    // number of bars, and MATERIAL BANK has its own unrelated R key.
+    if (autoRun >= bars && autoRun >= GroovePuterState::requestedPhraseBars())
+      std::snprintf(out, size, "MATERIAL R REUSE %d FOR %dB", offered, bars);
+    else if (autoRun >= bars || manualRun >= bars)
+      std::snprintf(out, size, "MATERIAL R THEN S FOR %dB", bars);
+    else if (grow)  // D must remain on the page of the original take.
+      std::snprintf(out, size, "GROW NEEDS %dB ON TAKE PAGE", bars);
+    else if (!allowedRun && inSong)
+      std::snprintf(out, size, "SONG USES %d: ALT+] NEXT PAGE", inSong);
+    else
+      std::snprintf(out, size, "NEED %d IN A ROW: ALT+] NEXT PAGE", bars);
+  }
+};
+
+}  // namespace
 
 bool PhrasePage::hasLiveBarFocus() const {
   return GroovePuterState::generatedPhraseProductState().accepted.valid &&
@@ -578,17 +602,41 @@ void PhrasePage::drawProductView(IGfx& gfx) {
 
   const int toRow = resolvedToRow();
   const int songSlot = std::clamp(scene.activeSongSlot, 0, 1);
-  const Admissibility admissibility = admissibilityFor(toRow, requestedBars);
-  char roomHint[32] = "NO SLOTS: R";
-  if (admissibility == Admissibility::NoSlots) {
-    const int reusable = SlotReuse::autoCandidateCount(mini_acid_);
-    if (reusable > 0) std::snprintf(roomHint, sizeof(roomHint), "NO SLOTS: R REUSE %d", reusable);
+  const SlotSpace space(mini_acid_, requestedBars);
+  // Test the Song destination first, in the same order as generation.
+  const Admissibility admissibility =
+      toRow < 0 || toRow + requestedBars > Song::kMaxPositions ? Admissibility::NoRoom :
+      !PhraseGenerator::songRowsAreAvailable(scene.songs[songSlot], toRow, requestedBars)
+          ? Admissibility::Occupied :
+      space.freeRun >= requestedBars ? Admissibility::Free :
+      space.allowedRun >= requestedBars ? Admissibility::Replace : Admissibility::NoSlots;
+  char roomHint[32];
+  const char* admissibilityText = roomHint;
+  const char* recovery = "G RETRY";
+  switch (admissibility) {
+    case Admissibility::Free:
+      std::snprintf(roomHint, sizeof(roomHint), "FREE %d/%d", space.freeCount, kPatternsPerPage);
+      break;
+    case Admissibility::Replace: admissibilityText = "REPLACES ALLOWED"; break;
+    case Admissibility::Occupied: admissibilityText = "OCCUPIED"; recovery = "MOVE TO"; break;
+    case Admissibility::NoRoom: admissibilityText = "NO ROOM IN SONG"; recovery = "MOVE TO"; break;
+    case Admissibility::NoSlots:
+      if (space.autoRun >= requestedBars) {
+        std::snprintf(roomHint, sizeof(roomHint), "R REUSE %d", space.offered);
+        recovery = "R REUSE";
+      } else if (space.manualRun >= requestedBars) {
+        admissibilityText = "R THEN S";
+        recovery = "R THEN S";
+      } else {
+        recovery = "ALT+] NEXT PAGE";
+        if (space.freeCount)
+          std::snprintf(roomHint, sizeof(roomHint), "%d OPEN / MAX %d", space.freeCount, space.freeRun);
+        else if (space.inSong)
+          std::snprintf(roomHint, sizeof(roomHint), "SONG %d  ALT+]", space.inSong);
+        else admissibilityText = "NO SLOTS  ALT+]";
+      }
+      break;
   }
-  const char* admissibilityText =
-      admissibility == Admissibility::Free ? "FREE" :
-      (admissibility == Admissibility::Replace ? "REPLACES ALLOWED" :
-      (admissibility == Admissibility::Occupied ? "OCCUPIED" :
-       (admissibility == Admissibility::NoSlots ? roomHint : "NO ROOM")));
   std::snprintf(line, sizeof(line), "%s %c%d",
                 placement_mode_ == PlacementMode::Append ? "APPEND" : "EXPLICIT",
                 static_cast<char>('A' + songSlot), toRow + 1);
@@ -633,6 +681,14 @@ void PhrasePage::drawProductView(IGfx& gfx) {
 
   if (!live) {
     const char* prompt = "G CREATES A NEW TAKE";
+    if (admissibility == Admissibility::NoSlots)
+      prompt = space.autoRun >= requestedBars ? "REVIEW UNUSED SLOTS" :
+               space.manualRun >= requestedBars ? "CHOOSE SLOTS IN THE GRID" :
+               "NEXT PAGE KEEPS YOUR SONG";
+    else if (admissibility == Admissibility::Replace)
+      prompt = "G REPLACES ALLOWED SLOTS";
+    else if (admissibility != Admissibility::Free)
+      prompt = "CHOOSE EMPTY SONG ROWS";
     gfx.setTextColor(palette.ink);
     gfx.drawText(x + (width - gfx.textWidth(prompt)) / 2, LayoutManager::lineY(5), prompt);
   } else {
@@ -669,11 +725,14 @@ void PhrasePage::drawProductView(IGfx& gfx) {
       scene.genre, GenreTempoText::infoFor(scene.genre, mini_acid_.bpm()),
       nullptr, genreLine, sizeof(genreLine));
   using Outcome = GroovePuterState::GeneratedPhraseOutcome;
-  if (product.lastOutcome == Outcome::TypedRejection ||
-      product.lastOutcome == Outcome::ExecutionFailure) {
+  if (admissibility == Admissibility::NoSlots) {
+    std::snprintf(line, sizeof(line), "NEED %d IN A ROW", requestedBars);
+    UI::publishShellInfo(line, recovery);
+  } else if (product.lastOutcome == Outcome::TypedRejection ||
+             product.lastOutcome == Outcome::ExecutionFailure) {
     std::snprintf(line, sizeof(line), "LAST TRY: %s",
-                  GroovePuterState::generatedPhraseOutcomeName(product.lastOutcome));
-    UI::publishShellInfo(line, admissibility == Admissibility::NoSlots ? "R ROOM" : "G RETRY");
+                  product.lastOutcome == Outcome::TypedRejection ? "REJECTED" : "NO TAKE");
+    UI::publishShellInfo(line, recovery);
   } else {
     const char* actions = "G TAKE D GROW";
     UI::publishShellInfo(genreLine, gfx.textWidth(genreLine) + gfx.textWidth(actions) + 8 <= width
@@ -716,24 +775,27 @@ bool PhrasePage::growKeptPhrase() {
 
   using S = GeneratedPhraseSong::CycleStatus;
   const char* message = "GROW FAILED: PRESS G";
-  char genreMessage[48];
+  char explanation[48];
   switch (result.status) {
     case S::NoRecipe: message = "PRESS G FIRST"; break;
     case S::CycleAlreadyPublished: message = "ALREADY GROWN"; break;
     case S::NothingToAdd: message = "NOTHING TO ADD: PRESS G"; break;
     case S::NotAdmitted:
       // Another TAKE in the same genre is refused the same way; say what helps.
-      std::snprintf(genreMessage, sizeof(genreMessage), "%s CAN'T GROW: SONG F FORM",
+      std::snprintf(explanation, sizeof(explanation), "%s CAN'T GROW: SONG F FORM",
                     GenreManager::generativeModeName(
                         mini_acid_.genreManager().generativeMode()));
-      for (char* c = genreMessage; *c; ++c) *c = static_cast<char>(std::toupper(*c));
-      message = genreMessage;
+      for (char* c = explanation; *c; ++c) *c = static_cast<char>(std::toupper(*c));
+      message = explanation;
       break;
     case S::NoTrajectory: message = "TRY ANOTHER TAKE: G"; break;
     case S::DepthNotP3: message = "P: SET P3, THEN G"; break;
     case S::ContextChanged: message = "SOUND CHANGED: PRESS G"; break;
     case S::EditedSinceGeneration: message = "EDITED TAKE: PRESS G"; break;
-    case S::NoSafeSlots: message = "NO ROOM: R MAKES ROOM"; break;
+    case S::NoSafeSlots:
+      SlotSpace(mini_acid_, result.bars).explain(explanation, sizeof(explanation), result.bars, true);
+      message = explanation;
+      break;
     case S::RowsOccupied: message = "SONG ROWS AFTER ARE USED"; break;
     case S::ReservationFailed: message = "STORAGE BUSY: TRY AGAIN"; break;
     case S::TargetChanged: message = "MOVED: PRESS D AGAIN"; break;
@@ -1004,18 +1066,17 @@ bool PhrasePage::handleRoomEvent(UIEvent& ui_event) {
     return true;
   }
   if (!UIInput::isConfirm(ui_event)) return false;
-  const int offered = SlotReuse::autoCandidateCount(mini_acid_);
-  if (offered == 0) {
-    UI::showToast("NOTHING TO REUSE", 1000);
+  const int bars = GroovePuterState::requestedPhraseBars();
+  const SlotSpace space(mini_acid_, bars, true);
+  if (!space.offered || space.autoRun < bars) {
+    UI::showToast(space.offered ? "SLOTS ARE SPLIT" : "NOTHING TO REUSE", 1000);
     return true;
   }
   (void)SlotReuse::makeRoom(mini_acid_);
   GP_PROBE("R-room");
   const auto preview = SlotReuse::preview(mini_acid_);
-  const int bars = GroovePuterState::requestedPhraseBars();
   char message[40];
-  if (preview.longestAfter >= bars) std::snprintf(message, sizeof(message), "ROOM FOR %dB: PRESS G", bars);
-  else std::snprintf(message, sizeof(message), "STILL NO ROOM FOR %dB", bars);
+  std::snprintf(message, sizeof(message), "%d SLOTS IN A ROW", preview.longestAfter);
   UI::showToast(message, 1600);
   room_view_ = false;
   return true;
@@ -1026,14 +1087,16 @@ void PhrasePage::drawRoomView(IGfx& gfx) {
   UI::drawStandardHeader(gfx, mini_acid_, "MAKE ROOM");
   const int x = Layout::COL_1;
   char line[64];
-  const int offered = SlotReuse::autoCandidateCount(mini_acid_);
-  if (offered > 0) {
-    std::snprintf(line, sizeof(line), "REUSE %d UNUSED TAKE%s?", offered, offered == 1 ? "" : "S");
+  const int bars = GroovePuterState::requestedPhraseBars();
+  const SlotSpace space(mini_acid_, bars, true);
+  if (space.offered && space.autoRun >= bars) {
+    std::snprintf(line, sizeof(line), "REUSE %d UNUSED SLOT%s?", space.offered, space.offered == 1 ? "" : "S");
     gfx.setTextColor(palette.accent);
     gfx.drawText(x, LayoutManager::lineY(1), line);
     gfx.setTextColor(palette.text);
     gfx.drawText(x, LayoutManager::lineY(2), "NOT IN SONG, NOT EDITED BY YOU.");
-    gfx.drawText(x, LayoutManager::lineY(3), "THEY MAKE ROOM FOR THE NEXT G.");
+    std::snprintf(line, sizeof(line), "AFTER REUSE: %d SLOTS IN A ROW", space.autoRun);
+    gfx.drawText(x, LayoutManager::lineY(3), line);
     gfx.setTextColor(palette.warning);
     gfx.drawText(x, LayoutManager::lineY(4), "AFTER THAT UNDO WILL NOT");
     gfx.drawText(x, LayoutManager::lineY(5), "RESTORE THEIR OLD CONTENT.");
@@ -1043,14 +1106,25 @@ void PhrasePage::drawRoomView(IGfx& gfx) {
     return;
   }
   gfx.setTextColor(palette.accent);
-  gfx.drawText(x, LayoutManager::lineY(1), "NOTHING TO REUSE");
+  if (space.inSong)
+    std::snprintf(line, sizeof(line), "SONG USES %d SLOT%s", space.inSong, space.inSong == 1 ? "" : "S");
+  else
+    std::snprintf(line, sizeof(line), "%s", space.offered ? "SLOTS ARE SPLIT" : "NOTHING TO REUSE");
+  gfx.drawText(x, LayoutManager::lineY(1), line);
   gfx.setTextColor(palette.text);
-  gfx.drawText(x, LayoutManager::lineY(2), "TAKES MADE HERE ARE STILL IN");
-  gfx.drawText(x, LayoutManager::lineY(3), "SONG OR IN USE, OR YOU EDITED");
-  gfx.drawText(x, LayoutManager::lineY(4), "THEM. OLDER MATERIAL IS NEVER");
-  gfx.drawText(x, LayoutManager::lineY(5), "REUSED AUTOMATICALLY.");
+  std::snprintf(line, sizeof(line), "NEED %d IN A ROW. BEST RUN %d.", bars, space.autoRun);
+  gfx.drawText(x, LayoutManager::lineY(2), line);
+  gfx.drawText(x, LayoutManager::lineY(3), "ALT+] NEXT PAGE KEEPS SONG.");
+  if (space.inSong) {
+    gfx.drawText(x, LayoutManager::lineY(4), "R NEVER REMOVES SONG ROWS.");
+    gfx.drawText(x, LayoutManager::lineY(5), "TAB: SONG. CTRL+M REMOVES A ROW.");
+  } else {
+    gfx.drawText(x, LayoutManager::lineY(4), "OLDER MATERIAL IS NEVER");
+    gfx.drawText(x, LayoutManager::lineY(5), "REUSED AUTOMATICALLY.");
+  }
   gfx.setTextColor(palette.dim);
-  gfx.drawText(x, LayoutManager::lineY(6), "[S] CHOOSE SLOTS YOURSELF");
+  gfx.drawText(x, LayoutManager::lineY(6),
+               space.manualRun >= bars ? "[S] CHOOSE SLOTS YOURSELF" : "[S] SEE WHAT HOLDS EACH SLOT");
   UI::drawStandardFooter(gfx, "[S]SLOTS  [ESC]BACK", "");
 }
 
@@ -1325,7 +1399,7 @@ MaterialTakeOutcome generateMaterialTakeAtRow(MiniAcid& mini_acid,
       return out;
     }
     if (result.phrase.error == PhraseGenerator::PhraseError::NoContiguousPatternSlots) {
-      std::snprintf(out.message, sizeof(out.message), "NO ROOM: R MAKES ROOM");
+      SlotSpace(mini_acid, requestedBars).explain(out.message, sizeof(out.message), requestedBars, false);
       out.toastMs = 1800;
     } else {
       std::snprintf(out.message, sizeof(out.message), "%s", GeneratedPhraseSong::statusText(result));

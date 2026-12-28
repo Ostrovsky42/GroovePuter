@@ -133,12 +133,6 @@ class PhrasePage : public IPage {
   void adjustToField(int delta);
   bool handleToEnter();
 
-  // FREE/OCCUPIED/NO ROOM/NO SLOTS mirrors the allocation preconditions G
-  // can prove without executing musical generation: Song range/occupancy plus
-  // a safe contiguous backing Pattern run on the current page. It must never
-  // promise FREE when G is already known to be impossible for capacity reasons.
-  Admissibility admissibilityFor(int row, int bars) const;
-
   void cycleProductFocus(int delta);
   bool hasLiveBarFocus() const;
 

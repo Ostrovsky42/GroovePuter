@@ -15,7 +15,10 @@
 #include "src/dsp/slot_reuse.h"
 #include "src/state/generation_request_state.h"
 #include "src/state/phrase_generation_request_state.h"
+#include "src/input/performance_keyboard.h"
+#include "src/ui/miniacid_display.h"
 #include "src/ui/pages/phrase_page.h"
+#include "src/ui/pages/song_page.h"
 #include "src/ui/ui_common.h"
 #include "src/ui/ui_shell_frame.h"
 
@@ -45,7 +48,7 @@ class UiGfx : public IGfx {
   void startWrite() override {}
   void endWrite() override {}
   void flush() override {}
-  int textWidth(const char* value) const override { return value ? static_cast<int>(std::strlen(value)) : 0; }
+  int textWidth(const char* value) const override { return value ? 6 * static_cast<int>(std::strlen(value)) : 0; }
   int fontHeight() const override { return 8; }
   int width() const override { return 240; }
   int height() const override { return 135; }
@@ -183,6 +186,125 @@ void openGrid(PhrasePage& page) {
   CHECK(press(page, key('s')));
 }
 
+// #513. Keep every row and every pattern, then take the suggested exit via
+// the actual display dispatcher, including the SD-backed page round trip.
+void testFullSongPage() {
+  Fixture f("pmle-513", GenerativeMode::House, 0);
+  f.engine.sceneManager().loadDefaultScene();
+  f.engine.genreManager().setGenerativeMode(GenerativeMode::House);
+  f.engine.genreManager().setRecipe(0);
+  f.engine.setBpm(124.0f);
+  CHECK(f.engine.rebuildPatternRuntimeEventBank());
+  UiGfx gfx;
+  MusicalEventRouter router;
+  PerformanceKeyboard keyboard(router);
+  MiniAcidDisplay display(gfx, f.engine, keyboard);
+  display.dismissSplash();
+  display.goToPage(WorkflowPages::kPhrase);
+  const auto send = [&](char c, bool alt = false) {
+    UIEvent event = key(c);
+    event.alt = alt;
+    CHECK(display.handleEvent(event));
+    gfx.labels.clear();
+    display.update();
+  };
+  display.update();
+  CHECK(f.engine.songLength() == 8 && gfx.shows("FREE 8/16"));
+  send('g');
+  CHECK(f.engine.songLength() == 12 && gfx.shows("FREE 4/16"));
+  send('g');
+  CHECK(f.engine.songLength() == 16 && gfx.shows("SONG 16  ALT+]"));
+  const Song before = f.song();
+  uint64_t tokens[kPatternsPerPage];
+  for (int i = 0; i < kPatternsPerPage; ++i)
+    tokens[i] = GroovePuterMaterial::slotContentToken(f.scene(), i);
+  send('g');
+  CHECK(gfx.shows("SONG USES 16: ALT+] NEXT PAGE"));
+  CHECK(!gfx.shows("R MAKES ROOM") && !gfx.shows("R REUSE"));
+  send('r');
+  CHECK(gfx.shows("SONG USES 16 SLOTS") && !gfx.shows("CHOOSE SLOTS YOURSELF"));
+  CHECK(gfx.shows("CTRL+M") && gfx.shows("ALT+]"));
+  send('\n');
+  CHECK(f.engine.reuseMarks().count() == 0);
+  CHECK(GroovePuterUndo::sameSong(before, f.song()));
+  send('r');
+  send(']', true);
+  CHECK(f.engine.currentPageIndex() == 1);
+  CHECK(gfx.shows("FREE 16/16") && !gfx.shows("EXEC FAILURE"));
+  send('g');
+  CHECK(f.engine.songLength() == 20);
+  send('[', true);
+  CHECK(f.engine.currentPageIndex() == 0);
+  for (int i = 0; i < kPatternsPerPage; ++i) {
+    CHECK(GroovePuterMaterial::slotContentToken(f.scene(), i) == tokens[i]);
+    for (int t = 0; t < SongPosition::kTrackCount; ++t)
+      CHECK(before.positions[i].patterns[t] == f.song().positions[i].patterns[t]);
+  }
+  std::puts("PML-E #513: G/G/G 8 -> 12 -> 16 -> refused; R preserves Song; Alt+] G -> 20, Alt+[ intact: PASS");
+}
+
+void testFreeGeneratedRows() {
+  Fixture f("pmle-free", GenerativeMode::Techno, 404);
+  UiGfx gfx;
+  PhrasePage page(gfx, f.engine, AudioGuard{}, false);
+  SongPage song(gfx, f.engine, AudioGuard{});
+  for (int i = 0; i < 4; ++i) CHECK(f.take(4, i * 4));
+  const uint64_t first = GroovePuterMaterial::slotContentToken(f.scene(), 0);
+  const uint64_t kept = GroovePuterMaterial::slotContentToken(f.scene(), 4);
+  song.onEnter(1);
+  UIEvent remove = key('m');
+  remove.ctrl = true;
+  for (int i = 0; i < 4; ++i) CHECK(song.handleEvent(remove));
+  CHECK(f.engine.songLength() == 12);
+  drawView(page, gfx);
+  CHECK(gfx.shows("R REUSE 4"));
+  CHECK(press(page, key('r')));
+  drawView(page, gfx);
+  CHECK(gfx.shows("REUSE 4 UNUSED SLOTS?"));
+  CHECK(press(page, key('\n')));
+  CHECK(f.engine.reuseMarks().mask == 0x000f);
+  CHECK(GroovePuterMaterial::slotContentToken(f.scene(), 0) == first);
+  CHECK(press(page, key('g')));
+  CHECK(f.engine.songLength() == 16);
+  CHECK(f.engine.generatedPhraseRecipe()->firstLocalSlot == 0);
+  CHECK(f.engine.reuseMarks().mask == 0);
+  CHECK(GroovePuterMaterial::slotContentToken(f.scene(), 4) == kept);
+  std::puts("PML-E #513: explicit Song Ctrl+M x4, R Enter, G reuses only the four released slots: PASS");
+}
+
+void testSplitSlots() {
+  Fixture f("pmle-split", GenerativeMode::Techno, 404);
+  UiGfx gfx;
+  PhrasePage page(gfx, f.engine, AudioGuard{}, false);
+  // Even empty patterns are protected if the other Song references them.
+  for (int i = 0; i < 8; ++i) f.scene().songs[1].positions[i].patterns[0] = i * 2;
+  f.scene().songs[1].length = 8;
+  drawView(page, gfx);
+  CHECK(gfx.shows("8 OPEN / MAX 1") && !gfx.shows("R REUSE"));
+  CHECK(press(page, key('g')));
+  CHECK(toastText(page, gfx) == "NEED 4 IN A ROW: ALT+] NEXT PAGE");
+  CHECK(press(page, key('r')));
+  drawView(page, gfx);
+  CHECK(gfx.shows("NEED 4 IN A ROW") && gfx.shows("SONG USES 8 SLOTS"));
+  CHECK(press(page, escapeScancode()));
+
+  // Six automatic candidates, none of them adjacent. The grid can still
+  // be used for explicit permission on the intervening hand-edited slots.
+  f.scene().songs[1] = Song{};
+  buildOrphans(f);
+  for (int i = 1; i < 12; i += 2)
+    f.scene().synthABanks[i / 8].patterns[i % 8].steps[5].velocity ^= 0x11;
+  CHECK(SlotReuse::autoCandidateCount(f.engine) == 6);
+  CHECK(press(page, key('g')));
+  CHECK(toastText(page, gfx) == "MATERIAL R THEN S FOR 4B");
+  CHECK(press(page, key('r')));
+  drawView(page, gfx);
+  CHECK(gfx.shows("BEST RUN 1") && g_footerLeft.find("[ENTER]YES") == std::string::npos);
+  CHECK(press(page, key('\n')));
+  CHECK(f.engine.reuseMarks().count() == 0);
+  std::puts("PML-E #513: fragmented free slots and fragmented reuse candidates are not a valid run: PASS");
+}
+
 void testOpenAndKeys() {
   Fixture f("pmle-keys", GenerativeMode::Techno, 404);
   UiGfx gfx;
@@ -238,7 +360,7 @@ void testGridHoldersAndResults() {
 
   // product view: no run, nothing allowed yet
   drawView(page, gfx);
-  CHECK(gfx.shows("NO SLOTS: R REUSE 12"));             // the product view says what R can do
+  CHECK(gfx.shows("R REUSE 12") && !gfx.shows("G CREATES A NEW TAKE"));
 
   openGrid(page);
   drawView(page, gfx);
@@ -320,7 +442,7 @@ void testAdmissibilityAndGenerate() {
   PhrasePage page(gfx, f.engine, AudioGuard{}, false);
   // G fails for lack of room and says where to go
   CHECK(press(page, key('g')));
-  CHECK(toastText(page, gfx).find("R MAKES ROOM") != std::string::npos);
+  CHECK(toastText(page, gfx).find("R REUSE 12") != std::string::npos);
   for (int s = 0; s < 4; ++s) CHECK(SlotReuse::mark(f.engine, s) == MarkResult::Marked);
   drawView(page, gfx);
   CHECK(gfx.shows("REPLACES ALLOWED"));                 // product view: G is possible, and says it replaces
@@ -392,7 +514,7 @@ void testDistinctGrowMessages() {
     PhrasePage page(gfx, f.engine, AudioGuard{}, false);
     for (int i = 0; i < 4; ++i) { CHECK(f.take(4, i * 4)); }       // the page is full, the last TAKE is kept
     CHECK(press(page, key('d')));
-    CHECK(toastText(page, gfx) == "NO ROOM: R MAKES ROOM");      // NoSafeSlots
+    CHECK(toastText(page, gfx).find("ON TAKE PAGE") != std::string::npos);      // NoSafeSlots
   }
   std::puts("PML-E: NotAdmitted, Edited, AlreadyGrown and NoSafeSlots each give a different message: PASS");
 }
@@ -408,7 +530,8 @@ void testMakeRoomQuestion() {
 
   CHECK(press(page, key('r')));
   drawView(page, gfx);
-  CHECK(gfx.shows("REUSE 11 UNUSED TAKES?"));
+  CHECK(gfx.shows("REUSE 11 UNUSED SLOTS?"));
+  CHECK(gfx.shows("AFTER REUSE: 9 SLOTS IN A ROW"));
   CHECK(gfx.shows("NOT IN SONG, NOT EDITED BY YOU."));
   CHECK(gfx.shows("AFTER THAT UNDO WILL NOT"));
   CHECK(gfx.shows("RESTORE THEIR OLD CONTENT."));
@@ -424,7 +547,7 @@ void testMakeRoomQuestion() {
   CHECK(press(page, key('\n')));                          // YES
   CHECK(f.engine.reuseMarks().count() == 11);
   CHECK(!f.engine.reuseMarks().marked(2));                // the edited slot stays out
-  CHECK(toastText(page, gfx) == "ROOM FOR 4B: PRESS G");
+  CHECK(toastText(page, gfx) == "9 SLOTS IN A ROW");
   drawView(page, gfx);
   CHECK(gfx.shows("REPLACES ALLOWED"));
   CHECK(gfx.shows("LENGTH"));                             // back on the product view
@@ -442,7 +565,7 @@ void testMakeRoomNothingToReuse() {
   UiGfx gfx;
   PhrasePage page(gfx, f.engine, AudioGuard{}, false);
   drawView(page, gfx);
-  CHECK(gfx.shows("NO SLOTS: R") && !gfx.shows("REUSE"));
+  CHECK(gfx.shows("R THEN S") && !gfx.shows("REUSE"));
   CHECK(press(page, key('r')));
   drawView(page, gfx);
   CHECK(gfx.shows("NOTHING TO REUSE"));
@@ -471,6 +594,9 @@ void testPageEntryResets() {
 }  // namespace
 
 int main() {
+  testFullSongPage();
+  testFreeGeneratedRows();
+  testSplitSlots();
   testOpenAndKeys();
   testGridHoldersAndResults();
   testConfirmAndMark();

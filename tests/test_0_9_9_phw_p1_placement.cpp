@@ -296,11 +296,13 @@ void testAdmissibilityStates() {
   scene.songs[0].positions[6].patterns[static_cast<int>(SongTrack::SynthA)] = 0;
   redraw(page, gfx);
   assert(has(gfx, "OCCUPIED"));
+  assert(!has(gfx, "FREE") && !has(gfx, "R REUSE"));
   scene.songs[0].positions[6].patterns[static_cast<int>(SongTrack::SynthA)] = -1;
 
   page.onEnter(Song::kMaxPositions - 2 + 1);  // explicit row with < 4 rows left
   redraw(page, gfx);
-  assert(has(gfx, "NO ROOM"));
+  assert(has(gfx, "NO ROOM IN SONG"));
+  assert(!has(gfx, "FREE") && !has(gfx, "ALT+]"));
   std::puts("PHW-P1 T6 FREE/OCCUPIED/NO ROOM admissibility: OK");
 }
 
@@ -499,15 +501,15 @@ void testCoreModeIsSeparateInstance() {
 
   // Header pixels are shell-owned in the current UI, so direct page rendering
   // must prove instance identity through IPage title and body semantics.
-  assert(product.getTitle() == "PHRASE");
-  assert(core.getTitle() == "PHRASE CORE");
+  assert(product.getTitle() == "MATERIAL");
+  assert(core.getTitle() == "MATERIAL BANK");
   assert(product.getTitle() != core.getTitle());
 
   product.onEnter(0);
   gfx.texts.clear();
   product.draw(gfx);
   assert(has(gfx, "LENGTH"));
-  assert(has(gfx, "DEPTH"));
+  assert(has(gfx, "STYLE"));
   assert(has(gfx, "APPEND"));
 
   gfx.texts.clear();
@@ -516,7 +518,7 @@ void testCoreModeIsSeparateInstance() {
   assert(has(gfx, "FROM"));
   assert(has(gfx, "BARS"));
   assert(!has(gfx, "APPEND") && !has(gfx, "EXPLICIT"));  // no product placement UI at all
-  std::puts("PHW-P1 T11 PHRASE and PHRASE CORE are separate page instances: OK");
+  std::puts("PHW-P1 T11 MATERIAL and MATERIAL BANK are separate page instances: OK");
 }
 
 }  // namespace
