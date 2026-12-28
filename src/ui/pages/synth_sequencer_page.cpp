@@ -33,6 +33,8 @@
 #include "src/phrase/melody_bar_clipboard.h"
 #include "src/phrase/shared_melody_bar_clipboard.h"
 #include "src/dsp/generated_melody.h"
+#include "src/midi/transport_clock_runtime.h"
+#include "src/audio/audio_mutation_gate.h"
 #include "src/state/generation_shape_state.h"
 #include "src/state/phrase_generation_request_state.h"
 #include "src/state/scene_revision.h"
@@ -360,7 +362,8 @@ void SynthSequencerPage::drawPhraseRoll(IGfx& gfx) {
   std::snprintf(where, sizeof(where), "BAR %u/%u%s", unsigned(viewport.focusBar) + 1,
                 unsigned(viewport.totalBars), group ? " ALL" : "");
   ProjectKey::format(root, static_cast<ProjectKey::ScaleTypeValue>(key.scale), keyLabel, sizeof(keyLabel));
-  const char* state = queued ? "GO QUEUED" : pending ? "NEXT READY" :
+  const bool hearingSaved = mini_acid_.acceptedMelodyAuditionActive(voice_index_);
+  const char* state = hearingSaved ? "SAVED" : queued ? "GO QUEUED" : pending ? "NEXT READY" :
                       !hold_active_ && mini_acid_.isPlaying() ? "PLAY" : "";
   if (!phrase.count || !phrase.lengthTicks) {
     gfx.setTextColor(skin.track(voice_index_));
@@ -464,7 +467,8 @@ void SynthSequencerPage::drawPhraseRoll(IGfx& gfx) {
   gfx.setTextColor(palette.text);
   gfx.drawText(4, area.bottom() + 3, status);
   gfx.setTextColor(palette.secondary);
-  const char* action = queued ? "GO QUEUED  ESC CANCEL" :
+  const char* action = hearingSaved ? "SAVED AUDIO / WORKING SHOWN" :
+                       queued ? "GO QUEUED  ESC CANCEL" :
                        pending ? "NEXT READY  ENTER GO  ESC CANCEL" :
                        hold_active_ ? "" :
                        selected >= 0 ? "D VARY  ALT+L/R LEN  BS DEL  V LIST" :
@@ -472,7 +476,7 @@ void SynthSequencerPage::drawPhraseRoll(IGfx& gfx) {
   if (*action) gfx.drawText(4, area.bottom() + 13, action);
   UI::publishShellInfo(mini_acid_.hasUnsavedWorkingMelody(voice_index_)
                        ? "ALT+ENT SAVE  ALT+BS DISCARD" : "SHIFT+J ZOOM  ALT+H HELP",
-                       "OPT STEPS");
+                       mini_acid_.hasUnsavedWorkingMelody(voice_index_) ? "ALT+I COMPARE" : "OPT STEPS");
   UI::drawStandardFooter(gfx, "L/R PICK  U/D PITCH", "SHIFT+J ZOOM");
 }
 
@@ -508,7 +512,8 @@ void SynthSequencerPage::drawPhraseList(IGfx& gfx) {
                 mini_acid_.hasUnsavedWorkingMelody(voice_index_) ? "*" : "");
   gfx.drawText(bounds.x + 4, bounds.y, address);
   gfx.setTextColor(skin.secondary);
-  gfx.drawText(bounds.x + 60, bounds.y, "NOTES");
+  gfx.drawText(bounds.x + 60, bounds.y, mini_acid_.acceptedMelodyAuditionActive(voice_index_)
+               ? "SAVED AUDIO / WORKING SHOWN" : "NOTES");
 
   uint16_t order[PhraseRuntime::kMaxSynthEvents];
   PhraseNotesView::order(order, phrase.count, [&](uint16_t a, uint16_t b) {
@@ -2782,6 +2787,54 @@ bool SynthSequencerPage::handleEvent(UIEvent& ui_event) {
     }
     return ExternalDeviceStudio::openLinked(mini_acid_, audio_guard_, origin);
   }
+  const bool localMelody = synth_tab_ == SynthTab::Notes &&
+      mini_acid_.currentSequencedSource(voice_index_) == MiniAcid::SequencedSource::Phrase;
+  if (localMelody && !note_settings_open_ &&
+      ui_event.event_type == GROOVEPUTER_KEY_DOWN && ui_event.alt &&
+      !ui_event.ctrl && !ui_event.meta && !ui_event.shift &&
+      (ui_event.key == 'i' || ui_event.key == 'I' || ui_event.scancode == GROOVEPUTER_I)) {
+    if (ui_event.repeat) return true;
+    if (mini_acid_.isPlaying()) {
+      UI::showToast("STOP FIRST TO COMPARE", 1200);
+      return true;
+    }
+    if (GroovePuterMidi::externalClockOwnsTransport()) {
+      UI::showToast("COMPARE USES LOCAL TRANSPORT", 1200);
+      return true;
+    }
+    hold_active_ = false;
+    const auto compare = [&]() {
+      if (mini_acid_.acceptedMelodyAuditionActive(voice_index_)) {
+        mini_acid_.endAcceptedMelodyAudition(voice_index_);
+        UI::showToast("WORKING  SPACE LISTEN", 1200);
+        return;
+      }
+      using Result = MiniAcid::MelodyCompareResult;
+      const Result result = mini_acid_.armAcceptedMelodyAudition(voice_index_);
+      UI::showToast(result == Result::Ready ? "SAVED  SPACE LISTEN"
+                    : result == Result::NoMemory ? "COMPARE: LOW MEMORY"
+                    : result == Result::LoadFailed ? "SAVED LOAD FAILED"
+                    : "COMPARE NEEDS SAVED + WORKING", 1200);
+    };
+    const auto guarded = [&]() {
+      if (audio_guard_) audio_guard_(compare);
+      else compare();
+    };
+    // Cardputer dispatch is already guarded; step outside that scope so
+    // the compare's guard owns the SD I/O window at depth one.
+    if (auto* gate = mini_acid_.audioMutationGate()) gate->prepareOutsideDispatch(guarded);
+    else guarded();
+    return true;
+  }
+  // Space uses normal transport. Any other local action returns to Working
+  // first, so ACCEPT, DISCARD and Undo can never target the audition buffer.
+  if (mini_acid_.acceptedMelodyAuditionActive(voice_index_) &&
+      ((ui_event.event_type == GROOVEPUTER_KEY_DOWN && ui_event.key != ' ') ||
+       ui_event.event_type == GROOVEPUTER_APPLICATION_EVENT)) {
+    const auto end = [&]() { mini_acid_.endAcceptedMelodyAudition(voice_index_); };
+    if (audio_guard_) audio_guard_(end);
+    else end();
+  }
   if (ui_event.event_type == GROOVEPUTER_APPLICATION_EVENT &&
       ui_event.app_event_type == GROOVEPUTER_APP_EVENT_TOGGLE_SOURCE) {
     // STEP SETTINGS is modal: Opt is ignored while it is open.
@@ -3181,6 +3234,9 @@ void SynthSequencerPage::extendHeldNote() {
 }
 
 void SynthSequencerPage::onExit() {
+  const auto end = [&]() { mini_acid_.endAcceptedMelodyAudition(voice_index_); };
+  if (audio_guard_) audio_guard_(end);
+  else end();
   GroovePuterUi::ExternalDeviceStudio::closeEditors();
   MultiPage::onExit();
   // The pair is sticky per synth: leaving the page does not stop it.
@@ -3215,6 +3271,11 @@ void SynthSequencerPage::onEnter(int context) {
 }
 
 void SynthSequencerPage::tick() {
+  if (mini_acid_.acceptedMelodyAuditionCleanupDue(voice_index_)) {
+    const auto end = [&]() { mini_acid_.endAcceptedMelodyAudition(voice_index_); };
+    if (audio_guard_) audio_guard_(end);
+    else end();
+  }
   if (GroovePuterUi::ExternalDeviceStudio::anyOpen()) {
     GroovePuterUi::ExternalDeviceStudio::tick(mini_acid_.isPlaying(), millis());
     return;

@@ -169,3 +169,9 @@ In the [TAKE grid](src/ui/docs/keys.md#genre-take-grid), `Enter` toggles KEEP (p
 
 - **TAKE** places only kept cells. OPEN cells become rests.
 - **JAM** starts with `J` in SONG while stopped. Press `J` again to review all parts in enabled bars. KEEP protects cells from rerolls. Both modes omit disabled bars.
+
+## Local SYNTH MELODY
+
+**Alt+I** (stopped): arm or disarm playback of the saved Melody without changing
+the Working variant. **Space** plays; stopping returns to Working.
+See [local Melody comparison](docs/local-melody-compare.md).
