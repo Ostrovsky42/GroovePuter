@@ -321,6 +321,40 @@ int main() {
     assert(gfx.text.find("CUSTOM/LOCK ENT=DEL") != std::string::npos);
     assert(grid.handle(keyEv(27)));  // Esc cancels confirm cleanly -> still in Drums!
     assert(grid.open() && peer.lanes[3].hit[0][2] && peer.delFrames == delsBefore);
+
+    // A pending forced delete belongs to the hit that prompted it. Reconnect
+    // with a different pattern under the same cursor, then change it back
+    // and notify a hit change. Neither scan may carry the old permission across.
+    auto expectLockedPrompt = [&](char key) {
+      assert(grid.handle(keyEv(key)));
+      for (int i = 0; i < 500; ++i) peer.pump(reader, grid, t);
+      gfx.text.clear(); grid.draw(gfx);
+      assert(gfx.text.find("CUSTOM/LOCK ENT=DEL") != std::string::npos);
+      assert(peer.delFrames == delsBefore);
+    };
+    auto expectFreshHat = [&](const char* label) {
+      for (int i = 0; i < 4000; ++i) peer.pump(reader, grid, t);
+      gfx.text.clear(); grid.draw(gfx);
+      assert(gfx.text.find("CUSTOM/LOCK ENT=DEL") == std::string::npos);
+      assert(gfx.text.find(label) != std::string::npos);
+    };
+    expectLockedPrompt(8);
+    peer.connected = false;
+    peer.pump(reader, grid, t);
+    peer.lanes[3].slot = 1;
+    peer.lanes[3].hit[1][2] = true;
+    peer.lanes[3].raw[1][2] = {60, 88, 0, 60, 0, 120};
+    peer.connected = true;
+    ++peer.generation;
+    expectFreshHat("HAT1 STEP 3/16 P2");
+    expectLockedPrompt('\n');
+    peer.lanes[3].slot = 0;
+    peer.pushNotify({0x70, 0x03, 0x00, 0x02, 60, 115, 0x00, 0x78});
+    expectFreshHat("HAT1 STEP 3/16 P1");
+    expectLockedPrompt('\n');
+    assert(peer.lanes[3].hit[0][2] && peer.lanes[3].hit[1][2]);
+    assert(grid.handle(keyEv(27)));
+
     // Param-locked step 3 -> Backspace (Locked) -> Enter confirms Delete.
     assert(grid.handle(keyEv(0, GROOVEPUTER_RIGHT)));
     assert(grid.handle(keyEv(8)));

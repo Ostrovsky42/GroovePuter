@@ -321,6 +321,12 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
     }
 #endif
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+    // Enter may override a lock only for the hit that produced the prompt.
+    // Check after consuming an edit result, even if the link changed this tick.
+    if (confirmLocked_ && (playing || !usbUp || reconnect || grid_->rows[lane_].dirty ||
+                           reader.wireLocked() || reader.editUnknown())) {
+      confirmLocked_ = false;
+    }
     if (paste_ && paste_->busy()) {
       if (playing) paste_->requestStop();  // STOP FIRST: stop after the current verified step
       paste_->tick(reader, *this);
@@ -418,6 +424,7 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
         row.stalePlaying = false;
         row.state = DrumRowState::Ready;
         row.hasValid = true;
+        if (scanLane == lane_) confirmLocked_ = false;
         if (scanLane == lane_ && row.steps) {
           if (grid_->pendingStep >= 0) {
             step_ = grid_->pendingStep;
@@ -1042,6 +1049,7 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
 #else
     (void)reader;
 #endif
+    confirmLocked_ = false;
     GP_MARK(SeqtrakImport, 1);
     import_.reset(new (std::nothrow) DrumRhythmImport{step_ / 16, project_, generation_, remembered_, this});
     if (!import_) UI::showToast("IMPORT: NO MEMORY", 1200);

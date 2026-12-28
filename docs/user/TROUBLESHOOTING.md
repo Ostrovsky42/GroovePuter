@@ -37,7 +37,9 @@ Stop both transports. For a direct SEQTRAK connection check **PROJECT → MIDI**
 | `USB LOCKED: REPLUG` | Stop, reconnect USB and read the part again. If a write had begun, inspect the actual pattern first. |
 | `CHECK DEVICE` | A change may already be on the instrument. **Do not repeat the write.** Compare the affected notes or hits on the device, then refresh with `R`. |
 | `PLAN UPDATED` | The target changed. Recheck the project, pattern numbers, skipped lanes and count of writes. `Esc` cancels before writing. |
-| `TIMING NOT ACCEPTED` or `OLD HIT REMOVED` | Check the indicated lane and step. A previous hit may need restoring from your backup. Read again and compare all affected lanes. Turn TIMING off with `T` in any new paste preview. |
+| `READ ONLY` or `PROTECTED` in a paste or import preview | Press `Esc` and choose empty bars. The entire plan is blocked if it would delete or replace hits, remove notes or shorten existing notes. A long note from an earlier bar can block a melody paste even with `OLD 0`. |
+| `HIT TIMING READ ONLY` or `TIMING OFF / CENTERED` | This firmware disables SEQTRAK hit timing writes. Drum paste adds hits at the center of each step. |
+| `CUSTOM/LOCK ENT=DEL` | `Enter` explicitly deletes this protected hit. `Esc` cancels. Reconnecting, starting playback or refreshing that lane cancels the prompt. Check the pattern and step again before editing. |
 | `--` or `NO CC DATA` in HUB | Volume or mute is unknown. A second press confirms the proposed first request. |
 | `VOL REQUESTED`, `MUTE REQUESTED` or `REQUESTED` | Check the device itself. These labels only record what GroovePuter requested. |
 | `MIDI BUSY - RETRY` | HUB rejected the new control request. Wait for the current transfer to finish, then retry that control. |
