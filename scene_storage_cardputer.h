@@ -25,6 +25,8 @@ public:
   bool setCurrentSceneName(const std::string& name) override;
   bool beginSceneLoad(const std::string& name) override;
   void restoreSceneSelection(const std::string& name) override;
+  bool readCopyPointer(const char* suffix, std::string& name) const override;
+  bool copySnapshotPresent(const std::string& name) const override;
 
 private:
   static constexpr const char* kDefaultSceneName = "grooveputer_scene";

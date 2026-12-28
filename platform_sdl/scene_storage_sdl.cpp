@@ -178,6 +178,38 @@ std::string SceneStorageSdl::autoSceneKeyForStorage() const {
   return sceneKeyForStorage(currentSceneName_) + ":auto";
 }
 
+bool SceneStorageSdl::readCopyPointer(const char* suffix, std::string& name) const {
+  name.clear();
+#ifdef __EMSCRIPTEN__
+  if (*suffix) return true;
+  const int size = wasm_read_current_scene_name(nullptr, 0);
+  if (size == -1) return true;
+  if (size <= 1 || size > 256) return false;
+  name.resize(size);
+  if (wasm_read_current_scene_name(&name[0], size) != size - 1) return false;
+  name.pop_back();
+#else
+  const auto path = std::string(kSceneNameFile) + suffix;
+  if (!filePresentOrInaccessible(path)) return true;
+  std::error_code error;
+  const auto size = std::filesystem::file_size(path, error);
+  if (error || !size || size > 256) return false;
+  std::ifstream file(path, std::ios::binary);
+  name.resize(size);
+  if (!file.read(&name[0], size)) return false;
+  if (name.back() == '\n') name.pop_back();
+#endif
+  return !name.empty();
+}
+
+bool SceneStorageSdl::copySnapshotPresent(const std::string& name) const {
+#ifdef __EMSCRIPTEN__
+  return wasm_read_scene(sceneKeyForStorage(name).c_str(), nullptr, 0) != -1;
+#else
+  return filePresentOrInaccessible(name + kSceneExtension);
+#endif
+}
+
 void SceneStorageSdl::loadStoredSceneName() {
 #ifdef __EMSCRIPTEN__
   int length = wasm_read_current_scene_name(nullptr, 0);

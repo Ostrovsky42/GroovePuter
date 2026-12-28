@@ -2021,27 +2021,49 @@ struct ClearJournal {
 constexpr char kPendingCopy[] = GROOVEPUTER_DATA_ROOT "/save-as.pending";
 constexpr char kPendingTemp[] = GROOVEPUTER_DATA_ROOT "/save-as.tmp";
 
-bool readCopyIntent(std::string& target, bool& fresh) {
+struct CopyIntent {
+    std::string source, target;
+    bool fresh = false, first = false;
+};
+
+bool readCopyIntent(CopyIntent& intent) {
     File file = SD.open(kPendingCopy, FILE_READ);
     if (!file) return false;
     const auto size = file.size();
-    if (size <= sizeof(uint32_t) + 1 || size > sizeof(uint32_t) + 1 + 255) return false;
+    if (size < sizeof(uint32_t) + 4 || size > sizeof(uint32_t) + 2 + 2 * 255) return false;
     uint32_t expected = 0;
     std::string record(size - sizeof(expected), '\0');
     if (!readAll(file, &expected, sizeof(expected)) ||
         !readAll(file, &record[0], record.size()) ||
         finalizeCrc(crc32Update(kCrcInitial, reinterpret_cast<const uint8_t*>(record.data()),
                                 record.size())) != expected) return false;
-    fresh = record[0] == 1;
-    target = record.substr(1);
-    return (record[0] == 0 || fresh) && target != "." && target != ".." &&
-           target.find_first_of("/\\") == std::string::npos &&
-           target.find('\0') == std::string::npos;
+    // Older destination-only intents cannot prove which selection authorizes
+    // rollback. Leave them untouched rather than guessing the source.
+    const auto split = record.find('\0', 1);
+    if ((record[0] & 0xfc) != 0x40 || split == std::string::npos) return false;
+    intent.fresh = record[0] & 1;
+    intent.first = record[0] & 2;
+    intent.source = record.substr(1, split - 1);
+    intent.target = record.substr(split + 1);
+    const auto valid = [](const std::string& name) {
+        return !name.empty() && name.size() <= 255 && name != "." && name != ".." &&
+               name.find_first_of("/\\") == std::string::npos &&
+               name.find('\0') == std::string::npos;
+    };
+    return valid(intent.source) && valid(intent.target) &&
+           !SceneStorage::sameSceneName(intent.source, intent.target);
 }
 
-bool beginCopy(const std::string& target, bool fresh) {
+bool beginCopy(const SceneStorage& storage, const std::string& source,
+               const std::string& target, bool fresh) {
     if (SD.exists(kPendingCopy) || !removeIfExists(kPendingTemp)) return false;
-    const std::string record = std::string(1, fresh ? 1 : 0) + target;
+    std::string pointer;
+    if (!storage.readCopyPointer("", pointer)) return false;
+    const bool first = pointer.empty();
+    if (first ? (!storage.readCopyPointer(".bak", pointer) || !pointer.empty())
+              : pointer != source) return false;
+    const char flags = 0x40 | (fresh ? 1 : 0) | (first ? 2 : 0);
+    const std::string record = std::string(1, flags) + source + '\0' + target;
     const auto checksum = finalizeCrc(crc32Update(
         kCrcInitial, reinterpret_cast<const uint8_t*>(record.data()), record.size()));
     File file = SD.open(kPendingTemp, FILE_WRITE);
@@ -2049,9 +2071,9 @@ bool beginCopy(const std::string& target, bool fresh) {
         !writeAll(file, record.data(), record.size())) return false;
     file.close();
     if (!SD.rename(kPendingTemp, kPendingCopy)) return false;
-    std::string verified;
-    bool wasFresh = false;
-    if (readCopyIntent(verified, wasFresh) && verified == target && fresh == wasFresh) return true;
+    CopyIntent verified;
+    if (readCopyIntent(verified) && verified.source == source && verified.target == target &&
+        verified.fresh == fresh && verified.first == first) return true;
     SD.remove(kPendingCopy);
     return false;
 }
@@ -2075,9 +2097,24 @@ bool PatternPagingService::finishPendingCopy(SceneStorage& storage) {
     if (storage.recoveryBlocked()) return false;
     if (!SD.exists(kPendingCopy)) return true;
     const auto selected = storage.getCurrentSceneName();
-    std::string target;
-    bool fresh = false;
-    if (!readCopyIntent(target, fresh)) return false;
+    CopyIntent intent;
+    std::string pointer;
+    if (!readCopyIntent(intent) || !storage.readCopyPointer("", pointer)) return false;
+    const auto& target = intent.target;
+    if (selected != target && selected != intent.source) return false;
+    if (!pointer.empty()) {
+        if (pointer != selected) return false;
+    } else {
+        // A fallback name alone never authorizes deleting the new copy.
+        // The only normal gap is after moving the source pointer to .bak
+        // but before promoting the complete target pointer from .tmp.
+        std::string backup, temp;
+        if (selected != intent.source || !storage.readCopyPointer(".bak", backup) ||
+            !storage.readCopyPointer(".tmp", temp)) return false;
+        if (intent.first) {
+            if (!backup.empty() || (!temp.empty() && temp != target)) return false;
+        } else if (backup != intent.source || temp != target) return false;
+    }
     const ClearJournal copy(target);
     if (selected == target) {
         // The pointer was promoted last, after a complete JSON and all
@@ -2090,9 +2127,14 @@ bool PatternPagingService::finishPendingCopy(SceneStorage& storage) {
         if (!copy.recover(storage) || !removeIfExists(kPendingCopy)) return false;
         storage.recordRecovery("SAVE AS");
     } else {
+        // The old name can also be a truncated copy name (e.g. Song2 ->
+        // Song). With a new JSON already installed, only the verified
+        // backup/temp gap proves that promotion has not happened yet.
+        if ((!pointer.empty() || intent.first) && SD.exists(copy.writing.c_str()) &&
+            storage.copySnapshotPresent(target)) return false;
         storage.restoreSceneSelection(target);
         const bool restored = storage.getCurrentSceneName() == target &&
-                              rollbackCopy(storage, copy, fresh);
+                              rollbackCopy(storage, copy, intent.fresh);
         storage.restoreSceneSelection(selected);
         if (!restored) return false;
         storage.recordRecovery("ORIGINAL");
@@ -2144,7 +2186,7 @@ bool PatternPagingService::saveProject(SceneStorage& storage, const SceneManager
     const ClearJournal journal(project);
     if (!journal.recover(storage)) return false;
     const bool fresh = copy && !projectSidecarsExist(project);
-    if (copy && !beginCopy(project, fresh)) return false;
+    if (copy && !beginCopy(storage, source, project, fresh)) return false;
     if (!SD.mkdir(journal.holding.c_str())) {
         if (copy) removeIfExists(kPendingCopy);
         return false;

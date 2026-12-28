@@ -129,6 +129,21 @@ std::string SceneStorageCardputer::currentAutoScenePath() const {
   return autoScenePathFor(currentSceneName_);
 }
 
+bool SceneStorageCardputer::readCopyPointer(const char* suffix, std::string& name) const {
+  name.clear();
+  const auto path = siblingPath(kSceneNamePath, suffix);
+  File file = SD.open(path.c_str(), FILE_READ);
+  if (!file) return !SD.exists(path.c_str());
+  const auto size = file.size();
+  if (file.isDirectory() || !size || size > kMaxSceneNameLength) return false;
+  name.resize(size);
+  return file.read(reinterpret_cast<uint8_t*>(&name[0]), size) == size;
+}
+
+bool SceneStorageCardputer::copySnapshotPresent(const std::string& name) const {
+  return SD.exists(scenePathFor(name).c_str());
+}
+
 void SceneStorageCardputer::loadStoredSceneName() {
   if (!isInitialized_) return;
   File file = SD.open(kSceneNamePath, FILE_READ);

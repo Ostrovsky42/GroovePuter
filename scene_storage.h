@@ -72,6 +72,12 @@ public:
   // Select a namespace in RAM only, for failure rollback or a staged New.
   virtual void restoreSceneSelection(const std::string& name) = 0;
 
+  // Read one exact pointer file without fallback or name normalization.
+  // A missing file succeeds with an empty name. A damaged file fails.
+  virtual bool readCopyPointer(const char* suffix, std::string& name) const = 0;
+  // During clear.writing any live destination JSON belongs to the new copy.
+  virtual bool copySnapshotPresent(const std::string& name) const = 0;
+
   // A boot recovery notice lasts until the next explicit successful load/save.
   virtual const char* recoverySource() const { return recoveryBlocked_ ? nullptr : recoverySource_; }
   bool recoveryBlocked() const { return recoveryBlocked_; }

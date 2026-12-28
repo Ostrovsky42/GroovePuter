@@ -899,7 +899,7 @@ New and Load ask before discarding edits. Clear also erases the saved project. `
 
 Look next to **Load Scene**. `RECOVERED ORIGINAL` means the copy was interrupted before the switch. `RECOVERED SAVE AS` means the new project was selected. `PREV SAVE` and `SAVED` identify the earlier and later complete versions. `AUTOSAVE` or `BACKUP` identifies the recovery source. Check the name, tempo and both ends of the Song before deciding which version to keep.
 
-**SD ERROR / RESTART.** If the recovery record or the selected project cannot be read, the startup scene is protected against saving over your work. Power down, make a backup of the card, check it on a computer and restart with a readable copy. Keep the original card intact.
+**SD ERROR / RESTART.** If the recovery record or the selected project cannot be read, the startup scene is protected against saving over your work. Power down, make a backup of the card, check it on a computer and restart with a readable copy. Keep the original card intact. If Save As finished writing a copy but the active project name is missing or ambiguous, GroovePuter leaves both projects and the recovery record in place. Keep the entire folder together, including temporary and backup files. Restarting with the same damaged card may show the warning again.
 
 After an edit, GroovePuter waits for about five seconds of inactivity before attempting a recovery save. Playback and an open TAKE draft defer it. Recovery saves pair the project with the current pattern page. They cannot guarantee the last few edits or preserve a live performance. Use Save before switching off.
 

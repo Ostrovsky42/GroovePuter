@@ -144,6 +144,21 @@ void run(const std::string& action, const std::string& operation, const char* ph
     return;
   }
   assert(!storage.recoveryBlocked());
+  if (action == "first-cut") {
+    assert(!engine.savedProjectAvailable());
+    engine.setBpm(137);
+    cut = phase;
+    engine.saveSceneAs("target");
+    assert(false && "first Save As did not reach cut point");
+  }
+  if (action == "first-boot") {
+    const bool published = !std::strcmp(phase, "pointer");
+    assert(engine.savedProjectAvailable() == published);
+    assert(storage.getCurrentSceneName() == (published ? "target" : "grooveputer_scene"));
+    if (published) assert(engine.projectBpm() == 137);
+    assert(!fs::exists(pending));
+    return;
+  }
   if (action == "empty" || action == "staged") {
     if (action == "staged") assert(storage.getCurrentSceneName() == "staged");
     assert(!engine.savedProjectAvailable());

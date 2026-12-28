@@ -64,6 +64,28 @@ for backend in card sdl; do
     (cd "$work/current" && "$bin" "$backend" retry "$retry" none) >"$out/$backend-retry-$retry.log"
     rm -rf "$work/current"
   done
+  for phase in page pointer; do
+    mkdir "$work/current"
+    (
+      cd "$work/current"
+      status=0
+      "$bin" "$backend" first-cut copy "$phase" || status=$?
+      [[ $status == 86 ]]
+      if [[ $phase == pointer ]]; then
+        scenes=.
+        if [[ $backend == card ]]; then scenes=grooveputer/scenes; fi
+        pointer="$scenes/grooveputer_scene_name.txt"
+        mv "$pointer" "$work/first.pointer"
+        cp -R . "$work/intact"
+        "$bin" "$backend" broken missing "$phase"
+        diff -qr "$work/intact" .
+        rm -rf "$work/intact"
+        mv "$work/first.pointer" "$pointer"
+      fi
+      "$bin" "$backend" first-boot copy "$phase"
+    ) >"$out/$backend-first-$phase.log"
+    rm -rf "$work/current"
+  done
   for kind in copy replace save auto; do
     phases=(writing page done cleanup)
     if [[ $kind != auto ]]; then phases+=(pointer-gap pointer); fi
@@ -77,6 +99,43 @@ for backend in card sdl; do
         status=0
         "$bin" "$backend" cut "$kind" "$phase" || status=$?
         [[ $status == 86 ]] || { echo "expected exit 86, got $status" >&2; exit 1; }
+        if [[ $kind == copy && ( $phase == pointer || $phase == pointer-gap ) ]]; then
+          scenes=.
+          if [[ $backend == card ]]; then scenes=grooveputer/scenes; fi
+          pointer="$scenes/grooveputer_scene_name.txt"
+          # Only an actual gap (old pointer in .bak, new pointer in .tmp)
+          # permits rollback. A damaged selection cannot authorize deletion.
+          if [[ $phase == pointer ]]; then
+            affected="$pointer"
+          else
+            affected="$pointer.tmp"
+          fi
+          cp -R . "$work/intact"
+          for fault in unreadable empty truncated foreign source extra missing; do
+            case "$fault" in
+              unreadable)
+                chmod 000 "$affected"
+                # root can still read mode 000. Use a directory in that case.
+                if [[ -r $affected ]]; then rm "$affected"; mkdir "$affected"; fi ;;
+              empty) : >"$affected" ;;
+              truncated) printf tar >"$affected" ;;
+              foreign) printf neighbor >"$affected" ;;
+              source) printf source >"$affected" ;;
+              extra) printf 'target\nother' >"$affected" ;;
+              missing) rm "$affected" ;;
+            esac
+            "$bin" "$backend" broken "$fault" "$phase"
+            if [[ $fault == unreadable && -f $affected ]]; then
+              chmod 644 "$affected"
+              cmp "$work/intact/$affected" "$affected"
+            else
+              rm -rf "$affected"
+              cp "$work/intact/$affected" "$affected"
+            fi
+            diff -qr "$work/intact" .
+          done
+          rm -rf "$work/intact"
+        fi
         if [[ $kind == copy && ( $phase == page || $phase == pointer ) ]]; then
           cp -R . "$work/intact"
           for fault in bad-crc unreadable; do
