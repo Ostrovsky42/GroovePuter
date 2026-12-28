@@ -445,9 +445,9 @@ int main() {
   rename();
   const auto clock = transportClockRuntime().source();
   const auto playing = engine.isPlaying();
-  for (const char* p = "1c gh"; *p; ++p) key(*p);
+  for (const char* p = "1c ghd"; *p; ++p) key(*p);
   CHECK(ui.currentPageIndex() == WorkflowPages::kPlayer);
-  CHECK(std::strcmp(files.renameBuffer_, "beat1c gh") == 0);
+  CHECK(std::strcmp(files.renameBuffer_, "beat1c ghd") == 0);
   CHECK(transportClockRuntime().source() == clock);
   CHECK(service.toggles == 0 && engine.isPlaying() == playing);
   files.cancelOperation();
@@ -498,6 +498,17 @@ int main() {
     CHECK(gfx.lastText == "MIDI PLAYER BUSY");
   }
   registerSmfPlayerService(nullptr);
+  // Setup diagnostics must work even without a card or a loaded SMF.
+  frame();
+  CHECK(shows("D HEALTH"));
+  key('d');
+  frame();
+  CHECK(shows("D FILES") && shows("DIN OFF") && shows("USB TX 0  RX 0"));
+  key('x');
+  CHECK(files.mode() == Manager::Mode::Browse);
+  key('d');
+  frame();
+  CHECK(shows("MIDI FILES") && !shows("QMIN"));
   std::puts("digit jumps (table, TEMPO, MIDI PLAYER): PASS");
   return 0;
 }

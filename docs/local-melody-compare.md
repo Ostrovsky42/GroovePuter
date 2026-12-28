@@ -1,7 +1,7 @@
 # Compare a Working Melody with its saved original
 
 This is the local SYNTH A/B → NOTES → MELODY editor, not SEQTRAK Studio.
-Use Pattern mode (Song off) with the local transport. Start from a Melody
+Use Pattern mode with the local transport. If SONG is on, press **Alt+M** to switch it off. Start from a Melody
 already saved with **Alt+Enter**, then edit it normally. The asterisk marks
 your Working variant. The saved Melody stays unchanged while you edit.
 

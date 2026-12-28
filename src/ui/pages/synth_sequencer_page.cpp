@@ -2806,6 +2806,10 @@ bool SynthSequencerPage::handleEvent(UIEvent& ui_event) {
       UI::showToast("COMPARE USES LOCAL TRANSPORT", 1200);
       return true;
     }
+    if (mini_acid_.songModeEnabled()) {
+      UI::showToast("COMPARE: ALT+M FOR PATTERN", 1500);
+      return true;
+    }
     hold_active_ = false;
     const auto compare = [&]() {
       if (mini_acid_.acceptedMelodyAuditionActive(voice_index_)) {

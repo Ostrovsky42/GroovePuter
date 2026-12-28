@@ -143,6 +143,13 @@ int main() {
     }
     return notes;
   };
+  engine.setSongMode(true);
+  assert(event('i', true));
+  gfx.texts.clear();
+  UI::drawToast(gfx);
+  assert(gfx.has("ALT+M"));
+  assert(!engine.acceptedMelodyAuditionActive(0));
+  engine.setSongMode(false);
   assert(event('i', true));  // COMPARE: next playback uses accepted
   assert(engine.acceptedMelodyAuditionActive(0));
   assert(RuntimePhraseEdit::same(working, engine.currentPhraseBuffer(0)));

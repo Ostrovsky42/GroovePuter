@@ -184,7 +184,10 @@ void SmfPlayerPage::onEnter(int context) {
     const SmfPlayerSnapshot state = player_ ? player_->snapshot() : SmfPlayerSnapshot{};
     browserVisible_ = state.state == SmfPlayerState::Unloaded ||
                       state.state == SmfPlayerState::Error;
-    if (browserVisible_) GroovePuterUi::midiFileManager().open();
+    if (browserVisible_) {
+        performanceVisible_ = false;
+        GroovePuterUi::midiFileManager().open();
+    }
 }
 
 bool SmfPlayerPage::loadMidiPath(const char* path) {
@@ -339,6 +342,16 @@ bool SmfPlayerPage::handleEvent(UIEvent& event) {
     }
 
     if (browserVisible_) {
+        // A MIDI file and SD are optional for monitoring a live DAW route.
+        // Never pass keys such as X through to a hidden file selection.
+        if (event.key == 'd' || event.key == 'D') {
+            performanceVisible_ = !performanceVisible_;
+            return true;
+        }
+        if (performanceVisible_) {
+            if (event.key == 27 || event.key == '\b') performanceVisible_ = false;
+            return true;
+        }
         char activatedPath[GroovePuterUi::MidiFileManager::kPathBytes]{};
         const auto result = GroovePuterUi::midiFileManager().handleEvent(
             event, activatedPath, sizeof(activatedPath));
@@ -624,6 +637,7 @@ bool SmfPlayerPage::handleEvent(UIEvent& event) {
     if (event.key == 'b' || event.key == 'B' ||
         event.key == '\n' || event.key == '\r' || event.key == '\b') {
         browserVisible_ = true;
+        performanceVisible_ = false;
         channelInspectorVisible_ = false;
         muteMixerVisible_ = false;
         GroovePuterUi::midiFileManager().open();
@@ -664,7 +678,8 @@ void SmfPlayerPage::drawHeader(IGfx& gfx) {
 
 void SmfPlayerPage::drawContent(IGfx& gfx) {
     LayoutManager::clearContent(gfx);
-    if (browserVisible_) drawBrowser(gfx);
+    if (browserVisible_ && performanceVisible_) drawPerformance(gfx);
+    else if (browserVisible_) drawBrowser(gfx);
     else if (muteMixerVisible_) drawMuteMixer(gfx);
     else if (channelInspectorVisible_) drawChannelInspector(gfx);
     else if (performanceVisible_) drawPerformance(gfx);
@@ -681,11 +696,11 @@ void SmfPlayerPage::drawBrowser(IGfx& gfx) {
     } else if (files.mode() == Mode::Rename) {
         UI::publishShellInfo("TYPE NAME", "BKSP ERASE");
     } else if (!files.storageReady() || !files.entryCount()) {
-        UI::publishShellInfo("F REFRESH", "ESC BACK");
+        UI::publishShellInfo("D HEALTH  F REFRESH", "ESC BACK");
     } else if (!files.selectionIsFile()) {
-        UI::publishShellInfo("ENT OPEN  F REFRESH", "ESC BACK");
+        UI::publishShellInfo("ENT OPEN  D HEALTH", "F REFRESH  ESC BACK");
     } else {
-        UI::publishShellInfo("ENT OPEN  F REFRESH", "R RENAME  X DEL");
+        UI::publishShellInfo("ENT OPEN  D HEALTH", "R NAME  X DEL  F REF");
     }
     const Rect midiBrowserBounds(Layout::CONTENT.x, Layout::CONTENT.y,
                                  Layout::CONTENT.w, Layout::CONTENT.h);
@@ -1080,7 +1095,7 @@ void SmfPlayerPage::drawPerformance(IGfx& gfx) {
     std::snprintf(line, sizeof(line), "%s  CLK %s%s", profile, external ? "EXT " : "INT",
                   !external ? "" : (clock.externalFollowEnabled
                       ? externalClockLockStateName(clock.externalState) : "OFF"));
-    UI::publishShellInfo("D PLAYER", line);
+    UI::publishShellInfo(browserVisible_ ? "D FILES" : "D PLAYER", line);
     int y = r.y + 2;
     auto print = [&](IGfxColor color, const char* format, auto... values) {
         std::snprintf(line, sizeof(line), format, values...);

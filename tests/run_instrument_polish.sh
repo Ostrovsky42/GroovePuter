@@ -10,7 +10,8 @@ mkdir -p "$out"
 cxx="${CXX:-g++}"
 cases=(instrument_session local_melody_compare performance_boundary_ui digit_jumps_player
        drum_sound_groove 0_9_14_pml_e_ui 0_9_14_pml_c_reuse 0_9_9_phw_p1_placement
-       h5_sdl_process_restart project_new_dialog g6_failed_save 0975_matrix)
+       h5_sdl_process_restart project_new_dialog g6_failed_save 0975_matrix
+       u4b6_make_phrase_entry looper_melody_undo)
 make -s -C platform_sdl -j"${JOBS:-3}" -f - OUT="$out" SEQTRAK_FLAGS= CASES="${cases[*]}" polish <<'MAKE'
 include ../tests/seqtrak_sdl.mk
 $(foreach name,$(CASES),$(eval $(call compile,../tests/test_$(name).cpp)))
@@ -59,6 +60,7 @@ midi_check_case midi_song_export src/midi/midi_song_export.cpp src/midi/smf_expo
 for name in pattern_phrase_p2_executor_contract genre_cant_grow_source_regressions ui_session_source_regressions; do
   python3 "tests/test_$name.py"
 done
+bash tests/run_smart_play_tests.sh looper_engine looper_record_sound
 bash tests/run_0975_live.sh
 bash tests/run_performance_macro_engine_tests.sh
 bash tests/run_0_9_11_c4_midi_convergence_tests.sh

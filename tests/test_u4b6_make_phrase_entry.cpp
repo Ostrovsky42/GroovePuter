@@ -1,16 +1,6 @@
-// U4B6 RED: MAKE PHRASE is the explicit, one-way entry into the Phrase source.
-//
-// Today the Phrase editor exists and is unreachable: the only production call
-// to setSequencedSource() is inside the Undo/Redo restore path
-// (synth_sequencer_page.cpp:401), which can only return a voice to a source it
-// was already in. Nothing converts PATTERN material into a bounded Phrase and
-// takes the voice there.
-//
-// This test names that missing operation. It is expected to FAIL TO COMPILE
-// until MiniAcid::makePhrase(voiceIndex) exists — that is the honest RED for a
-// contract whose entire content is "this operation must exist". Every assertion
-// below is about observable engine state, not about the shape of the call.
-//
+// U4B6. Converting STEPS into a working Melody must be explicit.
+// Initialize the resident page and query the tagged working storage before
+// accessing an event. Pattern and Melody share the same storage.
 // Constitution obligations this encodes
 // (docs/contracts/0_9_10_UI_CONSTITUTION_V1.md):
 //   :124  explicit one-way MAKE PHRASE
@@ -55,6 +45,8 @@ bool converted(MiniAcid& engine, int voice) {
 
 int main() {
   MiniAcid engine{44100.0f, nullptr};
+  engine.init();
+  engine.setSongMode(false);
 
   // Baseline: both voices start on Pattern with no phrase material.
   expect(engine.currentSequencedSource(kSynthA) ==
@@ -63,7 +55,7 @@ int main() {
   expect(engine.currentSequencedSource(kSynthB) ==
              MiniAcid::SequencedSource::Pattern,
          "synth B did not start on Pattern");
-  expect(engine.currentPhraseBuffer(kSynthA).count == 0,
+  expect(engine.retainedWorkingMelody(kSynthA) == nullptr,
          "synth A started with phrase material already present");
 
   // Seed a deterministic Pattern. Without this the conversion would carry
@@ -93,7 +85,7 @@ int main() {
   expect(engine.currentSequencedSource(kSynthB) ==
              MiniAcid::SequencedSource::Pattern,
          "converting synth A also moved synth B");
-  expect(engine.currentPhraseBuffer(kSynthB).count == 0,
+  expect(engine.retainedWorkingMelody(kSynthB) == nullptr,
          "converting synth A wrote phrase material into synth B");
 
   // 4. Pattern material survives conversion unchanged. Phrase must not become a
@@ -122,7 +114,8 @@ int main() {
   expect(engine.currentSequencedSource(kSynthA) ==
              MiniAcid::SequencedSource::Pattern,
          "explicit return to Pattern did not take effect");
-  expect(engine.currentPhraseBuffer(kSynthA).count > 0,
+  const auto* retained = engine.retainedWorkingMelody(kSynthA);
+  expect(retained && retained->count && retained->events[0].startTick == editedStart,
          "returning to Pattern destroyed the phrase material");
 
   // 7. Failure leaves no half-converted state. An out-of-range voice must
