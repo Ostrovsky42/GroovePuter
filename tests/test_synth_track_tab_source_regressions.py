@@ -86,15 +86,14 @@ def test_synth_track_owns_notes_knobs_more_cycle() -> None:
     require("constexpr LayoutRect PERFORMANCE_WAVEFORM" in geometry,
             "waveform needs a non-overlapping slot inside the HUD strip")
     require("PERFORMANCE_HUD.y + 4" in geometry and
-            "SCREEN_W - 88" in geometry and
+            "PERFORMANCE_MUTE_X - 84" in geometry and
             "PERFORMANCE_HUD.h - 4" in geometry,
-            "waveform must sit lower and continue beneath the mute indicators")
+            "waveform must sit lower and end before the first mute digit")
     require(common.count("const int y = Layout::PERFORMANCE_HUD.y;") == 2,
             "Feel and Mutes overlays must share the reserved strip")
-    require("Layout::PERFORMANCE_WAVEFORM.h" in common and
-            "Layout::PERFORMANCE_WAVEFORM.y" in common and
-            "Layout::PERFORMANCE_WAVEFORM.x" in common and
-            "Layout::PERFORMANCE_WAVEFORM.w" in common,
+    require("const auto& area = Layout::PERFORMANCE_WAVEFORM;" in common and
+            "int x = area.x;" in common and
+            "drawTrace(gfx, mini_acid, x, area.y, area.x + area.w - x, area.h, false)" in common,
             "waveform must remain inside its reserved HUD slot")
     require("overlayPhase" not in common and "sourcePeak" not in common,
             "physical waveform must not force synthetic full-width motion")
@@ -120,8 +119,8 @@ def test_synth_track_owns_notes_knobs_more_cycle() -> None:
             "mute digits must be the topmost performance HUD layer")
     require("gfx.fillRect(Layout::PERFORMANCE_HUD.x" not in source,
             "synth page must not retain a page-local HUD clearing workaround")
-    require("y + 8" in common and "y - 4" not in common,
-            "mute timing ticks must stay inside the owned HUD strip")
+    require("y + Layout::PERFORMANCE_HUD.h - 1" in common and "y - 4" not in common,
+            "mute underlines must stay inside the owned HUD strip")
     require("synth summary must stay above the performance HUD" in params and
             "synth MORE rows must stay above the performance HUD" in params,
             "params layout must prove that it cannot enter the HUD strip")

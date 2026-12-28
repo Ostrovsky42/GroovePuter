@@ -828,6 +828,10 @@ public:
   void toggleMuteClap();
 
   bool isTrackActive(int index) const;
+  // Same track order as liveControlActiveMask(), including muted onsets.
+  uint16_t trackPulseMask() const {
+    return trackPulseMask_.load(std::memory_order_relaxed);
+  }
   // Same index as isTrackActive (0 SYN-A, 1 SYN-B, 2..9 drum voices); goes
   // through the existing toggles, so LED and synth barrier behave as 1..0 do.
   // Control side, under AudioGuard.
@@ -1156,6 +1160,11 @@ private:
   volatile int currentStepIndex;
   uint64_t tickPhaseAccum_ = 0;
   uint64_t tickPhaseInc_ = 0;
+  // Only the sequencer touches the countdowns. The UI reads one whole frame.
+  uint8_t trackPulseLength_ = kPPQN / 8;
+  uint8_t trackPulseTicks_[NUM_303_VOICES + NUM_DRUM_VOICES]{};
+  std::atomic<uint16_t> trackPulseMask_{0};
+  void clearTrackPulses_();
   uint32_t currentTick_ = 0;
   float samplesPerStep_ = 10000.0f;
 

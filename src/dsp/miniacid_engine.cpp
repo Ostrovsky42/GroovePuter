@@ -468,6 +468,7 @@ void MiniAcid::init() {
 }
 
 void MiniAcid::reset() {
+  clearTrackPulses_();
   endLiveWindow();
   matrixPhase_ = 0;
   acceptedMelodyAuditionVoice_.store(-1, std::memory_order_release);
@@ -583,6 +584,7 @@ void MiniAcid::reset() {
 }
 
 void MiniAcid::start() {
+  clearTrackPulses_();
   cancelLiveLaunch();
   matrixPhase_ = 0;
   if (draftMask_) draftBar_ = __builtin_ctz(draftMask_);
@@ -686,6 +688,7 @@ void MiniAcid::silenceAwaitingSongVoice_(int voiceIndex) {
 }
 
 void MiniAcid::stop() {
+  clearTrackPulses_();
   cancelLiveLaunch();
   matrixPhase_ = 0;
   acceptedMelodyAuditionVoice_.store(-1, std::memory_order_release);
@@ -753,6 +756,7 @@ void MiniAcid::pauseTransport() {
   const uint8_t patternAuthorityAtEntry =
       patternOwnedMask_.load(std::memory_order_acquire);
   LOG_PRINTLN("[DSP] PAUSE command received");
+  clearTrackPulses_();
   hardBarrierPatternPlayback_();
   playing = false;
   currentStepIndex = -1;
@@ -3003,6 +3007,9 @@ void MiniAcid::updateTickIncrement() {
   double ticksPerSec = (double)bpmValue * (double)kPPQN / 60.0;
   tickPhaseInc_ = (uint64_t)((ticksPerSec * 4294967296.0) / (double)SAMPLE_RATE);
 
+  // Half a sixteenth, with a 50 ms floor for the Cardputer's 40 ms refresh.
+  trackPulseLength_ = std::max(kPPQN / 8, static_cast<int>(std::ceil(ticksPerSec * 0.05)));
+
   // Legacy fallback for gate lengths and envelope durations expecting sample counts
   float effectiveSteps = 16.0f; 
   samplesPerStep_ = (float)SAMPLE_RATE * 240.0f / (bpmValue * effectiveSteps);
@@ -3117,10 +3124,24 @@ void MiniAcid::applyDrumAutomationLanesForStep_(const DrumPatternSet& patternSet
   }
 }
 
+void MiniAcid::clearTrackPulses_() {
+  for (auto& ticks : trackPulseTicks_) ticks = 0;
+  trackPulseMask_.store(0, std::memory_order_relaxed);
+}
+
 void MiniAcid::advanceTick() {
   // Dispatch every PPQN tick. processSequencerEvents() keeps logical
   // step and bar-boundary side effects on their exact boundaries.
   processSequencerEvents(currentTick_);
+
+  // Publish all simultaneous onsets together, including swung and muted hits.
+  uint16_t pulses = 0;
+  for (int i = 0; i < NUM_303_VOICES + NUM_DRUM_VOICES; ++i) {
+    if (!trackPulseTicks_[i]) continue;
+    --trackPulseTicks_[i];
+    pulses |= 1u << i;
+  }
+  trackPulseMask_.store(pulses, std::memory_order_relaxed);
 }
 
 void MiniAcid::processSequencerEvents(uint32_t absoluteTick) {
@@ -5527,8 +5548,11 @@ void MiniAcid::triggerSynthStep_(
       synthIdx == 0 ? SongTrack::SynthA : SongTrack::SynthB);
   if (songPattern < 0) return;
   if (songMode_ && songVoiceState_[synthIdx] == SongVoiceState::Awaiting) return;
-  if (synthIdx == 0 && playbackTrackMuted_(0, mute303)) return;
-  if (synthIdx == 1 && playbackTrackMuted_(1, mute303_2)) return;
+  if (playbackTrackMuted_(synthIdx, synthIdx == 0 ? mute303 : mute303_2)) {
+    // Show programmed rhythm without rolling probability for a silent voice.
+    if (event.probability) trackPulseTicks_[synthIdx] = trackPulseLength_;
+    return;
+  }
 
   PhraseRuntime::RuntimeSynthEvent transformedEvent{};
   const PhraseRuntime::RuntimeSynthEvent* playableEvent = &event;
@@ -5550,6 +5574,7 @@ void MiniAcid::triggerSynthStep_(
   if (ghost && (rand() % 100 >= 80)) return;
   if (playbackEvent.probability < 100 &&
       (rand() % 100 >= playbackEvent.probability)) return;
+  trackPulseTicks_[synthIdx] = trackPulseLength_;
 
   consumePatternPlaybackActions_(
       synthIdx,
@@ -5604,8 +5629,12 @@ void MiniAcid::triggerDrumVoice_(int voiceIdx, const DrumStep& step) {
       case kDrumClapVoice: muted = playbackTrackMuted_(9, muteClap); break;
   }
 
-  if (muted) return;
+  if (muted) {
+    if (step.probability) trackPulseTicks_[NUM_303_VOICES + voiceIdx] = trackPulseLength_;
+    return;
+  }
   if (step.probability < 100 && (rand() % 100 >= step.probability)) return;
+  trackPulseTicks_[NUM_303_VOICES + voiceIdx] = trackPulseLength_;
 
   bool accent = step.accent;
 #if GROOVEPUTER_ENABLE_SAMPLER

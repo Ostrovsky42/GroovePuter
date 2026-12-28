@@ -8,6 +8,7 @@
 #include "src/input/tilt_axis.h"
 #endif
 #include "src/dsp/miniacid_engine.h"
+#include "src/performance/live_control_mix.h"
 #include "src/midi/smf_player_service.h"
 #include "src/midi/transport_clock_runtime.h"
 #include "src/pattern/pattern_address.h"
@@ -723,127 +724,28 @@ namespace UI {
     }
 
     void drawMutesOverlay(IGfx& gfx, MiniAcid& mini_acid) {
-        // Mutes Overlay v3: Compact, Numbered, Themed
-        
         const auto p = arrangementStyle();
-        const bool product = currentStyle == VisualStyle::MINIMAL || currentStyle == VisualStyle::RETRO_CLASSIC;
-        // 1. Setup Theme Colors
-        IGfxColor kActive, kMuted, kIdle;
-        
-        if (currentStyle == VisualStyle::MINIMAL) {
-            kActive = COLOR_WHITE;
-            kMuted = COLOR_RED;
-            kIdle = IGfxColor(0x404040); // Dark Gray
-        } else if (currentStyle == VisualStyle::RETRO_CLASSIC) {
-            kActive = IGfxColor(RetroTheme::NEON_CYAN);
-            kMuted = IGfxColor(RetroTheme::STATUS_ACCENT); // Red/Pink
-            kIdle = IGfxColor(RetroTheme::TEXT_DIM);
-        } else { // AMBER
-            kActive = IGfxColor(AmberTheme::NEON_CYAN);
-            kMuted = IGfxColor(AmberTheme::NEON_ORANGE);
-            kIdle = IGfxColor(AmberTheme::TEXT_DIM);
-        }
-
-        // 2. Position (Bottom Right)
-        const int itemW = 8;     // Reduced width for numbers
-        const int spacing = 2;
-        const int totalW = (10 * itemW) + (9 * spacing);
-        const int x = gfx.width() - totalW - 4; // Right aligned
+        const bool amber = currentStyle == VisualStyle::AMBER;
+        const auto mutedColor = amber ? IGfxColor(AmberTheme::NEON_ORANGE) : themePalette().danger;
+        const bool sp12 = mini_acid.currentDrumEngineName() == "SP12";
+        const uint16_t active = mini_acid.liveControlActiveMask();
+        const uint16_t pulses = mini_acid.trackPulseMask();
         const int y = Layout::PERFORMANCE_HUD.y;
-        const bool playing = mini_acid.isPlaying();
-        int step = mini_acid.currentStep();
-        if (step < 0 || step >= 16) step = 0;
-        const bool sp12Swap90 = (mini_acid.currentDrumEngineName() == "SP12");
 
-        // Step-hit lookup for flash behavior.
-        const int8_t* s303a = mini_acid.pattern303Steps(0);
-        const int8_t* s303b = mini_acid.pattern303Steps(1);
-        const bool* dKick = mini_acid.patternKickSteps();
-        const bool* dSnare = mini_acid.patternSnareSteps();
-        const bool* dHat = mini_acid.patternHatSteps();
-        const bool* dOpenHat = mini_acid.patternOpenHatSteps();
-        const bool* dMidTom = mini_acid.patternMidTomSteps();
-        const bool* dHighTom = mini_acid.patternHighTomSteps();
-        const bool* dRim = mini_acid.patternRimSteps();
-        const bool* dClap = mini_acid.patternClapSteps();
-
-        auto keyHitNow = [&](int keyIndex) -> bool {
-            // keyIndex: 0..9 for keys 1..0
-            switch (keyIndex) {
-                case 0: return s303a && (s303a[step] >= 0);
-                case 1: return s303b && (s303b[step] >= 0);
-                case 2: return dKick && dKick[step];
-                case 3: return dSnare && dSnare[step];
-                case 4: return dHat && dHat[step];
-                case 5: return dOpenHat && dOpenHat[step];
-                case 6: return dMidTom && dMidTom[step];
-                case 7: return dHighTom && dHighTom[step];
-                case 8: return (sp12Swap90 ? (dClap && dClap[step]) : (dRim && dRim[step]));
-                case 9: return (sp12Swap90 ? (dRim && dRim[step]) : (dClap && dClap[step]));
-                default: return false;
-            }
-        };
-        
-        // 3. Draw Loop
         for (int i = 0; i < 10; ++i) {
-            int cx = x + i * (itemW + spacing);
-            
-            // Determine Mute Status
-            bool muted = false;
-            switch(i) {
-                case 0: muted = mini_acid.is303Muted(0); break;
-                case 1: muted = mini_acid.is303Muted(1); break;
-                case 2: muted = mini_acid.isKickMuted(); break;
-                case 3: muted = mini_acid.isSnareMuted(); break;
-                case 4: muted = mini_acid.isHatMuted(); break;
-                case 5: muted = mini_acid.isOpenHatMuted(); break;
-                case 6: muted = mini_acid.isMidTomMuted(); break;
-                case 7: muted = mini_acid.isHighTomMuted(); break;
-                case 8: muted = sp12Swap90 ? mini_acid.isClapMuted() : mini_acid.isRimMuted(); break;
-                case 9: muted = sp12Swap90 ? mini_acid.isRimMuted() : mini_acid.isClapMuted(); break;
-            }
-            
-            if (product) {
-                const char digit[] = {static_cast<char>('0' + (i + 1) % 10), 0};
-                const bool pulse = !muted && playing && keyHitNow(i) && millis() % 170 < 95;
-                gfx.setTextColor(muted ? p.rule : p.track(i));
-                gfx.drawText(cx, y, digit);
-                if (muted) gfx.drawLine(cx - 1, y + 3, cx + 5, y + 3, p.secondary);
-                if (pulse) gfx.fillRect(cx, y + 8, 5, 2, p.live);
-                continue;
-            }
+            const int x = Layout::PERFORMANCE_MUTE_X + i * 10;
+            const char digit[] = {static_cast<char>('0' + (i + 1) % 10), 0};
+            const auto bit = GroovePuterPerformance::LiveControlMix::trackBit(digit[0], sp12);
+            const bool muted = !(active & bit);
+            const bool hit = pulses & bit;
+            const auto normal = amber ? IGfxColor(AmberTheme::NEON_CYAN) : p.track(i);
+            const auto color = muted ? mutedColor : normal;
 
-            // Determine Color & Style
-            bool active = !muted;
-            bool hitNow = playing && keyHitNow(i);
-            bool blink = (millis() % 170) < 95;
-            IGfxColor color = kIdle;
-            
-            if (muted) {
-                color = kMuted;
-            } else if (active) {
-                color = kActive;
-            }
-
-            // Compact flash block on musical trigger, keeps palette consistent per theme.
-            if (hitNow && blink) {
-                IGfxColor flashBg = muted ? kMuted : kActive;
-                gfx.fillRect(cx - 1, y, itemW, 8, flashBg);
-                color = COLOR_BLACK;
-            }
-            
-            // Draw Number
-            char num[2]; 
-            snprintf(num, sizeof(num), "%d", (i + 1) % 10);
-            
-            gfx.setTextColor(color);
-            gfx.drawText(cx, y, num);
-            
-            // Small timing tick stays inside the owned HUD strip.
-            if (active && !muted && blink) {
-                gfx.fillRect(cx + 3, y + 8, 2, 2, hitNow ? kActive : kIdle);
-            }
-            
+            // Keep mute legible even during a flash, without crossing the digit.
+            if (hit) gfx.fillRect(x - 1, y, 8, 8, color);
+            gfx.setTextColor(hit ? COLOR_BLACK : color);
+            gfx.drawText(x, y, digit);
+            if (muted) gfx.fillRect(x, y + Layout::PERFORMANCE_HUD.h - 1, 6, 1, color);
         }
     }
 
