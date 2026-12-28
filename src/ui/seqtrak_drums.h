@@ -1013,7 +1013,7 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
     }
     gfx.drawText(4, b.y + 84, line);
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
-    if (!timingOpen_ && !playing_ && !reading && !editing_ && !confirmLocked_ &&
+    if (kBenchWrites && !timingOpen_ && !playing_ && !reading && !editing_ && !confirmLocked_ &&
         !deviceReader().wireLocked() && !deviceReader().editUnknown() &&
         sel.state == DrumRowState::Ready && !sel.dirty && step_ < sel.steps &&
         sel.hit(step_) && grid_->cells[lane_] && gfx.textWidth(line) < b.w - 80) {
@@ -1191,6 +1191,7 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
   // Alt+E on a hit. Nothing is sent until Enter.
   void openTiming() {
+    if (!kBenchWrites) { UI::showToast("HIT TIMING READ ONLY", 1200); return; }
     if (!grid_) return;
     if (playing_) {
       UI::showToast("STOP FIRST", 900);
@@ -1433,6 +1434,7 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
     }
     if (paste_->busy()) return;
     if (timingKey) {
+      if (!kBenchWrites) { UI::showToast("TIMING OFF / CENTERED", 1200); return; }
       pasteTiming_ = !paste_->timingOn();
       paste_->setTiming(*this, pasteTiming_);
       return;
@@ -1446,7 +1448,8 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
         UI::showToast("WAIT FOR SYNC", 900);
         return;
       }
-      if (!paste_->start(*this)) UI::showToast("PLAN UPDATED", 900);
+      if (!paste_->start(*this))
+        UI::showToast(paste_->previewOnly() ? "PROTECTED / USE EMPTY BAR" : "PLAN UPDATED", 1200);
     }
   }
 
@@ -1509,16 +1512,17 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
       y += 11;
       p = nl ? nl + 1 : p + n;
     }
-    const char* right = paste_->plan().counts().offCentre > 0 ? "T TIMING" : "";
-    UI::publishShellInfo("ENT WRITE  ESC CANCEL", right);
-    UI::drawStandardFooter(gfx, "ENT WRITE  ESC CANCEL", right);
+    const char* right = kBenchWrites && paste_->plan().counts().offCentre > 0 ? "T TIMING" : "";
+    const char* action = paste_->previewOnly() ? "READ ONLY / ESC BACK" : "ENT WRITE  ESC CANCEL";
+    UI::publishShellInfo(action, right);
+    UI::drawStandardFooter(gfx, action, right);
   }
 
   std::unique_ptr<GridState> grid_;
   std::unique_ptr<SeqtrakDrumPaste::DrumBarPaste> paste_;
   uint32_t nowMs_{};
   uint8_t pasteBar_{};
-  bool pasteTiming_{true};  // TIMING starts ON; T keeps the choice for the next paste
+  bool pasteTiming_{kBenchWrites};
   // Alt+E HIT TIMING window: one existing hit, value 0..119 (centre 60). No heap.
   bool timingOpen_{};
   uint8_t timingLane_{}, timingStep_{}, timingStart_{}, timingValue_{};

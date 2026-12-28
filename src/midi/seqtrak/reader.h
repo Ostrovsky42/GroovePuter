@@ -111,6 +111,7 @@ class Reader {
     return true;
   }
   bool applyDrumEdit(const DrumEditRequest& req) {
+    if (!permittedDrumEdit(req)) return false;
     // A status probe owns the link until its answer; the edit is refused, not queued.
     if (command_.load(std::memory_order_acquire) || editUnknown() ||
         probeWaiting_.load(std::memory_order_acquire) ||

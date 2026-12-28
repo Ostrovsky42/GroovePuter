@@ -143,6 +143,7 @@ struct Device {
 };
 int main() {
   const auto out = std::filesystem::absolute("build/seqtrak-device-ui");
+  std::filesystem::create_directories(out);
   Screen gfx;
   gfx.begin();
   auto dir = (std::filesystem::temp_directory_path() / "gp-seqtrak-XXXXXX").string();
@@ -1413,6 +1414,18 @@ int main() {
     assert(editor.barPreview() && editor.barPreview()->count == clipCount);
     char oldNew[48];
     std::snprintf(oldNew, sizeof oldNew, "OLD %u NEW %u S0 D0", baseCount, clipCount);
+    if (!kBenchWrites) {
+      assert(baseCount > 0 && hasText(oldNew) && hasText("READ ONLY") && !hasText("ENTER WRITE"));
+      const auto original = s2dev.notesByPart[0];
+      press('\n');
+      for (unsigned i = 0; i < 500; ++i) step2();
+      assert(editor.barPreview() && s2dev.notesByPart[0] == original);
+      assert(s2dev.addWrites == adds0 && s2dev.deleteWrites == dels0 && s2dev.editWrites == edits0);
+      press(27);
+      assert(!editor.barPreview());
+      std::puts("SEQTRAK production Melody protection PASS");
+      return 0;
+    }
     assert(hasText(oldNew) && hasText("ENTER WRITE"));
     assert(hasText("MELODY PREV") && !hasText("LOCAL PREV"));
     assert(s2dev.addWrites == adds0 && s2dev.notesByPart[0].size() == baseCount);

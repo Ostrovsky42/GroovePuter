@@ -505,6 +505,10 @@ class Editor {
               state_->pasteBase_->count != s->count) {
             notice_ = "PASTE STALE"; return true;
           }
+          if (previewOnly(state_->pasteBaseCount_, state_->pasteGates_)) {
+            notice_ = "PROTECTED / USE EMPTY BARS";
+            return true;
+          }
           if (state_->pasteTotal_ == 0) {
             // The melody already reads this way: nothing to write, nothing sent.
             resetPaste();
@@ -1876,7 +1880,8 @@ class Editor {
     // Left: progress and the S/D counts. Right: the key hint, always.
     formatMelodyPasteFooter(left, leftSize, st.pasteWriting_, base, news, pasteDone(),
                             st.pasteShortened_, st.pasteDropped_, cuts);
-    std::snprintf(right, rightSize, "%s", st.pasteWriting_ ? "ESC STOP" : "ENTER WRITE");
+    std::snprintf(right, rightSize, "%s", previewOnly(base, cuts) ? "READ ONLY" :
+                  st.pasteWriting_ ? "ESC STOP" : "ENTER WRITE");
   }
   // Writes done so far: deletes, Gate edits and adds, in that order.
   unsigned pasteDone() const { return state_->pasteIndex_; }
@@ -1917,8 +1922,9 @@ class Editor {
     state_->pasteTotal_ = static_cast<uint16_t>(dels + gates + adds);
     state_->barPaste_ = std::move(preview);
     list_ = false;
-    notice_ = "ENTER WRITE  ESC CANCEL";
-    UI::showToast("PASTE MELODY: REPLACE BARS  ENTER", 2000);
+    notice_ = previewOnly(dels, gates) ? "READ ONLY / ESC BACK" : "ENTER WRITE  ESC CANCEL";
+    UI::showToast(previewOnly(dels, gates) ? "READ ONLY / USE EMPTY BARS" :
+                  (kBenchWrites ? "PASTE MELODY: REPLACE BARS  ENTER" : "PASTE MELODY / ENTER WRITE"), 2000);
   }
   // Every melody summary carries the counts: "PASTE OK 12/12 S1 D0", a stopped
   // partial "MELODY PARTIAL 3/12 S1 D0". Bar summaries keep their old text.

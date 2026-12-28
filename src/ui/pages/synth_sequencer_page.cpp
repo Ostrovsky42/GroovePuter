@@ -477,8 +477,11 @@ void SynthSequencerPage::drawPhraseRoll(IGfx& gfx) {
   if (*action) gfx.drawText(4, area.bottom() + 13, action);
   UI::publishShellInfo(mini_acid_.hasUnsavedWorkingMelody(voice_index_)
                        ? "ALT+ENT SAVE  ALT+BS DISCARD" : "SHIFT+J ZOOM  ALT+H HELP",
-                       mini_acid_.hasUnsavedWorkingMelody(voice_index_) ? "ALT+I COMPARE" : "OPT STEPS");
-  UI::drawStandardFooter(gfx, "L/R PICK  U/D PITCH", "SHIFT+J ZOOM");
+                       "OPT STEPS");
+  const bool canCompare = !mini_acid_.isPlaying() && !mini_acid_.songModeEnabled() &&
+      !pending && !queued && !GroovePuterMidi::externalClockOwnsTransport() &&
+      mini_acid_.hasUnsavedWorkingMelody(voice_index_) && mini_acid_.isMelodySlot(voice_index_, bank, slot);
+  UI::drawStandardFooter(gfx, "L/R PICK  U/D PITCH", canCompare ? "ALT+I COMPARE" : "SHIFT+J ZOOM");
 }
 
 void SynthSequencerPage::drawPhraseList(IGfx& gfx) {

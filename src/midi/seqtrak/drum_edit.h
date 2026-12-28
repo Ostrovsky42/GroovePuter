@@ -45,6 +45,14 @@ struct DrumEditRequest {
   std::array<uint8_t, 8> expectedRaw{};
 };
 
+// Do not queue a replacement DELETE, a timing write, or the ADD half of
+// an unverified two-frame timed insert. A deliberate single-step erase is
+// independent of a paste and retains its preflight and readback.
+inline bool permittedDrumEdit(const DrumEditRequest& req) {
+  return kBenchWrites || (!req.replaceExpected && !req.withTiming &&
+         (req.op == DrumEditOp::Add || req.op == DrumEditOp::Delete));
+}
+
 // Dispatcher-only single-step verified drum editor.
 // Sends only pinned 70 (00|p) Add (15B) or 70 (20|p) Delete (11B) after full
 // preflight + witness neighbor read, and verifies target + witness + context
@@ -52,7 +60,7 @@ struct DrumEditRequest {
 class DrumStepEdit {
  public:
   bool start(const DrumEditRequest& req, uint32_t now) {
-    if (active() || req.lane >= kDrumLanes || req.slot > 5 ||
+    if (!permittedDrumEdit(req) || active() || req.lane >= kDrumLanes || req.slot > 5 ||
         req.steps < 1 || req.steps > 128 || req.step >= req.steps) {
       return false;
     }

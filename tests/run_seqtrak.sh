@@ -5,6 +5,9 @@ cd "$(dirname "$0")/.."
 mkdir -p build/seqtrak-sdl
 python3 docs/research/seqtrak/vectors.py
 bash tests/run_seqtrak_flags.sh
+# Compile the production policy separately. Only synthetic peers below this
+# gate may exercise destructive transactions for fault-injection coverage.
+bash tests/run_seqtrak_safe_writes.sh
 for suite in codec session edit device_edit; do bash tests/run_seqtrak_${suite}.sh; done
 for suite in melody_roll_shared_geometry seqtrak_roll_pitch_map melody_h_gesture melody_bar_clipboard timing_window_geometry; do
     bin="build/seqtrak-sdl/test_$suite"
@@ -23,7 +26,7 @@ for suite in device_reader notifications partial_notifications nested_notificati
     bin="build/seqtrak-sdl/test-$suite"
     "${CXX:-g++}" -std=c++17 -Wall -Wextra -Werror -I. \
         -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie \
-        -DGROOVEPUTER_SEQTRAK_DEVICE_EDIT "tests/test_seqtrak_$suite.cpp" -o "$bin"
+        -DGROOVEPUTER_SEQTRAK_DEVICE_EDIT -DGROOVEPUTER_SEQTRAK_BENCH_WRITES "tests/test_seqtrak_$suite.cpp" -o "$bin"
     ASAN_OPTIONS="${ASAN_OPTIONS:-detect_leaks=0}" "$bin"
 done
 PYTHONDONTWRITEBYTECODE=1 python3 tests/test_seqtrak_transport_recovery_bridge.py
@@ -31,14 +34,14 @@ PYTHONDONTWRITEBYTECODE=1 python3 tests/test_seqtrak_bridge_reconnect.py
 make -C platform_sdl -f ../tests/seqtrak_sdl.mk -j"${JOBS:-3}" check simulator
 make -C platform_sdl -f ../tests/seqtrak_sdl.mk -j"${JOBS:-3}" \
     OUT=../build/seqtrak-device-ui \
-    SEQTRAK_FLAGS="-DGROOVEPUTER_SEQTRAK_DIAGNOSTIC -DGROOVEPUTER_SEQTRAK_DEVICE_EDIT" \
+    SEQTRAK_FLAGS="-DGROOVEPUTER_SEQTRAK_DIAGNOSTIC -DGROOVEPUTER_SEQTRAK_DEVICE_EDIT -DGROOVEPUTER_SEQTRAK_BENCH_WRITES" \
     ../build/seqtrak-device-ui/test_seqtrak_device_ui ../build/seqtrak-device-ui/test_editor_navigation
 SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy build/seqtrak-device-ui/test_editor_navigation
 SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy build/seqtrak-device-ui/test_seqtrak_device_ui
 # The grid test uses the same device UI objects and fixture as the integration test.
 "${CXX:-g++}" -std=c++17 -I. -Iplatform_sdl -include platform_sdl/arduino_compat.h \
     -DUSE_RETRO_THEME -DUSE_AMBER_THEME -DGROOVEPUTER_FELUCCA_ANALOG=1 \
-    -DGROOVEPUTER_SEQTRAK_DIAGNOSTIC -DGROOVEPUTER_SEQTRAK_DEVICE_EDIT \
+    -DGROOVEPUTER_SEQTRAK_DIAGNOSTIC -DGROOVEPUTER_SEQTRAK_DEVICE_EDIT -DGROOVEPUTER_SEQTRAK_BENCH_WRITES \
     -Wno-c++20-extensions $(sdl2-config --cflags) \
     -c tests/test_seqtrak_drum_grid.cpp -o build/seqtrak-device-ui/test_seqtrak_drum_grid.cpp.o
 mapfile -t grid_objects < <(find build/seqtrak-device-ui -name '*.cpp.o' \
@@ -53,7 +56,7 @@ mapfile -t grid_objects < <(find build/seqtrak-device-ui -name '*.cpp.o' \
 SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy build/seqtrak-device-ui/test_seqtrak_drum_grid
 "${CXX:-g++}" -std=c++17 -I. -Iplatform_sdl -include platform_sdl/arduino_compat.h \
     -DUSE_RETRO_THEME -DUSE_AMBER_THEME -DGROOVEPUTER_FELUCCA_ANALOG=1 \
-    -DGROOVEPUTER_SEQTRAK_DIAGNOSTIC -DGROOVEPUTER_SEQTRAK_DEVICE_EDIT \
+    -DGROOVEPUTER_SEQTRAK_DIAGNOSTIC -DGROOVEPUTER_SEQTRAK_DEVICE_EDIT -DGROOVEPUTER_SEQTRAK_BENCH_WRITES \
     -Wno-c++20-extensions $(sdl2-config --cflags) \
     -c tests/test_seqtrak_studio_ui.cpp -o build/seqtrak-device-ui/test_seqtrak_studio_ui.cpp.o
 "${CXX:-g++}" build/seqtrak-device-ui/test_seqtrak_studio_ui.cpp.o "${grid_objects[@]}" \
@@ -63,7 +66,7 @@ SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy build/seqtrak-device-ui/test_seq
 
 "${CXX:-g++}" -std=c++17 -I. -Iplatform_sdl -include platform_sdl/arduino_compat.h \
     -DUSE_RETRO_THEME -DUSE_AMBER_THEME -DGROOVEPUTER_FELUCCA_ANALOG=1 \
-    -DGROOVEPUTER_SEQTRAK_DIAGNOSTIC -DGROOVEPUTER_SEQTRAK_DEVICE_EDIT \
+    -DGROOVEPUTER_SEQTRAK_DIAGNOSTIC -DGROOVEPUTER_SEQTRAK_DEVICE_EDIT -DGROOVEPUTER_SEQTRAK_BENCH_WRITES \
     -Wno-c++20-extensions $(sdl2-config --cflags) \
     -c tests/test_seqtrak_hub_unknown.cpp -o build/seqtrak-device-ui/test_seqtrak_hub_unknown.cpp.o
 "${CXX:-g++}" build/seqtrak-device-ui/test_seqtrak_hub_unknown.cpp.o "${grid_objects[@]}" \
@@ -79,14 +82,14 @@ build/seqtrak-device-ui/test_seqtrak_roll_layout
     -o build/seqtrak-device-ui/test_seqtrak_roll_pitch_view
 build/seqtrak-device-ui/test_seqtrak_roll_pitch_view
 
-"${CXX:-g++}" -std=c++17 -Wall -Wextra -I. -DGROOVEPUTER_SEQTRAK_DEVICE_EDIT -DSEQTRAK_EDIT_SIMULATOR tests/test_seqtrak_fine_timing.cpp \
+"${CXX:-g++}" -std=c++17 -Wall -Wextra -I. -DGROOVEPUTER_SEQTRAK_DEVICE_EDIT -DGROOVEPUTER_SEQTRAK_BENCH_WRITES -DSEQTRAK_EDIT_SIMULATOR tests/test_seqtrak_fine_timing.cpp \
     -o build/seqtrak-device-ui/test_seqtrak_fine_timing
 build/seqtrak-device-ui/test_seqtrak_fine_timing
 
-"${CXX:-g++}" -std=c++17 -I. -DGROOVEPUTER_SEQTRAK_DEVICE_EDIT -DSEQTRAK_EDIT_SIMULATOR tests/test_melody_off_grid_copy.cpp \
+"${CXX:-g++}" -std=c++17 -I. -DGROOVEPUTER_SEQTRAK_DEVICE_EDIT -DGROOVEPUTER_SEQTRAK_BENCH_WRITES -DSEQTRAK_EDIT_SIMULATOR tests/test_melody_off_grid_copy.cpp \
     -o build/seqtrak-device-ui/test_melody_off_grid_copy
 build/seqtrak-device-ui/test_melody_off_grid_copy
-"${CXX:-g++}" -std=c++17 -I. -DGROOVEPUTER_SEQTRAK_DEVICE_EDIT -DSEQTRAK_EDIT_SIMULATOR tests/test_melody_whole_clipboard.cpp \
+"${CXX:-g++}" -std=c++17 -I. -DGROOVEPUTER_SEQTRAK_DEVICE_EDIT -DGROOVEPUTER_SEQTRAK_BENCH_WRITES -DSEQTRAK_EDIT_SIMULATOR tests/test_melody_whole_clipboard.cpp \
     -o build/seqtrak-device-ui/test_melody_whole_clipboard
 build/seqtrak-device-ui/test_melody_whole_clipboard
 
@@ -96,7 +99,7 @@ build/seqtrak-device-ui/test_melody_phrase_timing
 
 "${CXX:-g++}" -std=c++17 -I. -Iplatform_sdl -include platform_sdl/arduino_compat.h \
     -DUSE_RETRO_THEME -DUSE_AMBER_THEME -DGROOVEPUTER_FELUCCA_ANALOG=1 \
-    -DGROOVEPUTER_SEQTRAK_DIAGNOSTIC -DGROOVEPUTER_SEQTRAK_DEVICE_EDIT \
+    -DGROOVEPUTER_SEQTRAK_DIAGNOSTIC -DGROOVEPUTER_SEQTRAK_DEVICE_EDIT -DGROOVEPUTER_SEQTRAK_BENCH_WRITES \
     -Wno-c++20-extensions $(sdl2-config --cflags) \
     -c tests/test_seqtrak_editor_controller.cpp -o build/seqtrak-device-ui/test_seqtrak_editor_controller.cpp.o
 "${CXX:-g++}" build/seqtrak-device-ui/test_seqtrak_editor_controller.cpp.o "${grid_objects[@]}" \
@@ -106,7 +109,7 @@ SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy build/seqtrak-device-ui/test_seq
 
 "${CXX:-g++}" -std=c++17 -I. -Iplatform_sdl -include platform_sdl/arduino_compat.h \
     -DUSE_RETRO_THEME -DUSE_AMBER_THEME -DGROOVEPUTER_FELUCCA_ANALOG=1 \
-    -DGROOVEPUTER_SEQTRAK_DIAGNOSTIC -DGROOVEPUTER_SEQTRAK_DEVICE_EDIT \
+    -DGROOVEPUTER_SEQTRAK_DIAGNOSTIC -DGROOVEPUTER_SEQTRAK_DEVICE_EDIT -DGROOVEPUTER_SEQTRAK_BENCH_WRITES \
     -Wno-c++20-extensions $(sdl2-config --cflags) \
     -c tests/test_seqtrak_fold_selection.cpp -o build/seqtrak-device-ui/test_seqtrak_fold_selection.cpp.o
 "${CXX:-g++}" build/seqtrak-device-ui/test_seqtrak_fold_selection.cpp.o "${grid_objects[@]}" \
@@ -116,7 +119,7 @@ SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy build/seqtrak-device-ui/test_seq
 
 "${CXX:-g++}" -std=c++17 -I. -Iplatform_sdl -include platform_sdl/arduino_compat.h \
     -DUSE_RETRO_THEME -DUSE_AMBER_THEME -DGROOVEPUTER_FELUCCA_ANALOG=1 \
-    -DGROOVEPUTER_SEQTRAK_DIAGNOSTIC -DGROOVEPUTER_SEQTRAK_DEVICE_EDIT \
+    -DGROOVEPUTER_SEQTRAK_DIAGNOSTIC -DGROOVEPUTER_SEQTRAK_DEVICE_EDIT -DGROOVEPUTER_SEQTRAK_BENCH_WRITES \
     -Wno-c++20-extensions $(sdl2-config --cflags) \
     -c tests/test_seqtrak_length_modal.cpp -o build/seqtrak-device-ui/test_seqtrak_length_modal.cpp.o
 "${CXX:-g++}" build/seqtrak-device-ui/test_seqtrak_length_modal.cpp.o "${grid_objects[@]}" \
@@ -126,7 +129,7 @@ SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy build/seqtrak-device-ui/test_seq
 
 "${CXX:-g++}" -std=c++17 -I. -Iplatform_sdl -include platform_sdl/arduino_compat.h \
     -DUSE_RETRO_THEME -DUSE_AMBER_THEME -DGROOVEPUTER_FELUCCA_ANALOG=1 \
-    -DGROOVEPUTER_SEQTRAK_DIAGNOSTIC -DGROOVEPUTER_SEQTRAK_DEVICE_EDIT \
+    -DGROOVEPUTER_SEQTRAK_DIAGNOSTIC -DGROOVEPUTER_SEQTRAK_DEVICE_EDIT -DGROOVEPUTER_SEQTRAK_BENCH_WRITES \
     -Wno-c++20-extensions $(sdl2-config --cflags) \
     -c tests/test_melody_chord_bar_clipboard_ui.cpp -o build/seqtrak-device-ui/test_melody_chord_bar_clipboard_ui.cpp.o
 "${CXX:-g++}" build/seqtrak-device-ui/test_melody_chord_bar_clipboard_ui.cpp.o "${grid_objects[@]}" \
@@ -136,7 +139,7 @@ SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy build/seqtrak-device-ui/test_mel
 
 "${CXX:-g++}" -std=c++17 -I. -Iplatform_sdl -include platform_sdl/arduino_compat.h \
     -DUSE_RETRO_THEME -DUSE_AMBER_THEME -DGROOVEPUTER_FELUCCA_ANALOG=1 \
-    -DGROOVEPUTER_SEQTRAK_DIAGNOSTIC -DGROOVEPUTER_SEQTRAK_DEVICE_EDIT \
+    -DGROOVEPUTER_SEQTRAK_DIAGNOSTIC -DGROOVEPUTER_SEQTRAK_DEVICE_EDIT -DGROOVEPUTER_SEQTRAK_BENCH_WRITES \
     -Wno-c++20-extensions $(sdl2-config --cflags) \
     -c tests/test_seqtrak_roll_pixels.cpp -o build/seqtrak-device-ui/test_seqtrak_roll_pixels.cpp.o
 "${CXX:-g++}" build/seqtrak-device-ui/test_seqtrak_roll_pixels.cpp.o "${grid_objects[@]}" \
@@ -147,7 +150,7 @@ SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy build/seqtrak-device-ui/test_seq
 # Link directly so the miniature test's main never enters grid_objects.
 "${CXX:-g++}" -std=c++17 -I. -Iplatform_sdl -include platform_sdl/arduino_compat.h \
     -DUSE_RETRO_THEME -DUSE_AMBER_THEME -DGROOVEPUTER_FELUCCA_ANALOG=1 \
-    -DGROOVEPUTER_SEQTRAK_DIAGNOSTIC -DGROOVEPUTER_SEQTRAK_DEVICE_EDIT \
+    -DGROOVEPUTER_SEQTRAK_DIAGNOSTIC -DGROOVEPUTER_SEQTRAK_DEVICE_EDIT -DGROOVEPUTER_SEQTRAK_BENCH_WRITES \
     -Wno-c++20-extensions $(sdl2-config --cflags) \
     tests/test_seqtrak_drum_import_miniature.cpp "${grid_objects[@]}" \
     platform_sdl/felucca_analog_c.o $(sdl2-config --libs) -lSDL2_gfx \
@@ -157,7 +160,7 @@ SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy build/seqtrak-device-ui/test_seq
 # Hearing a rhythm on the device's drum tracks: no SysEx, no Start/Stop/Clock.
 "${CXX:-g++}" -std=c++17 -I. -Iplatform_sdl -include platform_sdl/arduino_compat.h \
     -DUSE_RETRO_THEME -DUSE_AMBER_THEME -DGROOVEPUTER_FELUCCA_ANALOG=1 \
-    -DGROOVEPUTER_SEQTRAK_DIAGNOSTIC -DGROOVEPUTER_SEQTRAK_DEVICE_EDIT \
+    -DGROOVEPUTER_SEQTRAK_DIAGNOSTIC -DGROOVEPUTER_SEQTRAK_DEVICE_EDIT -DGROOVEPUTER_SEQTRAK_BENCH_WRITES \
     -Wno-c++20-extensions $(sdl2-config --cflags) \
     tests/test_seqtrak_rhythm_audition.cpp "${grid_objects[@]}" \
     platform_sdl/felucca_analog_c.o $(sdl2-config --libs) -lSDL2_gfx \

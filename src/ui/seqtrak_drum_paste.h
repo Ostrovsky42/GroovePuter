@@ -280,7 +280,7 @@ struct Summary {
 class DrumBarPaste {
  public:
   // Plans from the host's state at barStart (bar * 16). The caller passes the TIMING
-  // choice (the grid starts ON). The 70 10|p write is not yet confirmed on hardware:
+  // choice (off on the device). The 70 10|p write is not yet confirmed on hardware:
   // a refused write stops the paste at its first timed hit.
   void prepare(DrumBarHost& host, uint16_t barStart, bool timingOn) {
     barStart_ = barStart;
@@ -298,6 +298,11 @@ class DrumBarPaste {
   // T in the preview. Only before writing.
   void setTiming(DrumBarHost& host, bool on) {
     if (phase_ == Phase::Preview) prepare(host, barStart_, on);
+  }
+  bool previewOnly() const {
+    const auto& counts = plan_.counts();
+    return seqtrak::previewOnly(counts.del, counts.replace) ||
+           (!seqtrak::kBenchWrites && timingOn_ && counts.offCentre);
   }
   // Enter in the preview. Replans from the current cells first. If the plan or any
   // planned cell changed since the preview was drawn, the new plan replaces it, the
@@ -317,6 +322,8 @@ class DrumBarPaste {
       previewHash_ = hash;
       return false;
     }
+    // Decide on the complete revalidated plan before sending even the first ADD.
+    if (previewOnly()) return false;
     phase_ = plan_.size() == 0 ? Phase::Summary : Phase::Applying;
     return true;
   }
@@ -508,7 +515,8 @@ inline std::size_t previewText(const DrumBarPaste& p, char* out, std::size_t siz
   appendf(out, size, len, "SKIPPED LANES %u\n", unsigned(c.skippedLanes));
   appendf(out, size, len, "LOCKS ARE NOT COPIED\n");
   if (c.offCentre > 0) {
-    appendf(out, size, len, "TIMING %s (T)\n", p.timingOn() ? "ON" : "OFF");
+    if (!seqtrak::kBenchWrites) appendf(out, size, len, "TIMING OFF / CENTERED\n");
+    else appendf(out, size, len, "TIMING %s (T)\n", p.timingOn() ? "ON" : "OFF");
   }
   return len;
 }

@@ -134,6 +134,50 @@ void preparePaste(SP::DrumBarPaste& p, TestHost& h, bool timingOn, uint16_t barS
 }  // namespace
 
 int main() {
+  if (!seqtrak::kBenchWrites) {
+    // A safe ADD first in a mixed plan must not leak out before a later DELETE.
+    for (bool replacement : {false, true}) {
+      TestHost h;
+      loadClip(h, 0, 16);
+      clipHit(h, 0, 0, hitCell(60, 80, 60, 120));
+      if (replacement) clipHit(h, 0, 1, hitCell(60, 80, 60, 120));
+      h.cells[0][1] = hitCell(60, 100, 60, 120);
+      SP::DrumBarPaste p;
+      FakeReader r;
+      preparePaste(p, h, false);
+      assert(p.plan().size() >= 2 && p.previewOnly());
+      assert(!p.start(h));
+      p.tick(r, h);
+      assert(!p.busy() && r.sent.empty() && h.cells[0][1].velocity == 100);
+    }
+    TestHost h;
+    loadClip(h, 0, 16);
+    clipHit(h, 0, 0, hitCell(60, 80, 90, 120));
+    SP::DrumBarPaste p;
+    FakeReader r;
+    preparePaste(p, h, true);
+    assert(p.previewOnly() && !p.start(h));
+    p.setTiming(h, false);
+    assert(!p.previewOnly() && p.start(h) && runAll(p, r, h));
+    assert(r.sent.size() == 1 && r.sent[0].op == DrumEditOp::Add && !r.sent[0].withTiming);
+    assert(h.cells[0][0].micro == SP::kNeutral);
+
+    DrumEditRequest req{};
+    req.steps = 16;
+    DrumStepEdit edit;
+    Reader reader(PullConfig{});
+    req.withTiming = true;
+    req.microtiming = 70;
+    assert(!edit.start(req, 0) && !reader.applyDrumEdit(req));
+    req.withTiming = false;
+    req.replaceExpected = true;
+    for (auto op : {DrumEditOp::Delete, DrumEditOp::Timing}) {
+      req.op = op;
+      assert(!edit.start(req, 0) && !reader.applyDrumEdit(req));
+    }
+    std::puts("SEQTRAK production drum protection PASS");
+    return 0;
+  }
   // ---- cell and raw forms ----------------------------------------------------
   {
     std::array<uint8_t, 8> wire{60, 80, 0, 90, 1, 4, 0, 0};  // gate 1*128+4 = 132

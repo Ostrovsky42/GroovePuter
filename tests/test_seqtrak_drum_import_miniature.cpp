@@ -99,6 +99,24 @@ int main() {
   assert(readOnly.phase() == DrumRhythmImport::Phase::Preview);
   std::puts("SEQTRAK read-only import preview PASS");
 #else
+  if (!kBenchWrites) {
+    DrumRhythmImport guarded;
+    key(guarded, '\n');
+    assert(guarded.delCount() > 0);
+    guarded.draw(screen);
+    assert(std::string(UI::publishedShellInfoLeft()) == "READ ONLY");
+    key(guarded, '\n');
+    guarded.tick(false, 0, 0, rows, reader);
+    assert(guarded.phase() == DrumRhythmImport::Phase::Preview && !reader.engaged());
+    for (auto& row : rows) row.hits.fill(0);
+    DrumRhythmImport additive;
+    key(additive, '\n');
+    assert(additive.delCount() == 0 && additive.addCount() > 0);
+    key(additive, '\n');
+    assert(additive.phase() == DrumRhythmImport::Phase::Applying);
+    std::puts("SEQTRAK production rhythm protection PASS");
+    return 0;
+  }
   // Even equal operation counts must not authorize a new slot, length or set of cells.
   {
     DrumRhythmImport preview(0, 2);

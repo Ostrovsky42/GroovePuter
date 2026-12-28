@@ -197,6 +197,10 @@ class DrumRhythmImport {
           UI::showToast("CHECK DEVICE FIRST", 1100);
           return true;
         }
+        if (previewOnly(delCount_)) {
+          UI::showToast("PROTECTED / USE EMPTY BAR", 1200);
+          return true;
+        }
         if (opTotal_ == 0) {
           okCount_ = 0;
           unkCount_ = 0;
@@ -461,7 +465,7 @@ class DrumRhythmImport {
       label(4, 74, "OMIT:TIM/FX/PRB/VEL   SKIP NEW LOCKS", palette.secondary);
       label(4, 83, "LOCAL SCENE UNTOUCHED", palette.secondary);
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
-      const char* action = opTotal_ ? "ENT WRITE" : "ENT SUMMARY";
+      const char* action = previewOnly(delCount_) ? "READ ONLY" : opTotal_ ? "ENT WRITE" : "ENT SUMMARY";
 #else
       const char* action = "READ ONLY";
 #endif
