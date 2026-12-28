@@ -159,6 +159,27 @@ void resetProductSessionState() {
 // (1) Normal entry always resolves APPEND against the current authoritative
 // Song logical end -- never a cached destination, never transport position.
 // ---------------------------------------------------------------------
+void testAppendPreservesVoiceAndRests() {
+  resetProductSessionState();
+  MiniAcid engine(kSampleRate, nullptr);
+  configureKnownGoodFamily(engine);
+  engine.setSongLength(1);
+  for (SongTrack track : {SongTrack::SynthA, SongTrack::SynthB, SongTrack::Drums, SongTrack::Voice})
+    engine.setSongPattern(0, track, -1);
+  FakeGfx gfx;
+  PhrasePage page(gfx, engine, AudioGuard{}, false);
+  page.onEnter(0);
+  redraw(page, gfx);
+  assert(has(gfx, "APPEND A1"));
+  engine.setSongPattern(0, SongTrack::Voice, 0);
+  redraw(page, gfx);
+  assert(has(gfx, "APPEND A2"));
+  engine.setSongPattern(0, SongTrack::Voice, -1);
+  engine.setSongLength(2);
+  redraw(page, gfx);
+  assert(has(gfx, "APPEND A3"));
+}
+
 void testNormalEntryResolvesAppend() {
   resetProductSessionState();
   MiniAcid engine(kSampleRate, nullptr);
@@ -524,6 +545,7 @@ void testCoreModeIsSeparateInstance() {
 }  // namespace
 
 int main() {
+  testAppendPreservesVoiceAndRests();
   testNormalEntryResolvesAppend();
   testHandoffExplicitThenDiscarded();
   testAppendResolvesDynamically();

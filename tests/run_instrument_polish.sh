@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# Host checks for the combined tree. No hardware or user storage is opened.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source tests/lib/isolated_workdir.sh
+isolated_init
+export TMPDIR="$GP_WORK" SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy
+out="$PWD/build/instrument-polish"
+mkdir -p "$out"
+cxx="${CXX:-g++}"
+cases=(instrument_session local_melody_compare performance_boundary_ui digit_jumps_player
+       drum_sound_groove 0_9_14_pml_e_ui 0_9_14_pml_c_reuse 0_9_9_phw_p1_placement
+       h5_sdl_process_restart project_new_dialog g6_failed_save 0975_matrix)
+make -s -C platform_sdl -j"${JOBS:-3}" -f - OUT="$out" SEQTRAK_FLAGS= CASES="${cases[*]}" polish <<'MAKE'
+include ../tests/seqtrak_sdl.mk
+$(foreach name,$(CASES),$(eval $(call compile,../tests/test_$(name).cpp)))
+.PHONY: polish
+polish: $(addprefix $(OUT)/test_,$(CASES))
+MAKE
+for name in "${cases[@]}"; do
+  mkdir "$GP_WORK/$name"
+  (
+    cd "$GP_WORK/$name"
+    export GROOVEPUTER_LEARN_PATH="$PWD/cc.dat"
+    if [[ "$name" == instrument_session ]]; then
+      for action in create resume reopen; do "$out/test_$name" "$action"; done
+      song=grooveputer/midi/Session-Song1
+      cmp "$song.mid" "$song-2.mid"
+      cmp "$song-3.mid" "$song-4.mid"
+      if cmp -s "$song.mid" "$song-3.mid"; then echo "Missing continuation" >&2; exit 1; fi
+      sha256sum "$song"*.mid
+    else
+      "$out/test_$name"
+    fi
+  )
+  echo "PASS $name"
+done
+
+midi_check_case() {
+  local name="$1"
+  shift
+  "$cxx" -std=c++17 -O1 -Wall -Wextra -Werror -Wno-c++20-extensions -I. "tests/test_$name.cpp" "$@" -o "$out/$name"
+  isolated_run "$out/$name"
+  echo "PASS $name"
+}
+for name in tee_midi_transport c9_tee_recovery external_midi_clock_tracker external_midi_clock_startup \
+            external_midi_clock_follower external_midi_clock_follow_loop transport_clock_runtime \
+            external_midi_transport_event_queue transport_clock_source uart_midi_transport_core \
+            usb_endpoint_health midi_out_destination usb_midi_packet_pacer; do
+  midi_check_case "$name"
+done
+midi_check_case cardputer_uart_midi_transport src/platform/cardputer_uart_midi_transport.cpp
+for name in usb_midi_pending_release midi_out_switch_din_gap usb_midi_output usb_midi_disconnect_cleanup \
+            usb_midi_smf_output pattern_midi_articulation usb_midi_cutoff; do
+  midi_check_case "$name" src/midi/usb_midi_output.cpp src/midi/midi_companion_settings.cpp
+done
+midi_check_case midi_song_export src/midi/midi_song_export.cpp src/midi/smf_export_writer.cpp \
+  src/midi/smf_document.cpp src/phrase/runtime_synth_events.cpp
+for name in pattern_phrase_p2_executor_contract genre_cant_grow_source_regressions ui_session_source_regressions; do
+  python3 "tests/test_$name.py"
+done
+bash tests/run_0975_live.sh
+bash tests/run_performance_macro_engine_tests.sh
+bash tests/run_0_9_11_c4_midi_convergence_tests.sh
+bash tests/run_midi_output_destination_tests.sh
+echo 'Instrument Polish host checks PASS'

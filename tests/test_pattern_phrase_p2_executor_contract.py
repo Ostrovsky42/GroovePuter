@@ -69,6 +69,12 @@ require("pendingAudibleSynthRuntime" in generation_owner,
 active_runtime = between(engine,
                          "MiniAcid::activePatternRuntimeEvents",
                          "void MiniAcid::")
+# The explicitly selected TAKE draft has a separate preview source.
+# On the regular path no resident selection may pre-empt a pending change.
+draft = between(active_runtime, "if (draftMask_", "if (synthIndex < 0")
+require("return patternRuntimeBank_.selectForPage" in draft and "draftFirst_ + draftBar_" in draft,
+        "TAKE preview must use the selected draft bar")
+active_runtime = active_runtime.replace(draft, "", 1)
 require("pendingAudibleSynthRuntime" in active_runtime,
         "runtime Pattern selector ignores old-audible pending generation events")
 require(active_runtime.index("pendingAudibleSynthRuntime") <
@@ -117,14 +123,14 @@ trigger = between(engine,
 for required in (
     "RuntimeSynthEvent",
     "kEventGhost",
-    "event.probability",
+    "playbackEvent.probability",
     "rand()",
     "acceptOnset",
     "consumePatternPlaybackActions_",
 ):
     require(required in trigger,
             f"executor onset path missing runtime-event ownership token: {required}")
-require(trigger.index("kEventGhost") < trigger.index("event.probability"),
+require(trigger.index("kEventGhost") < trigger.index("playbackEvent.probability"),
         "runtime onset decision must preserve ghost -> probability order")
 require("activeSynthPattern" not in trigger,
         "executor onset still reads mutable SynthPattern material")

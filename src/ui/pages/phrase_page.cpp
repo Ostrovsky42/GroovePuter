@@ -400,7 +400,16 @@ bool PhrasePage::focusProductBar() {
 }
 
 int PhrasePage::resolvedAppendRow() const {
-  return mini_acid_.songLength();
+  // A blank project has one placeholder row. As with MIDI import, start
+  // there only when all four tracks are empty. Preserve authored rests in
+  // a longer arrangement and any existing Voice take on the first row.
+  const int rows = mini_acid_.songLength();
+  if (rows == 1) {
+    for (SongTrack track : {SongTrack::SynthA, SongTrack::SynthB, SongTrack::Drums, SongTrack::Voice})
+      if (mini_acid_.songPatternAt(0, track) >= 0) return rows;
+    return 0;
+  }
+  return rows;
 }
 
 int PhrasePage::resolvedToRow() const {
