@@ -95,6 +95,7 @@ inline void releaseLiveSlot(int slot) {
 
 inline bool sameSongPosition(const SongPosition& lhs,
                              const SongPosition& rhs) {
+  if (lhs.dx != rhs.dx) return false;
   for (int track = 0; track < SongPosition::kTrackCount; ++track) {
     if (lhs.patterns[track] != rhs.patterns[track]) return false;
   }

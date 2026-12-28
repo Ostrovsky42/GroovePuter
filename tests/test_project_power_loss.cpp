@@ -72,6 +72,9 @@ void seed(MiniAcid& engine, const char* name, int bpm, int note) {
   cell = note + 2;
   assert(PatternPagingService::savePage(2, scene));
   cell = note;
+  scene.dx.selected = 14;
+  scene.dx.patterns[14].steps[15].note = note + 2;
+  scene.songs[0].positions[0].dx = 15;
   assert(PatternPagingService::savePage(0, scene));
   cellsrc::acceptMelody(engine, 3, cellsrc::makeMelody(note + 5));
   engine.set303PatternIndex(0, 0);
@@ -84,8 +87,11 @@ void check(MiniAcid& engine, int bpm, int resident, int base) {
   auto& scene = engine.sceneManager().currentScene();
   auto& cell = scene.synthABanks[0].patterns[0].steps[0].note;
   assert(cell == resident);
+  assert(scene.dx.selected == 14 && scene.songs[0].positions[0].dx == 15);
+  assert(scene.dx.patterns[14].steps[15].note == resident + 2);
   assert(PatternPagingService::loadPage(2, scene));
   assert(cell == base + 2);
+  assert(scene.dx.patterns[14].steps[15].note == resident + 2);
   assert(PatternPagingService::loadPage(0, scene));
   assert(cell == resident);
   assert(engine.isMelodySlot(0, 0, 3));
@@ -188,6 +194,7 @@ void run(const std::string& action, const std::string& operation, const char* ph
     check(engine, 100, 42, 42);
     engine.setBpm(137);
     engine.sceneManager().currentScene().synthABanks[0].patterns[0].steps[0].note = 61;
+    engine.sceneManager().currentScene().dx.patterns[14].steps[15].note = 63;
     if (action == "retry") {
       assert(!engine.saveSceneAs("source.json"));
       assert(storage.getCurrentSceneName() == "source");

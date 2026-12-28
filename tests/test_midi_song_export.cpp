@@ -88,9 +88,58 @@ std::vector<GroovePuterMidi::SmfEvent> noteEvents(
   return result;
 }
 
+void testDxTrack() {
+  using namespace GroovePuterMidi;
+  FakeMaterials materials;
+  materials.pageAvailable = false;  // DX is project-wide and needs no page load.
+  MidiSongExportSnapshot snapshot = onePatternSnapshot();
+  snapshot.song = Song{};
+  snapshot.song.length = 3;
+  snapshot.song.reverse = true;
+  snapshot.patternBars = 2;
+  snapshot.song.positions[2].dx = 16;
+  snapshot.song.positions[0].dx = 1;
+  assert(!validSongExportSnapshot(snapshot));
+  auto& dx = materials.scene.dx;
+  snapshot.dx = &dx;
+  dx.muted = true;  // As on A/B, live mute doesn't erase the exported part.
+  dx.patterns[15].steps[0] = {65, 101, 24};
+  dx.patterns[15].steps[1] = {65, 41, 1};
+  dx.patterns[0].steps[15] = {127, 127, 24};
+  for (auto profile : {MidiDeviceProfile::SeqtrakNative, MidiDeviceProfile::Reaper}) {
+    snapshot.routes.profile = profile;
+    SongExportSummary summary{};
+    const auto doc = writeAndParse(snapshot, materials, SongExportLane::Dx, summary);
+    assert(doc.tracks[0].name == "DX");
+    const auto events = noteEvents(doc);
+    assert(events.size() == 12);
+    for (const auto& event : events) {
+      assert(event.channel == (profile == MidiDeviceProfile::Reaper ? 2 : 9));
+    }
+    assert(events[0].tick == 0 && events[0].data1 == 65 && events[0].data2 == 101);
+    assert(events[1].tick == 384 && events[1].kind == SmfEventKind::NoteOff);
+    assert(events[2].tick == 384 && events[2].kind == SmfEventKind::NoteOn);
+    assert(events[2].data2 == 41 && events[3].tick == 400);
+    assert(events[4].tick == 6144);
+    assert(events[8].tick == 4 * 6144 + 15 * 384 && events[8].data1 == 127);
+    assert(events[11].tick == songExportEndTick(snapshot));
+    assert(summary.lanes[static_cast<uint8_t>(SongExportLane::Dx)].eventCount == events.size());
+  }
+  assert(materials.pageReads == 0 && materials.melodyReads == 0);
+  snapshot.song.positions[2].dx = 17;
+  assert(!validSongExportSnapshot(snapshot));
+  snapshot.song.positions[2].dx = 16;
+  for (DxStep invalid : {DxStep{60, 0, 18}, DxStep{60, 128, 18},
+                         DxStep{60, 100, 0}, DxStep{60, 100, 25}, DxStep{128, 100, 18}}) {
+    dx.patterns[0].steps[15] = invalid;
+    assert(!validSongExportSnapshot(snapshot));
+  }
+}
+
 }  // namespace
 
 int main() {
+  testDxTrack();
   using namespace GroovePuterMidi;
   MidiSongExportSnapshot snapshot{};
   snapshot.song.length = 2;

@@ -2,6 +2,19 @@
 
 This key map covers the Instrument Polish pre-release. Press `Alt+H` for help on the current page.
 
+### Optional DX track in 0.9.78-dx.1
+
+Enable INT + MIDI with SEQTRAK or REAPER and restart if prompted. On HUB, `-` now toggles DX mute, `Ctrl+-` lowers the selected local volume and `Fn+-` opens DX. Pages that use minus for their own input, such as PERFORM octave, keep that action. On SONG, `Fn+-` opens the selected row.
+
+| In DX | Action |
+| --- | --- |
+| `[` / `]`, `S` | Select a project-wide slot, switch between STEPS and SONG |
+| Arrows, `Tab` | Move and edit note, velocity or gate in STEPS |
+| `Enter`, Backspace, `G` | Toggle step, clear step, generate into an empty slot |
+| Up/down, left/right, `Enter`, Backspace in SONG | Choose row, change assignment, link selected slot, unlink |
+| `Ctrl+Z`, `-`, `M` | Undo or redo the last DX edit, toggle mute, inspect device memory |
+| `Alt+M`, `Space`, Esc | Toggle PATTERN/SONG playback, transport or external follow mute, exit |
+
 ## First Five Minutes
 
 You do not need the whole table below before making music. Start with these rules:

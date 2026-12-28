@@ -468,6 +468,7 @@ void MiniAcid::init() {
 }
 
 void MiniAcid::reset() {
+  dxLiveMuted_ = false;
   clearTrackPulses_();
   endLiveWindow();
   matrixPhase_ = 0;
@@ -584,6 +585,7 @@ void MiniAcid::reset() {
 }
 
 void MiniAcid::start() {
+  dxPattern_.store(0, std::memory_order_relaxed);
   clearTrackPulses_();
   cancelLiveLaunch();
   matrixPhase_ = 0;
@@ -688,6 +690,7 @@ void MiniAcid::silenceAwaitingSongVoice_(int voiceIndex) {
 }
 
 void MiniAcid::stop() {
+  dxPattern_.store(0, std::memory_order_relaxed);
   clearTrackPulses_();
   cancelLiveLaunch();
   matrixPhase_ = 0;
@@ -870,6 +873,7 @@ bool MiniAcid::patternOwnsInternalSynth(int synthIndex) const {
 }
 
 void MiniAcid::setPatternEventQueue(MusicalEventQueue* queue) {
+  barrierDx_();
   patternEventQueue_ = queue;
   patternMidiNotes_[0] = -1;
   patternMidiNotes_[1] = -1;
@@ -931,6 +935,7 @@ void MiniAcid::publishPatternNoteOff_(int synthIdx, uint8_t velocity) {
 }
 
 void MiniAcid::publishPatternAllNotesOff_() {
+  barrierDx_();
   patternOwnedMask_.store(0u, std::memory_order_release);
   for (int idx = 0; idx < NUM_303_VOICES; ++idx) {
     if (patternEventQueue_) {
@@ -1361,6 +1366,8 @@ void MiniAcid::setSongMode(bool enabled) {
   }
   songMode_ = enabled;
   sceneManager_.setSongMode(songMode_);
+  // Alt+M switches sources immediately, including between two DX steps.
+  if (isPlaying()) latchDxPattern_();
   publishedHarmonyGeneration_.fetch_add(1, std::memory_order_acq_rel);
   publishedHarmonySongMode_.store(enabled, std::memory_order_release);
   if (enabled) {
@@ -1573,7 +1580,8 @@ bool MiniAcid::publishMidiImport(int startPattern, int importedBars, bool toA,
         sceneManager_.songPattern(0, SongTrack::SynthA) < 0 &&
         sceneManager_.songPattern(0, SongTrack::SynthB) < 0 &&
         sceneManager_.songPattern(0, SongTrack::Drums) < 0 &&
-        sceneManager_.songPattern(0, SongTrack::Voice) < 0;
+        sceneManager_.songPattern(0, SongTrack::Voice) < 0 &&
+        sceneManager_.song().positions[0].dx == 0;
     if (firstRowEmpty) songPosition = 0;
   }
 
@@ -2112,12 +2120,13 @@ bool MiniAcid::isTrackActive(int index) const {
     case 7: return !muteHighTom;
     case 8: return !muteRim;
     case 9: return !muteClap;
+    case 10: return !sceneManager_.currentScene().dx.muted;
     default: return false;
   }
 }
 
 void MiniAcid::setTrackMuted(int index, bool muted) {
-  if (index < 0 || index > 9 || isTrackActive(index) != muted) return;
+  if (index < 0 || index > 10 || isTrackActive(index) != muted) return;
   switch (index) {
     case 0: toggleMute303(0); break;
     case 1: toggleMute303(1); break;
@@ -2129,6 +2138,10 @@ void MiniAcid::setTrackMuted(int index, bool muted) {
     case 7: toggleMuteHighTom(); break;
     case 8: toggleMuteRim(); break;
     case 9: toggleMuteClap(); break;
+    case 10:
+      sceneManager_.currentScene().dx.muted = muted;
+      if (muted) barrierDx_();
+      break;
   }
 }
 
@@ -3124,6 +3137,61 @@ void MiniAcid::applyDrumAutomationLanesForStep_(const DrumPatternSet& patternSet
   }
 }
 
+void MiniAcid::setDxLiveMuted(bool muted) {
+  dxLiveMuted_ = muted;
+  if (muted) barrierDx_();
+}
+
+void MiniAcid::barrierDx_() {
+  // Both edges of a short note may already be waiting in the output queue.
+  // Cancel that generation even when the gate has expired in the audio task.
+  if (patternEventQueue_) patternEventQueue_->tryPush({MusicalEventType::AllNotesOff,
+      MusicalEventSource::PatternPlayer, MusicalEventTarget::Dx, 0, 0, 0});
+  dxNote_ = dxGateLeft_ = 0;
+}
+
+void MiniAcid::releaseDx_() {
+  if (dxNote_ && patternEventQueue_) {
+    // The queue escalates a failed release to a DX-specific panic.
+    patternEventQueue_->tryPush({MusicalEventType::NoteOff,
+        MusicalEventSource::PatternPlayer, MusicalEventTarget::Dx, 0, dxNote_, 0});
+  }
+  dxNote_ = dxGateLeft_ = 0;
+}
+
+void MiniAcid::latchDxPattern_() {
+  const Scene& scene = sceneManager_.currentScene();
+  uint8_t slot = scene.dx.selected + 1;
+  if (songMode_) {
+    const Song& song = scene.songs[songPlaybackSlot_];
+    slot = songPlayheadPosition_ >= 0 && songPlayheadPosition_ < song.length
+        ? song.positions[songPlayheadPosition_].dx : 0;
+  }
+  dxPattern_.store(slot <= 16 ? slot : 0, std::memory_order_relaxed);
+}
+
+void MiniAcid::advanceDx_(uint32_t barTick, bool auditionSolo) {
+  if (dxGateLeft_ && --dxGateLeft_ == 0) releaseDx_();
+  if (barTick % 24 != 0) return;
+  // Latch only a slot number. The bank is resident, including across SONG
+  // page changes. A pending edit cannot replace the playing row mid-bar.
+  if (barTick == 0) latchDxPattern_();
+  const uint8_t slot = dxPlayingPattern();
+  if (!slot || auditionSolo || draftMask_) return;
+  const Scene& scene = sceneManager_.currentScene();
+  const auto& step = scene.dx.patterns[slot - 1].steps[barTick / 24];
+  if (!step.note || step.note > 127 || !step.velocity || step.velocity > 127 ||
+      !step.gate || step.gate > 24) return;
+  trackPulseTicks_[10] = trackPulseLength_;
+  if (!dxAudible() || !patternEventQueue_) return;
+  if (patternEventQueue_->tryPush({MusicalEventType::NoteOn,
+          MusicalEventSource::PatternPlayer, MusicalEventTarget::Dx,
+          0, step.note, step.velocity})) {
+    dxNote_ = step.note;
+    dxGateLeft_ = step.gate;
+  }
+}
+
 void MiniAcid::clearTrackPulses_() {
   for (auto& ticks : trackPulseTicks_) ticks = 0;
   trackPulseMask_.store(0, std::memory_order_relaxed);
@@ -3136,7 +3204,7 @@ void MiniAcid::advanceTick() {
 
   // Publish all simultaneous onsets together, including swung and muted hits.
   uint16_t pulses = 0;
-  for (int i = 0; i < NUM_303_VOICES + NUM_DRUM_VOICES; ++i) {
+  for (int i = 0; i < kPulseTracks; ++i) {
     if (!trackPulseTicks_[i]) continue;
     --trackPulseTicks_[i];
     pulses |= 1u << i;
@@ -3300,6 +3368,7 @@ void MiniAcid::processSequencerEvents(uint32_t absoluteTick) {
   const uint32_t auditionSession =
       GroovePuterRhythm::QuantizedGenerationDetail::g_auditionSession.load(std::memory_order_acquire);
   const bool auditionSolo = rhythmAuditionSolo(auditionSession);
+  advanceDx_(barTick, auditionSolo);
 
   // Editing the playing SONG row commits its cells immediately. Keep both
   // the old drum hits and the old lane's presence until the row boundary.
@@ -5264,6 +5333,7 @@ void MiniAcid::hardBarrierPatternPlayback_(int synthIdx) {
 }
 
 void MiniAcid::hardBarrierPatternPlayback_() {
+  barrierDx_();
   for (int synth = 0; synth < NUM_303_VOICES; ++synth) {
     hardBarrierPatternPlayback_(synth);
   }

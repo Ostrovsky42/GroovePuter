@@ -870,6 +870,9 @@ bool ProjectPage::exportMidiAtSelection() {
   GroovePuterMidi::MidiSongExportFileResult result{};
   if (!exportCurrentSongAsMidi(mini_acid_, result)) {
     switch (result.error) {
+      case GroovePuterMidi::SongExportFileError::DxUnsupported:
+        UI::showToast("DX: SEQTRAK / REAPER", 1600);
+        break;
       case GroovePuterMidi::SongExportFileError::PlaybackActive:
         UI::showToast("STOP TO EXPORT", 1200);
         break;

@@ -6,6 +6,7 @@
 #include <cstdint>
 
 #include "midi_companion_settings.h"
+#include "dx_route.h"
 #include "midi_device_capabilities.h"
 
 namespace GroovePuterMidi {
@@ -27,6 +28,7 @@ struct MidiOutputRouteProjection {
     MidiLiveRouteProjection live{};
     MidiMelodicWireRoute patternSynthA{};
     MidiMelodicWireRoute patternSynthB{};
+    MidiMelodicWireRoute patternDx{};
     std::array<DrumMidiRoute, kMidiDrumVoiceCount> patternDrums{};
     uint16_t drumGateMs{kDefaultDrumGateMs};
     MidiReceiverModeControl receiverModeControl{MidiReceiverModeControl::None};
@@ -58,6 +60,10 @@ inline MidiOutputRouteProjection projectMidiOutputRoutes(
     projection.patternSynthB.enabled =
         settings.enabled && settings.patternSynthBEnabled;
     projection.patternSynthB.channel = settings.synthBChannel;
+
+    // The sequenced DX lane does not depend on the PERFORM keyboard switch.
+    const int8_t dx = dxPatternChannel(settings.profile);
+    if (dx >= 0) projection.patternDx = {settings.enabled, static_cast<uint8_t>(dx)};
 
     projection.patternDrums = settings.drumRoutes;
     for (DrumMidiRoute& route : projection.patternDrums) {

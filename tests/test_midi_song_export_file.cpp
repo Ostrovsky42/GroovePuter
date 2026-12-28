@@ -20,6 +20,7 @@ enum class Failure {
   OpenRead,
   CloseRead,
   TrackRead,
+  DxRead,
   ValidationRead,
   Rename,
   MaterialPage,
@@ -88,6 +89,7 @@ class FakeStorage final : public GroovePuterMidi::ISongExportStorage {
   bool readAt(uint32_t offset, uint8_t* data, std::size_t length) override {
     if (readPath_.empty() || (length != 0 && data == nullptr)) return false;
     if ((failure_ == Failure::TrackRead && endsWith(readPath_, "-a.tmp")) ||
+        (failure_ == Failure::DxRead && endsWith(readPath_, "-x.tmp")) ||
         (failure_ == Failure::ValidationRead && endsWith(readPath_, "-f.tmp"))) {
       if (!failureUsed_) {
         failureUsed_ = true;
@@ -217,9 +219,47 @@ bool exportOnce(Failure failure, const char* fixturePath) {
   return false;
 }
 
+void testOptionalDxFile() {
+  using namespace GroovePuterMidi;
+  MidiSongExportFileResult result{};
+  FakeStorage storage;
+  FakeMaterials materials;
+  auto snapshot = makeSnapshot();
+  snapshot.routes.profile = MidiDeviceProfile::Reaper;
+  snapshot.dx = &materials.scene.dx;
+  assert(exportSongAsSmf(snapshot, materials, storage, "Base", result));
+  const auto original = storage.files.at(result.path);
+  assert(original[11] == 4);
+  materials.scene.dx.patterns[0].steps[0] = {60, 98, 18};
+  snapshot.song.positions[0].dx = 2;  // Empty slot, no extra track.
+  assert(exportSongAsSmf(snapshot, materials, storage, "EmptyDX", result));
+  assert(storage.files.at(result.path) == original);
+  snapshot.song.positions[0].dx = 1;
+  for (auto profile : {MidiDeviceProfile::Reaper, MidiDeviceProfile::SeqtrakNative}) {
+    snapshot.routes.profile = profile;
+    assert(exportSongAsSmf(snapshot, materials, storage, "DX", result));
+    const auto& bytes = storage.files.at(result.path);
+    assert(bytes[11] == 5 && bytes.size() > original.size() + 8);
+    assert(std::memcmp(bytes.data() + 12, original.data() + 12, original.size() - 12) == 0);
+    assert(std::memcmp(bytes.data() + original.size(), "MTrk", 4) == 0);
+    assert(!storage.hasTemporaryFiles());
+  }
+  for (auto failure : {Failure::DxRead, Failure::ValidationRead, Failure::Rename}) {
+    FakeStorage bad(failure);
+    assert(!exportSongAsSmf(snapshot, materials, bad, "Failed", result));
+    assert(bad.files.empty());
+  }
+  snapshot.routes.profile = MidiDeviceProfile::GeneralMidi;
+  FakeStorage unsupported;
+  assert(!exportSongAsSmf(snapshot, materials, unsupported, "WrongProfile", result));
+  assert(result.error == SongExportFileError::DxUnsupported);
+  assert(unsupported.files.empty());
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
+  testOptionalDxFile();
   assert(argc == 2);
   {
     FakeStorage storage;

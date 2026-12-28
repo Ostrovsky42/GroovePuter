@@ -5,6 +5,7 @@
 namespace PhraseCore {
 
 inline bool songPositionIsEmpty(const SongPosition& position) {
+  if (position.dx) return false;
   for (int track = 0; track < SongPosition::kTrackCount; ++track) {
     if (position.patterns[track] >= 0) return false;
   }
@@ -12,9 +13,7 @@ inline bool songPositionIsEmpty(const SongPosition& position) {
 }
 
 inline void clearSongPosition(SongPosition& position) {
-  for (int track = 0; track < SongPosition::kTrackCount; ++track) {
-    position.patterns[track] = -1;
-  }
+  position = SongPosition{};
 }
 
 // Song keeps a one-row empty placeholder for an otherwise empty arrangement.

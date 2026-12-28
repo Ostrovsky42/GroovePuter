@@ -50,6 +50,7 @@ public:
   void togglePreviousPage();
   void dismissSplash();
   bool handleEvent(UIEvent event);
+  bool dxEditorVisible() const { return dx_.open; }
   bool liveControlVisible() const { return liveControlVisible_; }
   // Called by the device adapter with physical, unmodified keys. Only keys
   // armed by a panel key-down can remain held; modifiers/focus loss release.
@@ -103,6 +104,14 @@ private:
   GlobalHelpOverlay global_help_overlay_;
   GlobalMidiSyncOverlay global_midi_sync_overlay_;
   WorkspaceLauncherOverlay workspace_launcher_;
+  struct DxEditor {
+    bool open = false, song = false, memory = false;
+    int row = 0, cursor = 0, field = 0;
+    uint8_t pitch = 60;
+  } dx_;
+  void toggleDxMute_();
+  void handleDxEditor_(const UIEvent& event);
+  void drawDxEditor_();
   bool liveControlVisible_{false};
   bool liveControlWasPlaying_{false};
   uint32_t liveControlStopCount_{0};

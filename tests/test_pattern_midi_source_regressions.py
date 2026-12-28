@@ -45,8 +45,8 @@ def main() -> None:
             "USB output must retain Synth A/B, Drums and DX targets")
     ownership_h = (ROOT / "src/midi/midi_note_ownership_table.h").read_text(
         encoding="utf-8")
-    require("kLaneCount = 20" in sink_h,
-            "USB output must own live A/B/DX + seven live drums + Pattern A/B + eight Pattern drum voices")
+    require("kLaneCount = 21" in sink_h,
+            "USB output must own live A/B/DX + seven live drums + Pattern A/B/DX + eight Pattern drum voices")
     constructor_end = sink.index("uint8_t UsbMidiOutput::clampChannel")
     constructor = sink[:constructor_end]
     require("MusicalEventSource::PerformanceKeyboard,\n        MusicalEventTarget::Dx" in constructor,
@@ -95,6 +95,13 @@ def main() -> None:
     require("kDrumsMask" in queue and "drumsGeneration_" in queue and
             "pendingDrumsEpoch_" in queue,
             "Pattern Drums must have independent generation and panic state")
+    require("ScheduledMusicalEventQueue::kDxMask" in transport and
+            "dxGeneration_" in queue and "consumedDxEpoch_" in queue,
+            "Pattern DX must have independent generation and panic state")
+    require(transport.index("hasPendingMusical = g_patternQueue->tryPop(pendingMusical)") <
+            transport.index("dispatchPatternPanics();") <
+            transport.index("g_patternQueue->generationFor(pendingMusical.event.target)"),
+            "service queued lifecycle barriers before accepting a new-generation note")
     require("invalidateTarget" in queue and "generationFor" in queue,
             "lifecycle invalidation must be target scoped")
     require("event.type == MusicalEventType::AllNotesOff" in queue and

@@ -1,5 +1,7 @@
 # SEQTRAK Studio keys · 0.9.75-polish.1
 
+**Project keys in the DX experiment** · From HUB with SEQTRAK or REAPER output active, `-` mutes DX and `Fn+-` opens the editor. HUB volume down remains on `Ctrl+-`. In DX use `S` for row assignments, `Alt+M` to change playback mode and `M` for memory. [DX test guide](docs/testing/DX_MIDI_11.ru.md).
+
 [USB setup and first read](docs/user/MIDI_SETUP.md#first-seqtrak-read) · [GENRE keys](#genre-keys) · [All local keys](src/ui/docs/keys.md) · [Automatic SONG page changes](docs/SONG_PAGE_QUICKSTART.md#play-across-pattern-pages) · [Recovery](docs/user/TROUBLESHOOTING.md)
 
 **Stop both transports and use a copy of your Yamaha project.** `Enter` can immediately insert a note or change a drum hit. Local Undo cannot restore a device write.

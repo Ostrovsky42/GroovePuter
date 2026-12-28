@@ -191,6 +191,17 @@ void UsbMidiOutput::configureLanes() {
             false,
         };
     }
+    lanes_[lane++] = MidiVoiceLane{
+        MusicalEventSource::PatternPlayer,
+        MusicalEventTarget::Dx,
+        0,
+        clampChannel(startup.patternDx.channel),
+        -1,
+        0,
+        config_.patternPlayerEnabled && patternStartupRoutesBound_ &&
+            startup.patternDx.enabled,
+        false,
+    };
     answerLane_ = MidiVoiceLane{
         MusicalEventSource::Arpeggiator,
         MusicalEventTarget::Dx,
@@ -421,6 +432,7 @@ GroovePuterMidi::PatternRouteView UsbMidiOutput::patternRouteView() const {
     };
     view.channel[0] = channel(MusicalEventTarget::SynthA);
     view.channel[1] = channel(MusicalEventTarget::SynthB);
+    view.dxChannel = channel(MusicalEventTarget::Dx);
     static_assert(kPatternDrumVoiceCount + 2 == sizeof view.channel);
     for (uint8_t i = 0; i < kPatternDrumVoiceCount; ++i)
         view.channel[i + 2] = channel(MusicalEventTarget::Drums, i);
@@ -822,6 +834,8 @@ bool UsbMidiOutput::acquireGeneratedNote(MusicalEventTarget target,
     const uint8_t channel = generatedChannel(target);
 
     if (generatedNoteActive(targetIndex, note)) {
+        // A ratchet cannot send a wire NoteOff through another owner's gate.
+        if (owners_.wireOwnerCount(channel, note) > 1u) return true;
         // Generated tools may intentionally retrigger the same tone (ratchet).
         // Direct physical keys normally have unique pitches; the shared bounded
         // domain preserves existing no-allocation ownership behavior.
@@ -942,6 +956,12 @@ void UsbMidiOutput::releaseTargetAllNotes(MusicalEventSource source,
 
     for (std::size_t i = 0; i < kLaneCount; ++i) {
         if (lanes_[i].source != source || lanes_[i].target != target) continue;
+        // A DX stop belongs to the sequencer only. Never send channel-wide
+        // controls for an idle/disabled lane or disturb a held PERFORM/LOOP key.
+        if (source == MusicalEventSource::PatternPlayer && target == MusicalEventTarget::Dx) {
+            releaseActiveNote(lanes_[i]);
+            continue;
+        }
         if (source == MusicalEventSource::PatternPlayer) {
             releasePatternPortamento(lanes_[i].channel);
         }
@@ -1043,6 +1063,10 @@ void UsbMidiOutput::handleLoopLaneEvent(const MusicalEvent& event) {
     const uint8_t velocity = event.velocity ? clampDataByte(event.velocity) : 1;
     if (found) {
         if (found->count == 255u) return;
+        if (owners_.wireOwnerCount(channel, note) > 1u) {
+            ++found->count;
+            return;
+        }
         if (!transport_.sendNoteOff(channel, note, 0)) {
             found->pending = true;
             return;
@@ -1478,7 +1502,8 @@ void UsbMidiOutput::handleMusicalEvent(const MusicalEvent& event) {
         return;
     }
 
-    if ((event.flags & (kMusicalEventWireChannel | kMusicalEventAnswerFollowDx)) != 0 &&
+    if (event.source != MusicalEventSource::PatternPlayer &&
+        (event.flags & (kMusicalEventWireChannel | kMusicalEventAnswerFollowDx)) != 0 &&
         event.target != MusicalEventTarget::Drums) {
         if ((event.flags & kMusicalEventLoopLane) != 0) handleLoopLaneEvent(event);
         else handleAnswerLaneEvent(event);
@@ -1585,7 +1610,8 @@ void UsbMidiOutput::handleMusicalEvent(const MusicalEvent& event) {
             }
             // A one-note Pattern/Melody onset ends any chord left on the lane.
             if (chord >= 0) releasePatternChordNotes(*lane, chord);
-            if (event.source == MusicalEventSource::PatternPlayer) {
+            if (event.source == MusicalEventSource::PatternPlayer &&
+                event.target != MusicalEventTarget::Dx) {
                 applyPatternSlide(
                     lane->channel, (event.flags & kMusicalEventSlide) != 0);
             }

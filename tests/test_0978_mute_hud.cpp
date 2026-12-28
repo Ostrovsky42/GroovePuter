@@ -3,6 +3,7 @@
 #include <cassert>
 #include "tests/seqtrak_ui_screen.h"
 #include "src/input/musical_event_queue.h"
+#include "src/midi/pattern_route_view.h"
 #include "src/ui/ui_common.h"
 #include "src/ui/screen_geometry.h"
 
@@ -10,6 +11,7 @@ SerialMock Serial;
 SDMock SD;
 
 int main() {
+  GroovePuterMidi::publishPatternRouteView({});  // Original ten-key layout.
   MiniAcid engine(SAMPLE_RATE, nullptr);
   engine.init();
   engine.setSongMode(false);

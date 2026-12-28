@@ -23,7 +23,7 @@
 //   2  drums + bass (Synth A)
 //   3  drums + bass + lead (Synth B) with space: the lead rests on the third
 //      bar of every four (A A' _ B, the call/response shape)
-//   4  everything (lead every bar, plus the Voice lane)
+//   4  everything (lead every bar, plus the Voice and DX lanes)
 //   5  A+B: bass and lead, no drums (H3)
 //   6  DR+B: drums and lead, no bass (H3)
 // The FORM view orders the seven levels by rank (energyRank): SILENCE, DR, DR+A,
@@ -218,6 +218,7 @@ inline Status insertionStatus(const Song& song, const Curve& curve, int sourceFi
   }
   bool any = false;
   for (int i = 0; i < sourceCount && !any; ++i) {
+    if (song.positions[sourceFirst + i].dx) any = true;
     for (int pattern : song.positions[sourceFirst + i].patterns)
       if (pattern >= 0) any = true;
   }
@@ -255,6 +256,7 @@ inline PlannedRow planRow(const Curve& curve, int sectionIndex, int rowInSection
   copy(SongTrack::SynthA, voices.bass);
   copy(SongTrack::SynthB, voices.lead);
   copy(SongTrack::Voice, voices.voice);
+  if (voices.voice) result.position.dx = from.dx;
   return result;
 }
 

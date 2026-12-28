@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "dx_route.h"
 #include "smf_stream.h"
 #include "src/storage/data_root.h"
 #include "src/ui/midi_file_name_policy.h"
@@ -11,7 +12,22 @@
 namespace GroovePuterMidi {
 namespace {
 
-constexpr uint8_t kTrackFileOrder[] = {3, 0, 1, 2};  // conductor, A, B, drums
+// Temporary files follow SMF track order, then the assembled file.
+// With no sounding DX notes, the existing four-track export is unchanged.
+constexpr uint8_t kMaxTracks = kSongExportLaneCount + 1;
+using TempPaths = char[kMaxTracks + 1][64];
+
+bool hasDxNotes(const MidiSongExportSnapshot& snapshot) {
+  // References and note ranges have already passed validSongExportSnapshot.
+  for (int row = 0; row < snapshot.song.length; ++row) {
+    const uint8_t slot = snapshot.song.positions[row].dx;
+    if (!slot) continue;
+    for (const DxStep& step : snapshot.dx->patterns[slot - 1].steps) {
+      if (step.note) return true;
+    }
+  }
+  return false;
+}
 
 class StorageSink final : public ISmfExportByteSink {
  public:
@@ -84,14 +100,14 @@ bool buildFinalPath(ISongExportStorage& storage,
 }
 
 bool buildTemporaryPaths(ISongExportStorage& storage,
-                         char (&paths)[5][64]) {
-  static constexpr char suffixes[5] = {'a', 'b', 'd', 'c', 'f'};
+                         TempPaths& paths, uint8_t trackCount) {
+  static constexpr char suffixes[kMaxTracks] = {'c', 'a', 'b', 'd', 'x'};
   for (uint16_t id = 0; id < 10000; ++id) {
     bool available = true;
-    for (uint8_t i = 0; i < 5; ++i) {
+    for (uint8_t i = 0; i <= trackCount; ++i) {
       const int written = std::snprintf(
           paths[i], sizeof(paths[i]), GROOVEPUTER_DATA_ROOT "/midi/.gpexp-%04u-%c.tmp",
-          static_cast<unsigned>(id), suffixes[i]);
+          static_cast<unsigned>(id), i == trackCount ? 'f' : suffixes[i]);
       if (written <= 0 || static_cast<std::size_t>(written) >= sizeof(paths[i])) {
         return false;
       }
@@ -103,10 +119,10 @@ bool buildTemporaryPaths(ISongExportStorage& storage,
 }
 
 bool cleanupTemporaryFiles(ISongExportStorage& storage,
-                           const char (&paths)[5][64]) {
+                           const TempPaths& paths) {
   bool ok = true;
   for (const auto& path : paths) {
-    if (!storage.remove(path)) ok = false;
+    if (path[0] && !storage.remove(path)) ok = false;
   }
   return ok;
 }
@@ -157,18 +173,17 @@ bool appendTrackFile(ISongExportStorage& storage,
 
 bool assembleFile(ISongExportStorage& storage,
                   const MidiSongExportSnapshot& snapshot,
-                  const char (&paths)[5][64]) {
-  if (!storage.beginWrite(paths[4])) return false;
+                  const TempPaths& paths, uint8_t trackCount) {
+  if (!storage.beginWrite(paths[trackCount])) return false;
   StorageSink sink(storage);
-  bool ok = writeSmfHeader(sink, 4, kSongExportPpqn);
+  bool ok = writeSmfHeader(sink, trackCount, kSongExportPpqn);
   uint64_t expectedSize = 14;
-  for (uint8_t orderedIndex : kTrackFileOrder) {
-    if (!ok) break;
-    ok = appendTrackFile(storage, sink, paths[orderedIndex], expectedSize);
+  for (uint8_t i = 0; ok && i < trackCount; ++i) {
+    ok = appendTrackFile(storage, sink, paths[i], expectedSize);
   }
   const bool closed = storage.closeWrite();
   return ok && closed && expectedSize <= 0xFFFFFFFFu &&
-         storage.size(paths[4]) == expectedSize &&
+         storage.size(paths[trackCount]) == expectedSize &&
          songExportEndTick(snapshot) > 0;
 }
 
@@ -246,17 +261,18 @@ bool validateTrack(ISmfByteSource& source,
 bool validateWholeFile(ISongExportStorage& storage,
                        const char* path,
                        const MidiSongExportSnapshot& snapshot,
-                       const SongExportSummary& summary) {
+                       const SongExportSummary& summary,
+                       uint8_t trackCount) {
   if (!storage.openRead(path)) return false;
   StorageSource source(storage);
   const SmfIndexResult indexed = SmfFileIndexer::build(source);
   bool valid = indexed.ok() && indexed.index.format == 1 &&
       indexed.index.division == kSongExportPpqn &&
-      indexed.index.trackCount == 4 &&
-      indexed.index.declaredTrackCount == 4 &&
+      indexed.index.trackCount == trackCount &&
+      indexed.index.declaredTrackCount == trackCount &&
       !indexed.index.tracksTruncated();
   uint8_t cache[512]{};
-  for (uint16_t track = 0; valid && track < 4; ++track) {
+  for (uint16_t track = 0; valid && track < trackCount; ++track) {
     valid = validateTrack(source, indexed.index.tracks[track], track,
                           snapshot, summary, cache);
   }
@@ -276,30 +292,36 @@ bool exportSongAsSmf(const MidiSongExportSnapshot& snapshot,
     setFileError(result, SongExportFileError::InvalidSnapshot);
     return false;
   }
+  const bool includeDx = hasDxNotes(snapshot);
+  if (includeDx && dxPatternChannel(snapshot.routes.profile) < 0) {
+    setFileError(result, SongExportFileError::DxUnsupported);
+    return false;
+  }
+  const uint8_t trackCount = includeDx ? kMaxTracks : kMaxTracks - 1;
   if (!storage.ensureDirectory(GroovePuterStorage::kMidiDirectory)) {
     setFileError(result, SongExportFileError::StorageFailure);
     return false;
   }
   char finalPath[128]{};
-  char temporaryPaths[5][64]{};
+  TempPaths temporaryPaths{};
   if (!buildFinalPath(storage, projectName, snapshot.songSlot,
                       finalPath, sizeof(finalPath)) ||
-      !buildTemporaryPaths(storage, temporaryPaths)) {
+      !buildTemporaryPaths(storage, temporaryPaths, trackCount)) {
     setFileError(result, SongExportFileError::NameUnavailable);
     return false;
   }
 
   SongExportSummary summary{};
   SongExportError domainError = SongExportError::None;
-  bool ok = writeTrackFile(storage, temporaryPaths[0], snapshot, &materials,
-                           SongExportLane::SynthA, summary, domainError) &&
-      writeTrackFile(storage, temporaryPaths[1], snapshot, &materials,
-                     SongExportLane::SynthB, summary, domainError) &&
-      writeTrackFile(storage, temporaryPaths[2], snapshot, &materials,
-                     SongExportLane::Drums, summary, domainError) &&
-      writeTrackFile(storage, temporaryPaths[3], snapshot, nullptr,
-                     SongExportLane::SynthA, summary, domainError) &&
-      assembleFile(storage, snapshot, temporaryPaths);
+  bool ok = true;
+  for (uint8_t i = 1; ok && i < trackCount; ++i) {
+    ok = writeTrackFile(storage, temporaryPaths[i], snapshot, &materials,
+                        static_cast<SongExportLane>(i - 1), summary, domainError);
+  }
+  // Generate the conductor last, once warnings from all parts are known.
+  ok = ok && writeTrackFile(storage, temporaryPaths[0], snapshot, nullptr,
+                            SongExportLane::SynthA, summary, domainError) &&
+      assembleFile(storage, snapshot, temporaryPaths, trackCount);
 
   if (!ok) {
     const SongExportFileError error =
@@ -316,7 +338,7 @@ bool exportSongAsSmf(const MidiSongExportSnapshot& snapshot,
   }
 
   const bool valid = validateWholeFile(
-      storage, temporaryPaths[4], snapshot, summary);
+      storage, temporaryPaths[trackCount], snapshot, summary, trackCount);
   if (!valid) {
     setFileError(result, SongExportFileError::ValidationFailure);
     cleanupTemporaryFiles(storage, temporaryPaths);
@@ -327,14 +349,14 @@ bool exportSongAsSmf(const MidiSongExportSnapshot& snapshot,
     cleanupTemporaryFiles(storage, temporaryPaths);
     return false;
   }
-  for (uint8_t i = 0; i < 4; ++i) {
+  for (uint8_t i = 0; i < trackCount; ++i) {
     if (!storage.remove(temporaryPaths[i])) {
       setFileError(result, SongExportFileError::StorageFailure);
       cleanupTemporaryFiles(storage, temporaryPaths);
       return false;
     }
   }
-  if (!storage.rename(temporaryPaths[4], finalPath)) {
+  if (!storage.rename(temporaryPaths[trackCount], finalPath)) {
     setFileError(result, SongExportFileError::PublishFailure);
     cleanupTemporaryFiles(storage, temporaryPaths);
     return false;

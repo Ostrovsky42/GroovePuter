@@ -17,6 +17,7 @@ const char* formEnergyMeaning(uint8_t energy) {
 }
 
 bool formRowHasMaterial(const Song& song, int row) {
+  if (song.positions[row].dx) return true;
   for (int t = 0; t < SongPosition::kTrackCount; ++t) {
     if (song.positions[row].patterns[t] >= 0) return true;
   }

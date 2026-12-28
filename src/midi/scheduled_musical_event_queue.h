@@ -25,6 +25,7 @@ public:
     static constexpr uint8_t kSynthAMask = 1u << 0;
     static constexpr uint8_t kSynthBMask = 1u << 1;
     static constexpr uint8_t kDrumsMask = 1u << 2;
+    static constexpr uint8_t kDxMask = 1u << 3;
 
     bool tryPush(const MusicalEvent& event,
                  uint32_t blockSequence,
@@ -100,8 +101,7 @@ public:
                 pendingDrumsEpoch_.incrementRelaxed();
                 break;
             case MusicalEventTarget::Dx:
-                // PatternPlayer does not publish DX in the accepted routing
-                // model. Fail closed instead of aliasing its lifecycle to A/B.
+                dxGeneration_.incrementRelaxed();
                 break;
         }
     }
@@ -115,7 +115,7 @@ public:
             case MusicalEventTarget::Drums:
                 return drumsGeneration_.loadAcquire();
             case MusicalEventTarget::Dx:
-                return 0;
+                return dxGeneration_.loadAcquire();
         }
         return 0;
     }
@@ -136,6 +136,14 @@ public:
         if (drumsEpoch != consumedDrumsEpoch_) {
             consumedDrumsEpoch_ = drumsEpoch;
             mask |= kDrumsMask;
+        }
+
+        // DX has no internal output mode. Every generation change requests
+        // exactly the same target-scoped cleanup, so one counter suffices.
+        const uint32_t dxEpoch = dxGeneration_.loadAcquire();
+        if (dxEpoch != consumedDxEpoch_) {
+            consumedDxEpoch_ = dxEpoch;
+            mask |= kDxMask;
         }
 
         // OutputOwnership increments these bounded epochs only when a transition
@@ -169,6 +177,7 @@ public:
         consumedSynthAEpoch_ = pendingSynthAEpoch_.loadAcquire();
         consumedSynthBEpoch_ = pendingSynthBEpoch_.loadAcquire();
         consumedDrumsEpoch_ = pendingDrumsEpoch_.loadAcquire();
+        consumedDxEpoch_ = dxGeneration_.loadAcquire();
     }
 
     std::size_t approximateSize() const {
@@ -216,6 +225,7 @@ private:
     MidiRealtimeWord synthAGeneration_;
     MidiRealtimeWord synthBGeneration_;
     MidiRealtimeWord drumsGeneration_;
+    MidiRealtimeWord dxGeneration_;
     MidiRealtimeWord pendingSynthAEpoch_;
     MidiRealtimeWord pendingSynthBEpoch_;
     MidiRealtimeWord pendingDrumsEpoch_;
@@ -226,6 +236,7 @@ private:
     uint32_t consumedSynthAEpoch_{0};
     uint32_t consumedSynthBEpoch_{0};
     uint32_t consumedDrumsEpoch_{0};
+    uint32_t consumedDxEpoch_{0};
     uint32_t consumedOutputDisableEpochs_{0};
 };
 

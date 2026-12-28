@@ -145,7 +145,7 @@ private:
         Poly,
     };
 
-    static constexpr std::size_t kLaneCount = 20;
+    static constexpr std::size_t kLaneCount = 21;
     static constexpr std::size_t kMidiChannelCount = 16;
     static constexpr std::size_t kMidiNoteCount = 128;
     static constexpr std::size_t kGeneratedTargetCount = 3;

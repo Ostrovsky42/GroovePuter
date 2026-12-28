@@ -444,6 +444,12 @@ void dispatchPatternPanics() {
                        MusicalEventTarget::SynthB));
         ++g_diagnostics.patternPanics;
     }
+    if (mask & ScheduledMusicalEventQueue::kDxMask) {
+        g_output.handleMusicalEvent(
+            panicEvent(MusicalEventSource::PatternPlayer,
+                       MusicalEventTarget::Dx));
+        ++g_diagnostics.patternPanics;
+    }
     if (mask & ScheduledMusicalEventQueue::kDrumsMask) {
         g_patternDrumGates.clear();
         g_output.handleMusicalEvent(
@@ -468,6 +474,9 @@ void serviceFollowMute() {
         g_output.handleMusicalEvent(
             panicEvent(MusicalEventSource::PatternPlayer,
                        MusicalEventTarget::SynthB));
+        g_output.handleMusicalEvent(
+            panicEvent(MusicalEventSource::PatternPlayer,
+                       MusicalEventTarget::Dx));
         g_patternDrumGates.clear();
         g_output.handleMusicalEvent(
             panicEvent(MusicalEventSource::PatternPlayer,
@@ -1205,10 +1214,6 @@ void midiDispatchTask(void*) {
             clearPendingSmf();
             beginSmfCleanup();
         }
-        dispatchPatternPanics();
-        dispatchControlPanics();
-        dispatchSmfPanic();
-
         if (g_patternQueue != nullptr) {
             if (!hasPendingTransport) {
                 hasPendingTransport =
@@ -1222,6 +1227,13 @@ void midiDispatchTask(void*) {
                 hasPendingMusical = g_patternQueue->tryPop(pendingMusical);
             }
         }
+        // A restart may publish a barrier and the next downbeat together.
+        // Consume the barrier after dequeue, before validating the generation,
+        // so it cannot be deferred until after the new note has sounded.
+        dispatchPatternPanics();
+        dispatchControlPanics();
+        dispatchSmfPanic();
+
         if (g_smfQueue != nullptr && !hasPendingSmf && !g_smfCleanupPending) {
             hasPendingSmf = g_smfQueue->tryPop(pendingSmf);
         }

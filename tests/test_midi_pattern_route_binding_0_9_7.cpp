@@ -6,6 +6,7 @@
 #include "src/midi/midi_companion_settings.h"
 #include "src/midi/midi_pattern_startup_routes.h"
 #include "src/midi/usb_midi_output.h"
+#include "src/midi/scheduled_musical_event_queue.h"
 
 namespace {
 
@@ -30,12 +31,19 @@ public:
     }
 
     bool sendNoteOff(uint8_t channel, uint8_t note, uint8_t velocity) override {
-        if (!mounted_) return false;
+        if (!mounted_ || refuseRelease) return false;
         packets.push_back({PacketType::NoteOff, channel, note, velocity});
         return true;
     }
 
+    bool sendControlChange(uint8_t channel, uint8_t controller, uint8_t) override {
+        if (controller == 123) panics.push_back(channel);
+        return mounted_;
+    }
+
     void flush() override {}
+    std::vector<uint8_t> panics;
+    bool refuseRelease{false};
 
     bool mounted_{true};
     std::vector<Packet> packets;
@@ -214,10 +222,142 @@ void testProfile(GroovePuterMidi::MidiDeviceProfile profile) {
     assert(output.wireOwnerCount(9, 36) == 0);
 }
 
+void testPatternDxRoutes() {
+    using namespace GroovePuterMidi;
+    const auto dx = MusicalEventTarget::Dx;
+    const auto on = patternEvent(MusicalEventType::NoteOn, dx, 0, 67);
+    const auto off = patternEvent(MusicalEventType::NoteOff, dx, 0, 67, 0);
+    const auto stop = patternEvent(MusicalEventType::AllNotesOff, dx, 0, 0, 0);
+    FakeUsbMidiTransport transport;
+    UsbMidiOutput output(transport);
+    // An unpublished startup profile must never infer DX from the PERFORM lane.
+    assert(output.begin());
+    output.handleMusicalEvent(on);
+    assert(transport.packets.empty());
+
+    for (auto profile : {MidiDeviceProfile::SeqtrakNative, MidiDeviceProfile::Reaper,
+                         MidiDeviceProfile::GeneralMidi, MidiDeviceProfile::Custom,
+                         MidiDeviceProfile::GenericMidi, MidiDeviceProfile::Fm1,
+                         MidiDeviceProfile::RolandS1, MidiDeviceProfile::RolandP6,
+                         MidiDeviceProfile::CircuitTracks}) {
+        auto settings = makeDefaultMidiOutputSettings(profile);
+        settings.liveEnabled = false;
+        settings.patternSynthAEnabled = false;
+        settings.patternSynthBEnabled = false;
+        publishMidiPatternStartupRoutes(settings);
+        assert(output.begin());
+        transport.packets.clear();
+        transport.panics.clear();
+        output.handleMusicalEvent(on);
+        const int channel = profile == MidiDeviceProfile::SeqtrakNative ? 9
+                          : profile == MidiDeviceProfile::Reaper ? 2 : -1;
+        assert(output.patternRouteView().dxChannel == channel);
+        if (channel < 0) {
+            output.handleMusicalEvent(stop);
+            assert(transport.packets.empty() && transport.panics.empty());
+            continue;
+        }
+        assert(transport.packets.size() == 1);
+        expectPacket(transport.packets[0], PacketType::NoteOn, channel, 67);
+
+        // A settings edit cannot redirect an existing note's release.
+        settings.enabled = false;
+        publishMidiPatternStartupRoutes(settings);
+        output.handleMusicalEvent(off);
+        assert(transport.packets.size() == 2);
+        expectPacket(transport.packets[1], PacketType::NoteOff, channel, 67);
+        assert(output.begin());
+        output.handleMusicalEvent(on);
+        output.handleMusicalEvent(stop);
+        assert(transport.packets.size() == 2 && transport.panics.empty());
+    }
+
+    publishMidiPatternStartupRoutes(makeDefaultMidiOutputSettings(MidiDeviceProfile::Reaper));
+    assert(output.begin());
+    transport.packets.clear();
+    auto live = on;
+    live.source = MusicalEventSource::PerformanceKeyboard;
+    auto loop = on;
+    loop.source = MusicalEventSource::Arpeggiator;
+    loop.flags = kMusicalEventLoopLane | kMusicalEventAnswerFollowDx;
+    output.handleMusicalEvent(live);
+    output.handleMusicalEvent(loop);
+    output.handleMusicalEvent(on);
+    assert(output.wireOwnerCount(2, 67) == 3);
+    // Neither an arp ratchet nor a loop retrigger may cut the sequenced key.
+    output.handleMusicalEvent(live);
+    output.handleMusicalEvent(loop);
+    assert(transport.packets.size() == 1);
+    output.handleMusicalEvent(stop);
+    assert(output.wireOwnerCount(2, 67) == 2);
+    live.type = MusicalEventType::NoteOff;
+    output.handleMusicalEvent(live);
+    assert(transport.packets.size() == 1 && transport.panics.empty());
+    loop.type = MusicalEventType::NoteOff;
+    output.handleMusicalEvent(loop);
+    assert(transport.packets.size() == 1);
+    output.handleMusicalEvent(loop);
+    assert(transport.packets.size() == 2);
+    expectPacket(transport.packets.back(), PacketType::NoteOff, 2, 67);
+    assert(output.wireOwnerCount(2, 67) == 0);
+
+    output.handleMusicalEvent(on);
+    transport.refuseRelease = true;
+    output.handleMusicalEvent(stop);
+    assert(output.wireOwnerCount(2, 67) == 1);
+    transport.refuseRelease = false;
+    assert(output.servicePendingReleases(50000));
+    assert(output.wireOwnerCount(2, 67) == 0);
+
+    output.handleMusicalEvent(on);
+    transport.panics.clear();
+    transport.mounted_ = false;
+    output.pollConnection();
+    assert(output.wireOwnerCount(2, 67) == 0);
+    transport.mounted_ = true;
+    output.pollConnection();
+    assert(transport.panics == std::vector<uint8_t>{2});
+
+    // Live DX may still be routed in other profiles. Pattern events must
+    // never inherit the answer/loop escape hatch into a different channel.
+    publishMidiPatternStartupRoutes(makeDefaultMidiOutputSettings(MidiDeviceProfile::GeneralMidi));
+    assert(output.begin());
+    transport.packets.clear();
+    auto wrongFlags = on;
+    wrongFlags.flags = kMusicalEventWireChannel | kMusicalEventLoopLane;
+    output.handleMusicalEvent(wrongFlags);
+    assert(transport.packets.empty());
+}
+
+void testPatternDxOverflow() {
+    const auto dx = MusicalEventTarget::Dx;
+    const auto on = patternEvent(MusicalEventType::NoteOn, dx, 0, 64);
+    ScheduledMusicalEventQueue queue;
+    for (size_t i = 0; i < queue.kCapacity; ++i) assert(queue.tryPush(on, 1, 0));
+    assert(!queue.tryPush(patternEvent(MusicalEventType::NoteOff, dx, 0, 64), 1, 1));
+    assert(queue.takePendingAllNotesOffMask() == queue.kDxMask);
+    assert(queue.takePendingAllNotesOffMask() == 0);
+    for (const auto target : {MusicalEventTarget::SynthA, MusicalEventTarget::SynthB,
+                              MusicalEventTarget::Drums})
+        assert(queue.generationFor(target) == 0);
+    ScheduledMusicalEvent item;
+    while (queue.tryPop(item))
+        assert(!scheduledMusicalEventGenerationIsCurrent(item, queue.generationFor(dx)));
+    assert(queue.tryPush(on, 2, 0));
+    assert(queue.tryPop(item));
+    assert(scheduledMusicalEventGenerationIsCurrent(item, queue.generationFor(dx)));
+    assert(queue.tryPush(patternEvent(MusicalEventType::AllNotesOff, dx, 0, 0), 2, 1));
+    assert(!scheduledMusicalEventGenerationIsCurrent(item, queue.generationFor(dx)));
+    queue.discardPending();
+    assert(queue.takePendingAllNotesOffMask() == 0);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
     assert(argc == 2);
+    testPatternDxRoutes();
+    testPatternDxOverflow();
     testEditorRouteFollowsBoundLane();
     testProfile(parseProfile(argv[1]));
     return 0;

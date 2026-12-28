@@ -190,7 +190,8 @@ bool SongPage::copySongRow(bool unique, bool detach) {
   const int track = SongPatternMaterializer::editableTrackIndex(trackForColumn(cursorTrack(), valid));
   if (detach && (!valid || track < 0)) return refuse("PICK A / B / DRUMS");
   if (detach && original.patterns[track] < 0) return refuse("EMPTY CELL");
-  if (!detach && !formRowHasMaterial(source, row)) return refuse("EMPTY ROW");
+  if (!detach && !original.dx && !formRowHasMaterial(source, row)) return refuse("EMPTY ROW");
+  if (unique && !detach && original.dx) return refuse("DX: D TO LINK ROW");
   if (unique && !detach && original.patterns[3] >= 0) return refuse("VOICE: USE LINK OR CTRL+U");
   const int originalLength = source.length;
   const int target = detach ? row : row + 1;

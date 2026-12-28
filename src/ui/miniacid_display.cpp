@@ -43,6 +43,8 @@
 #include "ui_colors.h"
 #include "ui_input.h"
 #include "ui_common.h"
+#include "editor_pattern_routes.h"
+#include "src/generation/tonal/scale_catalog.h"
 #include "ui_location.h"
 #include "ui_theme.h"
 #include "arrangement_style.h"
@@ -498,6 +500,7 @@ void MiniAcidDisplay::update(void (*frameOverlay)()) {
         global_midi_sync_overlay_.draw(gfx_, mini_acid_);
     }
     
+    if (dx_.open) drawDxEditor_();
     if (liveControlVisible_) drawLiveControl_();
     drawToast();
     pageLease.release();
@@ -664,6 +667,7 @@ void MiniAcidDisplay::transitionToPage_(int index, int context) {
     }
 
     if (page_index_ == index && context == 0) return;
+    dx_.open = false;
     GP_MARK(PageSwitch, index);
     closeLiveControl();
     reset_pending_until_ms_ = 0;
@@ -768,6 +772,12 @@ bool MiniAcidDisplay::handleEvent(UIEvent event) {
         return true;
     }
     if (liveControlVisible_) return handleLiveControl_(event);
+    if (dx_.open) {
+        if (event.event_type == GROOVEPUTER_KEY_UP) return false;
+        if (event.event_type == GROOVEPUTER_KEY_DOWN ||
+            GroovePuterUndoUx::isUndoEvent(event)) handleDxEditor_(event);
+        return true;
+    }
 
     if (event.repeat && UIInput::seqtrakShortcut(event)) return true;
     // A temporary join owns transport and may never be saved as the loop.
@@ -957,6 +967,34 @@ bool MiniAcidDisplay::handleEvent(UIEvent event) {
     if (splash_active_) {
         dismissSplash();
         return true;
+    }
+
+    if (event.event_type == GROOVEPUTER_KEY_DOWN && event.key == '-' &&
+        !event.ctrl && !event.alt && page_index_ != kSmfPlayerPage) {
+        IPage* page = getPage_(page_index_);
+        const bool available = !page || (!page->capturesTextEntry() && !page->ownsBracketKeys());
+        const bool routed = GroovePuterUi::editorPatternRoutes().dxChannel >= 0;
+        if (available && event.meta) {
+            if (event.repeat) return true;
+            if (!routed) { showToast("DX: SEQTRAK / REAPER", 1000); return true; }
+            if (mini_acid_.draftFirstSlot() >= 0 || mini_acid_.isPageLoading()) {
+                showToast("DX: FINISH DRAFT / LOAD", 1000);
+                return true;
+            }
+            performance_keyboard_.releaseMissingKeys(nullptr, 0);
+            dx_.open = true;
+            dx_.memory = false;
+            dx_.song = page && page_index_ == WorkflowPages::kArrange;
+            dx_.row = dx_.song ? static_cast<SongPage*>(page)->dxCursorRow()
+                               : mini_acid_.currentSongPosition();
+            dx_.row = std::clamp(dx_.row, 0, Song::kMaxPositions - 1);
+            return true;
+        }
+        // HUB has a local volume shortcut. Keep Ctrl+- for its coarse control.
+        if (available && routed && !event.meta && page_index_ == WorkflowPages::kPattern) {
+            if (!event.repeat) toggleDxMute_();
+            return true;
+        }
     }
 
     if (event.event_type == GROOVEPUTER_KEY_DOWN && event.alt && !event.ctrl &&
@@ -1212,6 +1250,12 @@ bool MiniAcidDisplay::handleEvent(UIEvent event) {
             return true;
         }
 
+        if (event.key == '-' && !event.alt && !event.ctrl && !event.meta &&
+            page_index_ != kSmfPlayerPage && !(currentPage && currentPage->capturesTextEntry()) &&
+            GroovePuterUi::editorPatternRoutes().dxChannel >= 0) {
+            if (!event.repeat) toggleDxMute_();
+            return true;
+        }
         if (!event.alt && !event.ctrl && !event.meta &&
             RhythmAuditionSession::isMuteKey(event.key)) {
             toggleGlobalMute_(event.key, false);
@@ -1303,6 +1347,7 @@ void MiniAcidDisplay::applyLiveControl_() {
     const auto macros = liveMacros_.effective(liveMacroBase_, liveHeldPunches_);
     withAudioGuard([&]() {
         mini_acid_.setLiveControlActiveMask(liveMix_.effective());
+        mini_acid_.setDxLiveMuted(solo != 0);
         mini_acid_.setPerformanceMacroState(macros);
     });
 #ifdef GROOVEPUTER_TILT
@@ -1332,6 +1377,7 @@ void MiniAcidDisplay::closeLiveControl() {
     liveTiltHeld_ = false;
     withAudioGuard([&]() {
         mini_acid_.clearLiveControlActiveMask();
+        mini_acid_.setDxLiveMuted(false);
         mini_acid_.setPerformanceMacroState(liveMacroBase_);
     });
 #ifdef GROOVEPUTER_TILT
@@ -1719,3 +1765,5 @@ void MiniAcidDisplay::handlePaging_() {
             break;
     }
 }
+
+#include "dx_editor_impl.h"

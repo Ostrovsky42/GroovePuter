@@ -4,6 +4,7 @@
 #include <functional>
 #include <memory>
 #include "scene_storage.h"
+#include "dx_track.h"
 #include "src/state/fx_bank.h"
 #include "src/dsp/live_glide.h"
 #include "src/audio/song_live.h"
@@ -25,6 +26,28 @@
 #include "json_evented.h"
 
 namespace scene_json_detail {
+// dx1 is a sparse integer array. Its first two fields select a pattern and
+// mute state. Each following tuple is a flat step index, note, velocity, gate.
+// Keep the default bank absent so untouched projects stay byte-compatible.
+template <typename Emit>
+bool emitDx(const DxTrack& track, Emit emit) {
+  bool started = false;
+  auto begin = [&]() {
+    started = true;
+    return track.selected < 16 && emit(track.selected) && emit(track.muted ? 1 : 0);
+  };
+  if ((track.selected || track.muted) && !begin()) return false;
+  const DxStep rest{};
+  for (int i = 0; i < 256; ++i) {
+    const auto& step = track.patterns[i / 16].steps[i % 16];
+    if (step.note == rest.note && step.velocity == rest.velocity && step.gate == rest.gate) continue;
+    if (!started && !begin()) return false;
+    if (step.note > 127 || !step.velocity || step.velocity > 127 || !step.gate || step.gate > 24 ||
+        !emit(i) || !emit(step.note) || !emit(step.velocity) || !emit(step.gate)) return false;
+  }
+  return true;
+}
+
 inline bool writeChunk(std::string& writer, const char* data, size_t len) {
   writer.append(data, len);
   return true;
@@ -167,6 +190,7 @@ enum class SongTrack : uint8_t {
 struct SongPosition {
   static constexpr int kTrackCount = 4;
   int16_t patterns[kTrackCount] = {-1, -1, -1, -1};
+  uint8_t dx = 0;  // 0 = silent, 1..16 = project-wide DX slot.
 };
 
 struct Song {
@@ -441,6 +465,7 @@ public:
 };
 
 struct Scene {
+  DxTrack dx{};
   Bank<DrumPatternSet> drumBanks[kBankCount];
   Bank<SynthPattern> synthABanks[kBankCount];
   Bank<SynthPattern> synthBBanks[kBankCount];
@@ -669,6 +694,7 @@ private:
     Song,
     SongPositions,
     SongPosition,
+    DxBank,
     PhraseCore,
     CustomPhrases,
     CustomPhrase,
@@ -695,6 +721,7 @@ private:
   void popContext();
   void handlePrimitiveNumber(double value, bool isInteger);
   void handlePrimitiveBool(bool value);
+  bool dxField() const;
 
   static constexpr int kMaxStack = 16;
   Context stack_[kMaxStack];
@@ -717,7 +744,8 @@ private:
   PersistedSynthPatch synthPatch_[2];
   uint8_t synthPatchValueCount_[2] = {0, 0};
   float bpm_ = 100.0f;
-  Song song_;
+  int dxStep_ = -1;
+  bool dxSeen_ = false;
   bool hasSong_ = false;
   bool songMode_ = false;
   int songPosition_ = 0;
@@ -1153,6 +1181,14 @@ bool SceneManager::writeSceneJson(TWriter&& writer) const {
   if (!writeLiteral(",\"synthBBanks\":")) return false;
   if (!writeSynthBanks(scene_->synthBBanks)) return false;
 
+  bool dxStarted = false;
+  if (!scene_json_detail::emitDx(scene_->dx, [&](int value) {
+        if (dxStarted ? !writeChar(',') : !writeLiteral(",\"dx1\":[")) return false;
+        dxStarted = true;
+        return writeInt(value);
+      })) return false;
+  if (dxStarted && !writeChar(']')) return false;
+
   auto writeSong = [&](const Song& s) -> bool {
     if (!writeChar('{')) return false;
     int songLen = s.length;
@@ -1173,6 +1209,8 @@ bool SceneManager::writeSceneJson(TWriter&& writer) const {
       if (!writeInt(s.positions[i].patterns[2])) return false;
       if (!writeLiteral(",\"voice\":")) return false;
       if (!writeInt(s.positions[i].patterns[3])) return false;
+      if (s.positions[i].dx && (s.positions[i].dx > 16 ||
+          !writeLiteral(",\"dx\":") || !writeInt(s.positions[i].dx))) return false;
       // Per-cell STEPS override: written only when set (older files lack them).
       if (s.stepsOverrideAt(0, i) && !writeLiteral(",\"as\":1")) return false;
       if (s.stepsOverrideAt(1, i) && !writeLiteral(",\"bs\":1")) return false;

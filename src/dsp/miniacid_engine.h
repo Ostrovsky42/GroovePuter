@@ -832,7 +832,12 @@ public:
   uint16_t trackPulseMask() const {
     return trackPulseMask_.load(std::memory_order_relaxed);
   }
-  // Same index as isTrackActive (0 SYN-A, 1 SYN-B, 2..9 drum voices); goes
+  // DX has no internal voice. Zero means no sounding pattern, 1..16 are
+  // the project slots latched at the last bar boundary.
+  uint8_t dxPlayingPattern() const { return dxPattern_.load(std::memory_order_relaxed); }
+  bool dxAudible() const { return isTrackActive(10) && !dxLiveMuted_; }
+  void setDxLiveMuted(bool muted);
+  // Same index as isTrackActive (0 SYN-A, 1 SYN-B, 2..9 drums, 10 DX); goes
   // through the existing toggles, so LED and synth barrier behave as 1..0 do.
   // Control side, under AudioGuard.
   void setTrackMuted(int index, bool muted);
@@ -1162,7 +1167,16 @@ private:
   uint64_t tickPhaseInc_ = 0;
   // Only the sequencer touches the countdowns. The UI reads one whole frame.
   uint8_t trackPulseLength_ = kPPQN / 8;
-  uint8_t trackPulseTicks_[NUM_303_VOICES + NUM_DRUM_VOICES]{};
+  static constexpr int kPulseTracks = NUM_303_VOICES + NUM_DRUM_VOICES + 1;
+  uint8_t trackPulseTicks_[kPulseTracks]{};
+  std::atomic<uint8_t> dxPattern_{0};
+  uint8_t dxNote_ = 0;
+  uint8_t dxGateLeft_ = 0;
+  bool dxLiveMuted_ = false;
+  void releaseDx_();
+  void barrierDx_();
+  void latchDxPattern_();
+  void advanceDx_(uint32_t barTick, bool auditionSolo);
   std::atomic<uint16_t> trackPulseMask_{0};
   void clearTrackPulses_();
   uint32_t currentTick_ = 0;

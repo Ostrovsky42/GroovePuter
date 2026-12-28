@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <cstring>
+#include <iterator>
 
+#include "dx_route.h"
 #include "src/dsp/drum_timing.h"
 #include "src/phrase/runtime_phrase_edit.h"
 #include "src/state/material_slot_access.h"
@@ -34,6 +36,7 @@ const char* trackName(SongExportLane lane) {
     case SongExportLane::SynthA: return "Synth A";
     case SongExportLane::SynthB: return "Synth B";
     case SongExportLane::Drums: return "Drums";
+    case SongExportLane::Dx: return "DX";
   }
   return "Unknown";
 }
@@ -369,6 +372,33 @@ bool emitDrumRow(const MidiSongExportSnapshot& snapshot,
                              SongExportLane::Drums, summary, error);
 }
 
+bool emitDxRow(const DxPattern& pattern, uint8_t channel,
+               uint32_t rowStartTick, uint32_t rowEndTick,
+               SmfExportTrackWriter& writer, SongExportSummary& summary,
+               SongExportError* error) {
+  // One straight sixteenth per step. Gate never exceeds a step, so emit
+  // each release immediately, before any retrigger at the same tick.
+  constexpr uint32_t barTicks = kRuntimeTicksPerBar * kSongExportTicksPerRuntimeTick;
+  const uint8_t on = static_cast<uint8_t>(0x90u | channel);
+  const uint8_t off = static_cast<uint8_t>(0x80u | channel);
+  for (uint32_t bar = rowStartTick; bar < rowEndTick; bar += barTicks) {
+    for (uint8_t i = 0; i < std::size(pattern.steps); ++i) {
+      const DxStep& step = pattern.steps[i];
+      if (!step.note) continue;
+      const uint32_t start = bar + i * (barTicks / std::size(pattern.steps));
+      const uint32_t end = start + step.gate * kSongExportTicksPerRuntimeTick;
+      if (!writer.writeChannelEvent(start, on, step.note, step.velocity) ||
+          !writer.writeChannelEvent(end, off, step.note, 0)) {
+        setError(error, SongExportError::WriteFailed);
+        return false;
+      }
+      summary.record(SongExportLane::Dx, start, on, step.note, step.velocity);
+      summary.record(SongExportLane::Dx, end, off, step.note, 0);
+    }
+  }
+  return true;
+}
+
 bool songHasVoiceContent(const Song& song) {
   const int length = std::max(0, std::min(song.length, Song::kMaxPositions));
   for (int row = 0; row < length; ++row) {
@@ -397,6 +427,14 @@ bool validSongExportSnapshot(const MidiSongExportSnapshot& snapshot) {
     if (route.channel > 15 || route.note > 127) return false;
   }
   for (int row = 0; row < snapshot.song.length; ++row) {
+    const uint8_t dxSlot = snapshot.song.positions[row].dx;
+    if (dxSlot) {
+      if (!snapshot.dx || dxSlot > std::size(snapshot.dx->patterns)) return false;
+      for (const DxStep& step : snapshot.dx->patterns[dxSlot - 1].steps) {
+        if (step.note && (step.note > 127 || !step.velocity || step.velocity > 127 ||
+                          !step.gate || step.gate > 24)) return false;
+      }
+    }
     for (int lane = 0; lane < SongPosition::kTrackCount; ++lane) {
       const int reference = snapshot.song.positions[row].patterns[lane];
       if (reference < -1 || reference >= kMaxGlobalPatterns) return false;
@@ -420,7 +458,8 @@ bool writeSongExportTrack(const MidiSongExportSnapshot& snapshot,
                           SongExportError* error) {
   setError(error, SongExportError::None);
   if (!validSongExportSnapshot(snapshot) ||
-      static_cast<uint8_t>(lane) > static_cast<uint8_t>(SongExportLane::Drums)) {
+      static_cast<uint8_t>(lane) >= kSongExportLaneCount ||
+      (lane == SongExportLane::Dx && dxPatternChannel(snapshot.routes.profile) < 0)) {
     setError(error, SongExportError::InvalidSnapshot);
     return false;
   }
@@ -440,6 +479,15 @@ bool writeSongExportTrack(const MidiSongExportSnapshot& snapshot,
     const uint32_t rowStartTick =
         static_cast<uint32_t>(outputRow) * rowLengthSmf;
     const uint32_t rowEndTick = rowStartTick + rowLengthSmf;
+    if (lane == SongExportLane::Dx) {
+      const uint8_t slot = snapshot.song.positions[sourceRow].dx;
+      if (slot && !emitDxRow(snapshot.dx->patterns[slot - 1],
+                             dxPatternChannel(snapshot.routes.profile),
+                             rowStartTick, rowEndTick, writer, summary, error)) {
+        return false;
+      }
+      continue;
+    }
     const int trackIndex = static_cast<int>(lane);
     const int globalSlot = snapshot.song.positions[sourceRow]
         .patterns[trackIndex];

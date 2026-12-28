@@ -2709,6 +2709,7 @@ inline bool stageDraftGraph(MiniAcid& engine, const GroovePuterMaterial::Generat
 }
 
 inline bool takeRowOccupied(const Song& song, int row) {
+  if (song.positions[row].dx) return true;
   for (auto ref : song.positions[row].patterns)
     if (ref != -1) return true;
   return song.stepsOverrideAt(0, row) || song.stepsOverrideAt(1, row);
@@ -2772,7 +2773,7 @@ TakeRerollStatus placeTakeDraft(MiniAcid& engine, GroovePuterMaterial::TakeRerol
     const int slot = r.firstLocalSlot + bar;
     if (!(session.onBars & (1u << bar))) continue;
     const int b = slot / n, i = slot % n;
-    // Replace the entire row, including any Voice reference and STEPS
+    // Replace the entire row, including any Voice or DX reference and STEPS
     // overrides. Only the borrowed draft slots are touched at commit.
     placed.positions[dest] = SongPosition{};
     placed.setStepsOverride(0, dest, false);
@@ -2859,10 +2860,7 @@ TakeRerollStatus saveTakeGrid(MiniAcid& engine,
   const int end = r.songStart + 4;
   if (session.onBars != 15) {
     for (int row = end; row < song.length; ++row) {
-      for (int pattern : song.positions[row].patterns)
-        if (pattern != -1) return Status::FollowingRows;
-      if (song.stepsOverrideAt(0, row) || song.stepsOverrideAt(1, row))
-        return Status::FollowingRows;
+      if (takeRowOccupied(song, row)) return Status::FollowingRows;
     }
   }
   kept &= session.enabledCells();
@@ -2876,7 +2874,8 @@ TakeRerollStatus saveTakeGrid(MiniAcid& engine,
     if (TakeRerollDetail::slotHasExternalSongReference(scene, r, r.firstLocalSlot + bar))
       return Status::SharedSlot;
     const int row = r.songStart + bar;
-    if (song.positions[row].patterns[3] != -1) return Status::FollowingRows;
+    if (song.positions[row].patterns[3] != -1 ||
+        (session.onBars != 15 && song.positions[row].dx)) return Status::FollowingRows;
     if (!(session.onBars & (1u << bar))) continue;
     compact.positions[dest] = song.positions[row];
     for (int v = 0; v < 2; ++v)

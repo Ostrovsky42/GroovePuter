@@ -12,7 +12,8 @@ namespace GroovePuterMidi {
 constexpr uint16_t kSongExportPpqn = 1536;
 constexpr uint8_t kSongExportTicksPerRuntimeTick = 16;
 
-enum class SongExportLane : uint8_t { SynthA = 0, SynthB, Drums };
+enum class SongExportLane : uint8_t { SynthA = 0, SynthB, Drums, Dx };
+constexpr uint8_t kSongExportLaneCount = static_cast<uint8_t>(SongExportLane::Dx) + 1;
 
 enum class SongExportWarning : uint8_t {
   ConditionalFlattened = 1u << 0,
@@ -28,7 +29,7 @@ struct SongExportSummary {
   };
 
   uint8_t warnings{0};
-  LaneStats lanes[3]{};
+  LaneStats lanes[kSongExportLaneCount]{};
 
   void add(SongExportWarning warning) {
     warnings |= static_cast<uint8_t>(warning);
@@ -68,6 +69,9 @@ enum class SongExportError : uint8_t {
 
 struct MidiSongExportSnapshot {
   Song song{};
+  // Borrowed for this synchronous stopped export. The project bank outlives
+  // scratch page loads, and the scene revision is checked before publishing.
+  const DxTrack* dx{nullptr};
   uint8_t patternBars{1};
   uint8_t swingPercent{50};
   uint16_t swingMask{0xFFFF};

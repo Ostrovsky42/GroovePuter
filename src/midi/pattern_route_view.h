@@ -14,6 +14,7 @@ namespace GroovePuterMidi {
 // A disconnected USB cable does not change the binding. -1 means unassigned.
 struct PatternRouteView {
     int8_t channel[10]{-1,-1,-1,-1,-1,-1,-1,-1,-1,-1};
+    int8_t dxChannel{-1};  // MIDI only, independent of the ten local voices.
 };
 
 namespace pattern_routes {

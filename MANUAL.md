@@ -2,6 +2,8 @@
 
 **Instrument Polish · M5Stack Cardputer ADV**
 
+**Branch preview 0.9.78-dx.1** adds DX to the ten existing parts. With INT + MIDI and the SEQTRAK (CH10) or REAPER (CH3) profile active, press `Fn+-` in HUB, then `Enter` and `Space` to try one note. Use `-` to mute, `S` to assign a pattern to a SONG row and `M` to inspect memory on the device. DX needs an external sound source. Use Save As before experimenting. Older firmware can discard DX edits when saving. [Full DX controls and hardware checks](docs/testing/DX_MIDI_11.ru.md).
+
 Make a beat with the built-in instruments, arrange it in SONG and save it to microSD. You can also edit a Yamaha SEQTRAK over USB or record live MIDI in REAPER. Start with a writable card and a backup of any projects you want to keep.
 
 This build still needs [hardware checks](docs/releases/INSTRUMENT_POLISH.md#one-hour-physical-acceptance). For SEQTRAK, use a copy of the Yamaha project. Individual edits can write directly to the instrument.

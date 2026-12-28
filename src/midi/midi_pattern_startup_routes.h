@@ -22,6 +22,7 @@ struct MidiPatternStartupRoutes {
     uint8_t synthAChannel{7};
     bool synthBEnabled{true};
     uint8_t synthBChannel{8};
+    MidiMelodicWireRoute patternDx{};
     std::array<DrumMidiRoute, kMidiDrumVoiceCount> drums{};
 
     bool performanceRoutesComplete{false};
@@ -42,6 +43,7 @@ public:
         routes_.synthAChannel = pattern.patternSynthA.channel;
         routes_.synthBEnabled = pattern.patternSynthB.enabled;
         routes_.synthBChannel = pattern.patternSynthB.channel;
+        routes_.patternDx = pattern.patternDx;
         routes_.drums = pattern.patternDrums;
         routes_.performanceRoutesComplete = performance.complete;
         routes_.performanceSynthA = performance.synthA;

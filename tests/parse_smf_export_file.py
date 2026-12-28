@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Independent semantic check for a complete four-track GroovePuter export."""
+"""Independent check of a GroovePuter export, including optional DX."""
 
 import pathlib
 import struct
@@ -14,7 +14,8 @@ def main(path, expect_file_fixture=False):
         raise AssertionError("missing SMF header")
     header_size = int.from_bytes(data[4:8], "big")
     fmt, count, division = struct.unpack(">HHH", data[8:14])
-    if header_size != 6 or (fmt, count, division) != (1, 4, 1536):
+    allowed_counts = (4,) if expect_file_fixture else (4, 5)
+    if header_size != 6 or (fmt, division) != (1, 1536) or count not in allowed_counts:
         raise AssertionError("unexpected format, track count or PPQN")
 
     position = 8 + header_size
@@ -29,9 +30,13 @@ def main(path, expect_file_fixture=False):
     if position != len(data):
         raise AssertionError("extra data after final track")
 
-    if [track["name"] for track in tracks] != [
-            "Conductor", "Synth A", "Synth B", "Drums"]:
+    expected_names = ["Conductor", "Synth A", "Synth B", "Drums", "DX"]
+    if [track["name"] for track in tracks] != expected_names[:count]:
         raise AssertionError("unexpected track ordering/names")
+    if count == 5:
+        channels = {note[0] for note in tracks[4]["notes"]}
+        if channels not in ({9}, {2}):
+            raise AssertionError("DX must contain notes on CH10 or CH3")
     if len(tracks[0]["tempo"]) != 1 or tracks[0]["tempo"][0][0] != 0:
         raise AssertionError("conductor must contain one tempo at tick zero")
     if tracks[0]["time_signature"] != [(0, (4, 2, 24, 8))]:

@@ -218,9 +218,11 @@ static void overwritePlacement() {
   song.positions[2].patterns[0] = 0;
   song.positions[3].patterns[0] = 0;
   song.positions[3].patterns[3] = 7;
+  song.positions[3].dx = 16;
   song.positions[4].patterns[1] = 1;
   song.positions[4].patterns[2] = 0;
   song.positions[5].patterns[1] = 1;
+  song.positions[6].dx = 7;
   song.setStepsOverride(0, 3, true);
   song.setStepsOverride(1, 4, true);
   scene.synthABanks[0].patterns[0].steps[0].note = 42;
@@ -233,6 +235,7 @@ static void overwritePlacement() {
   const int first = draft.recipe.firstLocalSlot;
   draft.onBars = 5;
   assert(placeTakeDraft(e, draft, 0xfff, 127, kGuard, true) == S::RowRange);
+  assert(placeTakeDraft(e, draft, 0xfff, 6, kGuard) == S::RowOccupied);
   assert(placeTakeDraft(e, draft, 0xfff, 3, kGuard) == S::RowOccupied);
   assert(!memcmp(&song, &original.songs[0], sizeof song));
   assert(placeTakeDraft(e, draft, 0xfff, 3, kGuard, true) == S::Applied);
@@ -243,6 +246,7 @@ static void overwritePlacement() {
         slot / Bank<SynthPattern>::kPatterns, slot % Bank<SynthPattern>::kPatterns);
     for (int t = 0; t < 3; ++t) expected.positions[row].patterns[t] = ref;
     expected.positions[row].patterns[3] = -1;
+    expected.positions[row].dx = 0;
     for (int v = 0; v < 2; ++v) expected.setStepsOverride(v, row, false);
   }
   assert(!memcmp(&song, &expected, sizeof song));
@@ -1118,6 +1122,14 @@ int main(int argc, char** argv) {
     song.positions[4].patterns[3] = 3;
     assert(saveTakeGrid(f.engine, grid, 0x82, kGuard) == TakeRerollStatus::FollowingRows);
     assert(grid.active && song.positions[4].patterns[3] == 3);
+    song.positions[4] = SongPosition{};
+    song.positions[4].dx = 9;
+    assert(saveTakeGrid(f.engine, grid, 0x82, kGuard) == TakeRerollStatus::FollowingRows);
+    assert(grid.active && song.positions[4].dx == 9);
+    song = original;
+    song.positions[0].dx = 8;
+    assert(saveTakeGrid(f.engine, grid, 0x82, kGuard) == TakeRerollStatus::FollowingRows);
+    assert(grid.active && song.positions[0].dx == 8);
     song = original;
     assert(saveTakeGrid(f.engine, grid, 0x82, kGuard) == TakeRerollStatus::Applied);
     assert(!grid.active && song.length == 2);

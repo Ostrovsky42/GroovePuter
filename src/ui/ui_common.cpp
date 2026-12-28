@@ -1,4 +1,5 @@
 #include "ui_common.h"
+#include "editor_pattern_routes.h"
 #include "ui_utils.h"
 #include "ui_widgets.h"
 #include "ui_theme.h"
@@ -732,11 +733,13 @@ namespace UI {
         const uint16_t pulses = mini_acid.trackPulseMask();
         const int y = Layout::PERFORMANCE_HUD.y;
 
-        for (int i = 0; i < 10; ++i) {
-            const int x = Layout::PERFORMANCE_MUTE_X + i * 10;
-            const char digit[] = {static_cast<char>('0' + (i + 1) % 10), 0};
-            const auto bit = GroovePuterPerformance::LiveControlMix::trackBit(digit[0], sp12);
-            const bool muted = !(active & bit);
+        const bool showDx = GroovePuterUi::editorPatternRoutes().dxChannel >= 0;
+        for (int i = 0; i < (showDx ? 11 : 10); ++i) {
+            const int x = Layout::PERFORMANCE_MUTE_X + i * (showDx ? 9 : 10);
+            const char digit[] = {i == 10 ? '-' : static_cast<char>('0' + (i + 1) % 10), 0};
+            const auto bit = i == 10 ? 1u << 10 :
+                GroovePuterPerformance::LiveControlMix::trackBit(digit[0], sp12);
+            const bool muted = i == 10 ? !mini_acid.dxAudible() : !(active & bit);
             const bool hit = pulses & bit;
             const auto normal = amber ? IGfxColor(AmberTheme::NEON_CYAN) : p.track(i);
             const auto color = muted ? mutedColor : normal;

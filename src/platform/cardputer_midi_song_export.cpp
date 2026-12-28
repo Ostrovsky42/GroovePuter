@@ -19,7 +19,6 @@
 #include "src/phrase/runtime_synth_events.h"
 #include "src/state/melody_promotion.h"
 #include "src/state/scene_revision.h"
-#include "src/storage/data_root.h"
 
 namespace {
 
@@ -148,6 +147,7 @@ bool captureSnapshot(MiniAcid& engine,
 
   snapshot = GroovePuterMidi::MidiSongExportSnapshot{};
   snapshot.song = scene.songs[songSlot];
+  snapshot.dx = &scene.dx;
   snapshot.songSlot = static_cast<uint8_t>(songSlot);
   snapshot.patternBars = scene.feel.patternBars;
   snapshot.swingPercent = scene.feel.swingPct;
@@ -192,10 +192,6 @@ bool exportCurrentSongAsMidi(
     return false;
   }
   SdSongExportStorage storage;
-  if (!storage.ensureDirectory(GroovePuterStorage::kMidiDirectory)) {
-    result.error = GroovePuterMidi::SongExportFileError::StorageFailure;
-    return false;
-  }
   SongExportMaterials materials(engine.currentSceneName(), engine);
   return GroovePuterMidi::exportSongAsSmf(
       snapshot, materials, storage, engine.currentSceneName().c_str(), result);

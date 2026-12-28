@@ -85,14 +85,45 @@ void clearSynthPattern(SynthPattern& pattern) {
 
 
 void clearSong(Song& song) {
-  for (int i = 0; i < Song::kMaxPositions; ++i) {
-    for (int t = 0; t < SongPosition::kTrackCount; ++t) {
-      song.positions[i].patterns[t] = -1;
-    }
-  }
+  for (auto& position : song.positions) position = SongPosition{};
   song.length = 1;
   song.reverse = false;
   std::memset(song.stepsOverride, 0, sizeof(song.stepsOverride));
+}
+
+// Decode straight into the existing transaction scratch, never the playing
+// bank. Ascending unique indices make a damaged tuple fail unambiguously.
+bool decodeDxValue(DxTrack& dx, int& step, int index, int value) {
+  if (value < 0) return false;
+  if (index == 0) {
+    if (value > 15) return false;
+    dx.selected = static_cast<uint8_t>(value);
+  } else if (index == 1) {
+    if (value > 1) return false;
+    dx.muted = value != 0;
+  } else if ((index - 2) % 4 == 0) {
+    if (value > 255 || value <= step) return false;
+    step = value;
+  } else {
+    if (step < 0 || value > 127) return false;
+    auto& event = dx.patterns[step / 16].steps[step % 16];
+    switch ((index - 2) % 4) {
+      case 1: event.note = static_cast<uint8_t>(value); break;
+      case 2:
+        if (value == 0) return false;
+        event.velocity = static_cast<uint8_t>(value);
+        break;
+      case 3:
+        if (value == 0 || value > 24) return false;
+        event.gate = static_cast<uint8_t>(value);
+        break;
+    }
+  }
+  return true;
+}
+
+bool completeDxValues(int count) {
+  return count >= 2 && (count - 2) % 4 == 0;
 }
 
 void clearCustomPhrases(Scene& scene) {
@@ -102,6 +133,7 @@ void clearCustomPhrases(Scene& scene) {
 }
 
 void clearSceneData(Scene& scene) {
+  scene.dx = DxTrack{};
   for (int b = 0; b < kBankCount; ++b) {
     for (int p = 0; p < Bank<DrumPatternSet>::kPatterns; ++p) {
       clearDrumSet(scene.drumBanks[b].patterns[p]);
@@ -607,10 +639,16 @@ bool SynthPattern::isEmpty() const {
 
 SceneJsonObserver::SceneJsonObserver(Scene& scene, float defaultBpm)
     : target_(scene), bpm_(defaultBpm) {
-  clearSong(song_);
   for (int i = 0; i < (int)VoiceId::Count; ++i) {
     target_.trackVolumes[i] = 1.0f;
   }
+}
+
+bool SceneJsonObserver::dxField() const {
+  if (!stackSize_) return false;
+  const auto path = stack_[stackSize_ - 1].path;
+  return path == Path::DxBank || (path == Path::Root && lastKey_ == "dx1") ||
+         (path == Path::SongPosition && lastKey_ == "dx");
 }
 
 SceneJsonObserver::Path SceneJsonObserver::deduceArrayPath(const Context& parent) const {
@@ -718,6 +756,7 @@ void SceneJsonObserver::popContext() {
 
 void SceneJsonObserver::onObjectStart() {
   if (error_) return;
+  if (dxField()) { error_ = true; return; }
   Path path = Path::Unknown;
   if (stackSize_ == 0) {
     path = Path::Root;
@@ -787,6 +826,15 @@ void SceneJsonObserver::onObjectEnd() {
 
 void SceneJsonObserver::onArrayStart() {
   if (error_) return;
+  if (dxField()) {
+    if (stack_[stackSize_ - 1].path != Path::Root || dxSeen_) {
+      error_ = true;
+      return;
+    }
+    dxSeen_ = true;
+    pushContext(Context::Type::Array, Path::DxBank);
+    return;
+  }
   Path path = Path::Unknown;
   if (stackSize_ > 0) {
     const Context& parent = stack_[stackSize_ - 1];
@@ -855,6 +903,11 @@ void SceneJsonObserver::onArrayStart() {
 
 void SceneJsonObserver::onArrayEnd() {
   if (error_) return;
+  if (stackSize_ && stack_[stackSize_ - 1].path == Path::DxBank &&
+      !completeDxValues(stack_[stackSize_ - 1].index)) {
+    error_ = true;
+    return;
+  }
   if (stackSize_ > 0 && stack_[stackSize_ - 1].path == Path::PhraseCore) {
     PhraseCore::sanitize(target_.phraseBank);
   }
@@ -862,9 +915,29 @@ void SceneJsonObserver::onArrayEnd() {
 }
 
 void SceneJsonObserver::handlePrimitiveNumber(double value, bool isInteger) {
-  (void)isInteger;
   if (error_ || stackSize_ == 0) return;
   Path path = stack_[stackSize_ - 1].path;
+  if (dxField()) {
+    if (!isInteger || value < 0 || value > 255) { error_ = true; return; }
+    if (path == Path::DxBank) {
+      error_ = !decodeDxValue(target_.dx, dxStep_, stack_[stackSize_ - 1].index,
+                              static_cast<int>(value));
+    } else if (path == Path::SongPosition) {
+      const int row = currentIndexFor(Path::SongPositions);
+      const int slot = std::max(0, currentIndexFor(Path::Songs));
+      if (slot > 1 || row < 0 || row >= Song::kMaxPositions || value > 16) {
+        error_ = true;
+        return;
+      }
+      auto& song = target_.songs[slot];
+      song.positions[row].dx = static_cast<uint8_t>(value);
+      song.length = std::max(song.length, row + 1);
+      hasSong_ = true;
+    } else {
+      error_ = true;
+    }
+    return;
+  }
   if (path == Path::SynthState) {
     const int ivalue = static_cast<int>(value);
     if (lastKey_ == "version") synthStateVersion_ = ivalue;
@@ -910,9 +983,6 @@ void SceneJsonObserver::handlePrimitiveNumber(double value, bool isInteger) {
       if (len < 1) len = 1;
       if (len > Song::kMaxPositions) len = Song::kMaxPositions;
       target_.songs[songIdx].length = len;
-      // We keep 'song_' member populated for legacy observer accessors if needed, 
-      // or just trust that everything writes to target_.songs
-      // hasSong_ = true; // Still useful?
     }
     return;
   }
@@ -1409,6 +1479,7 @@ void SceneJsonObserver::handlePrimitiveNumber(double value, bool isInteger) {
 }
 
 void SceneJsonObserver::handlePrimitiveBool(bool value) {
+  if (dxField()) { error_ = true; return; }
   if (error_ || stackSize_ == 0) return;
   Path path = stack_[stackSize_ - 1].path;
   // The streaming writer keeps project state in "state"; the older document
@@ -1538,10 +1609,11 @@ void SceneJsonObserver::onNumber(double value) { handlePrimitiveNumber(value, fa
 
 void SceneJsonObserver::onBool(bool value) { handlePrimitiveBool(value); }
 
-void SceneJsonObserver::onNull() {}
+void SceneJsonObserver::onNull() { if (dxField()) error_ = true; }
 
 void SceneJsonObserver::onString(const std::string& value) {
   if (error_ || stackSize_ == 0) return;
+  if (dxField()) { error_ = true; return; }
   const Context& context = stack_[stackSize_ - 1];
   if (context.type == Context::Type::Object) {
     // Handle object keys that expect string values
@@ -1650,7 +1722,7 @@ const PersistedSynthPatch& SceneJsonObserver::synthPatch(int synthIdx) const {
 
 float SceneJsonObserver::bpm() const { return bpm_; }
 
-const Song& SceneJsonObserver::song() const { return song_; }
+const Song& SceneJsonObserver::song() const { return target_.songs[0]; }
 
 bool SceneJsonObserver::hasSong() const { return hasSong_; }
 
@@ -1685,6 +1757,7 @@ SceneManager::SceneManager() : scene_(&g_mainScene) {
 
 void SceneManager::loadDefaultScene() {
   markSceneReplaced();
+  scene_->dx = DxTrack{};
   drumPatternIndex_ = 0;
   drumBankIndex_ = 0;
   synthPatternIndex_[0] = 0;
@@ -1908,6 +1981,7 @@ void SceneManager::publishBlankScene(SceneManager&& candidate) {
 }
 
 void SceneManager::resetBlankSceneState() {
+  scene_->dx = DxTrack{};
   // New/Clear starts with no Melody payloads. Clear their descriptors
   // and identities as well, so the saved blank page has no dangling material.
   for (int voice = 0; voice < Scene::kMaterialVoices; ++voice) {
@@ -2411,6 +2485,7 @@ void SceneManager::mergeSongs() {
   if (newLen > Song::kMaxPositions) newLen = Song::kMaxPositions;
 
   for (int i = 0; i < newLen; ++i) {
+    if (!a.positions[i].dx && i < b.length) a.positions[i].dx = b.positions[i].dx;
     for (int t = 0; t < SongPosition::kTrackCount; ++t) {
       // Only write B's track data when A genuinely has nothing there.
       if (a.positions[i].patterns[t] < 0 && i < b.length) {
@@ -2482,9 +2557,7 @@ void SceneManager::insertSongRow(int position) {
     }
 
     // Clear new row
-    for (int t = 0; t < SongPosition::kTrackCount; ++t) {
-        song.positions[position].patterns[t] = -1;
-    }
+    song.positions[position] = SongPosition{};
     song.insertOverrideRow(position);
 
     if (len < Song::kMaxPositions) {
@@ -2506,9 +2579,7 @@ void SceneManager::deleteSongRow(int position) {
 
     // Clear dangling last row
     int last = len - 1;
-    for (int t = 0; t < SongPosition::kTrackCount; ++t) {
-        song.positions[last].patterns[t] = -1;
-    }
+    song.positions[last] = SongPosition{};
     song.deleteOverrideRow(position);
 
     if (len > 1) {
@@ -2563,6 +2634,11 @@ void SceneManager::buildSceneDocument(ArduinoJson::JsonDocument& doc) const {
   serializeSynthBanks(scene_->synthABanks, synthABanks);
   ArduinoJson::JsonArray synthBBanks = root["synthBBanks"].to<ArduinoJson::JsonArray>();
   serializeSynthBanks(scene_->synthBBanks, synthBBanks);
+  ArduinoJson::JsonArray dx;
+  scene_json_detail::emitDx(scene_->dx, [&](int value) {
+    if (dx.isNull()) dx = root["dx1"].to<ArduinoJson::JsonArray>();
+    return dx.add(value);
+  });
   ArduinoJson::JsonArray songsArr = root["songs"].to<ArduinoJson::JsonArray>();
   for (int sIdx = 0; sIdx < 2; ++sIdx) {
       ArduinoJson::JsonObject songObj = songsArr.add<ArduinoJson::JsonObject>();
@@ -2579,6 +2655,7 @@ void SceneManager::buildSceneDocument(ArduinoJson::JsonDocument& doc) const {
         pos["b"] = s.positions[i].patterns[1];
         pos["drums"] = s.positions[i].patterns[2];
         pos["voice"] = s.positions[i].patterns[3];
+        if (s.positions[i].dx) pos["dx"] = s.positions[i].dx;
         if (s.stepsOverrideAt(0, i)) pos["as"] = 1;
         if (s.stepsOverrideAt(1, i)) pos["bs"] = 1;
       }
@@ -2740,6 +2817,16 @@ bool SceneManager::applySceneDocument(const ArduinoJson::JsonDocument& doc) {
   auto loaded = std::make_unique<Scene>();
   clearSceneData(*loaded);
 
+  if (!obj["dx1"].isUnbound()) {
+    const auto values = obj["dx1"].as<ArduinoJson::JsonArrayConst>();
+    if (values.isNull() || !completeDxValues(values.size())) return false;
+    int step = -1;
+    int index = 0;
+    for (ArduinoJson::JsonVariantConst value : values) {
+      if (!value.is<int>() || !decodeDxValue(loaded->dx, step, index++, value.as<int>())) return false;
+    }
+  }
+
   ArduinoJson::JsonArrayConst phraseCoreValues =
       obj["phraseCore"].as<ArduinoJson::JsonArrayConst>();
   if (!phraseCoreValues.isNull()) {
@@ -2776,9 +2863,9 @@ bool SceneManager::applySceneDocument(const ArduinoJson::JsonDocument& doc) {
   bool synthDelay[2] = {false, false};
   SynthParameters synthParams[2] = {SynthParameters(), SynthParameters()};
   float bpm = bpm_;
-  Song loadedSongs[2];
-  clearSong(loadedSongs[0]);
-  clearSong(loadedSongs[1]);
+  // clearSceneData initialized both slots. Decode directly into the candidate,
+  // without a second copy of all 256 arrangement rows on the load stack.
+  auto& loadedSongs = loaded->songs;
   bool hasSongObj = false;
   bool songMode = songMode_;
   int songPosition = songPosition_;
@@ -2786,6 +2873,13 @@ bool SceneManager::applySceneDocument(const ArduinoJson::JsonDocument& doc) {
   int loopStartRow = 0;
   int loopEndRow = 0;
   std::string drumEngineName = drumEngineName_;
+
+  auto readDxRow = [](ArduinoJson::JsonObjectConst pos, SongPosition& row) {
+    if (pos["dx"].isUnbound()) return true;
+    if (!pos["dx"].is<uint8_t>() || pos["dx"].as<uint8_t>() > 16) return false;
+    row.dx = pos["dx"].as<uint8_t>();
+    return true;
+  };
 
   // Check for new "songs" array first
   ArduinoJson::JsonArrayConst songsArr = obj["songs"].as<ArduinoJson::JsonArrayConst>();
@@ -2806,6 +2900,7 @@ bool SceneManager::applySceneDocument(const ArduinoJson::JsonDocument& doc) {
                      if (posIdx >= Song::kMaxPositions) break;
                      ArduinoJson::JsonObjectConst posObj = posVal.as<ArduinoJson::JsonObjectConst>();
                      if (!posObj.isNull()) {
+                         if (!readDxRow(posObj, loadedSongs[sIdx].positions[posIdx])) return false;
                          if (posObj["a"].is<int>()) loadedSongs[sIdx].positions[posIdx].patterns[0] = clampSongPatternIndex(posObj["a"].as<int>());
                          if (posObj["b"].is<int>()) loadedSongs[sIdx].positions[posIdx].patterns[1] = clampSongPatternIndex(posObj["b"].as<int>());
                          if (posObj["drums"].is<int>()) loadedSongs[sIdx].positions[posIdx].patterns[2] = clampSongPatternIndex(posObj["drums"].as<int>());
@@ -2834,6 +2929,7 @@ bool SceneManager::applySceneDocument(const ArduinoJson::JsonDocument& doc) {
             if (posIdx >= Song::kMaxPositions) break;
             ArduinoJson::JsonObjectConst posObj = posVal.as<ArduinoJson::JsonObjectConst>();
             if (!posObj.isNull()) {
+              if (!readDxRow(posObj, loadedSongs[0].positions[posIdx])) return false;
               auto a = posObj["a"];
               auto b = posObj["b"];
               if (a.is<int>()) {
@@ -3183,13 +3279,6 @@ bool SceneManager::applySceneDocument(const ArduinoJson::JsonDocument& doc) {
 
   *scene_ = *loaded;
   markSceneReplaced();
-  // loadedSong is struct Song, scene_->songs is array.
-  // We loaded into loadedSongs[2] array above. 
-  // *scene_ = *loaded copy should cover it if we put loadedSongs back into loaded->songs?
-  // Wait, I defined 'Song loadedSongs[2]' locally, but 'loaded' is unique_ptr<Scene>.
-  // I should have written to loaded->songs directly or copied back.
-  scene_->songs[0] = loadedSongs[0];
-  scene_->songs[1] = loadedSongs[1];
   drumPatternIndex_ = clampPatternIndex(drumPatternIndex);
   synthPatternIndex_[0] = clampPatternIndex(synthPatternIndexA);
   synthPatternIndex_[1] = clampPatternIndex(synthPatternIndexB);
@@ -3611,7 +3700,7 @@ void SceneManager::trimSongLength() {
   int lastUsed = -1;
   Song& s = scene_->songs[scene_->activeSongSlot];
   for (int pos = s.length - 1; pos >= 0; --pos) {
-    bool hasData = false;
+    bool hasData = s.positions[pos].dx != 0;
     for (int t = 0; t < SongPosition::kTrackCount; ++t) {
       if (s.positions[pos].patterns[t] >= 0) {
         hasData = true;

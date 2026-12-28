@@ -8,7 +8,8 @@ export TMPDIR="$GP_WORK" SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy
 out="$PWD/build/instrument-polish"
 mkdir -p "$out"
 cxx="${CXX:-g++}"
-cases=(instrument_session local_melody_compare performance_boundary_ui perform_page_arrows digit_jumps_player
+cases=(dx_editor dx_midi_track dx_song_ui dx_storage dx_song_export
+       instrument_session local_melody_compare performance_boundary_ui perform_page_arrows digit_jumps_player
        melody_new_empty_ui melody_slot_navigation more_melody_undo melody_vary_bar cr_phase10_menu
        drum_sound_groove 0_9_14_pml_e_ui 0_9_14_pml_c_reuse 0_9_9_phw_p1_placement
        h5_sdl_process_restart project_new_dialog g6_failed_save 0975_matrix 0978_mute_hud 0980_song_drum_boundary
@@ -65,6 +66,7 @@ for name in tee_midi_transport c9_tee_recovery external_midi_clock_tracker exter
             usb_endpoint_health midi_out_destination usb_midi_packet_pacer; do
   midi_check_case "$name"
 done
+midi_check_case energy_curve
 midi_check_case cardputer_uart_midi_transport src/platform/cardputer_uart_midi_transport.cpp
 for name in usb_midi_pending_release midi_out_switch_din_gap usb_midi_output usb_midi_disconnect_cleanup \
             usb_midi_smf_output pattern_midi_articulation usb_midi_cutoff; do

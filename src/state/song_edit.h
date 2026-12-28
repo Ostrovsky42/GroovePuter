@@ -82,9 +82,7 @@ inline void insertRow(Song& song, int position) {
   for (int row = lastRow; row > position; --row) {
     song.positions[row] = song.positions[row - 1];
   }
-  for (int track = 0; track < SongPosition::kTrackCount; ++track) {
-    song.positions[position].patterns[track] = -1;
-  }
+  song.positions[position] = SongPosition{};
   song.insertOverrideRow(position);
   if (len < Song::kMaxPositions) song.length = len + 1;
 }
@@ -98,9 +96,7 @@ inline void deleteRow(Song& song, int position) {
     song.positions[row] = song.positions[row + 1];
   }
   const int last = len - 1;
-  for (int track = 0; track < SongPosition::kTrackCount; ++track) {
-    song.positions[last].patterns[track] = -1;
-  }
+  song.positions[last] = SongPosition{};
   song.deleteOverrideRow(position);
   if (len > 1) song.length = len - 1;
 }

@@ -1742,6 +1742,7 @@ void loop() {
     bool sawEdge = false;
     bool armedRepeat = false;
     uint16_t dispatchedDigitMask = 0;
+    bool dispatchedDxKey = false;
     uint32_t dispatchedLetterMask = 0;
 
     for (auto hid : ks.hid_keys) {
@@ -1789,6 +1790,11 @@ void loop() {
         evt.key = '\t';
         evt.scancode = GROOVEPUTER_TAB;
         shouldSend = true;
+      } else if (hid == 0x2D && ks.fn && !ks.ctrl && !ks.alt) {
+        // Fn + minus may be absent from KeysState::word.
+        evt.key = '-';
+        dispatchedDxKey = true;
+        shouldSend = true;
       } else if (hid >= 0x1E && hid <= 0x27) {
         evt.key = hid == 0x27 ? '0' : static_cast<char>('1' + (hid - 0x1E));
         dispatchedDigitMask |= GroovePuterInput::digitDispatchMask(evt.key);
@@ -1832,6 +1838,7 @@ void loop() {
         hadPrevious && GroovePuterInput::modifierReleased(ks, previous);
     if (!suppressWordAfterModifierRelease) {
       for (auto inputChar : ks.word) {
+        if (dispatchedDxKey && (inputChar == '-' || inputChar == '_')) continue;
         if (!GroovePuterInput::shouldDispatchWord(
                 ks, previous, hadPrevious, inputChar)) {
           continue;

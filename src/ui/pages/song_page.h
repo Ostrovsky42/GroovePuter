@@ -46,6 +46,7 @@ class SongPage : public IPage, public IMultiHelpFramesProvider {
   int getHelpFrameCount() const override;
   void drawHelpFrame(IGfx& gfx, int frameIndex, Rect bounds) const override;
 
+  int dxCursorRow() const { return cursorRow(); }
   void setScrollToPlayhead(int playhead);
   void setVisualStyle(::VisualStyle style) override { visual_style_ = style; }
   ::VisualStyle getVisualStyle() const { return visual_style_; }

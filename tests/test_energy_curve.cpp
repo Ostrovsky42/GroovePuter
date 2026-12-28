@@ -325,6 +325,16 @@ int main() {
            Status::BadRange);
   }
 
+  {
+    Song song{};
+    song.positions[0].dx = 16;
+    Curve curve{};
+    curve.count = 2;
+    curve.sections[0] = {4, 4};
+    curve.sections[1] = {4, 0};
+    assert(apply(song, curve, 0, 1, 1) == Status::Ok);
+    for (int i = 0; i < 9; ++i) assert(song.positions[i].dx == (i < 5 ? 16 : 0));
+  }
   std::puts("energy curve (SONG FORM): PASS");
   return 0;
 }

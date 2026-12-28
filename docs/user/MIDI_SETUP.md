@@ -28,6 +28,8 @@ See the [profile table](../../MANUAL.md#device-profiles-what-they-cover-and-what
 
 ## Record live MIDI in REAPER
 
+**0.9.78-dx.1 experiment** · Add a fourth armed instrument track for DX on **CH3**. Keep drums on CH1, A on CH2 and B on CH4 with the default REAPER profile. In HUB press `Fn+-`, then `Enter` to add a note on an empty step. DX has no internal sound. With the SEQTRAK profile it uses **CH10**. See the [DX test guide](../testing/DX_MIDI_11.ru.md).
+
 | REAPER profile with USB output | REAPER selected, waiting for USB |
 | --- | --- |
 | ![REAPER profile with USB output](../screenshots/0.9.78-dev/reaper-usb.png) | ![REAPER selected, waiting for USB](../screenshots/0.9.78-dev/reaper-health.png) |

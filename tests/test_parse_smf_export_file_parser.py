@@ -44,3 +44,23 @@ with tempfile.TemporaryDirectory(prefix="gp-smf-parser-") as directory:
 
 assert parsed["tracks"][0]["tempo"] == [(0, tempo)]
 assert parsed["tracks"][1]["notes"] == [(4, 60, 0, 1536, 100)]
+
+
+def with_dx(events):
+    return (b"MThd" + struct.pack(">IHHH", 6, 1, 5, 1536) +
+            b"".join(tracks) + track("DX", events))
+
+
+with tempfile.TemporaryDirectory(prefix="gp-smf-parser-dx-") as directory:
+    path = pathlib.Path(directory) / "dx.mid"
+    for channel in (2, 9):
+        events = bytes([0, 0x90 | channel, 60, 100, 16, 0x80 | channel, 60, 0])
+        path.write_bytes(with_dx(events))
+        assert parser.main(path)["tracks"][4]["notes"] == [(channel, 60, 0, 16, 100)]
+    for invalid in (b"", note_events):
+        path.write_bytes(with_dx(invalid))
+        try:
+            parser.main(path)
+        except AssertionError:
+            continue
+        raise AssertionError("accepted an empty or misrouted DX track")

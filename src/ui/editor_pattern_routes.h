@@ -16,6 +16,7 @@ inline GroovePuterMidi::PatternRouteView editorPatternRoutes() {
         GroovePuterMidi::midiDeviceProfileRuntime().settings());
     if (p.patternSynthA.enabled) routes.channel[0] = p.patternSynthA.channel;
     if (p.patternSynthB.enabled) routes.channel[1] = p.patternSynthB.channel;
+    if (p.patternDx.enabled) routes.dxChannel = p.patternDx.channel;
     for (unsigned i = 0; i < p.patternDrums.size(); ++i)
       if (p.patternDrums[i].enabled) routes.channel[2 + i] = p.patternDrums[i].channel;
   }

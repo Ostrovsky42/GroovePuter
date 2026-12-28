@@ -25,6 +25,10 @@ void testSetClearAndNoopEquality() {
   Song song = makeSong();
   const Song original = song;
   assert(sameSong(song, original));
+  song.positions[0].dx = 1;
+  assert(!sameSong(song, original));
+  song.positions[0].dx = 0;
+  assert(sameSong(song, original));
 
   setPattern(song, 3, SongTrack::SynthA, 7);
   assert(patternAt(song, 3, SongTrack::SynthA) == 7);
@@ -42,10 +46,13 @@ void testInsertDeletePreserveRows() {
   setPattern(song, 0, SongTrack::SynthA, 1);
   setPattern(song, 1, SongTrack::SynthA, 2);
   setPattern(song, 2, SongTrack::SynthA, 3);
+  song.positions[1].dx = 16;
+  song.positions[2].dx = 1;
   assert(song.length == 3);
 
   insertRow(song, 1);
   assert(song.length == 4);
+  assert(!song.positions[1].dx && song.positions[2].dx == 16 && song.positions[3].dx == 1);
   assert(patternAt(song, 0, SongTrack::SynthA) == 1);
   assert(patternAt(song, 1, SongTrack::SynthA) == -1);
   assert(patternAt(song, 2, SongTrack::SynthA) == 2);
@@ -53,6 +60,7 @@ void testInsertDeletePreserveRows() {
 
   deleteRow(song, 1);
   assert(song.length == 3);
+  assert(song.positions[1].dx == 16 && song.positions[2].dx == 1 && !song.positions[3].dx);
   assert(patternAt(song, 0, SongTrack::SynthA) == 1);
   assert(patternAt(song, 1, SongTrack::SynthA) == 2);
   assert(patternAt(song, 2, SongTrack::SynthA) == 3);
@@ -71,13 +79,14 @@ void testBankFlipPreservesPageAndSlot() {
 void testResetAndReceiptBudgets() {
   Song song = makeSong();
   setPattern(song, 7, SongTrack::Drums, 4);
+  song.positions[7].dx = 15;
   song.reverse = true;
   reset(song);
   Song canonical{};
   assert(sameSong(song, canonical));
 
-  static_assert(sizeof(SongUndoPayload) <= 1080,
-                "Song receipt exceeds R4 budget");
+  static_assert(sizeof(SongUndoPayload) <= 1336,
+                "Song receipt exceeds R4 budget plus the DX row references");
   static_assert(sizeof(PhraseUndoPayload) <= 248,
                 "Phrase receipt exceeds R4 budget");
   static_assert(sizeof(SongUndoPayload) <= kUndoPayloadBytes,
