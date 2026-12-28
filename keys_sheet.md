@@ -1,4 +1,4 @@
-# SEQTRAK Studio keys · Instrument Polish candidate
+# SEQTRAK Studio keys · 0.9.75-polish.1
 
 [USB setup and first read](docs/user/MIDI_SETUP.md#first-seqtrak-read) · [GENRE keys](#genre-keys) · [All local keys](src/ui/docs/keys.md) · [Automatic SONG page changes](docs/SONG_PAGE_QUICKSTART.md#play-across-pattern-pages) · [Recovery](docs/user/TROUBLESHOOTING.md)
 

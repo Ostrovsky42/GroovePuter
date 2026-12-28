@@ -1,33 +1,38 @@
 # GroovePuter Documentation
 
-The latest packaged GitHub Release is **v0.9.38**. For that version use the [installation and SD migration notes](releases/0_9_38_RELEASE.md) and the [archived first-session guide for v0.9.38](https://github.com/Ostrovsky42/GroovePuter/blob/v0.9.38/docs/user/QUICKSTART.md).
+## Instrument Polish · v0.9.75-polish.1
 
-## Start here
+This pre-release is for M5Stack Cardputer ADV. The firmware package includes PDF manuals in English and Russian. The [online manual](../MANUAL.md) and both quick starts cover the same version. Screenshots come from the SDL simulator. [Hardware checks for this build](releases/INSTRUMENT_POLISH.md#one-hour-physical-acceptance) are still pending.
 
-### Playing 0.9.65-dev
+**Using the stable [v0.9.38 release](https://github.com/Ostrovsky42/GroovePuter/releases/tag/v0.9.38)?** Open its [manual](https://github.com/Ostrovsky42/GroovePuter/blob/v0.9.38/MANUAL.md), [first-session guide](https://github.com/Ostrovsky42/GroovePuter/blob/v0.9.38/docs/user/QUICKSTART.md) or [installation and SD migration notes](releases/0_9_38_RELEASE.md). Back up the entire card before upgrading. A card set up for v0.9.38 already uses the current folder layout.
 
-This branch contains an unpublished integration candidate. The screenshots show the SDL simulator.
+### Start here
 
 | I want to… | Open |
 | --- | --- |
-| Write and export a first Song | [First five minutes](user/QUICKSTART.md) · [Быстрый старт](user/QUICKSTART.ru.md) |
-| Learn the whole instrument | [Manual](../MANUAL.md) — user workflow manual for the 0.9.65-dev M0 candidate |
-| Look up a shortcut | [Keys](../src/ui/docs/keys.md) — Cardputer ADV key map for the 0.9.65-dev M0 candidate |
+| Write and export a first Song | [First five minutes in English](user/QUICKSTART.md) · [Быстрый старт на русском](user/QUICKSTART.ru.md) |
+| Learn the whole instrument | [Manual](../MANUAL.md) |
+| Look up a shortcut | [Cardputer ADV key map](../src/ui/docs/keys.md) |
 | Repeat a section, make a variation or try JAM | [SONG and JAM](SONG_PAGE_QUICKSTART.md) |
 | Connect a keyboard or SEQTRAK | [MIDI setup and first read](user/MIDI_SETUP.md) · [Studio keys](../keys_sheet.md) |
+| Record live MIDI in REAPER | [Set up USB and arm the tracks](user/MIDI_SETUP.md#record-live-midi-in-reaper) |
+| Save a copy or recover after a failed save | [Save and Undo](../MANUAL.md#11-save-and-undo) |
 | Test temporary mutes and punches | [Live Control](testing/LIVE_CONTROL_ACCEPTANCE.md) |
 | Compare a Melody | [Saved and Working](local-melody-compare.md) |
 | Recover from an error | [Troubleshooting](user/TROUBLESHOOTING.md) |
 
 ### Release and verification
 
+- [Instrument Polish · v0.9.75-polish.1](releases/INSTRUMENT_POLISH.md) covers write protection, repeatable tests and the one-hour hardware session.
+- [SONG and JAM on Cardputer ADV](tests/SONG_JAM_CARDPUTER_ADV.md) and [SEQTRAK device checks](research/seqtrak/ACCEPTANCE.md) describe the physical tests.
+
+### Earlier builds
+
 - [0.9.65-dev M2 · House and Electro melodic hooks](releases/0_9_65_M2.md)
 - [0.9.65-dev M1 · House and Electro levels](releases/0_9_65_M1.md)
 - [0.9.65-dev M0 integration checks](releases/0_9_65_M0.md)
-
-- [Changes since v0.9.38](releases/0_9_58_RELEASE.md) and [release checklist](releases/0_9_58_READINESS.md)
+- [0.9.58-dev candidate notes](releases/0_9_58_RELEASE.md) and [release checklist](releases/0_9_58_READINESS.md)
 - [Local and linked editors in CLEAN and CYBER](tests/LOCAL_SEQTRAK_EDITORS.md) — simulated device data
-- [SONG and JAM on Cardputer ADV](tests/SONG_JAM_CARDPUTER_ADV.md) and [SEQTRAK device checks](research/seqtrak/ACCEPTANCE.md) — physical verification pending
 - [USB Host keyboard acceptance](releases/0.9.15-hardware-acceptance.md) — historical evidence for the earlier foundation
 
 ### Developer

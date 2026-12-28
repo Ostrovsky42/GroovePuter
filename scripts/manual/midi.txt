@@ -1,0 +1,97 @@
+@29|MIDI|midi-settings|USB roles and keyboards|USB и MIDI-клавиатура
+Alt+0|Stop playback. Open PROJECT and press Tab until you reach the MIDI tab.|Останови воспроизведение. Открой PROJECT и нажимай Tab до вкладки MIDI.
+USB Role|Choose COMPUTER for a computer or SEQTRAK. Choose KEYBOARD to host a USB keyboard.|Для компьютера или SEQTRAK выбери COMPUTER. Для USB-клавиатуры выбери KEYBOARD.
+Enter|Save the USB role, restart the Cardputer and connect the keyboard with a data cable.|Сохрани режим USB, перезапусти Cardputer и подключи клавиатуру кабелем для передачи данных.
+Alt+6|In PERFORM, open INPUT. Enable MIDI IN, match LISTEN CH and set SEND TO to SYN A.|В PERFORM открой INPUT. Включи MIDI IN, задай канал клавиатуры в LISTEN CH и выбери SYN A в SEND TO.
+!|Play one key and release it. While USB hosts the keyboard, you can send notes to an external synth over DIN.|Нажми и отпусти одну клавишу. Пока USB занят клавиатурой, можно отправлять ноты на внешний синтезатор через DIN.
+
+@30|MIDI|device-profile|Choose a MIDI profile|Выбор MIDI-профиля
+Device Profile|In PROJECT, open MIDI. Use Left and Right to match the profile to your receiver.|В PROJECT открой MIDI. Стрелками влево и вправо выбери профиль своего устройства.
+SEQTRAK|Choose this profile for SEQTRAK Studio. Only basic MIDI routing has been tested on hardware.|Этот профиль открывает Studio. На самом SEQTRAK проверена только базовая передача MIDI.
+GM / GENERIC|GM sends drums on channel 10. GENERIC leaves drums off. Choose REAPER for the DAW setup on page 41.|GM передаёт ударные по каналу 10. В GENERIC они отключены. Для записи на стр. 41 выбери REAPER.
+Enter|Save the profile and restart if prompted. A star marks a change you have yet to save.|Сохрани профиль и перезапусти устройство по запросу. Звёздочка отмечает несохранённый выбор.
+!|FM-1, S-1, P-6 and CIRCUIT use a MIDI adapter on the Grove port. Check the receiving channels before playing.|Для FM-1, S-1, P-6 и CIRCUIT подключи MIDI-адаптер к порту Grove. Перед игрой проверь каналы приёма.
+
+@31|MIDI|midi-out|Route notes to USB or DIN|Выходы USB и DIN
+External MIDI|In PROJECT, open MIDI. Choose INT + MIDI and press Enter. The internal instruments stay on.|В PROJECT открой MIDI. Выбери INT + MIDI и нажми Enter. Встроенные инструменты продолжат звучать.
+MIDI OUT|Use Left or Right to select USB, DIN or USB+DIN. Save the project to keep this choice.|Стрелками влево и вправо выбери USB, DIN или USB+DIN. Сохрани проект, чтобы запомнить выбор.
+DIN|Connect a Grove MIDI adapter. Run a cable from its MIDI OUT to the instrument’s MIDI IN.|Подключи MIDI-адаптер к Grove. Соедини выход MIDI OUT адаптера со входом MIDI IN инструмента.
+Space|After enabling a port mid-song, stop and start again to send clock to that port.|Если включил выход во время песни, останови и снова запусти её, чтобы передать синхронизацию.
+!|If notes hang after a cable change, reconnect the receiver, select its output and press Alt+Space for Panic.|Если после смены кабеля ноты зависли, снова подключи приёмник, выбери его выход и нажми Alt+Space для аварийного снятия нот.
+
+@32|MIDI|reaper-health|Read MIDI Health|Проверка MIDI
+Alt+P, D|Open MIDI Stats even with no file loaded. Check the active profile and clock at bottom right.|Открой MIDI Stats даже без файла. Внизу справа проверь активный профиль и источник темпа.
+USB / M|M1 means USB is mounted. WAIT means the port is waiting. Check the data cable and host.|M1 означает, что USB подключён. При WAIT проверь кабель передачи данных и принимающее устройство.
+TX / RX|Play a few notes. TX counts USB sends accepted here. RX counts incoming packets.|Сыграй несколько нот. TX считает принятые к отправке пакеты USB, RX считает входящие пакеты.
+DIN OPEN|GroovePuter cannot detect a DIN cable. Play a note and listen at the receiver.|Порт открыт, но состояние кабеля неизвестно. Сыграй ноту и проверь, слышно ли её на приёмнике.
+!|Q counts queued file events. If REJECT, BUSY or STALL keeps rising, stop and check the USB link. Press D to return.|Q показывает очередь событий файла. Если растут REJECT, BUSY или STALL, останови воспроизведение и проверь USB. Нажми D для возврата.
+
+@33|MIDI|tempo|Tempo and external clock|Темп и синхронизация
+Alt+Y|Open TEMPO. Press Down to select CLOCK, then Left for INTERNAL or Right for MIDI IN.|Открой TEMPO. Нажми вниз до CLOCK. Стрелкой влево выбери INTERNAL, вправо — MIDI IN.
+INTERNAL|Press Up to select BPM. Use Left or Right for small changes. Hold Alt for steps of five.|Нажми вверх, чтобы выбрать BPM. Меняй темп стрелками влево и вправо. С Alt шаг равен 5 BPM.
+MIDI IN|Start the external clock source. While GroovePuter follows it, change tempo on the sender.|Запусти внешний источник синхронизации. Пока GroovePuter следует за ним, меняй темп на источнике.
+HOLD / LOST|Check the sender and cable. To keep playing on your own, choose INTERNAL and close with Esc.|Проверь источник и кабель. Чтобы играть без внешней синхронизации, выбери INTERNAL и нажми Esc.
+!|Use one clock source. In MIDI Health, CLK EXT with LOCKED means GroovePuter is following incoming clock pulses.|Используй один источник синхронизации. В MIDI Health надпись CLK EXT вместе с LOCKED означает, что GroovePuter следует внешнему темпу.
+
+@34|MIDI|player|Play a MIDI file|Воспроизведение MIDI
+Alt+P|Open MIDI Player. Press B to browse the files in /grooveputer/midi/ on the card.|Открой MIDI Player. Нажми B для просмотра файлов в папке /grooveputer/midi/ на карте.
+Enter|Select a MIDI file and open it. Press Space to start playback or pause it.|Выбери MIDI-файл и открой его. Нажми Space, чтобы начать воспроизведение или сделать паузу.
+1-9|Mute or restore a track while the browser is closed. Press U to see the mute mixer.|При закрытом списке файлов выключи или верни дорожку. Нажми U, чтобы увидеть микшер дорожек.
+L|Cycle through OFF, SONG and A-B. Press A on the first bar of a loop and E on the last.|Переключай OFF, SONG и A-B. Нажми A в первом такте петли и E в последнем.
+!|R restarts the file. X releases notes held by the file player. Alt+Space releases notes across the whole instrument.|R запускает файл сначала. X снимает ноты проигрывателя. Alt+Space аварийно снимает ноты на всём инструменте.
+
+@35|MIDI|hub-grab|Keep a phrase from a file|Фраза из MIDI-файла
+H|With a file loaded, open HUB MIDI. Use Up or Down to choose a layer and S to hear it solo.|Загрузи файл и открой HUB MIDI. Стрелками вверх и вниз выбери партию и нажми S для соло.
+A / E|Choose A-B with L. During playback, mark the first bar with A and the last with E.|Клавишей L выбери A-B. Во время игры отметь первый такт клавишей A, а последний клавишей E.
+Space, Y|Pause playback and open GRAB. Check the notes and the proposed free slot before saving.|Поставь на паузу и открой GRAB. Перед сохранением проверь ноты и предложенный свободный слот.
+Tab|Choose SYNTH A or B for this capture. Press Y again to save and open the new Melody.|Выбери SYNTH A или B для этой фразы. Снова нажми Y, чтобы сохранить и открыть новую мелодию.
+!|Esc cancels. Without an active A-B loop, GRAB starts at the current bar and takes up to GEN LENGTH bars.|Esc отменяет захват. Без активной петли A-B захват начинается с текущего такта. Длину ограничивает GEN LENGTH.
+
+@36|MIDI|clean-input|BLE and MIDI Learn|BLE и MIDI Learn
+B|In PROJECT, open MIDI. Enable MIDI Input and press B on that row to start BLE.|В PROJECT открой MIDI. Включи MIDI Input и на этой строке нажми B для запуска BLE.
+GP75|Select GP75 on the controller. WAIT means discoverable. ON means a link exists.|Выбери GP75 на контроллере. При WAIT устройство доступно для поиска. ON подтверждает связь.
+MIDI IN|In PERFORM, open INPUT. Match LISTEN CH to the controller. Press Enter on MIDI IN for Learn.|В PERFORM открой INPUT. Укажи канал контроллера в LISTEN CH. Нажми Enter на MIDI IN для обучения.
+K1-K4|Select a row with Up or Down and a target with Left or Right. Press Enter, then turn a knob.|Стрелками вверх и вниз выбери строку, влево и вправо задай параметр. Нажми Enter и поверни ручку.
+!|Move through the displayed value to take control. BLE starts off after every reboot and receives no clock.|Проведи ручку через показанное значение, чтобы подхватить параметр. После перезапуска BLE выключен. Синхронизация по BLE недоступна.
+
+@37|YAMAHA|studio-hub|Connect a SEQTRAK|Подключение SEQTRAK
+Alt+0|On the MIDI tab choose COMPUTER, SEQTRAK, INT + MIDI and USB. Save settings and project.|На вкладке MIDI выбери COMPUTER, SEQTRAK, INT + MIDI и USB. Сохрани настройки и проект.
+USB|Restart the Cardputer. Connect it to the SEQTRAK USB host with a data cable. Stop both.|Перезапусти Cardputer. Подключи его кабелем данных к USB-хосту SEQTRAK. Останови оба устройства.
+Alt+1|Open SYNTH A and press Alt+T. Check the SQ part and pattern number before editing.|Открой SYNTH A и нажми Alt+T. Перед правкой проверь партию SQ и номер паттерна.
+Fn+M|For NO ROUTE, choose SEQTRAK, then HUB. Select a channel with Up or Down and press Enter.|При NO ROUTE выбери SEQTRAK, затем HUB. Стрелками вверх и вниз выбери канал и нажми Enter.
+!|Use a copy of the Yamaha project. Alt+T returns to the local editor without copying notes. In SONG, Alt+T sets marker 4.|Работай с копией проекта Yamaha. Alt+T возвращает в локальный редактор без копирования нот. В SONG сочетание Alt+T ставит маркер 4.
+
+@38|YAMAHA|melody-roll|Read and edit Yamaha notes|Чтение и правка нот Yamaha
+R|Stop both devices and read the pattern again. Check the SQ part and pattern at the top.|Останови оба устройства и перечитай паттерн. Проверь партию SQ и номер паттерна вверху.
+V / C|Switch between Roll and List with V. Use C to select the note you want in a chord.|Нажимай V для перехода между сеткой и списком. Клавишей C выбери нужную ноту аккорда.
+Alt+E|Open the draft. Select PITCH, GATE, VEL or TIME with Up or Down. Adjust with Left or Right.|Выбери PITCH, GATE, VEL или TIME стрелками вверх и вниз. Меняй значение стрелками влево и вправо.
+Enter / Esc|Enter sends the edit. Wait for VERIFIED before switching patterns. Esc cancels a draft.|Enter отправляет правку. Дождись VERIFIED перед сменой паттерна. Esc отменяет черновик.
+!|Enter on an empty grid step adds a note immediately. Use Alt+E to review first. Local Undo cannot reverse a Yamaha write.|Enter на пустом шаге сразу добавляет ноту. Для предварительной проверки нажми Alt+E. Локальная отмена не вернёт прежние ноты на Yamaha.
+
+@39|YAMAHA|paste-read-only|Preview a whole Melody|Проверка перед вставкой
+Ctrl+Fn+C|Copy the entire Melody. For just one bar, use Ctrl+C. Keep both devices stopped.|Скопируй всю мелодию. Для одного такта нажми Ctrl+C. Останови оба устройства.
+Ctrl+V|Preview from the cursor. OLD counts notes to remove. NEW counts notes to add.|Открой предпросмотр от курсора. OLD показывает число удаляемых нот, NEW показывает число новых.
+READ ONLY|If a note would be removed or shortened, press Esc and find bars clear of held notes.|Если вставка удалит или укоротит ноту, нажми Esc и найди пустые такты без тянущихся нот.
+Enter|Confirm additions only. Each note is read back. Esc stops the transfer and keeps earlier writes.|Подтверди добавление. Каждая нота проверяется. Esc прервёт передачу, но записанные ноты останутся.
+!|Even OLD 0 can hide a held note from the previous bar. After CHECK DEVICE, inspect the Yamaha and press R before retrying.|Даже при OLD 0 может звучать нота из прошлого такта. При CHECK DEVICE проверь ноты на Yamaha и нажми R перед новой попыткой.
+
+@40|YAMAHA|drum-protected|Protect Yamaha drum hits|Защита ударных Yamaha
+4|From MELODY open DRUMS. Use 1–7 to select a lane. Press R to refresh all seven lanes.|Из MELODY открой DRUMS. Клавишами 1–7 выбери дорожку. Нажми R, чтобы обновить все семь.
+Ctrl+C|Copy a bar. Use Ctrl with Left or Right to move by one bar. Press Ctrl+V to preview.|Скопируй такт. С Ctrl и стрелкой влево или вправо перейди к другому такту. Проверь вставку с Ctrl+V.
+READ ONLY|Any REPLACE or DELETE blocks the paste. Press Esc and select an empty destination bar.|Любое значение REPLACE или DELETE выше нуля блокирует вставку. Нажми Esc и выбери пустой такт.
+Enter|With both devices stopped, confirm additions only. Check the WRITTEN and LOCKED counts.|Останови оба устройства и подтверди только добавление. Проверь счётчики WRITTEN и LOCKED.
+!|Enter on a normal grid cell adds or deletes a hit immediately. If a transfer stops, earlier additions remain. Press R to check.|Enter на обычной ячейке сразу добавляет или удаляет удар. При обрыве уже записанные удары остаются. Нажми R для проверки.
+
+@41|DAW|reaper-live|Record MIDI in REAPER|Запись MIDI в REAPER
+Alt+0|On the MIDI tab set COMPUTER, REAPER, INT + MIDI and USB. Save settings and project. Restart.|В MIDI задай COMPUTER, REAPER, INT + MIDI и USB. Сохрани настройки и проект. Перезапусти Cardputer.
+USB READY|Use a USB data cable. Check REAPER and USB READY in MIDI Health. Match both tempos using INTERNAL.|Подключи USB. В MIDI Health проверь REAPER и USB READY. Выбери INTERNAL и задай одинаковый темп.
+Record input|Enable the Cardputer MIDI input in REAPER. Arm three tracks for drums on CH1, A on CH2 and B on CH4.|Включи MIDI-вход Cardputer в REAPER. Подготовь к записи три дорожки для ударных CH1, A CH2 и B CH4.
+Alt+5|Start recording in REAPER. Open SONG, check Song mode and press Space. Stop both after two bars.|Включи запись в REAPER. В режиме Song нажми Space. Через два такта останови игру и запись.
+!|Disable MIDI output back to the Cardputer to avoid echoes. Record audio separately if you want the built-in sounds and effects.|Отключи возврат MIDI на Cardputer, чтобы избежать эха. Для сохранения звучания встроенных инструментов и эффектов запиши звук отдельно.
+
+@42|DAW|reaper-import|Check the recorded take|Проверка записи в REAPER
+CH1 / CH2 / CH4|Open the recorded items. Check drum notes on CH1, Synth A on CH2 and Synth B on CH4.|Открой записанные фрагменты. Проверь ударные на CH1, Synth A на CH2 и Synth B на CH4.
+CH3|If a part is missing, check its route. DX uses CH3 by default. Match the track input to it.|Если партии нет, проверь её маршрут. Для DX по умолчанию выбери CH3 на входе дорожки.
+Alt+P, D|If all tracks are empty, check for M1 and a rising TX count. Recheck each input and record arm.|Если дорожки пусты, проверь M1 и рост TX. Проверь вход каждой дорожки и готовность к записи.
+Alt+Space|Inspect note endings. If notes still sound, reconnect, select the output and use Panic.|Проверь окончания нот. Если звук завис, восстанови связь, выбери выход и нажми Alt+Space.
+!|TX confirms local sends only. Use a virtual instrument to hear the take. For a MIDI file, choose Export MIDI under PROJECT, SCENES.|TX подтверждает лишь отправку. Для прослушивания добавь виртуальный инструмент. Для экспорта файла выбери PROJECT, SCENES, Export MIDI.

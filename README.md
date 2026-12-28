@@ -4,29 +4,28 @@
 
 [First five minutes](docs/user/QUICKSTART.md) · [Быстрый старт](docs/user/QUICKSTART.ru.md) · [Manual](MANUAL.md) · [Key map](src/ui/docs/keys.md) · [MIDI setup](docs/user/MIDI_SETUP.md)
 
-**[Instrument Polish · 0.9.75-polish.1](docs/releases/INSTRUMENT_POLISH.md)** brings the Live MIDI, Melody comparison and Live Control changes together for testing. Start here for the combined build, write protections and the one-hour hardware check.
+**[v0.9.38](https://github.com/Ostrovsky42/GroovePuter/releases/tag/v0.9.38)** is the latest published and packaged release. For that version, use the [v0.9.38 quick start](https://github.com/Ostrovsky42/GroovePuter/blob/v0.9.38/docs/user/QUICKSTART.md).
 
-**[0.9.75-dev · Live MIDI](docs/user/LIVE_MIDI_075.md)** adds a BLE MIDI receiver, six Learn banks, per-channel USB/BLE routing, external ARP, knob recording, linked sounds, independent FX, TB303 glide and live Song launches. On PROJECT → MIDI → MIDI Input press B, then connect from GrooveFM in HOST mode to GP75. Master requires explicit confirmation. Radio testing on physical hardware is pending.
+The walkthroughs and screenshots below cover **[Instrument Polish · 0.9.75-polish.1](docs/releases/INSTRUMENT_POLISH.md)**, a local preview for Cardputer ADV. Hardware acceptance is pending. Use a spare microSD card and a copy of your Yamaha project.
 
-The [0.9.65-dev M2 build](docs/releases/0_9_65_M2.md) gives House and Electro new melodic hooks at P2 and P3. It keeps the [M1 depth controls](docs/releases/0_9_65_M1.md) and [M0 interface](docs/releases/0_9_65_M0.md).
+The preview bundle includes two printable manuals, `GroovePuter_0.9.75-polish.1_Manual_EN.pdf` in English and `GroovePuter_0.9.75-polish.1_Manual_RU.pdf` in Russian.
 
-**[0.9.58-dev](docs/releases/0_9_58_RELEASE.md)** is the UI version shown in the screenshots. **[v0.9.38](https://github.com/Ostrovsky42/GroovePuter/releases/tag/v0.9.38)** is the latest published and packaged release.
-
-<picture>
-  <source media="(max-width: 640px)" srcset="docs/screenshots/0.9.58-dev/grooveputer-mobile.png">
-  <img src="docs/screenshots/0.9.58-dev/grooveputer.png" alt="GroovePuter in action. CLEAN shows the filter controls in orange. CYBER shows a four-bar JAM with two cells locked against regeneration.">
-</picture>
+| Track overview | Live row launch |
+| --- | --- |
+| ![Tracks and drum hits at 124 BPM](docs/screenshots/0.9.75-polish.1/overview.png) | ![Song A with row 5 selected and BAR as the launch boundary](docs/screenshots/0.9.75-polish.1/launch.png) |
 
 *SDL captures of the 240 × 135 display. Press `Alt+\` to switch between CLEAN and CYBER.*
 
-**Live Control** · Open `Alt+U` to solo tracks, try temporary mutes or hold a macro punch. `Esc` restores the mix. [Controls and checks](docs/testing/LIVE_CONTROL_ACCEPTANCE.md) · [Compare a saved Melody with working edits](docs/local-melody-compare.md)
+- **Play a transition.** In SONG, press `Z` for LIVE. Choose a row with the arrows and use `Tab` to set the boundary. During playback, `Enter` queues the row. Look for `PLAY` on the current row and `Q` on the next one.
+- **Try a different mix.** Open [Live Control](docs/testing/LIVE_CONTROL_ACCEPTANCE.md) with `Alt+U`. Use `Ctrl+1..0` to mute tracks temporarily. Hold digits for solo or `Q/W/E/R` for a macro punch. `Esc` releases temporary controls, including mutes.
+- **Compare a Melody.** With internal clock and Song mode off, edit a saved Melody on Synth A or B and stop playback. Press `Alt+I` then `Space` to [hear Saved while viewing Working](MANUAL.md#compare-working-and-saved). Stop to return to Working.
 
 ## Start a four-bar jam
 
 Use a writable microSD card, the internal clock and the built-in instruments. Start with playback stopped.
 
-1. Press `Alt+0` and use `Tab` to reach **SCENES**. Save any open project, then choose **New** and confirm the name.
-2. Press `Alt+5` for **SONG**. On the first row, press `J`. Four bars start playing. JAM needs four consecutive free pattern slots.
+1. Press `Alt+0` and use `Tab` to reach **SCENES**. To keep the open project, select **Save**. Press `Enter` to update it or `A` to save a copy under an unused name. Wait for confirmation before choosing **New** and confirming the new name.
+2. Press `Alt+5` for **SONG**. On the first row, press `J`. Four bars start playing. JAM needs four consecutive free pattern slots. If the Song uses all 16, move to the next pattern page with `Alt+]`. Check [MAKE ROOM](MANUAL.md#make-room) before reusing any occupied slots.
 3. Use the arrows to select **BASS** in bar 1. Press `Enter` to lock it. Do the same for **DRUM** in bar 2. The display now reads `KEEP 2/12`. Press `G` to hear a new take around those parts. Playback restarts at the first enabled bar.
 4. Press `J` to review the take, then `Enter` to see the destination. Check that rows 001–004 are empty and press `Enter` to place the music. Use `Esc` to go back.
 
@@ -36,10 +35,9 @@ Use a writable microSD card, the internal clock and the built-in instruments. St
 
 The example below takes 22 notes from bars 17–20 of **SAW LEAD**. The preview shows the notes, the free slot **B1** and the destination **SYNTH A** before you save.
 
-<picture>
-  <source media="(max-width: 640px)" srcset="docs/screenshots/0.9.58-dev/grab-mobile.png">
-  <img src="docs/screenshots/0.9.58-dev/grab.png" alt="HUB MIDI brackets four bars on the fourth track. GRAB previews the phrase in a piano roll with the destination highlighted.">
-</picture>
+| HUB MIDI · select four bars | GRAB · check the destination |
+| --- | --- |
+| ![SAW LEAD selected with a loop from bar 17 through bar 20](docs/screenshots/0.9.75-polish.1/hub-midi.png) | ![Preview of 22 notes for Synth A in a new slot B1](docs/screenshots/0.9.75-polish.1/hub-grab.png) |
 
 1. Put a `.mid` file in `/grooveputer/midi/` on the card. Open **MIDI PLAYER** with `Alt+8` and load it with `Enter`. If needed, use `T` to switch to the file’s own tempo.
 2. Press `H` for **HUB MIDI** and select a layer with `↑` or `↓`. With [MIDI output configured](docs/user/MIDI_SETUP.md), press `Space` to play and `S` to solo it. Press `A` on the first bar and `E` on the last.
@@ -53,44 +51,53 @@ HUB MIDI shows up to nine layers. [GRAB](MANUAL.md#hub-midi) accepts up to eight
 
 Open **DRUMS** with `Alt+3`. Press `Alt+R` and use ↑/↓ to pick a rhythm and ←/→ to try its variations. Press `Tab` to hear it with your track. Wait for **WITH SONG** before judging the groove. Press `Esc` to keep your original beat or `Enter` to replace **all eight drum lanes** in the displayed slot.
 
-<picture>
-  <source media="(max-width: 640px)" srcset="docs/screenshots/0.9.58-dev/drums-mobile.png">
-  <img src="docs/screenshots/0.9.58-dev/drums.png" alt="RHYTHMS auditions Offbeat Open Hat with the song. STEP EDIT moves the snare on step 05 one tick early.">
-</picture>
+| DRUMS · edit hits | SOUND · set the groove |
+| --- | --- |
+| ![Eight drum lanes on a sixteen-step grid](docs/screenshots/0.9.75-polish.1/drums.png) | ![Drum swing at 25% and humanization set to AUTO](docs/screenshots/0.9.75-polish.1/swing.png) |
 
-On the grid, select a snare hit and press `Alt+E`. Move down to **TIMING** and press ← once to pull the hit one tick early. Press `Backspace` to reset timing or `Enter` to close the editor.
+For swing, press `Tab` on DRUMS to open **SOUND**. Select **SWING** and use ←/→ to compare 0% and 25% on a repeating sixteenth-note hi-hat. The second and fourth hits of each beat play later at 25%. Press `Enter` to follow FEEL again.
+
+Back on the local grid, select a snare hit and press `Alt+E`. Move down to **TIMING** and press ← once to pull the hit one tick early. Press `Backspace` to reset timing or `Enter` to close the editor.
 
 ## Turn a loop into a song
 
 In **SONG**, press `D` to repeat a row. To give the repeat a different beat, stop playback, select its drum cell and press `Ctrl+U`. Edit that copy with `Enter`. Both synth parts stay linked to the original.
 
-<picture>
-  <source media="(max-width: 640px)" srcset="docs/screenshots/0.9.58-dev/arrange-mobile.png">
-  <img src="docs/screenshots/0.9.58-dev/arrange.png" alt="JOIN plays the transition from row 02 to 03. FORM previews the drum, bass and lead parts of a Techno arrangement.">
-</picture>
+| SONG · arrange rows | FORM · preview new sections |
+| --- | --- |
+| ![Pattern references in Song A with row 5 selected](docs/screenshots/0.9.75-polish.1/song.png) | ![Electro form preview with separate drum, bass and lead lanes](docs/screenshots/0.9.75-polish.1/form.png) |
 
-- **Listen to the join.** With playback stopped and Song mode on (`Alt+M`), select the row you want to hear next. `K` loops the transition into it. Press `K` again to restore the previous position and loop.
-- **Shape the track.** Press `F` to preview the [song form](MANUAL.md#6-song). Follow the drum, bass and lead lanes to see where each part drops out or returns. Check the insertion point before pressing `G`.
-- **Save the project.** Stop playback and choose **PROJECT → SCENES → Save**. If you see `WORKING UNSAVED`, review the synth edit. To keep it, press `Alt+Enter` in the synth editor and save the project again.
+- **Listen to the join.** Stop playback. If Song mode is off, press `Alt+M` for `Song: ON`. Select the next row and press `K` to repeat the transition into it. Press `K` again to restore the previous position and loop.
+- **Shape the track.** Press `F` to preview the [song form](MANUAL.md#form). Follow the drum, bass and lead lanes to see where each part drops out or returns. Check the insertion point before pressing `G`.
+- **Save the project.** Stop playback and choose **PROJECT → SCENES → Save**. If you see `WORKING UNSAVED`, review the synth edit. To keep it, press `Alt+Enter` in the synth editor and save the project again. If a save fails, keep the project open, check the card and retry before loading another project.
 - **Open it in your DAW.** Choose [Export MIDI](MANUAL.md#12-export-midi) in SCENES. The `.mid` file in `/grooveputer/midi/` contains separate conductor, Synth A, Synth B and Drums tracks. Keep the project for your sounds and effects.
 
 [SONG and JAM guide](docs/SONG_PAGE_QUICKSTART.md) · [Develop a take with MATERIAL](MANUAL.md#develop-a-four-bar-take) · [Perform and record a loop](MANUAL.md#9-perform-and-external-keyboard)
+
+## Record live MIDI in REAPER
+
+For a live take, follow the [REAPER setup](docs/user/MIDI_SETUP.md#record-live-midi-in-reaper). Select the REAPER profile and USB output, then arm three MIDI tracks in REAPER. Use channel 1 for drums, 2 for Synth A and 4 for Synth B. Record audio separately to keep the sounds and effects you hear on the Cardputer.
+
+Press `Alt+P` then `D` for [MIDI Health](MANUAL.md#midi-health). Check the active profile, clock and USB activity. `DIN OPEN` only reports the local port state. Check for incoming notes at the receiver. Use `Space` to stop internal playback and `Alt+Space` for emergency note release.
 
 ## Play with Yamaha SEQTRAK
 
 Stop both devices and follow the [USB setup and first read](docs/user/MIDI_SETUP.md#first-seqtrak-read). From a routed synth or drum grid, `Alt+T` opens the matching SEQTRAK part or lane. Press it again to return to your local cursor. The two patterns stay separate.
 
-<picture>
-  <source media="(max-width: 640px)" srcset="docs/screenshots/0.9.58-dev/seqtrak-mobile.png">
-  <img src="docs/screenshots/0.9.58-dev/seqtrak.png" alt="SEQTRAK Studio with simulated device data. The melody editor shows Synth 1 and the drum grid selects CLAP on step 5.">
-</picture>
+| SEQTRAK · melody | SEQTRAK · drums |
+| --- | --- |
+| ![Piano roll for Synth 2 in the simulated Yamaha project](docs/screenshots/0.9.75-polish.1/melody-roll.png) | ![Kick lane selected on the simulated Yamaha drum grid](docs/screenshots/0.9.75-polish.1/drums-kick.png) |
 
-**Use a copy of your Yamaha project.** Some [Studio keys](keys_sheet.md) write directly to the instrument. Local Undo cannot restore those edits. The examples use simulated device data. USB operation and drum microtiming still need [hardware testing](docs/releases/0_9_58_READINESS.md).
+These screenshots use simulated device data. **Individual [Studio edits](keys_sheet.md) can change the Yamaha project immediately.** Local Undo cannot restore them.
+
+This preview blocks batch edits that would remove, replace or shorten existing notes. At `READ ONLY`, choose empty bars clear of sustained notes. New drum hits land on the grid and hit timing writes are disabled. If a transfer stops partway through, read the device again with `R` and check which notes arrived before retrying.
 
 ## Find your way around
 
 ```text
-Space     play or stop
+Space     play or stop with internal clock
+Alt+Space emergency note release
+Alt+M     switch between Song and Pattern playback
 Fn+M      workspace launcher
 Alt+H     help for the current screen
 Alt+1/2   Synth A or B
@@ -107,7 +114,7 @@ Alt+0     project, settings and export
 GENERATE has two workflow pages, **GENRE** and **FEEL**. GEN is the optional middle panel inside GENRE. Press `Tab` once to choose a generation target, then again for timing and velocity controls.
 
 <details>
-<summary>Compare seven screens in CLEAN and CYBER · 0.9.58-dev</summary>
+<summary>Compare seven screens in CLEAN and CYBER · 0.9.75-polish.1</summary>
 
 | Screen | Side by side | CLEAN | CYBER |
 | --- | --- | --- | --- |
@@ -127,34 +134,31 @@ GENERATE has two workflow pages, **GENRE** and **FEEL**. GEN is the optional mid
 - **microSD** for projects, patterns and MIDI files. Back up the card before testing a development build.
 - **Optional MIDI** over USB or a Grove MIDI adapter for DIN. [Routing and troubleshooting](docs/user/TROUBLESHOOTING.md)
 
-[Latest packaged GitHub release · v0.9.38](https://github.com/Ostrovsky42/GroovePuter/releases/tag/v0.9.38) · [Install and migrate your SD card](docs/releases/0_9_38_RELEASE.md#install) · [v0.9.38 quick start](https://github.com/Ostrovsky42/GroovePuter/blob/v0.9.38/docs/user/QUICKSTART.md)
+[Latest packaged GitHub release · v0.9.38](https://github.com/Ostrovsky42/GroovePuter/releases/tag/v0.9.38) · [Install and migrate your SD card](docs/releases/0_9_38_RELEASE.md#install)
 
 For M5Launcher, choose **`GroovePuter-0.9.38.bin`**. The full `.merged.bin` image overwrites the first 4 MB, including M5Launcher and your saved USB role. If upgrading from v0.9.24 or earlier, move `scenes`, `patterns`, `projects` and `midi` under `/grooveputer/` after making a backup.
 
-## Build and test 0.9.65-dev M0
+## Build and test 0.9.75-polish.1
 
-M1 and M2 use the same board configuration. See the [M2 listening and comparison checks](docs/releases/0_9_65_M2.md).
-
-The local build uses the pinned Arduino dependencies and the FS1B build script. These commands leave the device untouched.
+Use Arduino CLI for the Cardputer ADV build. The installer pins the M5Stack board package and libraries, including NimBLE-Arduino 2.6.0. If your Arduino libraries are outside the default sketchbook, point `GROOVEPUTER_NIMBLE_PATH` at the NimBLE-Arduino 2.6.0 library directory. These commands build the firmware without flashing the device.
 
 ```bash
 bash scripts/install_arduino_deps.sh
 export FQBN="m5stack:esp32:m5stack_cardputer:PSRAM=disabled,PartitionScheme=huge_app,USBMode=default,CDCOnBoot=default,UploadMode=cdc"
-export GROOVEPUTER_BUILD_VERSION=0.9.65-dev GROOVEPUTER_BUILD_EXTRA_CPP_FLAGS="-DGROOVEPUTER_TILT=1"
-bash scripts/build_cardputer_dynbuffers.sh --warnings all
+export GROOVEPUTER_BUILD_VERSION=0.9.75-polish.1
+export GROOVEPUTER_BUILD_EXTRA_CPP_FLAGS="-DGROOVEPUTER_TILT=1"
+export BUILD_PATH="$PWD/build/polish-adv"
+bash scripts/build_cardputer_dynbuffers.sh --jobs 3
 ```
 
-With SDL2, SDL2_gfx and Python 3 installed, run the host checks and the JAM, GRAB and SEQTRAK scenarios.
+With a C++17 compiler, Make, SDL2, SDL2_gfx and Python 3 installed, run both host suites on the same checkout.
 
 ```bash
-bash tests/run_0_9_65_m0.sh
-bash tests/run_host_tests.sh
-bash tests/run_0_9_40_take_reroll_ui_tests.sh
-bash tests/run_hub_midi_grab_ui.sh
+bash tests/run_instrument_polish.sh
 bash tests/run_seqtrak.sh
 ```
 
-The [release workflow](.github/workflows/release.yml) sets the product USB role and TILT flags. The [UI baseline checklist](docs/releases/0_9_58_READINESS.md) records build settings, known test failures and remaining checks on hardware.
+The [Instrument Polish instructions](docs/releases/INSTRUMENT_POLISH.md) explain how to identify the exact build and check a one-hour session on hardware. See [Live MIDI](docs/user/LIVE_MIDI_075.md) for BLE, MIDI Learn and per-channel routing.
 
 ## Contributing
 

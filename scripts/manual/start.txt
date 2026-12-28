@@ -1,0 +1,111 @@
+@03|START|device|Before you power on|Перед включением
+microSD|Back up the entire card. Insert a writable copy while the Cardputer is off.|Сделай копию всей карты. Вставь доступную для записи копию в выключенный Cardputer.
+Alt+0|Open PROJECT. Use Tab to find DEVICE and turn Main Volume down before listening.|Открой PROJECT. Клавишей Tab выбери DEVICE и убавь Main Volume перед началом работы.
+Space|Press once to listen and again to stop. The built-in speaker is enough for the first Song.|Пробел запускает и останавливает музыку. Для первой композиции хватит встроенного динамика.
+Alt+H|Open help for the current page. Press the same keys again to close it.|Открой справку по текущему экрану. Нажми те же клавиши ещё раз, чтобы закрыть её.
+!|Coming from v0.9.24? Read page 43 before opening a project. The folders on the card have moved.|Переходишь с v0.9.24? До загрузки проекта прочти страницу 43. Расположение папок на карте изменилось.
+
+@04|START|new|Start a new project|Новый проект
+Alt+0|Open PROJECT. Press Tab until SCENES is selected. Check the current scene name below.|Открой PROJECT и клавишей Tab выбери SCENES. Проверь имя текущего проекта внизу экрана.
+Save|On Save, press A for a copy under a new name or Enter to update the original.|На строке Save нажми A для копии под новым именем или Enter для обновления оригинала.
+WORKING UNSAVED|If shown, accept wanted edits with Alt+Enter on each local synth. Save again before New.|Если видишь это сообщение, прими нужные правки на каждом локальном синтезаторе через Alt+Enter. Повтори Save до New.
+New|Choose New and press Enter. Type a name such as NightRide, then press Enter again.|Выбери New и нажми Enter. Введи имя, например NightRide, и снова нажми Enter.
+!|If NAME USED appears, press Esc and pick another name. Confirming can replace a project you meant to keep.|Если видишь NAME USED, нажми Esc и придумай другое имя. Подтверждение может заменить существующий проект.
+
+@05|START|genre|Choose the groove|Выбери ритм
+Alt+V|Open GENRE. Use Up and Down to pick a row, then Left and Right to change its value.|Открой GENRE. Стрелками вверх и вниз выбери строку, вправо и влево меняй значение.
+GENRE|Choose Electro, then Electro Funk on RECIPE. Keep RHYTHM on AUTO for this example.|Выбери Electro и рецепт Electro Funk в строке RECIPE. Для примера оставь RHYTHM в AUTO.
+P|Set STYLE to P3. On APPLY, press M until you see PROFILE ONLY, then press Enter.|Клавишей P выбери STYLE P3. В строке APPLY нажимай M до PROFILE ONLY и нажми Enter.
+Alt+Y|Press Down, then Left for INTERNAL. Press Up and set 124 BPM with Left and Right. Esc closes the panel.|Нажми вниз и влево для INTERNAL. Нажми вверх и выставь 124 BPM стрелками влево и вправо. Закрой окно клавишей Esc.
+!|Save G for MATERIAL on the next page. Here it would generate a one-bar pattern and use a slot.|Пока не нажимай G. Здесь клавиша создаёт однотактовый паттерн. Мы добавим сразу четыре такта на странице MATERIAL.
+
+@06|START|take|Make four bars|Первые четыре такта
+Fn+M|Select SONG with Up and Down. Choose MATERIAL with Left and Right, then press Enter.|Стрелками вверх и вниз выбери SONG. Вправо или влево выбери MATERIAL и нажми Enter.
+LENGTH|Set 4B, STYLE P3 and TO APPEND. If TO reads EXPLICIT, press Enter on that row.|Выставь 4B, STYLE P3 и TO APPEND. Если в строке TO стоит EXPLICIT, нажми на ней Enter.
+G|Press once. LAST shows bars 1 to 4. APPEND A5 is where the next take would begin.|Нажми один раз. LAST покажет такты с 1-го по 4-й. APPEND A5 указывает место следующей вставки.
+Space|Listen through all four bars and stop. To develop this take before editing, see page 19.|Прослушай четыре такта и остановись. Чтобы развить фразу до первых правок, открой страницу 19.
+!|Check FREE before pressing G again. A four-bar take needs four consecutive pattern slots on one page.|Перед следующим G проверь FREE. Для четырёх тактов нужны четыре соседних слота на одной странице паттернов.
+
+@07|START|save|Save and reopen|Сохрани и открой снова
+Space|Stop playback. Press Alt+5 and check the rows you want to keep in SONG.|Останови воспроизведение. Нажми Alt+5 и проверь нужные строки в SONG.
+Alt+0|Find SCENES, highlight Save and press Enter. Wait until the save finishes.|Открой SCENES, выдели Save и нажми Enter. Дождись завершения записи на карту.
+Alt+Enter|If WORKING UNSAVED appears, review the synth edit. Accept it there, then save again.|При WORKING UNSAVED проверь правку на синтезаторе. Если она нужна, прими её и снова сохрани проект.
+Load Scene|Select the name you just saved. Return to SONG and listen from the first row.|Выбери только что сохранённый проект. Вернись в SONG и послушай с первой строки.
+!|If saving fails, keep the current project open. Check the card and retry before loading, restarting or clearing anything.|Если запись не удалась, оставь проект открытым. Проверь карту и повтори Save до загрузки другого проекта или перезапуска.
+
+@08|START|export|Export a MIDI file|Экспорт MIDI
+Alt+5|Check that the parts to export are in the Song. Stop playback before exporting.|Проверь, что нужные партии уже входят в SONG. Перед экспортом останови воспроизведение.
+Alt+0|In PROJECT, select SCENES with Tab. Move down to Export MIDI.|На странице PROJECT клавишей Tab выбери SCENES. Перейди на строку Export MIDI.
+Enter|Wait for MIDI EXPORTED and note the filename. The folder on the card is /grooveputer/midi/.|Дождись MIDI EXPORTED и запомни имя файла. На карте он лежит в папке /grooveputer/midi/.
+REAPER|Open the .mid file on your computer. Import the tempo and split the parts onto tracks.|Открой файл .mid на компьютере. Импортируй темп и раздели партии по дорожкам.
+!|MIDI carries notes and timing. Keep the project for the sounds and effects. To capture the sound itself, record audio separately.|MIDI передаёт ноты и время. Сохрани проект вместе с тембрами и эффектами. Само звучание запиши отдельно как аудио.
+
+@09|PLAY|launcher|Find any page|Как найти нужный экран
+Fn+M|Open the workspace list. Choose a group vertically and a page horizontally. Press Enter.|Открой список разделов. По вертикали выбери раздел, по горизонтали экран. Нажми Enter.
+Alt+1 / 2 / 3|Jump to SYNTH A, SYNTH B or DRUMS. Alt+4 brings all the parts together in OVERVIEW.|Переходи к SYNTH A, SYNTH B или DRUMS. Нажми Alt+4, чтобы увидеть все партии в OVERVIEW.
+Alt+5 / 6 / 7|Open SONG, PERFORM or the TEMPO panel. In SONG, use the launcher to reach MATERIAL.|Открой SONG, PERFORM или панель TEMPO. Из SONG на страницу MATERIAL ведёт меню Fn+M.
+Alt+8 / 9 / 0|Open MIDI PLAYER, GENRE or PROJECT. Use Alt+H to see the keys for your current task.|Открой MIDI PLAYER, GENRE или PROJECT. Клавиши текущего экрана подскажет Alt+H.
+!|The keys have changed since v0.9.24. Alt+8 now opens MIDI PLAYER. Use Alt+\ (backslash) to switch between CLEAN and CYBER.|После v0.9.24 раскладка изменилась. Alt+8 открывает MIDI PLAYER. Для смены темы CLEAN или CYBER нажми Alt+\ (обратная косая черта).
+
+@10|PLAY|gen|What will G change?|Что изменит G?
+Tab|From GENRE, open the GEN panel. Read the action line at the bottom before generating.|На странице GENRE открой панель GEN. До генерации прочти строку действия внизу экрана.
+TARGET|STEPS writes one bar. MELODY A or B works on one synth. TAKE opens a four-bar draft.|STEPS создаёт один такт. MELODY A или B меняет один синтезатор. TAKE открывает черновик из четырёх тактов.
+DRUMS|Select NEW to regenerate the beat with both synths, or KEEP to preserve the current rhythm.|Выбери NEW для нового ритма вместе с партиями синтезаторов или KEEP, чтобы сохранить ударные.
+P|Use P1 for the closest recipe, P2 for a variation or P3 for a larger change.|Для близкой к рецепту версии выбери P1, для вариации P2, для заметной переработки P3.
+!|G follows the page. On SYNTH A it targets that part. On MATERIAL it adds bars to the Song. In GENRE it follows TARGET.|Действие G зависит от экрана. На SYNTH A меняется одна партия, в MATERIAL добавляются такты, а в GENRE всё решает TARGET.
+
+@11|PLAY|feel|Shape the feel|Пульсация и акценты
+Tab|From GEN, press Tab again to reach FEEL. Start with a repeating beat you know well.|На панели GEN снова нажми Tab для перехода к FEEL. Начни со знакомого повторяющегося ритма.
+PROFILE|Pick a timing profile. Listen for the relationship between kick, snare and hats.|Выбери ритмический профиль. Послушай, как меняется взаимное положение бочки, малого барабана и хэта.
+SWING|Change the offbeat timing. Set the drum pattern to SWING AUTO to hear the shared feel.|Меняй задержку слабых долей. Для общего грува оставь на паттерне ударных SWING AUTO.
+VELOCITY VAR|Adjust how much the accents vary. Choose a repeat cycle of 1, 2, 4 or 8 bars.|Настрой разброс силы удара. Выбери цикл повторения в 1, 2, 4 или 8 тактов.
+!|Read LIVE and NEXT GEN beside the controls. For NEXT GEN, listen again after generating a fresh take.|Смотри отметки LIVE и NEXT GEN рядом со значениями. Изменения NEXT GEN слышны после следующей генерации.
+
+@12|PLAY|steps|Edit a synth pattern|Правка шагов синтезатора
+Alt+1|Open SYNTH A. Use Tab to reach NOTES. Each of the sixteen cells is a step.|Открой SYNTH A. Выбери NOTES клавишей Tab. Каждая из шестнадцати ячеек соответствует шагу.
+Arrows|Move to a note. Outside NOTE ENTRY, A and Z move its pitch. S and X move an octave.|Перейди на ноту. Вне NOTE ENTRY меняй высоту клавишами A и Z, октаву клавишами S и X.
+N|Turn on NOTE ENTRY to play pitches from the keyboard. Press N again to leave it.|Включи NOTE ENTRY для ввода нот с клавиатуры. Снова нажми N, чтобы выйти из режима.
+D|With note entry off, prepare an answer in NEXT. Enter takes it and Esc cancels it.|Выключи ввод нот и подготовь ответ в NEXT. Enter принимает вариант, Esc отменяет его.
+!|To keep an edit, use Alt+Enter on the synth and then Save in PROJECT. Alt+Backspace restores the accepted slot.|Чтобы оставить правку, нажми Alt+Enter на синтезаторе, затем Save в PROJECT. Alt+Backspace возвращает сохранённый слот.
+
+@13|PLAY|melody|Edit a Melody|Редактор Melody
+Alt+R|Switch between STEPS and MELODY. On a steps-only slot this starts a Melody from the pattern.|Переключай STEPS и MELODY. Если в слоте только шаги, из них будет создана рабочая мелодия.
+Enter|Move the cursor and insert a note. Backspace removes the note under the cursor.|Перемести курсор и вставь ноту. Backspace удаляет ноту под курсором.
+L / Alt+L|Lengthen or shorten the loop. If notes lie beyond the new end, shortening is refused.|Увеличь или уменьши цикл. Если ноты выйдут за новую границу, длина останется прежней.
+Alt+E|Open NOTE SETTINGS on a note. Edit TIME and LENGTH. Use Ctrl with arrows for one tick.|Открой NOTE SETTINGS на ноте. Правь TIME и LENGTH. Ctrl со стрелками меняет значение на один тик.
+!|Q through I select slots. A slot with only STEPS opens an empty draft. To keep its steps and leave, press Alt+Backspace.|Клавиши от Q до I выбирают слот. Если там только шаги, откроется пустой черновик. Чтобы оставить шаги, нажми Alt+Backspace.
+
+@14|PLAY|audition|Compare two versions|Как сравнить две версии
+Alt+Enter|Accept a Melody once, then change a note. The asterisk marks your Working version.|Прими мелодию, затем измени одну ноту. Звёздочка отмечает рабочую версию Working.
+Alt+M|If SONG is on, switch it off. Stop and use internal clock. Finish any pending NEXT or GO.|Если включён SONG, выключи его. Остановись, выбери внутреннюю синхронизацию и заверши NEXT или GO.
+Alt+I|Arm Saved. Press Space to hear the accepted Melody. The editor keeps showing Working.|Включи Saved. Нажми пробел, чтобы услышать сохранённую мелодию. На экране останется Working.
+Space|Stop to return to Working. Play once more to hear your edit against the same backing.|Остановись, чтобы вернуться к Working. Запусти снова и сравни свою правку с тем же аккомпанементом.
+!|Alt+Backspace discards the edit. Alt+Enter replaces the accepted Melody. This comparison covers one slot, not the whole Song.|Alt+Backspace отменяет правку. Alt+Enter заменяет сохранённую мелодию. Сравнение действует в пределах одного слота.
+
+@15|PLAY|knobs|Listen to the filter|Как услышать фильтр
+Alt+1|Open SYNTH A and select a sounding part. Choose a simple repeating phrase.|Открой SYNTH A и выбери звучащую партию. Подойдёт простая повторяющаяся фраза.
+Tab|Select KNOBS. With the TB303 sound, locate CUTOFF, RESO, ENV and DECAY.|Перейди на KNOBS. Для тембра TB303 найди регуляторы CUTOFF, RESO, ENV и DECAY.
+CUTOFF|Play the loop and lower the cutoff. Listen for the high edge of the bass to soften.|Запусти цикл и уменьши частоту среза. Послушай, как смягчаются верхние частоты баса.
+RESO|Add a little resonance and move CUTOFF again. Keep the level low for this comparison.|Добавь немного резонанса и снова измени CUTOFF. Для этого сравнения оставь громкость низкой.
+!|Internal sounds and outgoing MIDI are separate paths. A change to the internal filter may leave the external synth unchanged.|Встроенный звук и MIDI идут разными путями. Изменение фильтра внутри устройства может не затронуть внешний синтезатор.
+
+@16|PLAY|drums|Program the drums|Партия ударных
+Alt+3|Open DRUMS. Return to GRID with Tab if the sound controls are showing.|Открой DRUMS. Если видишь настройки звука, вернись к GRID клавишей Tab.
+Arrows|Move along a row to choose a step. Move up or down to select another drum voice.|Двигайся по строке для выбора шага. Стрелками вверх и вниз переходи между барабанами.
+Enter|Toggle the selected hit. Press A to accent a hit. Try adding one quiet offbeat first.|Включи или убери удар. Нажми A для акцента. Сначала попробуй добавить один удар на слабой доле.
+Alt+E|Open the step settings on a hit. Adjust TIMING or probability and listen to the loop.|Открой параметры удара. Измени TIMING или вероятность срабатывания и послушай повтор.
+!|Ctrl+G changes the focused drum voice. Plain G regenerates the drum pattern. Check the selected row before using either.|Ctrl+G меняет выбранный барабан. Обычная G создаёт заново весь ритм. Перед нажатием проверь выбранную дорожку.
+
+@17|PLAY|swing|Hear the swing|Как услышать свинг
+GRID|Place four hi-hat hits on steps 1 to 4. Keep their individual timing offsets at zero.|Поставь хэт на шагах с 1-го по 4-й. Оставь индивидуальный сдвиг каждого удара равным нулю.
+Tab|Open SOUND. Move down to SWING and compare AUTO with 0% while the beat repeats.|Открой SOUND. Спустись до SWING и сравни AUTO с 0% на повторяющемся ритме.
+SWING 25%|At 25%, hits two and four arrive six ticks late. Manual swing applies to every drum lane.|При 25% второй и четвёртый удары запаздывают на шесть тиков. Ручной свинг действует на все барабаны.
+HUMAN|Raise HUMAN gradually for small, repeatable timing changes. Set it to 0% to remove them.|Плавно добавь HUMAN для лёгких повторяемых сдвигов. Установи 0%, чтобы убрать их.
+!|SWING AUTO follows FEEL. Manual 0% plays straight, apart from per-hit offsets. Song MIDI export includes these timing changes.|SWING AUTO следует FEEL. При 0% остаются индивидуальные сдвиги ударов. Экспорт MIDI сохраняет эти изменения ритма.
+
+@18|PLAY|rhythms|Try a different beat|Как примерить другой ритм
+Alt+R|On DRUMS, open the rhythm browser. The list shows the rhythm and its variations.|На странице DRUMS открой список ритмов. Здесь видны ритмы и доступные вариации.
+Arrows|Pick a rhythm with Up and Down. Try its variations with Left and Right.|Стрелками вверх и вниз выбери ритм. Влево и вправо переключай его варианты.
+Tab|Audition the rhythm with the other parts. Listen through the change back to bar one.|Примерь ритм к остальным партиям. Послушай переход с последнего такта обратно на первый.
+Enter / Esc|Enter replaces all eight drum lanes, even muted ones. Esc cancels. Ctrl+Z undoes the change.|Enter заменяет все восемь партий ударных, даже заглушённые. Esc отменяет выбор. Ctrl+Z вернёт прежний ритм.
+!|These controls apply to the local drum grid. The Yamaha editor has a separate preview and write check on page 40.|Эти команды относятся к локальной сетке ударных. Для Yamaha предусмотрена отдельная проверка перед записью на странице 40.

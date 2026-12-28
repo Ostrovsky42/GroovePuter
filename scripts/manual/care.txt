@@ -1,0 +1,13 @@
+@43|CARE|scenes|Update from an older version|Переход со старой версии
+Backup|Power off. Make a full backup of the card. Keep that backup untouched and work on a copy.|Выключи питание и сохрани полную копию карты. Оставь оригинал в покое, работай с копией.
+v0.9.24|Move the top-level scenes, patterns, projects and midi folders into /grooveputer/ on the copy.|На копии перемести папки scenes, patterns, projects и midi из корня в /grooveputer/.
+v0.9.38|Keep the existing /grooveputer/ layout. If two folders share a name, compare them before merging.|Сохрани структуру /grooveputer/. Если есть две одноимённые папки, сначала сравни их содержимое.
+M5Launcher|Select the application .bin. A full .merged.bin overwrites the launcher and saved USB role.|Выбери приложение .bin. Полный образ .merged.bin перезаписывает загрузчик и сохранённый режим USB.
+!|If projects are missing, check the card layout before using Clear Project or saving under an old name. Test with a copy first.|Если проекты пропали, проверь папки на карте. Не нажимай Clear Project и не сохраняй новый проект под старым именем.
+
+@44|CARE|saved|Recover your work|Восстановление проекта
+Stop|Stop and finish any TAKE draft. After five idle seconds GroovePuter tries a recovery save.|Останови музыку и заверши TAKE. Через пять секунд без правок устройство попробует сохранить копию.
+Load Scene|After a restart, inspect any recovered project. Check the tempo, first bar and last change.|После перезапуска проверь восстановленный проект. Сверь темп, первый такт и последнюю правку.
+Save As|If you want to keep both versions, press A on the Save row and use an unused name.|Чтобы оставить обе версии, выдели строку Save, нажми A и выбери свободное имя.
+Check SD|If a write fails, keep the project open, check the card and retry. Wait for confirmation.|Если запись не удалась, оставь проект открытым. Проверь карту, повтори Save и дождись подтверждения.
+!|Recent edits may be missing. Accept Working and save before power-off. After a Yamaha disconnect, reconnect and read the pattern again.|Последние правки могут пропасть. Перед выключением прими Working и сохрани проект. После обрыва связи с Yamaha подключись и перечитай паттерн.

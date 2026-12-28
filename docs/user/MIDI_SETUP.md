@@ -28,10 +28,18 @@ See the [profile table](../../MANUAL.md#device-profiles-what-they-cover-and-what
 
 ## Record live MIDI in REAPER
 
+| REAPER profile with USB output | REAPER selected, waiting for USB |
+| --- | --- |
+| ![REAPER profile with USB output](../screenshots/0.9.75-polish.1/reaper-usb.png) | ![REAPER selected, waiting for USB](../screenshots/0.9.75-polish.1/reaper-health.png) |
+
 1. Connect Cardputer to the computer with a USB data cable. In `Alt+0` → PROJECT → MIDI choose COMPUTER, REAPER, INT + MIDI and USB. Save the settings and project, restart as prompted and select internal clock with `Alt+Y`.
 2. In REAPER preferences enable the Cardputer MIDI input. Create three tracks. Choose **Record input (audio or MIDI)** and select the Cardputer MIDI input on each track. The default REAPER profile sends GM drum notes on **CH1**, Synth A on **CH2** and Synth B on **CH4**. A route to DX uses **CH3**. Check any custom routes before recording.
 3. Arm the tracks and leave MIDI output back to Cardputer disabled to avoid an echo. Match the project tempos for this unsynced test. Start recording in REAPER, then press `Space` on a GroovePuter project page. After two bars stop both and inspect the notes on each track. Internal audio needs a separate audio recording.
 4. If a take is empty, open MIDI Player with `Alt+P`. Press `D` even if the file list is empty or the card is unavailable. Press it again to go back. The screen shows the active profile and clock, USB mount flag (`M`), TX/RX, rejected sends, busy/stall counts and the file queue (`Q`). `DIN OPEN` means the local output is open. The cable and receiver cannot be detected. Check that USB is mounted and TX increases during playback. An accepted send alone cannot confirm recording in REAPER.
+
+![Three recorded parts in REAPER using a virtual MIDI input](../screenshots/0.9.75-polish.1/reaper-live.png)
+
+*The example uses a virtual MIDI input and a four-bar Song. Verify the recording separately with your own Cardputer.*
 
 ## First SEQTRAK read
 
@@ -52,7 +60,9 @@ See the [profile table](../../MANUAL.md#device-profiles-what-they-cover-and-what
 
 The active pattern route takes precedence over the standard mapping. If the destination has fewer steps, `END OF PART` marks the last available one. `NO ROUTE` means you need to choose a part explicitly. A missing pitch at the linked position can leave the cursor on an empty cell.
 
-![Local and device examples, with CLAP selected above and D4 below.](../screenshots/0.9.58-dev/linked.png)
+| SEQTRAK HUB with simulated input | Read-only preview of a conflicting paste |
+| --- | --- |
+| ![SEQTRAK HUB with simulated input](../screenshots/0.9.75-polish.1/studio-hub.png) | ![Read-only preview of a conflicting paste](../screenshots/0.9.75-polish.1/paste-read-only.png) |
 
 ### Before sending anything
 

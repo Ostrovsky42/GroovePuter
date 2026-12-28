@@ -1,0 +1,69 @@
+@19|SONG|grow|Develop a take|Развитие фразы
+G|On MATERIAL choose 4B, P3 and APPEND. Press G once to place the first four bars.|На MATERIAL выбери 4B, P3 и APPEND. Нажми G один раз, чтобы добавить первые четыре такта.
+D|Before editing, press D on MATERIAL. Here GROW 8B adds eight bars in rows 5–12.|До первой правки нажми D на MATERIAL. Здесь GROW 8B добавляет восемь тактов в строки 5–12.
+Space|Listen through the new section, then stop. A take can grow only once.|Послушай продолжение и останови музыку. Развить одну фразу можно только один раз.
+Alt+5|Open SONG. With playback stopped, select row 5 and press K to loop the join from row 4.|Открой SONG. Останови музыку, выбери строку 5 и нажми K, чтобы повторять переход с 4 на 5.
+!|Press K again to leave the preview. Some takes give you only a break or only a development section.|Нажми K ещё раз, чтобы выйти из прослушивания. Иногда к фразе добавляется только брейк или только развитие.
+
+@20|SONG|room|NO ROOM on this page|Когда появляется NO ROOM
+FREE|Read the count before pressing G. A four-bar take needs four slots in a row on one page.|Перед нажатием G проверь число свободных слотов. Для четырёх тактов нужны четыре слота подряд.
+LAST|Check which rows you already added. TO shows the destination for your next take.|Посмотри, какие строки уже добавлены. В поле TO указано место для следующей фразы.
+Alt+]|When the Song uses all 16 slots, move to the next pattern page. The Song stays intact.|Если песня заняла все 16 слотов, перейди на следующую страницу паттернов. Строки песни останутся.
+G|Check APPEND and FREE on the new page, then generate a fresh take. Alt+[ goes back.|На новой странице проверь APPEND и FREE, затем создай новую фразу. Alt+[ вернёт тебя назад.
+!|NO ROOM IN SONG concerns the row range. Move TO to free rows. Changing the pattern page alone cannot extend the Song past 128 rows.|При NO ROOM IN SONG перемести TO на свободные строки. Смена страницы паттернов не увеличит лимит в 128 строк песни.
+
+@21|SONG|reuse|Reuse unused slots|Повторное использование слотов
+R|Open MAKE ROOM on MATERIAL. Check how many consecutive slots reuse would give you.|На MATERIAL открой MAKE ROOM. Проверь, сколько слотов подряд станет доступно после замены.
+S|Open the slot grid. A dot marks a free slot, a tilde an unused one and a star an allowed one.|Открой сетку. Точка означает свободный слот, тильда — неиспользуемый, звёздочка — разрешённый.
+Enter|At REUSE, grant permission for a later take. Nothing is erased until a take needs the slots.|В окне REUSE разреши замену. Содержимое останется на месте, пока слоты не понадобятся новой фразе.
+Esc|Cancel the offer if you want to keep the patterns. Use Alt+] to try another page.|Отмени предложение, если хочешь оставить паттерны. Нажми Alt+], чтобы перейти на другую страницу.
+!|The offer covers unused, unedited takes from this session. After replacement, Undo restores Song rows but cannot recover the old patterns.|Предлагаются только созданные в этом сеансе фразы без правок, которые нигде не используются. После замены Undo вернёт строки песни, но не паттерны.
+
+@22|SONG|song|Edit and copy Song rows|Правка и копирование строк
+Alt+5|Open SONG. Move up or down to choose a row and left or right to choose a part.|Открой SONG. Стрелками вверх и вниз выбери строку, а влево и вправо — партию.
+D|Repeat the row with linked patterns. An edit to a shared pattern changes both repeats.|Повтори строку со ссылками на те же паттерны. Правка общего паттерна изменит оба повтора.
+Ctrl+D|Stop and copy the row to new slots when you want to vary both synths and drums.|Останови музыку и скопируй строку в новые слоты, чтобы менять оба синтезатора и ударные.
+Ctrl+U|For a fill, select the repeated drum cell. Give it a separate slot, then press Enter to edit.|Для сбивки выбери ячейку ударных в повторе. Выдели ей отдельный слот и нажми Enter для правки.
+!|Ctrl+C and Ctrl+V keep links. Before making independent copies, check that each part has a free slot on the loaded page.|Ctrl+C и Ctrl+V сохраняют связи. Для независимой копии каждой партии нужен свободный слот на загруженной странице.
+
+@23|SONG|form|Shape the arrangement|Форма композиции
+F|Open FORM in SONG. Check the source rows and where the new sections will start.|Открой FORM в SONG. Проверь исходные строки и место, с которого начнутся новые части.
+1 / 2 / 3|Try BUILD, DROP or WAVE. Read the lane preview to see where the drums and synths come in.|Попробуй BUILD, DROP или WAVE. По полосам внизу видно, где вступят ударные и синтезаторы.
+Arrows|Choose a section with left or right. Adjust its energy with up or down. Enter sets 4 or 8 rows.|Выбери часть стрелками влево и вправо. Меняй энергию вверх и вниз. Enter задаёт 4 или 8 строк.
+G|Insert the new rows after the source. Press Ctrl+Z in SONG to undo the insertion.|Вставь новые строки после исходного фрагмента. Нажми Ctrl+Z в SONG, чтобы отменить вставку.
+!|Check bars per row before inserting. Four rows at two bars each play for eight bars. Esc returns to SONG without inserting.|Проверь число тактов в строке. Четыре строки по два такта дадут восемь тактов. Esc вернёт тебя в SONG без вставки.
+
+@24|LIVE|launch|Queue a Song row|Запуск строки по очереди
+Z|Open LIVE in SONG. PLAY marks the sounding row. Use the arrows to choose another column.|Открой LIVE в SONG. PLAY отмечает звучащую строку. Стрелками выбери другую колонку.
+A/D S/W|Move the window with A/D. Shrink or expand it with S/W to show up to eight rows.|Сдвигай окно клавишами A/D. Клавиши S/W сужают или расширяют его до восьми строк.
+Tab|Select NOW, BEAT, BAR or PHRASE. NOW waits for the next sixteenth. A running Pattern uses END.|Выбери NOW, BEAT, BAR или PHRASE. NOW ждёт ближайшей шестнадцатой. Для паттерна действует END.
+Enter|While playing, queue the selected row and look for Q. While stopped, set the start row.|Во время игры поставь строку в очередь и проверь метку Q. При остановке задай стартовую строку.
+!|Esc cancels the queued launch. Press it again to exit. PHRASE follows Synth A, then B if A has no phrase, or the row end if neither has one.|Esc отменяет запуск, повторное нажатие закрывает LIVE. PHRASE ждёт конца фразы A, при её отсутствии — B, а если нет обеих — конца строки.
+
+@25|LIVE|live|Solo, mute and punch|Соло, мьют и акценты
+Alt+U|Open LIVE CONTROL on a project page. The MIDI file player has a separate mixer.|Открой LIVE CONTROL на странице проекта. Для MIDI-файлов в проигрывателе есть свой микшер.
+Ctrl+1..0|Toggle a temporary mute. The project keeps the mute settings you started with.|Временно выключи или верни дорожку. В проекте останутся исходные настройки заглушения.
+1..0|Hold one or more digits to solo those tracks. Release to return to your previous live mix.|Удерживай одну или несколько цифр для соло. Отпусти их, чтобы вернуть прежний микс.
+Q/W/E/R|Hold for Tension, Energy, Space or Mutation. Release to restore the underlying macro values.|Удерживай для Tension, Energy, Space или Mutation. Отпусти, чтобы вернуть значения макросов.
+!|Esc closes the panel and releases temporary controls. Space controls playback. For emergency note release, use Alt+Space.|Esc закрывает панель и снимает временные изменения. Space управляет воспроизведением. Для аварийного снятия нот нажми Alt+Space.
+
+@26|LIVE|perform|Play the Cardputer keys|Игра на клавишах Cardputer
+Alt+6|Open PERFORM. Check the target and output above the keyboard before you start playing.|Открой PERFORM. Перед игрой проверь название инструмента и выход над клавиатурой.
+Q..P / A..L|Play the upper and lower rows. Use minus and equals to move down or up an octave.|Играй на верхнем и нижнем рядах. Клавиши минус и равно переносят игру на октаву вниз и вверх.
+Tab|Open KEY in the tools. Choose ROOT, SCALE and TARGET with the arrows. Esc returns to playing.|В KEY выбери стрелками тонику, лад и инструмент в строках ROOT, SCALE и TARGET. Esc вернёт к игре.
+Alt+O|Cycle the output for the selected part. Use internal sound, MIDI or both. DX uses MIDI only.|Выбери звук устройства, MIDI или оба выхода сразу. Для DX доступен только выход MIDI.
+!|For a first sound, choose Synth A and internal output. If notes hang, X releases live notes and stops the looper without erasing it.|Для начала выбери Synth A и внутренний звук. Если ноты зависли, нажми X. Ноты снимутся, лупер остановится, а запись останется.
+
+@27|LIVE|loop|Keep a loop as a Melody|Из лупера в мелодию
+Tab|In PERFORM open LOOP. Set LOOP BARS. REC captures your keys or the generated notes in SOUND.|В PERFORM открой LOOP. Задай LOOP BARS. Для записи нажатий выбери KEYS, для готовых нот — SOUND.
+Z|Return with Esc and arm before playing. With transport running, recording starts at the next bar.|Нажми Esc, затем Z до начала игры. Если музыка уже звучит, запись начнётся со следующего такта.
+C / V|Use C to stop or play the loop. Use V to undo the last pass. The loop plays over MIDI only.|Клавиша C запускает и останавливает луп, V отменяет последний проход. Луп звучит только по MIDI.
+TO MELODY|Select Synth A or B. Press Enter twice within four seconds to replace its Working Melody.|Выбери Synth A или B. Дважды нажми Enter за четыре секунды, чтобы заменить его рабочую мелодию.
+!|The loop lasts only for this session. TO MELODY rounds notes to sixteenths. Review the result on the synth, press Alt+Enter and save the project.|После перезапуска луп исчезнет. TO MELODY округляет ноты до шестнадцатых. Проверь результат на синтезаторе, нажми Alt+Enter и сохрани проект.
+
+@28|LIVE|input|Route input and try HELPER|Вход MIDI и помощник HELPER
+MIDI IN|Open INPUT in PERFORM with Tab. Enable MIDI IN with left or right. Enter opens MIDI Learn.|В PERFORM открой INPUT через Tab. Включи MIDI IN стрелками влево и вправо. Enter откроет MIDI Learn.
+LISTEN CH|Match the keyboard channel or select OMNI. Press Enter for separate routes by channel.|Выбери канал клавиатуры или OMNI. Нажми Enter, чтобы задать отдельный маршрут для каждого канала.
+SEND TO|Select PERFORM for PLAY AS and arpeggios. Direct synth and drum routes bypass these tools.|Выбери PERFORM для PLAY AS и арпеджио. При прямой отправке на синтезатор или ударные они недоступны.
+HELPER|Check REPLY CH, then choose ANSWER, DUET or RIFF. Use REPLY BARS to set the reply length.|Проверь REPLY CH, затем выбери ANSWER, DUET или RIFF. Задай длину ответа в строке REPLY BARS.
+!|Replies need a MIDI receiver. HELPER stops the looper but keeps its notes. Set HELPER to OFF before resuming the loop with C.|Для ответов нужен приёмник MIDI. HELPER останавливает лупер и сохраняет его ноты. Выбери OFF и нажми C, чтобы снова запустить луп.

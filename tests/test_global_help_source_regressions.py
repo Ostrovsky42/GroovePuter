@@ -4,6 +4,8 @@ import re
 import struct
 
 ROOT = Path(__file__).resolve().parents[1]
+VERSION = "0.9.75-polish.1"
+SCREENSHOTS = ROOT / "docs/screenshots" / VERSION
 
 help_content = (ROOT / "src/ui/global_help_content.h").read_text()
 overlay = (ROOT / "src/ui/global_help_overlay.h").read_text()
@@ -18,6 +20,7 @@ manual = (ROOT / "MANUAL.md").read_text()
 keys = (ROOT / "src/ui/docs/keys.md").read_text()
 docs_index = (ROOT / "docs/README.md").read_text()
 quickstart_path = ROOT / "docs/user/QUICKSTART.md"
+quickstart_ru_path = ROOT / "docs/user/QUICKSTART.ru.md"
 groove_lab = (ROOT / "docs/GROOVE_LAB.md").read_text()
 release = (ROOT / "docs/releases/0_9_1_RELEASE.md").read_text()
 integration = (
@@ -78,10 +81,11 @@ assert "panel_ = Panel::Gen;" in genre_page
 assert "requestPageTransition(WorkflowPages::kFeel);" in genre_page
 assert '"GEN 2/3"' in genre_page
 
-# First-user documentation contract. v0.9.38 is the tagged product
-# package; v0.9.16 remains the earlier hardware-accepted foundation.
+# Keep the Instrument Polish pre-release distinct from the stable package.
 assert readme.startswith("# GroovePuter\n")
 assert "M5Stack Cardputer ADV" in readme
+assert VERSION in readme
+assert "docs/releases/INSTRUMENT_POLISH.md" in readme
 assert "v0.9.16" in readme
 assert "v0.9.38" in readme
 assert "releases/tag/v0.9.38" in readme
@@ -93,37 +97,51 @@ assert "docs/README.md" in readme
 assert "docs/PRODUCT_POSITIONING.md" in readme
 assert "GENRE != FEEL != SOUND" in readme
 assert "Fn+M      workspace launcher" in readme
-assert "latest published and packaged release" in readme
-assert "latest packaged github release" in readme.lower()
+assert re.search(r"v0\.9\.38.*(?:stable|latest published)|(?:stable|latest packaged).*v0\.9\.38",
+                 readme, re.I), "README must identify the stable v0.9.38 package"
 assert "GEN is the optional middle page" not in readme
 assert "GEN is the optional middle" in readme
 assert "two workflow pages" in readme
 
-assert quickstart_path.exists(), "user quick start is missing"
 quickstart = quickstart_path.read_text()
+quickstart_ru = quickstart_ru_path.read_text()
 assert quickstart.startswith("# GroovePuter — First Five Minutes")
-for action in ("Space", "Fn+M", "G", "D", "Ctrl+Z", "Alt+H"):
-    assert action in quickstart, action
-for internal_term in ("provenance", "lineage", "MaterialVersion", "ReferenceRole"):
-    assert internal_term not in quickstart, internal_term
+assert "(QUICKSTART.ru.md)" in quickstart and "(QUICKSTART.md)" in quickstart_ru
+for guide in (quickstart, quickstart_ru):
+    assert f"v{VERSION}" in guide and "(../../MANUAL.md)" in guide
+    for action in ("Space", "Fn+M", "G", "D", "Ctrl+Z", "Alt+H", "Alt+V", "Alt+0", "Alt+Enter"):
+        assert f"`{action}`" in guide, action
+    for internal_term in ("provenance", "lineage", "MaterialVersion", "ReferenceRole"):
+        assert internal_term not in guide, internal_term
+    # Protect the open project before New. Keep Working edits before reloading.
+    warning = guide.index("NAME USED: ENTER REPLACES")
+    assert "`Esc`" in guide[warning:guide.index("**New**")]
+    assert "`Alt+Enter`" in guide[guide.index("WORKING UNSAVED"):guide.index("**Load Scene**")]
+    assert guide.index("**Load Scene**") < guide.index("**Export MIDI**")
+    assert "/grooveputer/midi/" in guide
 assert "legacy FEEL page" not in quickstart
 assert "`Alt+V` opens GENRE" in quickstart
 assert "middle **GEN** panel" in quickstart
 assert "You do not need this panel for" in quickstart
 
-assert "../user/QUICKSTART.md" in docs_index or "user/QUICKSTART.md" in docs_index
-assert "first-session guide for v0.9.38" in docs_index
-assert "user workflow manual for the 0.9.65-dev M0 candidate" in docs_index
-assert "Cardputer ADV key map for the 0.9.65-dev M0 candidate" in docs_index
+assert f"v{VERSION}" in docs_index and "PDF" in docs_index
+for target in ("user/QUICKSTART.md", "user/QUICKSTART.ru.md", "../MANUAL.md",
+               "../src/ui/docs/keys.md", "releases/INSTRUMENT_POLISH.md"):
+    assert f"({target})" in docs_index and (ROOT / "docs" / target).is_file(), target
+assert "releases/tag/v0.9.38" in docs_index and "stable" in docs_index
+assert "blob/v0.9.38/docs/user/QUICKSTART.md" in docs_index
+assert "(releases/0_9_38_RELEASE.md)" in docs_index
 assert "(tests/SONG_JAM_CARDPUTER_ADV.md)" in docs_index
 assert "(docs/tests/SONG_JAM_CARDPUTER_ADV.md)" in manual
 assert (ROOT / "docs/tests/SONG_JAM_CARDPUTER_ADV.md").is_file()
-assert "latest packaged GitHub Release is **v0.9.38**" in docs_index
-assert "latest packaged GitHub Release" in docs_index
 assert "older 0.9.1-era manual" not in docs_index
 
-assert manual.startswith("# GroovePuter Manual — v0.9.65-dev M0 integration candidate")
-assert "docs/user/QUICKSTART.md" in manual
+assert manual.startswith(f"# GroovePuter Manual — v{VERSION}\n")
+assert "(docs/user/QUICKSTART.md)" in manual and "(docs/user/QUICKSTART.ru.md)" in manual
+assert "(docs/releases/INSTRUMENT_POLISH.md)" in manual
+assert "(docs/releases/0_9_38_RELEASE.md#" in manual
+assert "NAME USED: ENTER REPLACES" in manual and "Save As" in manual
+assert "WORKING UNSAVED" in manual and "AUTOSAVE FAILED / CHECK SD" in manual
 assert "GENERATE: GENRE -> FEEL" in manual
 assert "GEN is the optional local generation-target panel inside GENRE" in manual
 assert "SONG:     SONG -> MATERIAL -> MATERIAL BANK" in manual
@@ -165,8 +183,8 @@ assert "| `Alt+Backspace` | Discard working edits to accepted material |" in key
 assert "`Alt+X` is reserved globally for LiveMix" in keys
 
 # Canonical key map: current version plus beginner constitution and full expert reference.
-assert keys.startswith("# GroovePuter Key Map — Cardputer ADV")
-assert "v0.9.65-dev M0" in keys
+assert keys.startswith(f"# GroovePuter Key Map — Cardputer ADV · v{VERSION}\n")
+assert "HIT TIMING READ ONLY" in keys and "TIMING (starts ON)" not in keys
 assert "## First Five Minutes" in keys
 for expected in (
     "`Space`",
@@ -231,6 +249,30 @@ for expected in (
 ):
     assert expected in integration
 
+def png_size(path):
+    assert path.is_file(), f"Missing screenshot: {path}"
+    with path.open("rb") as image:
+        header = image.read(24)
+    assert header[:8] == b"\x89PNG\r\n\x1a\n" and header[12:16] == b"IHDR", path
+    return struct.unpack(">II", header[16:24])
+
+
+# Check the images readers actually open. Resolve each link relative to the
+# document, including the thumbnail target in linked image pairs.
+for path, text in ((ROOT / "MANUAL.md", manual), (quickstart_path, quickstart),
+                   (quickstart_ru_path, quickstart_ru)):
+    assert "0.9.58" not in text, f"Stale screenshot version in {path}"
+    links = set(re.findall(r"!\[[^\]\n]*\]\(([^)\s]+)\)", text))
+    assert links, f"No screenshots in {path}"
+    links.update(re.findall(r"\]\(([^)\s]+\.png)\)", text))
+    for link in links:
+        image = (path.parent / link).resolve()
+        assert image.parent == SCREENSHOTS, f"Wrong screenshot version in {path}: {link}"
+        width, height = png_size(image)
+        if image.name not in {"reaper-live.png", "reaper-import.png"}:
+            assert width >= 240 and width % 240 == 0 and height == 135 * (width // 240), (
+                image, width, height)
+
 screens = ("genre", "overview", "synth", "drums", "song", "perform", "project")
 for screen in screens:
     comparison = f"docs/screenshots/themes/{screen}-themes.svg"
@@ -238,9 +280,7 @@ for screen in screens:
     assert comparison in readme
     for theme in ("clean", "cyber"):
         name = f"docs/screenshots/themes/{screen}-{theme}.png"
-        data = (ROOT / name).read_bytes()
-        assert data[:8] == b"\x89PNG\r\n\x1a\n"
-        width, height = struct.unpack(">II", data[16:24])
+        width, height = png_size(ROOT / name)
         assert (width, height) == (480, 270), (name, width, height)
         assert name in readme
 

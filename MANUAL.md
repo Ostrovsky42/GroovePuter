@@ -1,16 +1,28 @@
-# GroovePuter Manual — v0.9.65-dev M0 integration candidate and Instrument Polish updates
+# GroovePuter Manual — v0.9.75-polish.1
 
-**This manual describes the unpublished Instrument Polish candidate.** For the packaged firmware, see the [v0.9.38 manual](https://github.com/Ostrovsky42/GroovePuter/blob/v0.9.38/MANUAL.md) and [SD migration instructions](docs/releases/0_9_38_RELEASE.md). Back up the card before trying the candidate. SEQTRAK writes and the new Song workflows still need hardware acceptance.
+**Instrument Polish · M5Stack Cardputer ADV**
 
-[First five minutes](docs/user/QUICKSTART.md) · [Быстрый старт](docs/user/QUICKSTART.ru.md) · [All shortcuts](src/ui/docs/keys.md) · [M0 integration checks](docs/releases/0_9_65_M0.md)
+Make a beat with the built-in instruments, arrange it in SONG and save it to microSD. You can also edit a Yamaha SEQTRAK over USB or record live MIDI in REAPER. Start with a writable card and a backup of any projects you want to keep.
+
+This build still needs [hardware checks](docs/releases/INSTRUMENT_POLISH.md#one-hour-physical-acceptance). For SEQTRAK, use a copy of the Yamaha project. Individual edits can write directly to the instrument.
+
+[First five minutes](docs/user/QUICKSTART.md) · [Быстрый старт](docs/user/QUICKSTART.ru.md) · [All shortcuts](src/ui/docs/keys.md) · [Install and update](#14-install-and-update)
 
 | I want to… | Go to |
 | --- | --- |
 | Generate a groove and shape it | [GENRE, GEN and FEEL](#3-genre-gen-and-feel) · [MATERIAL](#7-material--the-first-session-composition-page) |
 | Edit notes or drums | [Synth](#4-synth-a--synth-b) · [Drum grid](#5-drums) · [Rhythms](#rhythm-browser) |
 | Arrange a song and try a variation | [Song and JAM](#6-song) · [Song controls](docs/SONG_PAGE_QUICKSTART.md) |
-| Connect another instrument | [MIDI setup](docs/user/MIDI_SETUP.md) · [SEQTRAK melody](#linked-seqtrak-melody) · [SEQTRAK drums](#seqtrak-drum-edits) · [Studio keys](keys_sheet.md) |
-| Save or move to a DAW | [Save and Undo](#11-save-and-undo) · [Record in REAPER](docs/user/MIDI_SETUP.md#record-live-midi-in-reaper) · [MIDI export](#12-export-midi) · [Troubleshooting](docs/user/TROUBLESHOOTING.md) |
+| Connect another instrument | [MIDI Health](#midi-health) · [MIDI setup](docs/user/MIDI_SETUP.md) · [SEQTRAK melody](#linked-seqtrak-melody) · [SEQTRAK drums](#seqtrak-drum-edits) · [Studio keys](keys_sheet.md) |
+| Save or move to a DAW | [Save and Undo](#11-save-and-undo) · [Record in REAPER](#record-live-midi-in-reaper) · [MIDI export](#12-export-midi) · [Troubleshooting](docs/user/TROUBLESHOOTING.md) |
+
+## Play your first four bars
+
+1. Insert the card before switching on. Wait for the splash screen to clear. GroovePuter can reopen the previous page. Press `Alt+0` for PROJECT and use `Tab` to find DEVICE. Start with **Main Volume** low and raise it as you listen.
+2. In PROJECT → SCENES, [save any work you want to keep](#11-save-and-undo). Select **New**, press `Enter`, choose a name and press `Enter` again. Leave external MIDI equipment disconnected for this first pass. Open TEMPO with `Alt+Y`, select CLOCK with `Down` and choose INTERNAL with `Left`. Close with `Esc`.
+3. Follow [Develop a four-bar take](#develop-a-four-bar-take) through step 3. In a blank Song, `G` on MATERIAL fills rows 1–4. Press `Space` to listen and again to stop.
+4. For a variation, press `D` on MATERIAL before editing those bars. Open SONG with `Alt+5` to see the result. If only one pattern repeats, check [Song mode](#6-song).
+5. Stop, choose **PROJECT → SCENES → Save** and press `Enter`. Reopen the project with **Load Scene** to check the arrangement. Choose **Export MIDI** to make a separate file for a DAW.
 
 ## 1. Workflow map
 
@@ -23,7 +35,7 @@ PROJECT:  save/load -> MIDI setup -> Export MIDI
 SETTINGS: PROJECT / SETUP
 ```
 
-The main navigation model is:
+### Navigation
 
 - `Fn+M`: workspace launcher;
 - `Fn+Tab`: next workflow;
@@ -36,24 +48,24 @@ The main navigation model is:
 - `Alt+U` opens LIVE CONTROL on project pages. `Ctrl+1..0` toggles temporary mutes. Hold `1..0` for solo or `Q/W/E/R` for a macro punch. Release to restore the preceding mix or macro values. Closing the panel or leaving the page clears temporary overrides. Use `Space` for normal transport and `Alt+Space` for emergency Panic.
 - `Fn+digit` controls local mutes inside SEQTRAK Studio. In OVERVIEW, `Alt+T` takes the selected channel to HUB. In SONG, `Alt+T` stores marker 4.
 - `Alt/Fn+1..0`: `1` SYNTH A, `2` SYNTH B, `3` DRUMS, `4` HUB OVERVIEW, `5` SONG, `6` PERFORM, `7` TEMPO (opens the MIDI sync overlay, as `Alt+Y`), `8` MIDI PLAYER, `9` GENRE, `0` PROJECT; for MATERIAL use `Fn+M → SONG → MATERIAL`. On MIDI PLAYER plain `1..9` mute tracks outside the file browser (inside it they do nothing), and Fn/Alt+digit jump like on every other page. With the TEMPO overlay open, Fn/Alt+digit closes it and jumps (`7` only closes it);
-- `Alt+M`: Song mode;
+- `Alt+M` switches between playing the arrangement (`Song: ON`) and repeating the selected patterns (`Song: OFF`).
 - `Alt+\`: switch between the `CLEAN` and `CYBER` themes.
 
 `Alt+V` opens GENRE directly. In `Fn+M`, use up/down to choose a workspace, left/right to choose its page and `Enter` to open it. Find GENRE under GENERATE. Find MATERIAL and MATERIAL BANK under SONG.
 
 ### Screens and themes
 
-Press `Alt+\` or choose **PROJECT → DEVICE → Theme**. CLEAN highlights the selection in orange. CYBER uses cyan and pink. The examples below are SDL captures of 0.9.58-dev.
+Press `Alt+\` or choose **PROJECT → DEVICE → Theme**. CLEAN highlights the selection in orange. CYBER uses cyan and pink. These examples show the desktop emulator.
 
-| CLEAN | CYBER |
+| SONG in CLEAN | The same arrangement in CYBER |
 | --- | --- |
-| [![Song, Project, Synth A and Perform in CLEAN](docs/screenshots/0.9.58-dev/pages-clean.png)](docs/screenshots/0.9.58-dev/pages-clean.png) | [![Song, Project, Synth A and Perform in CYBER](docs/screenshots/0.9.58-dev/pages-cyber.png)](docs/screenshots/0.9.58-dev/pages-cyber.png) |
+| ![SONG in CLEAN](docs/screenshots/0.9.75-polish.1/clean-song.png) | ![The same arrangement in CYBER](docs/screenshots/0.9.75-polish.1/song.png) |
 
-Compare the same five local and SEQTRAK editors in [CLEAN](docs/tests/local-seqtrak-editors/clean.png) and [CYBER](docs/tests/local-seqtrak-editors/cyber.png). Each pair shows the local project on the left and synthetic device data on the right.
+The English and Russian A5 manuals in the release package include a page index and a walkthrough from a blank project to MIDI export. The screenshots here use the same 240 × 135 interface. Yamaha and MIDI Player examples use simulated input. REAPER examples use a virtual MIDI port.
 
 ### Compatibility page IDs
 
-The following persisted values remain decode/navigation aliases:
+Older saved page names open the following screens.
 
 ```text
 GENERATION -> FEEL
@@ -75,7 +87,7 @@ Ctrl+Z    undo the last retained edit
 Alt+H     help for this page
 ```
 
-These are musician-facing rules, not a claim that every key is globally identical.
+These shortcuts depend on the page. With an external MIDI clock, `Space` mutes or restores GroovePuter while the external device controls playback. Use `Alt+Space` for emergency note release.
 
 ### `G` — Generate the thing you are looking at
 
@@ -85,21 +97,19 @@ These are musician-facing rules, not a claim that every key is globally identica
 - SONG: generate/assign material in the selected Song context;
 - MATERIAL: create a TAKE at the displayed destination.
 
-### `D` — contextual, not global
+### What D does on each page
 
-In the First Five Minutes workflow, `D` means **DEVELOP** only on MATERIAL.
-
-Elsewhere it has page-local expert meanings. MATERIAL BANK, for example, uses `D` for derive. Do not infer a global `D = develop` rule from the beginner path.
+`D` develops a fresh take on MATERIAL, derives material on MATERIAL BANK and repeats a linked row in SONG. On a synth it [varies the current part](#develop-a-synth-part-with-d). In MIDI Player it opens [MIDI Health](#midi-health).
 
 ## 3. GENRE, GEN and FEEL
 
-The ownership rule is:
-
-```text
-GENRE != FEEL != GENERATION REQUEST != SOUND
-```
+Choose a style and recipe in GENRE, decide which part to generate in GEN and shape timing and velocity in FEEL. To change the sound of a synth, open its KNOBS or MORE tab.
 
 ### GENRE 1/3
+
+| Electro Funk at 124 BPM | Choose what G changes |
+| --- | --- |
+| ![Electro Funk at 124 BPM](docs/screenshots/0.9.75-polish.1/genre.png) | ![Choose what G changes](docs/screenshots/0.9.75-polish.1/gen.png) |
 
 Open GENRE with `Alt+V` and read the line beside **G**. It shows what the next press will generate. Use `Tab` to change the target in GEN and `Esc` to return.
 
@@ -122,8 +132,6 @@ Harmony strategy: the `KEY` row ends with `H:LEGACY`, `H:AUTO` or `H:GRAPH`; `H`
 `GRAPH` builds harmony from the selected genre policy, a deterministic song variation, the current harmonic state, and legal neighbors. The generated harmonic events are saved with their exact Synth A/B participant identities so later Song operations can keep the same meaning. `BREAK` may still be conservative for styles such as Acid, Jungle, and DnB. A bounded route that cannot satisfy the request is rejected with its source material preserved.
 
 `GRAPH` is available in every genre. Each genre borrows the harmonic profile that suits it: Acid → Acid, Synthwave → Synthwave, Darksynth → EBM, Electro → Electro, Rave → Jungle, Dub/Reggae → Dub Techno, Trip-Hop → Chillout, Breaks → UK Garage, Chip → Synthwave, House → Deep House, Techno → Dub Techno, Hip-Hop → Hip-Hop, Funk/Soul → Salsa, UK Garage → UK Garage, Drum&Bass → DnB, Lo-Fi → Lo-Fi. Four variants have their own profile: Psytrance (Rave) → Acid, Drum&Bass (Breaks) → DnB, Footwork (Breaks) → Footwork, Lo-Fi House (Lo-Fi) → Deep House; all other variants, `Corpus` included, use their genre's profile. The profile limits the scales. Acid, Electro, Darksynth (EBM), Rave (Jungle), Dub/Reggae and Techno (Dub Techno), Drum&Bass (DnB), Funk/Soul (Salsa) and the variants Psytrance (Acid), Drum&Bass (DnB) and Footwork (Footwork) of Breaks allow MIN, MAJ, DOR, PHR and MIX, so on LYD and LOC these genres have no `GRAPH` and `AUTO` uses `LEGACY`. Pentatonic and chromatic scales have no `GRAPH` in any genre. A project saved with `AUTO` in a genre that had no `GRAPH` before gets `GRAPH` harmony on its next `G`.
-
-The development host package includes deterministic event traces for all 17 harmonic profiles. These traces are evidence for inspection, not rendered audio or a substitute for listening on the Cardputer.
 
 ### Recipes of each genre
 
@@ -152,7 +160,7 @@ The `RECIPE` row lists the drum recipe of the genre first, then (in six genres) 
 | UK Garage | `2-Step` | `Skippy Stabs` |
 | Lo-Fi | `Lazy Beat` | `Night Melody` |
 
-Up to 0.9.38 every drum recipe was called `Corpus` and every melody recipe `Corpus+`.
+Older projects may use the names `Corpus` for a drum recipe and `Corpus+` for a melody recipe.
 
 ### House: `Club Groove`
 
@@ -324,28 +332,13 @@ FEEL does not select notes, harmony, synth TYPE or timbre.
 
 - `P1`: faithful to the classic; keeps to the genre canon and the recipe.
 - `P2`: variation; a recognisable pattern with limited changes.
-- `P3`: rework; transforms the material more freely. It is the default since 0.9.17, and it is the only level on which the MATERIAL command `D` can develop a phrase. If the phrase is on `P2` and `D` is pressed, the toast reads `P: SET P3, THEN G`.
+- `P3`: rework; transforms the material more freely. It is the default and the only level at which `D` can develop a take on MATERIAL. If the phrase is on `P2` and `D` is pressed, the toast reads `P: SET P3, THEN G`.
 
 For STEPS and TAKE at P3 with NORMAL or LIVELY, the STYLE hint suggests what to listen for. In House with Original or Club Groove, compare the length of the Synth B reply (`Stab length`). In Electro with Original or Electro Funk, compare the placement of bass attacks (`Bass timing`). Each take can differ.
 
 ## 4. SYNTH A / SYNTH B
 
-Current selectable engines include:
-
-- `TB303`;
-- `SID`;
-- `AY`;
-- `SH101`;
-- `SN76489`;
-- `WAVEMORPH`.
-
-Each Synth page uses:
-
-```text
-NOTES -> KNOBS -> MORE
-```
-
-with `Tab` cycling the local tabs.
+Choose `TB303`, `SID`, `AY`, `SH101`, `SN76489`, `WAVEMORPH` or `DUAL OSC`. Press `Tab` to cycle through NOTES, KNOBS and MORE.
 
 ### NOTES
 
@@ -363,7 +356,11 @@ Important controls:
 - `P`: `P1 / P2 / P3` for the next selected-Synth `G`;
 - `Alt+G`: legacy selected-Synth generation without the shared STYLE request;
 - `Ctrl+C/V`: Copy / Paste (a bar, or the whole melody when Ctrl+Fn+C copied one).
-- `Ctrl+Fn+C`: copy the whole melody (1, 2, 4 or 8 bars; other lengths are refused). `Ctrl+V` pastes it from the cursor step and replaces only the bars it covers: the cursor's bar onward, as many whole bars as the copy needs, wrapping at the loop end. Other bars stay, and the destination length does not change. Notes that start in the covered bars are removed. A kept note from before the span that runs into it, including one that runs round the loop end into the span, is cut at the span start. If the span covers the whole melody, every note is replaced. Locally the paste is one Undo step (Ctrl+Z). `S` counts notes shortened: cut at the loop end or the span edges, or trimmed to a later note of the same pitch (each note once). `D` counts a repeated onset after the wrap (SEQTRAK only; the local toast shows `D0`). A kept note past the loop end that the span does not reach refuses the paste (`NOTE PAST LOOP END`), and an over-long local result shows `MELODY FULL`; nothing is written in either case. On SEQTRAK, `OLD n NEW m` counts removals and additions. Shortening a held destination note is a separate edit, so even `OLD 0` can be `READ ONLY`. If the plan would remove or shorten existing notes, press `Esc` and choose empty bars. For additions only, `Enter` writes and verifies each note. `Esc` stops after the current write. Earlier additions remain. After `CHECK DEVICE` inspect the instrument and press `R` to read again. Copies over 127 notes are refused.
+- `Ctrl+Fn+C` copies a whole Melody of 1, 2, 4 or 8 bars. Other lengths are refused.
+
+**Local whole-Melody paste.** `Ctrl+V` starts at the cursor step and replaces as many whole bars as the copy needs, starting with the cursor's bar and wrapping at the loop end. The destination keeps its length. Notes starting in the covered bars are removed. A note held into the region, even across the loop end, is cut at the region boundary. Other bars stay intact. Covering the whole loop replaces every note. One `Ctrl+Z` undoes the paste.
+
+`S` counts shortened notes once each, including cuts at loop or region boundaries and trims to a later note of the same pitch. `D` counts repeated onsets dropped after wrapping on SEQTRAK. Local paste shows `D0`. If an untouched note extends past the loop, `NOTE PAST LOOP END` blocks the paste. `MELODY FULL` means the result exceeds local capacity. Neither warning changes the destination. See [device paste limits](#edit-a-device-pattern) before copying to SEQTRAK.
 
 Inside NOTE ENTRY, pitch keys retain their note-input meaning. A repeated/held pitch may continue into the next step as a `TI` continuation rather than a new attack.
 
@@ -379,7 +376,7 @@ PAGE x BANK x SLOT
 
 for example `2B7`.
 
-`Alt+R` switches a Synth slot between STEPS and MELODY source. If no accepted Melody exists yet, the conversion path creates one from the Pattern steps first. A Song row later resolves the slot's saved material descriptor; it does not need a second Pattern/Melody type flag in the row itself.
+`Alt+R` switches a Synth slot between STEPS and MELODY source. If no accepted Melody exists yet, the conversion path creates one from the Pattern steps first. In Song mode, switching temporarily to STEPS lasts until the next Song selection. Use `Opt` on the synth cell in SONG to store a STEPS override for that row.
 
 ### Melody note TIME and LENGTH (Alt+E)
 
@@ -408,19 +405,26 @@ Unavailable moves are skipped. STEPS also offers whole-octave changes when the s
 
 ### Working material: ACCEPT / DISCARD / NEXT
 
-- `D` on STEPS prepares the next variation.
-- `Alt+D` prepares CONNECT in NEXT.
-- `Enter` with NEXT ready: request GO; during PLAY activation waits for the next bar;
-- `Esc`: cancel NEXT, or disarm a queued GO while keeping NEXT;
-- `Alt+I` on local MELODY compares Working (`*`) with the saved slot. Stop in Pattern mode with internal clock and clear any draft or NEXT/GO first. Press `Alt+I` then `Space` to hear Saved while the editor still shows Working. Stop to return to Working. Comparison uses no Undo step. [Keep both versions](docs/local-melody-compare.md).
-- `Alt+Enter` / `Ctrl+Enter`: ACCEPT working material;
-- `Alt+Backspace`: DISCARD working edits to the accepted version;
-- `Ctrl+Z`: bounded retained Undo where supported.
+| Hear Saved while viewing Working | Discard restores the saved notes |
+| --- | --- |
+| ![Hear Saved while viewing Working](docs/screenshots/0.9.75-polish.1/audition.png) | ![Discard restores the saved notes](docs/screenshots/0.9.75-polish.1/reverted.png) |
 
-Current hard-global ownership means:
+The current part keeps playing while you prepare NEXT. On STEPS, `D` prepares a variation and `Alt+D` prepares CONNECT. Press `Enter` to activate it immediately while stopped or at the next bar during playback. `GO: QUEUED` means the current part is still playing. Press `Esc` once to disarm a queued GO and keep NEXT, then again to discard NEXT.
 
-- `Alt+V` is **not** a reachable Synth CONNECT shortcut because the display owns it as the global GENRE navigation chord before the page sees the event;
-- `Alt+X` is **not** a reachable Synth DISCARD shortcut because it is hard-global LiveMix.
+- `Alt+Enter` / `Ctrl+Enter`: ACCEPT replaces the selected slot's saved material with Working. Then [save the project](#11-save-and-undo).
+- `Alt+Backspace` discards Working and restores the accepted material in the slot.
+- `Ctrl+Z` undoes the last supported edit.
+
+`Alt+V` is **not** a reachable Synth CONNECT shortcut. It opens GENRE. `Alt+X` is **not** a reachable Synth DISCARD shortcut. It toggles LiveMix.
+
+#### Compare Working and Saved
+
+1. In local SYNTH A or B → NOTES → MELODY, start with a Melody you have accepted. Edit it and look for the Working asterisk (`*`). Press `Space` to listen, then stop.
+2. Use internal clock and Pattern mode. If you see `COMPARE: ALT+M FOR PATTERN`, press `Alt+M` for `Song: OFF`. Finish any open draft and clear NEXT or GO on that synth.
+3. Press `Alt+I`. At `SAVED  SPACE LISTEN` press `Space` to hear the saved notes, timing and length. The editor still shows Working. A second `Alt+I` before playback cancels the comparison.
+4. Stop to return to Working. Press `Space` to hear your edits again. You can repeat this without using an Undo step. Editing or leaving the page ends the comparison.
+
+Only this synth's Melody switches. The other synth, drums and routing stay in use. To keep both versions, [copy the variant to a separate slot](docs/local-melody-compare.md#keep-both-in-separate-slots) before accepting it.
 
 ### STEP SETTINGS (SYNTH)
 
@@ -449,11 +453,13 @@ These tabs own Synth TYPE, engine parameters and supported FX/sound editing. The
 - The local Roll shows 10 pitch rows with transport and numbered mutes. The linked SEQTRAK Roll uses 17 rows. Direct Studio entry and STEPS use the compact view with transport. `Alt+E` brings up the editing fields. `Esc` cancels a draft and restores the previous view.
 - In the local Roll, `J` joins notes and `Shift+J` zooms. In the SQ Roll, `J` cycles one, two and four bars. Move by one step with left/right or one bar with Ctrl+left/right. The cursor wraps at the ends.
 
-![One D4 in linked Roll, compact Studio, pitch and velocity editing. CLEAN above, CYBER below.](docs/tests/local-seqtrak-editors/studio.png)
+| SEQTRAK piano roll | The same notes in List view |
+| --- | --- |
+| ![SEQTRAK piano roll](docs/screenshots/0.9.75-polish.1/melody-roll.png) | ![The same notes in List view](docs/screenshots/0.9.75-polish.1/melody-list.png) |
 
 #### Edit a device pattern
 
-**Use a disposable copy.** Local Undo cannot restore an edit written to SEQTRAK. Keep the project and pattern unchanged while the write is being verified.
+**Use a copy of the Yamaha project.** Stop both transports and read the destination with `R`. Local Undo cannot restore an edit written to SEQTRAK. Keep the project and pattern unchanged until verification finishes.
 
 | Action | Keys and result |
 | --- | --- |
@@ -462,9 +468,15 @@ These tabs own Synth TYPE, engine parameters and supported FX/sound editing. The
 | Add on an empty step | `Alt+E` opens NEW NOTE and lets you check the values. `Enter` on the empty grid step inserts immediately. `Aa` selects the next note length from 1/32 to 1 BAR. |
 | Add to a chord | `Alt+Enter` on an occupied step opens NEW NOTE with the focused values. Change pitch before confirming. `SAME NOTE OVERLAP` keeps the window open. |
 | Duplicate or delete | `D` or `Backspace` shows the affected note. Review it, then press `Enter` to apply or `Esc` to cancel. |
+| Copy a bar | `Ctrl+C` copies a bar. Move to an empty destination bar and press `Ctrl+V` to preview it. `Esc` cancels. |
+| Copy a whole Melody | `Ctrl+Fn+C` copies 1, 2, 4 or 8 bars. `Ctrl+V` previews from the cursor. Check the plan below before pressing `Enter`. |
 | Import into GroovePuter | `I` previews a copy in a free local slot. Check the synth and destination, then confirm with `Enter`. Grid alignment is required. |
 
-`VERIFY` means readback is in progress. `VERIFIED` means the expected change matched. `CHANGED` indicates a notification. `STALE` and `TIMEOUT` can leave the last pattern visible for reference. Press `R` for a fresh read. After `STOP SEQTRAK` the editor reads again when the instrument stops. For `CHECK DEVICE`, inspect the actual pattern before considering any further action. See [Studio commands](keys_sheet.md).
+**Read the whole-Melody preview.** `OLD n NEW m` counts removals and additions. Shortening an existing note is a separate edit. A held note from the preceding bar can therefore block a paste even at `OLD 0`. If any existing note would be removed or shortened, the entire plan is `READ ONLY`. Press `Esc` and choose empty bars clear of held notes. Results over 127 notes are refused.
+
+For an additions-only plan, `Enter` writes one note at a time with readback. `Esc` stops a running transfer. **Earlier writes remain on the Yamaha.** After a disconnect or `CHECK DEVICE`, inspect the actual notes, reconnect and press `R` before preparing another paste. Repeating the old plan blindly can add unwanted notes.
+
+`VERIFY` means readback is in progress. `VERIFIED` means the expected change matched. `CHANGED` indicates a notification. `STALE` and `TIMEOUT` can leave the last pattern visible for reference. Press `R` for a fresh read. After `STOP SEQTRAK` the editor reads again when the instrument stops. See [Studio commands](keys_sheet.md).
 
 ### Controllers on SYNTH A / SYNTH B
 
@@ -498,6 +510,10 @@ A note cell with a 2x2 dot is a step whose `PROB`, `VEL` or `FLAM/ROLL` differs 
 
 ### RHYTHM BROWSER
 
+| Preview a rhythm | A local swing setting of 25% |
+| --- | --- |
+| ![Preview a rhythm](docs/screenshots/0.9.75-polish.1/rhythms.png) | ![A local swing setting of 25%](docs/screenshots/0.9.75-polish.1/swing.png) |
+
 On the local DRUMS grid, `Alt+R`, `Opt` or `Aa` opens the browser. `Esc` closes it. On the synth pages `Aa` still changes the Melody grid. The browser remembers your rhythm, group and variant.
 
 1. Choose a rhythm with up/down and a variant with left/right. `G` and `Alt+G` cycle groups. The browser keeps the current rhythm if the next group contains it.
@@ -506,13 +522,17 @@ On the local DRUMS grid, `Alt+R`, `Opt` or `Aa` opens the browser. `Esc` closes 
 
 ### SEQTRAK drum edits
 
-**Use a spare Yamaha project.** `Enter` on the device grid can immediately insert or delete a hit. Device writes have no local Undo. The seven lanes can have different lengths. Read all lanes with `R` or just the current one with `Ctrl+R`.
+**Use a spare Yamaha project.** `Enter` on the device grid can immediately insert or delete a hit. At `CUSTOM/LOCK ENT=DEL`, `Enter` deletes the protected hit and `Esc` cancels. Reconnecting, starting playback or refreshing the lane cancels that confirmation. Check the target again. Device writes have no local Undo. The seven lanes can have different lengths. Read all lanes with `R` or just the current one with `Ctrl+R`.
 
 #### Hit timing
 
 A corner mark identifies an early or late hit. `Alt+E` reports `HIT TIMING READ ONLY`. The release does not write microtiming. Manual single-hit insertion and deletion remain active.
 
 #### Copy one drum bar
+
+| KICK on the first step | Deletion blocked at preview |
+| --- | --- |
+| ![KICK on the first step](docs/screenshots/0.9.75-polish.1/drums-kick.png) | ![Deletion blocked at preview](docs/screenshots/0.9.75-polish.1/drum-protected.png) |
 
 1. `Ctrl+C` copies all seven lanes in the current bar, including note, velocity, gate and microtiming. Move by one bar with `Ctrl+Left/Right`. `Ctrl+V` previews the paste.
 2. Check `PASTE BAR X -> BAR Y` and the ADD, REPLACE and DELETE counts. Target locks are skipped. Source locks stay behind. A short source leaves later steps alone. Unavailable or dirty lanes can be skipped.
@@ -536,9 +556,9 @@ See [Studio keys](keys_sheet.md) and [recovery instructions](docs/user/TROUBLESH
 
 ## 6. SONG
 
-Press `Alt+5` to open SONG. Use `Alt+M` to enable Song mode if necessary. [Walk through a row variation and JAM](docs/SONG_PAGE_QUICKSTART.md).
+`Alt+5` opens the arrangement. `Alt+M` changes what plays. With `Song: ON`, playback follows the sequence of rows. With `Song: OFF`, playback repeats the selected patterns. If you hear one bar over and over, check the mode and any active loop before regenerating. [Walk through a row variation and JAM](docs/SONG_PAGE_QUICKSTART.md).
 
-Song rows refer to pattern/material slots. For Synth A/B, the saved slot descriptor decides whether playback uses Pattern or Melody.
+Song rows point to slots. Each synth uses the slot’s saved Pattern or Melody unless the cell has a STEPS override. Press `Opt` on the synth cell to change the source for that row.
 
 ### Jam, loop and check a transition
 
@@ -574,9 +594,13 @@ Important controls include:
 - `F`: open FORM;
 - `Alt+X`: global LiveMix, not a Song-local discard command.
 
-A working Melody can keep sounding while being edited. ACCEPT/DISCARD belongs to the material/Synth ownership path; do not rely on the obsolete `Alt+X = DISCARD` wording from older documentation.
+A Working Melody can keep sounding while you edit. Return to its local synth page to accept it with `Alt+Enter` or discard it with `Alt+Backspace`.
 
 ### FORM
+
+| Preview before inserting | Queue a row during playback |
+| --- | --- |
+| ![Preview before inserting](docs/screenshots/0.9.75-polish.1/form.png) | ![Queue a row during playback](docs/screenshots/0.9.75-polish.1/launch.png) |
 
 FORM builds ordinary Song rows from existing material using an energy curve. Press `F` on SONG to open it. The lanes below the curve preview the parts in each new row. Read the source range and total added bars at the top, the selected section's length below the lanes and the insertion row at the bottom. At two bars per row, inserting 32 rows adds 64 bars.
 
@@ -595,22 +619,28 @@ Energy is structural rather than a timbre macro: `SILENCE` is silence, `DR` drum
 
 In `Fn+M`, select SONG with up/down, then MATERIAL with left/right. Press `Enter`. The upper rows show the next destination. `LAST` identifies what was already added.
 
-![MATERIAL in the launcher and the destination of the next take.](docs/screenshots/0.9.58-dev/material.png)
+| SONG in the launcher | MATERIAL before the first take |
+| --- | --- |
+| ![SONG in the launcher](docs/screenshots/0.9.75-polish.1/launcher.png) | ![MATERIAL before the first take](docs/screenshots/0.9.75-polish.1/material.png) |
 
 ### Develop a four-bar take
 
-1. In GENRE choose House, Original or Club Groove, RHYTHM AUTO and P3. Set APPLY to `Profile only`, then press `Enter` on the APPLY row to keep your current steps.
+1. Use `Alt+Y` to set INTERNAL clock and 124 BPM. In GENRE (`Alt+V`) choose Electro, Electro Funk, RHYTHM AUTO and P3. Set APPLY to `PROFILE ONLY`, then press `Enter` on the APPLY row. Save your first `G` for MATERIAL so all available slots stay free.
 2. Open MATERIAL. Set `LENGTH 4B`, `STYLE P3` and `TO APPEND`. On `TO`, `Enter` restores APPEND after a manual change.
-3. Check that the destination says `FREE`. Press `G` once to add a fresh take.
-4. Press `D` before editing the take or changing its musical context. Listen through the join. `Ctrl+Z` can undo the added cycle.
+3. Check that the destination says `FREE`. Press `G` once. While stopped, GroovePuter switches to Song mode and cues the first bar of the new take. On a blank project this is row 1. `LAST` shows the rows just added. `TO` moves to the next destination.
+4. Press `D` before editing the take or changing its musical context. While stopped, this cues the added section. To hear the join, open SONG, select the first new row and use `K`. `Ctrl+Z` on MATERIAL can undo the added cycle.
 
-The result can be `DEVELOP + BREAK`, `DEVELOP ONLY` or `BREAK ONLY`. During playback, the change takes effect at a bar boundary. A take can only be developed once. Selecting P3 after generation does not convert an existing take.
+In the [Electro Funk walkthrough](docs/user/QUICKSTART.md#4-develop-the-take), the first four bars grow into twelve. Depending on the take, the result can be `DEVELOP + BREAK`, `DEVELOP ONLY` or `BREAK ONLY`. During playback, the change takes effect at a bar boundary. A take can only be developed once. Selecting P3 after generation does not convert an existing take.
 
-If you see `HOUSE 8B: SET 4B P3, G THEN D`, use the four-bar steps above. A direct eight-bar House take is unavailable. With enough room, the added cycle gives 8 or 12 bars in total. Listen for the hats dropping out during the break and the pickup into the returning riff.
+If you see `HOUSE 8B: SET 4B P3, G THEN D`, keep House and start with a four-bar take at P3. A direct eight-bar House take is unavailable. With enough room, the added cycle gives 8 or 12 bars in total. Listen for the hats dropping out during the break and the pickup into the returning riff.
 
-The rhythm and recipe matter. Try Electro Funk with RHYTHM AUTO for another example. If you see `ACID CAN'T GROW: SONG F FORM` or the same message for another genre, open SONG with `Alt+5` and press `F` to use the genre’s form. If you see `TRY ANOTHER TAKE: G`, press `G` for a fresh take at the displayed destination.
+The rhythm and recipe matter. For another example try House with Original or Club Groove, RHYTHM AUTO and P3. If you see `ACID CAN'T GROW: SONG F FORM` or the same message for another genre, open SONG with `Alt+5` and press `F` to use the genre’s form. If you see `TRY ANOTHER TAKE: G`, press `G` for a fresh take at the displayed destination.
 
 ### Make room
+
+| All slots used by SONG | Confirm reuse of eligible slots |
+| --- | --- |
+| ![All slots used by SONG](docs/screenshots/0.9.75-polish.1/room.png) | ![Confirm reuse of eligible slots](docs/screenshots/0.9.75-polish.1/reuse.png) |
 
 Check `FREE n/16` on MATERIAL before pressing `G`. A four-bar TAKE needs four consecutive slots on the current pattern page. `NO ROOM IN SONG` is a different limit. Move `TO` to a suitable Song position.
 
@@ -658,6 +688,12 @@ LOOP holds the whole looper, nine rows (six visible, a scroll bar on the right):
 - `--- TILT ---`: motion control, see TILT below.
 
 ### LOOPER
+
+| PERFORM keyboard | Recording and layers |
+| --- | --- |
+| ![PERFORM keyboard](docs/screenshots/0.9.75-polish.1/perform.png) | ![Recording and layers](docs/screenshots/0.9.75-polish.1/loop.png) |
+
+Press `Z` **before** playing the phrase you want to keep. The looper records only after you arm it. To keep a take across restarts, use [TO MELODY](#to-melody), accept the result on the synth page and save the project.
 
 `REC` chooses KEYS (pressed notes before Smart Play) or SOUND (live generated notes, including chords and arp). Select it before arming: it is locked during ARM, REC and DUB. Both modes store note starts and ends on a grid of 1/6 of a sixteenth (a 1/96 note, about 20 ms at 120 BPM); a recorded note lasts at least one such tick. SOUND therefore keeps arp rates 1/16T, 1/32 and 1/8T and the arp gate as played, and KEYS keeps the timing of the hands instead of pulling it to 1/16. Swing or strum offsets finer than one tick are not preserved, and two attacks of one pitch inside one tick are one note. `TO MELODY` still rounds every note to the 1/16 grid of the Melody (length at least one step), so a triplet or 1/32 line loses its rhythm there. The 192-event pool is shared by both layers and undo; an eight-bar 1/16 arp leaves room for 64 further events, after which new notes are dropped with a FULL notice. An eight-bar 1/16T arp is exactly 192 notes and fills the pool; a 1/32 arp fills it in six bars.
 Playback can schedule up to 32 simultaneous notes per plan; denser same-step chords may lose notes. TO MELODY refuses exports with more than 128 events.
@@ -713,7 +749,7 @@ Target, zero and TILT on/off are per session. `SENS` and the axis choices are ke
 
 ## 10. MIDI Player and HUB MIDI
 
-Open MIDI Player with `Alt+P`.
+Open MIDI Player with `Alt+P`. Press `B` to browse files in `/grooveputer/midi/`. Select a file and press `Enter` to open it.
 
 On MIDI Player, plain `1..9` mute audible MIDI tracks outside the file browser. Plain `0` has no mute action. `Fn+digit` and `Alt+digit` jump between pages. For example, `Fn+1` opens SYNTH A, `Fn+0` opens PROJECT, `Fn+7` opens TEMPO and `Fn+8` stays on the player.
 
@@ -727,18 +763,48 @@ Core controls include:
 - `I`: channel inspector;
 - `S` opens the structural inspector.
 - `A` marks the first bar and `E` marks the last bar of the loop.
-- `D` shows the active profile and clock, USB mount flag (`M`), TX/RX, rejected sends, busy/stall counts and the file queue (`Q`). `DIN OPEN` means the local output is open. The cable and receiver cannot be detected.
+- `D` opens [MIDI Health](#midi-health), even before you load a file.
 - `H`: Player <-> HUB MIDI;
 - `M`: RAW / SEQTRAK routing mode;
 - `C`: clock source;
 - `T`: tempo mode;
 - `L`: loop `OFF -> SONG -> A-B -> OFF`;
 - `R`: restart file;
-- `X`: SMF-owned note cleanup/panic.
+- `X` releases notes held by the MIDI file player. `Alt+Space` is the global Panic shortcut.
 
 A-B loop marks are bar-based. Without explicit marks, A-B starts as a four-bar loop from the playhead. A new file clears the marks.
 
+### MIDI Health
+
+| Open D HEALTH with no card | REAPER profile and internal clock |
+| --- | --- |
+| ![Open D HEALTH with no card](docs/screenshots/0.9.75-polish.1/files.png) | ![REAPER profile and internal clock](docs/screenshots/0.9.75-polish.1/reaper-health.png) |
+
+Press `Alt+P`, then `D`. You can do this from an empty file browser, even without a card. Press `D` again to return to the browser or player. The bottom right shows the **active profile** and clock source. A pending profile change may still need a restart.
+
+| Display | How to read it |
+| --- | --- |
+| `CLK INT` or `CLK EXT` | INTERNAL uses the project tempo. With external sync, `LOCKED` means the clock is following. At `HOLD` or `LOST`, check the sender and cable. Open `Alt+Y` to choose INTERNAL if you want to continue on your own. |
+| `USB` and `M` | `M1` means USB is mounted. `WAIT` means the output is waiting for USB. `SLEEP` means suspended, `BLOCKED` means stalled and `OFF` means the output is disabled. `READY` alone cannot confirm recording at the other end. |
+| `DIN OPEN`, `WAIT` or `OFF` | OPEN means the local port is open. GroovePuter cannot detect a DIN cable or a listening receiver. WAIT means the port is selected but unavailable. OFF means it is deselected. |
+| `USB TX` / `RX` | USB sends accepted locally and packets received. Compare the counts before and after playing a few notes. Check the receiving device or DAW too. |
+| `REJECT`, `BUSY`, `STALL` | If these counts keep rising, stop playback and check the USB route, host and cable before retrying. |
+| `Q` and `QMIN` | The number of queued MIDI file events and the lowest observed queue depth. `--` means no minimum has been measured yet. |
+
+### Record live MIDI in REAPER
+
+1. Save the project. Connect the Cardputer to the computer with a USB data cable. In **PROJECT → MIDI** select USB Role `COMPUTER`, Device Profile `REAPER`, External MIDI `INT + MIDI` and MIDI OUT `USB`. Save each setting, save the project for MIDI OUT and restart when prompted.
+2. Check for `REAPER` and `USB READY` in [MIDI Health](#midi-health). For a first test, use INTERNAL clock and set both project tempos alike. This test uses separate starts.
+3. Enable the Cardputer MIDI input in REAPER. Arm three tracks with that input, one channel each. Use **CH1 for drums**, **CH2 for Synth A** and **CH4 for Synth B**. DX uses **CH3** when routed. Leave MIDI output back to the Cardputer disabled to avoid echo.
+4. Start recording in REAPER. Return to SONG with `Alt+5`, check Song mode and press `Space`. After a few bars stop both transports. Check the recorded notes and their ends in REAPER.
+
+See [MIDI setup](docs/user/MIDI_SETUP.md#record-live-midi-in-reaper) for input settings. Record audio separately to capture the built-in sounds and effects. For a file of the arrangement without a live take, use [Export MIDI](#12-export-midi).
+
 ### HUB MIDI
+
+| Select a part and bars | Inspect the notes before saving |
+| --- | --- |
+| ![Select a part and bars](docs/screenshots/0.9.75-polish.1/hub-midi.png) | ![Inspect the notes before saving](docs/screenshots/0.9.75-polish.1/hub-grab.png) |
 
 With a loaded MIDI session:
 
@@ -759,74 +825,77 @@ Check the phrase and the proposed free slot on the current page. `Tab` switches 
 
 Melodies occupy 1, 2, 4 or 8 bars. A `+` marks an extra empty bar. A `*` by the note count means some notes crossed the selection boundary. GRAB takes notes starting inside the range and trims any that extend beyond its end.
 
-Route changes invalidate stale queued events from the previous destination and perform scoped cleanup rather than forcing a global panic.
+Changing a layer’s route drops queued events for its old destination and releases notes on the affected route.
 
 ### MIDI OUT: USB, DIN or both
 
-PROJECT > MIDI > `MIDI OUT` chooses which wires carry GroovePuter's outgoing MIDI: `USB`, `DIN` or `USB+DIN`. `Right` and `Enter` step forward USB -> DIN -> USB+DIN -> USB; `Left` steps back. The default is `USB+DIN`, for a new project, after Clear Project and for older project files that do not have the setting. The choice is part of the project: Save or Save As keeps it, and loading a project applies it.
+**PROJECT → MIDI → MIDI OUT** selects `USB`, `DIN` through the Grove port, or `USB+DIN`. `Right` or `Enter` moves forward and `Left` moves back. New and cleared projects default to `USB+DIN`, as do older files without this setting. Save the project to keep the choice. MIDI input and incoming clock have separate controls.
 
-The Grove port (DIN) carries the same stream as USB: notes on the active Device Profile's channels (for example CH8/CH9 on `SEQTRAK`, CH1/CH2 on `GM`/`FM-1`/`CIRCUIT`, CH3 on `S-1`, CH4 on `P-6`), plus clock and Start/Stop (and Continue/SPP where the active profile allows them). The choice affects only outgoing MIDI; MIDI input and clock follow over USB or DIN work in every mode. When an output is switched off, GroovePuter sends Stop and then All Notes Off (CC123) on all 16 channels. A disconnected receiver can miss both. Reconnect and use `Alt+Space` if notes are still sounding. A wire switched on during playback gets notes at once, but no clock or Continue until GroovePuter's next Start: a synced device on it starts in time with the next Start instead of running from an unknown position. In `DIN` mode a missing USB host is not a wait state: the MIDI Player keeps playing to DIN.
+Enabled outputs carry notes and Pitch Bend on the routed channels, plus clock and transport messages supported by the profile. When you switch a port off, GroovePuter requests Stop and All Notes Off (CC123) on all 16 channels. A disconnected receiver can miss both. Reconnect, select the correct output and use `Alt+Space` if notes are still sounding. If needed, release the notes on the receiver.
+
+An output enabled during playback can receive notes immediately. Stop and start again to send clock to that port. In DIN-only mode the player can continue without a USB host.
 
 To play an FM-1, Roland S-1, Roland P-6, Circuit Tracks, or another synth with a DIN or TRS MIDI input, plug an M5Stack Unit MIDI (or a similar Grove UART-to-MIDI adapter) into the Grove port and connect its MIDI OUT to the synth with a DIN cable or the TRS adapter that the synth expects.
 
 ### Device Profiles: what they cover (and what is SEQTRAK-only)
 
-Hardware status describes earlier baseline routing. The combined candidate still needs device checks.
+The eight profiles set the default channels and drum notes shown below. Only basic SEQTRAK MIDI routing has prior hardware confirmation. The combined build, including Studio writes and recording in REAPER, still needs testing on the devices.
 
 | Profile (`PROJECT → MIDI`) | Preferred Wire | Synth A / B / DX | Drums | Transport TX | GENRE Sound Presets | Hardware Status |
 | --- | --- | --- | --- | --- | --- | --- |
 | `SEQTRAK` | USB | CH8 / CH9 / CH10 | CH1–CH7 (note 60) | Clock, Start, Stop (+ RX follow) | Yes | `TESTED` (baseline MIDI) |
 | `GM` | USB / DIN | CH1 / CH2 / CH3 | CH10 GM notes | Clock, Start, Stop, Continue, SPP | Yes | Unverified |
 | `GENERIC` | USB / DIN | CH1 / CH2 / CH3 | Off | Clock, Start, Stop | No | Unverified |
-| `REAPER` | USB | CH2 / CH4 / CH3 | CH1 GM notes | Clock, Start, Stop, Continue, SPP | Yes | `LIKELY` (not tested) |
+| `REAPER` | USB | CH2 / CH4 / CH3 | CH1 GM notes | Clock, Start, Stop, Continue, SPP | Yes | Unverified |
 | `FM-1` | DIN | CH1 / CH2 / CH3 | Off | Clock, Start, Stop | Yes | `BRIDGE REQUIRED` (not tested) |
 | `S-1` | DIN | CH3 / CH4 / CH3 | Off | Clock, Start, Stop | Yes | `BRIDGE REQUIRED` (not tested) |
 | `P-6` | DIN | CH4 / CH3 / CH4 | CH11 (notes 48–55) | Clock, Start, Stop | No | `BRIDGE REQUIRED` (not tested) |
 | `CIRCUIT` | DIN | CH1 / CH2 / CH3 | CH10 (notes 60/62/64/65) | Clock, Start, Stop | No | `BRIDGE REQUIRED` (not tested) |
 
-What a non-SEQTRAK profile **does** today:
+The selected profile supplies the default routes for SYNTH A/B, DRUMS and PERFORM. Use **External MIDI → INT + MIDI** to send notes. Changing the profile leaves that switch alone.
 
-- Routes GroovePuter's own patterns (`SYNTH A`, `SYNTH B`, `DRUMS`, `PERFORM`) to the target's default MIDI channels and drum notes without requiring manual per-voice channel setup.
-- Suppresses Yamaha-specific SysEx, Yamaha receiver-mode `CC26`, and `EQ HI/LO` (`CC20/21`), and gates `Continue`/`SPP`/`GENRE` presets safely to match the device's transport/CC profile.
-
-What does **not** carry over from SEQTRAK to other devices:
-
-- **SEQTRAK Studio screens (`HUB`, `MELODY` Roll/List, `DRUMS` 7-lane hardware pattern editor on `Alt+T`) work ONLY with `SEQTRAK`.** They depend on Yamaha SEQTRAK SysEx and are hidden on all other profiles. For `FM-1`, `S-1`, `P-6`, `CIRCUIT`, `REAPER`, `GM`, and `GENERIC`, GroovePuter acts as the sequencer/controller using its standard `SYNTH A/B`, `DRUMS`, `PERFORM`, `SYNTH A/B MIDI`, `GENRE`, and `MIDI PLAYER` pages.
-- **`SYNTH A/B MIDI` uses the shared 9 standard CCs** (`CUTOFF`, `REVERB`, `DELAY`, `RESO`, `VOLUME`, `ATTACK`, `RELEASE`, `PAN`, `EXPR`) on every profile; per-synth custom CC tables (for example Roland P-6 granular CCs or Circuit Tracks macro/filter CCs) are not wired into that page yet.
-- **`MIDI PLAYER` UI still offers only `SEQTRAK` / `RAW` routing modes** in `H` / `M`; per-profile SMF routing maps exist in the routing layer (`src/midi/smf_routing.h`) for future Player integration.
-- **Physical verification:** non-SEQTRAK profiles (`REAPER`, `FM-1`, `S-1`, `P-6`, `CIRCUIT`) were built from vendor manuals and community references and have not yet been accepted on Cardputer hardware.
+- The Yamaha profile enables SEQTRAK Studio, including HUB, MELODY and the seven-lane DRUMS editor. The other profiles omit Yamaha SysEx, receiver-mode CC26 and EQ CC20/21. They use the regular sequencer, performance and MIDI pages.
+- **SYNTH A/B MIDI** shares nine controls across profiles. They are CUTOFF, REVERB, DELAY, RESO, VOLUME, ATTACK, RELEASE, PAN and EXPR. Check how the receiving instrument interprets each CC. Individual synth control templates are unavailable.
+- **MIDI Player** has its own routing choice. `M` switches between RAW and SEQTRAK. `H` opens HUB MIDI to inspect and adjust layers. Changing the project profile does not add another Player routing mode.
 
 ## 11. Save and Undo
 
-Open `Alt+0 → SCENES`. Press `Tab` if you are in another section. Save your work before opening another project.
+| Save the current project | Export the committed Song |
+| --- | --- |
+| ![Save the current project](docs/screenshots/0.9.75-polish.1/save.png) | ![Export the committed Song](docs/screenshots/0.9.75-polish.1/export.png) |
+
+**Accept the part, then save the project.** A local synth’s Working version is what you are editing. Its saved slot holds the last accepted version. A project save includes the accepted material, Song rows and project settings. It can succeed while Working edits are still outstanding.
+
+1. Stop playback. On each edited local synth, review Working. For a Melody, [compare it with Saved](#compare-working-and-saved) before deciding.
+2. Press `Alt+Enter` to keep the edit in the slot, or `Alt+Backspace` to restore the previous version. In SEQTRAK Studio, `Alt+Enter` on an occupied step opens a new-note draft. Return to the **local** synth first.
+3. Press `Alt+0` and use `Tab` to reach **PROJECT → SCENES**. Select **Save**, press `Enter` and wait for `Project and songs saved`. If you see `PROJECT SAVED; WORKING UNSAVED`, return to the synth, accept any edits you want and save the project again before loading another project or switching off.
 
 | On the SCENES page | Result |
 | --- | --- |
-| **Save** + `Enter` | Save under the current name. An unnamed project asks for a name. |
-| **Save** + `A` | Save As. Enter a new name for a separate copy. |
-| **Load Scene** + `Enter` | Select a saved project to reopen. Check the Song rows and assigned slots after loading. |
-| **New** + `Enter` | Name a blank project. You can accept the proposed name. Existing project, backup and pattern files reserve their names. `Esc` cancels. |
-| **Clear Project** | Clears the current project after confirmation. Back up the card first. Use New for a fresh session. |
+| **Save** + `Enter` | Saves under the current name. An unnamed project asks for a name. |
+| **Save** + `A` | Opens Save As. Enter a different, unused name to keep a separate copy. After success, you continue in the copy. |
+| **Load Scene** + `Enter` | Opens the project list. Choose the name and press `Enter`. Check the Song rows and assigned slots. Loading clears NEXT. |
+| **New** + `Enter` | Proposes a name for a blank project. Confirm with `Enter` or cancel with `Esc`. Existing project, backup and pattern files reserve their names. |
+| **Clear Project** | Clears the current project after confirmation. Use New for a fresh session. |
 
-If you see `PROJECT SAVED; WORKING UNSAVED`, review the working notes or steps in the synth. Use `Alt+Enter` there to accept the material you want, then save the project again. On SQ an occupied cell gives `Alt+Enter` a different meaning.
+**Keep an original.** Use Save As before experimenting. The dialog may start with the current name. Replace it with an unused name. If you see `NAME USED: ENTER REPLACES`, another `Enter` overwrites that project. Press `Esc` and choose a new name to keep it.
 
-`Ctrl+Z` handles the last supported local edit. In STEP SETTINGS this can be a single key press. In SONG the copy command can be undone or redone. Keep project copies for longer history. SEQTRAK writes are outside this Undo history.
+### Recover after an interrupted save
+
+After an edit, GroovePuter waits for about five seconds of inactivity before attempting a recovery save. Playback and an open TAKE draft defer it. Recovery saves pair the project with the current pattern page. They cannot guarantee the last few edits or preserve a live performance. Use Save before switching off.
+
+- After a restart or Load Scene, GroovePuter tries a readable recovery copy first. If you see `Recovered unsaved project` or `RECOVERED; NEXT CLEARED`, inspect the arrangement. Use Save As with a fresh name to keep that version separately.
+- At `AUTOSAVE FAILED / CHECK SD` or `SAVE FAILED / CHECK SD AND RETRY`, keep the project open. Check the card and available space, then retry Save. Wait for a success message before restarting or removing the card.
+
+`Ctrl+Z` handles the last supported local edit. In STEP SETTINGS this can be a single key press. In SONG the copy command can be undone or redone. Keep project copies for longer history. Local Undo cannot reverse writes already sent to SEQTRAK.
 
 ## 12. Export MIDI
 
-Open **PROJECT → SCENES**, select **Export MIDI**, and press `Enter`. Stop playback
-before exporting. GroovePuter writes the selected committed Song and saved project
-tempo to a uniquely named Standard MIDI File in the SD card's `/grooveputer/midi` folder.
+Stop playback, [save your project](#11-save-and-undo) and check which Song is selected. In **PROJECT → SCENES**, select **Export MIDI** and press `Enter`. Wait for `MIDI EXPORTED` and the filename. Each export creates a new Standard MIDI File in `/grooveputer/midi/` on the card.
 
-The file contains separate conductor, Synth A, Synth B and Drums tracks. It uses the
-currently applied MIDI profile's Pattern role routes; changes marked for the next
-boot are not used. Temporary Performance macros are not committed by export.
-Conditional/probability notes are exported as always-on notes with a track marker.
-Voice audio, drum effects and internal drum automation are reported as omissions;
-they are not rendered into audio or represented as ordinary pitched MIDI events.
+The file carries the committed Song and tempo, with separate conductor, Synth A, Synth B and Drums tracks. It uses the active profile's pattern routes. Settings waiting for a reboot do not apply yet. Conditional and probability notes become always-on notes with track markers. `MIDI NOTES FLATTENED; SEE TRACK MARKERS` reports these export limits. Temporary performance macros, Voice audio, drum effects and internal drum automation stay out of the file.
 
-If export fails, no final-name MIDI file is reported as successful. Keep the project
-file for editing; SMF is an interchange copy of the committed Song.
+If export fails, keep the editable project and check the [export message](docs/user/TROUBLESHOOTING.md#midi-export) before retrying. A MIDI file cannot restore the project’s patches and effects.
 
 ## 13. Help and recovery
 
@@ -849,6 +918,6 @@ If the screen shows `COREDUMP SAVED: <task> PC 0x...`, a crash dump of this firm
 
 ## 14. Install and update
 
-For the packaged v0.9.38 firmware use its [installation and backup instructions](docs/releases/0_9_38_RELEASE.md). The application image is for M5Launcher. A merged image replaces the launcher and the saved USB role. Verify the filename before flashing.
+Back up the entire microSD card before updating. Work on a copy until you have reopened a familiar project and checked its Song rows and patterns. If the card still has `scenes`, `patterns`, `projects` and `midi` at its root, follow the [SD migration instructions](docs/releases/0_9_38_RELEASE.md#before-you-update-move-your-files-on-the-sd-card) to move them under `/grooveputer/`.
 
-Hardware checks for the Instrument Polish candidate are still pending.
+Use the **application image** for M5Launcher. A full `.merged.bin` image replaces the launcher and the saved USB role. Check the filename and build version before flashing. See the [Instrument Polish build notes](docs/releases/INSTRUMENT_POLISH.md) for the Cardputer ADV configuration and the remaining hardware checks.

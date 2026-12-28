@@ -1,6 +1,6 @@
 # Troubleshooting
 
-**GroovePuter 0.9.58-dev** · [Quick start](QUICKSTART.md) · [MIDI setup](MIDI_SETUP.md) · [Studio keys](../../keys_sheet.md)
+**GroovePuter 0.9.75-polish.1** · [Quick start](QUICKSTART.md) · [MIDI setup](MIDI_SETUP.md) · [Studio keys](../../keys_sheet.md)
 
 ## Project and SD card
 
