@@ -16,7 +16,7 @@ from reportlab.pdfgen import canvas
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
-VERSION = "0.9.77-dev"
+VERSION = "0.9.78-dev"
 SHOTS = ROOT / "docs/screenshots" / VERSION
 REPO = "https://github.com/Ostrovsky42/GroovePuter"
 W, H = A5

@@ -4,7 +4,7 @@ import re
 import struct
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.9.77-dev"
+VERSION = "0.9.78-dev"
 SCREENSHOTS = ROOT / "docs/screenshots" / VERSION
 
 help_content = (ROOT / "src/ui/global_help_content.h").read_text()

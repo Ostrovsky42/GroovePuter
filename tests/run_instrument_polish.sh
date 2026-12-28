@@ -74,7 +74,7 @@ midi_check_case midi_song_export src/midi/midi_song_export.cpp src/midi/smf_expo
   src/midi/smf_document.cpp src/phrase/runtime_synth_events.cpp
 for name in pattern_phrase_p2_executor_contract genre_cant_grow_source_regressions ui_session_source_regressions \
             looper_source_regressions synth_persistence_source_regressions cardputer_memory_baseline_source_regressions \
-            release_version_resolution build_identity hardware_candidate_packaging generation_activation_0_9_9_source; do
+            release_version_resolution build_identity hardware_candidate_packaging generation_activation_0_9_9_source instrument_stand; do
   python3 "tests/test_$name.py"
 done
 bash tests/run_smart_play_tests.sh looper_engine looper_record_sound

@@ -277,6 +277,14 @@ struct Summary {
   uint8_t holeLane{}, holeStep{};
 };
 
+enum class ReadbackState : uint8_t { Incomplete, WrongTarget, Changed, Compared };
+
+struct Readback {
+  ReadbackState state{ReadbackState::Incomplete};
+  uint8_t found{}, planned{};
+  uint8_t lane{0xff}, step{0xff};  // first difference, absolute step in the lane
+};
+
 class DrumBarPaste {
  public:
   // Plans from the host's state at barStart (bar * 16). The caller passes the TIMING
@@ -290,6 +298,7 @@ class DrumBarPaste {
     previewHash_ = planHash(views_, plan_, barStart);
     phase_ = Phase::Preview;
     summary_ = Summary{};
+    additionsOnly_ = unknown_ = false;
     index_ = 0;
     pendingAdd_ = false;
     stopRequested_ = false;
@@ -324,6 +333,7 @@ class DrumBarPaste {
     }
     // Decide on the complete revalidated plan before sending even the first ADD.
     if (previewOnly()) return false;
+    captureBar();
     phase_ = plan_.size() == 0 ? Phase::Summary : Phase::Applying;
     return true;
   }
@@ -381,7 +391,7 @@ class DrumBarPaste {
       req.replaceExpected = true;  // never forceDeleteLocked
       req.expectedRaw = rawFromCell(cur);
     } else {
-      const Cell& s = v.clip[op.src];
+      const Cell& s = addition(op);
       req.op = seqtrak::DrumEditOp::Add;
       req.note = s.note;
       req.velocity = s.velocity;
@@ -394,9 +404,65 @@ class DrumBarPaste {
       stopWith(Stop::CheckDevice, host);
       return;
     }
+    if (additionsOnly_) bar_[op.lane][op.src].flags |= kSubmitted;
     waiting_ = true;
   }
 #endif  // GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+
+  // The grid can close mid-write. Keep this object for comparison only, even
+  // if the very first ADD has no reply. Never send another op from the old plan.
+  bool hasReadback() const {
+    return additionsOnly_ && (waiting_ || unknown_ ||
+        (summary_.written && (index_ < plan_.size() || summary_.stop != Stop::None)));
+  }
+
+  // freshLaneMask belongs to one new scan. A USB generation can change on
+  // replug, but all rows must belong to the *current* connection. A match
+  // describes the data read, never the identity of the connected instrument.
+  Readback readback(DrumBarHost& host, uint8_t freshLaneMask, uint32_t usbGeneration) const {
+    if (!hasReadback()) return {};
+    Context scanned{};
+    std::array<LaneView, kLanes> rows{};
+    host.fill(rows, scanned);
+    if (scanned.generation != usbGeneration) return {};
+    if (scanned.project != ctx_.project) return {ReadbackState::WrongTarget};
+    for (uint8_t lane = 0; lane < kLanes; ++lane) {
+      if (!ctx_.usable[lane]) continue;
+      const auto& row = rows[lane];
+      if (!(freshLaneMask & (1u << lane)) || !row.usable || !row.cells || !scanned.usable[lane])
+        return {ReadbackState::Incomplete, 0, 0, lane};
+      if (scanned.slot[lane] != ctx_.slot[lane] || scanned.steps[lane] != ctx_.steps[lane] ||
+          row.steps != ctx_.steps[lane])
+        return {ReadbackState::WrongTarget, 0, 0, lane};
+    }
+
+    Readback result{ReadbackState::Compared, 0, static_cast<uint8_t>(plan_.counts().add)};
+    for (uint8_t lane = 0; lane < kLanes; ++lane) {
+      if (!ctx_.usable[lane]) continue;
+      for (uint8_t i = 0; i < kBarSteps && barStart_ + i < ctx_.steps[lane]; ++i) {
+        const uint8_t step = static_cast<uint8_t>(barStart_ + i);
+        const auto& expected = bar_[lane][i];
+        const auto& cell = rows[lane].cells[step];
+        const bool planned = expected.flags & kPlanned;
+        if (planned && !isHit(cell) && !(expected.flags & kWritten)) {
+          if (result.lane == 0xff) { result.lane = lane; result.step = step; }
+          continue;
+        }
+        // Preserve original hits, including those beyond the end of the
+        // copied phrase. A matching hit in a never-sent step is external.
+        if (isHit(expected) != isHit(cell) ||
+            (planned && !(expected.flags & kSubmitted)) ||
+            (isHit(cell) && (!sameWritten(expected, cell, true) ||
+                             representable(expected) != representable(cell))))
+          return {ReadbackState::Changed, 0, 0, lane, step};
+        // The compact grid cannot prove equality of custom retrigger bytes.
+        if (isHit(cell) && !representable(cell))
+          return {ReadbackState::Incomplete, 0, 0, lane, step};
+        if (planned) ++result.found;
+      }
+    }
+    return result;
+  }
 
   Phase phase() const { return phase_; }
   bool busy() const { return phase_ == Phase::Applying; }
@@ -405,6 +471,35 @@ class DrumBarPaste {
   const Summary& summary() const { return summary_; }
 
  private:
+  // Capture the entire destination bar once, while all lane pointers are
+  // valid. Three private flag bits distinguish expected additions from old
+  // hits, and possible writes from confirmed ones. No clipboard is needed
+  // after an interruption. This storage lives only in the heap paste object.
+  static constexpr uint8_t kPlanned = 8, kSubmitted = 16, kWritten = 32;
+  void captureBar() {
+    const auto& counts = plan_.counts();
+    additionsOnly_ = counts.add && !counts.del && !counts.replace &&
+                     !(timingOn_ && counts.offCentre);
+    if (!additionsOnly_) return;
+    for (uint8_t lane = 0; lane < kLanes; ++lane) {
+      if (!ctx_.usable[lane]) continue;
+      for (uint8_t i = 0; i < kBarSteps && barStart_ + i < ctx_.steps[lane]; ++i)
+        bar_[lane][i] = views_[lane].cells[barStart_ + i];
+    }
+    for (std::size_t i = 0; i < plan_.size(); ++i) {
+      const auto& op = plan_.at(i);
+      auto& cell = bar_[op.lane][op.src];
+      cell = addedCell(views_[op.lane].clip[op.src], false);
+      cell.flags |= kPlanned;
+    }
+  }
+
+  // A confirmed additions-only paste owns its values. A subsequent clipboard
+  // change cannot alter either a pending write or the report for the last one.
+  const Cell& addition(const Op& op) const {
+    return additionsOnly_ ? bar_[op.lane][op.src] : views_[op.lane].clip[op.src];
+  }
+
   void markHole(const Op& op, DrumBarHost& host) {
     summary_.hole = true;
     summary_.holeLane = op.lane;
@@ -420,6 +515,12 @@ class DrumBarPaste {
 
   void report(uint8_t code, bool lockFailed, DrumBarHost& host) {
     const Op op = inFlight_;
+    if (additionsOnly_) {
+      auto& cell = bar_[op.lane][op.src];
+      unknown_ = code == 3;
+      if (code == 1) cell.flags |= kWritten;
+      else if (!unknown_) cell.flags &= ~kSubmitted;
+    }
     if (op.kind == OpKind::Delete) {
       if (code == 1) {
         host.stepWritten(op.lane, op.step, false, Cell{});
@@ -443,7 +544,7 @@ class DrumBarPaste {
     const bool wasReplace = pendingAdd_;
     pendingAdd_ = false;
     if (code == 1 || code == 5) {
-      Cell c = addedCell(views_[op.lane].clip[op.src], timingOn_);
+      Cell c = addedCell(addition(op), timingOn_);
       if (code == 5) c.micro = kNeutral;  // the device kept neutral timing
       host.stepWritten(op.lane, op.step, true, c);
       ++summary_.written;
@@ -472,6 +573,8 @@ class DrumBarPaste {
                        : Stop::CheckDevice, host);
   }
 
+  std::array<std::array<Cell, kBarSteps>, kLanes> bar_{};
+  bool additionsOnly_{}, unknown_{};
   std::array<LaneView, kLanes> views_{};
   Plan plan_{};
   Context ctx_{};

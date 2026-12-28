@@ -88,6 +88,7 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
   }
   bool canSwitchView() const {
     return !editing_ && !confirmLocked_ && !paste_ &&
+           !(grid_ && (grid_->checkingBar || grid_->showBarResult)) &&
            (!import_ || import_->browsing()) && !timingOpen_;
   }
   static bool offered() {
@@ -150,6 +151,7 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
       step_ = 0;
       return;
     }
+    if (interrupted_) return;  // R starts a new comparison, never a blind retry.
     if (deviceReader().editUnknown() && deviceReader().unknownIsDrum()) {
       lane_ = deviceReader().unknownPart() < kDrumLanes ? deviceReader().unknownPart() : 0;
       step_ = 0;
@@ -201,8 +203,8 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
   }
 
   void close() {
-    if (pasteBusy()) return;  // no exit while it writes: Esc stops it first
-    paste_.reset();
+    if (pasteBusy() && offered()) return;  // a profile switch must still release the reader
+    closePaste();
     timingOpen_ = false;
     if (!open_ && !grid_ && !import_) return;
     open_ = false;
@@ -263,6 +265,14 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
     playing_ = playing;
 
     const uint8_t dirty = reader.takeDrumDirtyMask();
+    if (grid_->showBarResult && (dirty || reconnect || !usbUp || playing)) {
+      grid_->showBarResult = false;  // the old count no longer describes this device
+    }
+    if (grid_->checkingBar && (reconnect || !usbUp || playing)) {
+      grid_->checkingBar = false;
+      abortRemainingScan(SessionState::TransportError);
+      reader.close();
+    }
     if (dirty & (1u << lane_)) grid_->pendingStep = -1;
     if (dirty != 0) {
       grid_->changed = true;
@@ -277,8 +287,10 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
     }
     nowMs_ = now;
     dropDirtyCells();
-    if (reader.status() == SessionState::Ready && reader.takeRefresh()) {
+    const bool refresh = reader.status() == SessionState::Ready && reader.takeRefresh();
+    if (refresh) {
       grid_->changed = true;
+      grid_->showBarResult = false;
     }
 
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
@@ -351,6 +363,7 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
     }
 
     if (editing_ || (import_ && import_->applying()) || pasteBusy()) return;
+    if (interrupted_ && !grid_->checkingBar) return;
     if (reconnect && !reader.editUnknown() && !reader.wireLocked()) {
       beginScan();
     } else if (stoppedNow && !reader.editUnknown() && !reader.wireLocked()) {
@@ -419,7 +432,9 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
         row.custom = {};
         row.steps = snapshot->steps;
         row.slot = snapshot->slot;
-        row.dirty = false;
+        // A hit notification can arrive after this snapshot was published
+        // but before the grid consumes it. That lane still needs a new read.
+        row.dirty = grid_->checkingBar && (refresh || (grid_->pendingDirtyMask & (1u << scanLane)));
         row.lastErrorAddr = {};
         row.lastError = SessionState::Idle;
         row.stalePlaying = false;
@@ -453,6 +468,10 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
           }
         }
         grid_->scanMask &= static_cast<uint8_t>(~(1u << scanLane));
+        if (grid_->checkingBar && snapshot->usbGeneration == usbGen &&
+            grid_->cells[scanLane] && !row.dirty) {
+          grid_->freshBarLanes |= static_cast<uint8_t>(1u << scanLane);
+        }
         grid_->laneRetries[scanLane] = 0;
         grid_->awaiting = false;
         recomputeChanged();
@@ -467,6 +486,12 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
           // A new slot or project can complete a retry successfully. Do not
           // carry the previous slot's requested position into that snapshot.
           if (err == SessionState::Stale) grid_->pendingStep = -1;
+          // An unresolved write permits only its own lane. Never let a
+          // different project or pattern contribute to the rest of the bar.
+          if (grid_->checkingBar && reader.editUnknown()) {
+            abortRemainingScan(err);
+            return;
+          }
           row.lastError = err;
           row.stalePlaying = err == SessionState::Stale && reader.devicePlaying();
           row.lastErrorAddr = reader.lastRequest();
@@ -506,6 +531,11 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
 
     if (grid_->scanMask == 0) {
       scanning_ = false;
+      if (grid_->checkingBar) {
+        grid_->checkingBar = false;
+        grid_->barResult = interrupted_->readback(*this, grid_->freshBarLanes, usbGen);
+        grid_->showBarResult = true;
+      }
       recomputeChanged();
       return;
     }
@@ -549,6 +579,7 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
     if (e.event_type != GROOVEPUTER_KEY_DOWN && !toggle) return true;
     auto& reader = deviceReader();
 
+    if (interrupted_ && handleBarCheck(e, reader, toggle)) return true;
     if (paste_) {
       handlePaste(e);
       return true;
@@ -828,6 +859,10 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
 
   void draw(IGfx& gfx) const {
     if (!open()) return;
+    if (grid_->showBarResult) {
+      drawBarResult(gfx);
+      return;
+    }
     if (paste_) {
       drawPaste(gfx);
       return;
@@ -883,15 +918,22 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
     else if (grid_->sawConnected && !deviceReader().usbConnected()) badge = "OFFLINE";
     else if (scanPaused && stopNotice) badge = "READ ONLY";
     else if (scanPaused) badge = "R REFRESH";
+    else if (interrupted_) badge = "R CHECK";
     else if (sel.state != DrumRowState::Ready || sel.dirty) badge = "R REFRESH";
     else badge = timingOpen_ ? "ALT+E TIME" : "ENT EDIT";
 #endif
     EditorHeader::draw(gfx, {b.x, b.y, b.w, 8}, address, badge, UI::themePalette(), line);
 
-    UI::publishShellInfo(grid_->changed ? "CHANGED  R REFRESH" : "1-7 TRACK  ALT+R IMP",
-                         "ESC BACK");
-    UI::drawStandardFooter(gfx, "L/R STEP C+L/R BAR",
-                           badge[0] == 'E' ? "ENT EDIT ALT+R IMP" : "R ALL CTRL+R ROW");
+    if (interrupted_) {
+      const char* hint = reading ? "READING BAR" : "R CHECK BAR";
+      UI::publishShellInfo(hint, "ESC BACK");
+      UI::drawStandardFooter(gfx, hint, "ESC BACK");
+    } else {
+      UI::publishShellInfo(grid_->changed ? "CHANGED  R REFRESH" : "1-7 TRACK  ALT+R IMP",
+                           "ESC BACK");
+      UI::drawStandardFooter(gfx, "L/R STEP C+L/R BAR",
+                             badge[0] == 'E' ? "ENT EDIT ALT+R IMP" : "R ALL CTRL+R ROW");
+    }
 
     const char* labels[kDrumLanes]{};
     for (unsigned lane = 0; lane < kDrumLanes; ++lane) {
@@ -989,7 +1031,9 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
                     unsigned(deviceReader().unknownSlot()) + 1);
     } else
 #endif
-    if (scanPaused) {
+    if (interrupted_ && !reading && !scanPaused) {
+      std::snprintf(line, sizeof(line), "BAR %u  R CHECK BAR", unsigned(pasteBar_) + 1);
+    } else if (scanPaused) {
       std::snprintf(line, sizeof(line), "%s %s%s", kNames[lane_],
                     stopNotice ? "STOP SEQTRAK" : "STALE", sel.hasValid ? " CACHE" : "");
     } else if (sel.state == DrumRowState::Failed || sel.state == DrumRowState::Unsupported) {
@@ -1091,6 +1135,9 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
     bool disconnected{};
     bool retryWait{};
     bool scanPausedForPlay{};
+    uint8_t freshBarLanes{};
+    bool checkingBar{}, showBarResult{};
+    SeqtrakDrumPaste::Readback barResult{};
   };
 
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
@@ -1140,6 +1187,7 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
 
   void abortRemainingScan(SessionState reason) {
     if (!grid_) return;
+    grid_->checkingBar = false;
     for (unsigned i = 0; i < kDrumLanes; ++i) {
       if (grid_->scanMask & (1u << i)) {
         grid_->rows[i].state = DrumRowState::Failed;
@@ -1158,6 +1206,7 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
 
   void beginScan() {
     if (!grid_) return;
+    grid_->freshBarLanes = 0;
     for (unsigned i = 0; i < kDrumLanes; ++i) {
       if (!grid_->rows[i].hasValid) grid_->rows[i].state = DrumRowState::Pending;
       grid_->laneRetries[i] = 0;
@@ -1426,6 +1475,108 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
   }
 #endif
 
+  void closePaste() {
+    if (paste_ && paste_->hasReadback()) {
+      interrupted_ = std::move(paste_);
+      // Reconnect or a dirty notification may have started a background
+      // rescan behind the summary. It must not own the next explicit R.
+      if (scanning_) {
+        abortRemainingScan(SessionState::Stale);
+        deviceReader().close();
+      }
+    } else paste_.reset();
+  }
+
+  // Keep the interrupted plan through Esc and page changes. No clipboard
+  // or cached grid cell is required to compare the next complete read.
+  bool handleBarCheck(const UIEvent& e, Reader& reader, bool toggle) {
+    using SeqtrakDrumPaste::ReadbackState;
+    if (toggle) return true;
+    const bool esc = e.key == 27 || e.key == 96 || e.scancode == GROOVEPUTER_ESCAPE ||
+                     UIInput::seqtrakShortcut(e);
+    if (esc) {
+      if (!grid_->showBarResult) return false;
+      const auto& result = grid_->barResult;
+      if (result.state == ReadbackState::Compared || result.state == ReadbackState::Changed) {
+        if (result.lane < kDrumLanes && result.step < grid_->rows[result.lane].steps) {
+          selectLane(result.lane);
+          step_ = result.step;
+        }
+        interrupted_.reset();
+      }
+      grid_->showBarResult = false;
+      return true;
+    }
+    if (e.repeat || e.meta || e.alt) return true;
+    if ((e.key == 'r' || e.key == 'R' || (e.ctrl && e.scancode == GROOVEPUTER_R))) {
+      if (playing_) UI::showToast("STOP FIRST", 900);
+      else if (reader.wireLocked() || !reader.usbConnected()) UI::showToast("RECONNECT USB", 1000);
+      else if (reader.editUnknown() && !reader.unknownIsDrum()) UI::showToast("CHECK MELODY", 1000);
+      else if (!scanning_) {
+        grid_->showBarResult = false;
+        grid_->checkingBar = true;
+        grid_->lastUsbGen = reader.usbGeneration();
+        grid_->sawConnected = true;
+        grid_->disconnected = false;
+        beginScan();
+        if (reader.editUnknown()) {
+          lane_ = reader.unknownPart();
+          // Only this lane may be requested until the reader clears UNKNOWN.
+          grid_->currentScanLane = (lane_ + kDrumLanes - 1) % kDrumLanes;
+        }
+      }
+      return true;
+    }
+    if (grid_->showBarResult && (e.key == 8 || e.key == 127) &&
+        (grid_->barResult.state == ReadbackState::WrongTarget ||
+         grid_->barResult.state == ReadbackState::Incomplete)) {
+      // Forget only the comparison. Never acknowledge a Reader write.
+      grid_->showBarResult = false;
+      interrupted_.reset();
+      UI::showToast("CHECK DISMISSED", 900);
+      return true;
+    }
+    if (!grid_->showBarResult && !scanning_) UI::showToast("R CHECK BAR", 900);
+    return true;
+  }
+
+  void drawBarResult(IGfx& gfx) const {
+    using SeqtrakDrumPaste::ReadbackState;
+    const auto& b = Layout::CONTENT;
+    const auto& result = grid_->barResult;
+    const auto palette = UI::arrangementStyle();
+    UI::publishShellFeelOverlay(false);
+    gfx.fillRect(b.x, b.y, b.w, b.h, IGfxColor::Black());
+    char line[48];
+    gfx.setTextColor(palette.cursor);
+    std::snprintf(line, sizeof(line), "SEQTRAK DRUMS   BAR %u", unsigned(pasteBar_) + 1);
+    gfx.drawText(4, b.y, line);
+    const bool compared = result.state == ReadbackState::Compared;
+    const bool changed = result.state == ReadbackState::Changed;
+    gfx.setTextColor(compared ? palette.text : palette.warning);
+    if (compared) {
+      std::snprintf(line, sizeof(line), "READ +%u/%u  %u MISSING", unsigned(result.found),
+                    unsigned(result.planned), unsigned(result.planned - result.found));
+      gfx.drawText(4, b.y + 17, line);
+    } else {
+      gfx.drawText(4, b.y + 17, changed ? "CHANGED / CHECK HITS" :
+                   result.state == ReadbackState::WrongTarget ? "CHECK PATTERN" : "READ INCOMPLETE");
+    }
+    gfx.setTextColor(palette.text);
+    if (result.lane < kDrumLanes && result.step < 128) {
+      std::snprintf(line, sizeof(line), "%s L%u STEP %u", compared ? "FIRST MISSING" : "CHECK",
+                    unsigned(result.lane) + 1, unsigned(result.step) + 1);
+      gfx.drawText(4, b.y + 33, line);
+    }
+    gfx.drawText(4, b.y + 53, "NO AUTOMATIC RETRY");
+    if (compared && result.found < result.planned)
+      gfx.drawText(4, b.y + 67, grid_->barClip.laneMask ?
+                   "ESC THEN CTRL+V TO PREVIEW" : "ESC THEN COPY SOURCE AGAIN");
+    else if (!compared && !changed) gfx.drawText(4, b.y + 67, "BS DROP CHECK ONLY");
+    UI::publishShellInfo("R READ AGAIN", "ESC BACK");
+    UI::drawStandardFooter(gfx, "R READ AGAIN", "ESC BACK");
+  }
+
   void handlePaste(const UIEvent& e) {
     if (e.repeat) return;
     const bool esc = e.key == 27 || e.key == 96 || e.scancode == GROOVEPUTER_ESCAPE;
@@ -1435,12 +1586,16 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
       if (paste_->busy()) {
         paste_->requestStop();
       } else {
-        paste_.reset();
+        closePaste();
       }
       return;
     }
     if (paste_->phase() == SeqtrakDrumPaste::Phase::Summary) {
-      if (enter) paste_.reset();
+      if (enter) closePaste();
+      else if (paste_->hasReadback() && (e.key == 'r' || e.key == 'R')) {
+        closePaste();
+        handleBarCheck(e, deviceReader(), false);
+      }
       return;
     }
     if (paste_->busy()) return;
@@ -1476,7 +1631,7 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
     gfx.setTextColor(palette.text);
     if (paste_->phase() == SeqtrakDrumPaste::Phase::Summary) {
       const SeqtrakDrumPaste::Summary& s = paste_->summary();
-      const char* title = s.stop != SeqtrakDrumPaste::Stop::None ? "PASTE STOPPED"
+      const char* title = (s.stop != SeqtrakDrumPaste::Stop::None || paste_->hasReadback()) ? "PASTE STOPPED"
           : paste_->plan().size() == 0 ? "NOTHING TO WRITE" : "PASTE COMPLETE";
       gfx.drawText(4, b.y + 14, title);
       std::snprintf(line, sizeof(line), "WRITTEN %u  DELETED %u  LOCKED %u",
@@ -1494,8 +1649,12 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
         gfx.drawText(4, b.y + 66, "T OFF, PASTE AGAIN");
         gfx.setTextColor(palette.text);
       }
-      UI::publishShellInfo("ENT/ESC CLOSE", "");
-      UI::drawStandardFooter(gfx, "ENT/ESC CLOSE", "");
+      if (paste_->hasReadback()) {
+        gfx.setTextColor(palette.warning);
+        gfx.drawText(4, b.y + 66, "R CHECK BAR / NO RETRY");
+      }
+      UI::publishShellInfo("ENT/ESC CLOSE", paste_->hasReadback() ? "R CHECK BAR" : "");
+      UI::drawStandardFooter(gfx, "ENT/ESC CLOSE", paste_->hasReadback() ? "R CHECK BAR" : "");
       return;
     }
     if (paste_->busy()) {
@@ -1530,7 +1689,7 @@ class DrumPatterns : public SeqtrakDrumPaste::DrumBarHost {
   }
 
   std::unique_ptr<GridState> grid_;
-  std::unique_ptr<SeqtrakDrumPaste::DrumBarPaste> paste_;
+  std::unique_ptr<SeqtrakDrumPaste::DrumBarPaste> paste_, interrupted_;
   uint32_t nowMs_{};
   uint8_t pasteBar_{};
   bool pasteTiming_{kBenchWrites};

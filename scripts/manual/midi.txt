@@ -75,12 +75,12 @@ READ ONLY|If a note would be removed or shortened, press Esc and find bars clear
 Enter|Confirm additions only. Each note is read back. Esc stops the transfer and keeps earlier writes.|Подтверди добавление. Каждая нота проверяется. Esc прервёт передачу, но записанные ноты останутся.
 !|After CHECK DEVICE, reconnect the same Yamaha and press R. READ +2/3 means two additions are present. Preview the rest again.|При CHECK DEVICE подключи ту же Yamaha и нажми R. При +2/3 нашлись две ноты из трёх. Заново проверь оставшуюся вставку.
 
-@40|YAMAHA|drum-protected|Protect Yamaha drum hits|Защита ударных Yamaha
-4|From MELODY open DRUMS. Use 1–7 to select a lane. Press R to refresh all seven lanes.|Из MELODY открой DRUMS. Клавишами 1–7 выбери дорожку. Нажми R, чтобы обновить все семь.
-Ctrl+C|Copy a bar. Use Ctrl with Left or Right to move by one bar. Press Ctrl+V to preview.|Скопируй такт. С Ctrl и стрелкой влево или вправо перейди к другому такту. Проверь вставку с Ctrl+V.
-READ ONLY|Any REPLACE or DELETE blocks the paste. Press Esc and select an empty destination bar.|Любое значение REPLACE или DELETE выше нуля блокирует вставку. Нажми Esc и выбери пустой такт.
-Enter|With both devices stopped, confirm additions only. Check the WRITTEN and LOCKED counts.|Останови оба устройства и подтверди только добавление. Проверь счётчики WRITTEN и LOCKED.
-!|Enter on a normal grid cell adds or deletes a hit immediately. If a transfer stops, earlier additions remain. Press R to check.|Enter на обычной ячейке сразу добавляет или удаляет удар. При обрыве уже записанные удары остаются. Нажми R для проверки.
+@40|YAMAHA|drum-readback|Check a drum paste|Проверь вставку ударных
+Ctrl+C|Copy a bar in DRUMS. Move by a bar with Ctrl+Left or Right. Ctrl+V shows a preview.|В DRUMS скопируй такт. Перейди на такт с Ctrl и стрелкой. Ctrl+V покажет предпросмотр.
+Enter|Stop both devices. Only additions are allowed. REPLACE or DELETE blocks the paste.|Останови оба устройства. Вставка разрешает только добавления. REPLACE и DELETE блокируют её.
+R|After a cut, reconnect the same project and patterns. Two hits arrived. Lane 7 lacks step 22.|После обрыва верни исходный проект и паттерны. В примере дошли два удара. На дорожке 7 нет шага 22.
+Esc|Inspect the missing hit. Press Ctrl+V for a fresh preview. If you left the grid, copy again first.|Проверь пропущенный удар. Ctrl+V откроет новый предпросмотр. Если выходил из сетки, скопируй такт заново.
+!|CHANGED means other hits differ. Inspect them before writing. Enter in the grid can delete a hit immediately.|При CHANGED проверь отличия до записи. Enter в самой сетке может сразу удалить удар.
 
 @41|DAW|reaper-live|Record MIDI in REAPER|Запись MIDI в REAPER
 Alt+0|On the MIDI tab set COMPUTER, REAPER, INT + MIDI and USB. Save settings and project. Restart.|В MIDI задай COMPUTER, REAPER, INT + MIDI и USB. Сохрани настройки и проект. Перезапусти Cardputer.

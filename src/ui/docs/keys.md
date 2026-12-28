@@ -1,4 +1,4 @@
-# GroovePuter Key Map — Cardputer ADV · v0.9.77-dev
+# GroovePuter Key Map — Cardputer ADV · v0.9.78-dev
 
 This key map covers the Instrument Polish pre-release. Press `Alt+H` for help on the current page.
 
@@ -487,6 +487,8 @@ with an `A FILTER 800Hz` or `B FILTER 800Hz` toast. Other synth engines show
 In the SEQTRAK drum browser (`Alt+R`), `Tab` auditions the rhythm. `Enter` previews the import. Check the SQ project and the pattern digits for tracks 1–7 (`-` skips a lane). Any removal makes the plan read-only. With `REMOVE 0` and playback stopped, `Enter` again starts verified writes. After `PLAN UPDATED`, review the new preview before confirming. `Esc` goes back.
 
 With the same SEQTRAK settings and both transports stopped, `Alt+T` on GRID opens the same drum row and step. SOUND opens HUB and SAMPLES selects SAMPLER there. Use `1–7` to select a drum track, `Left/Right` for steps, `Ctrl+Left/Right` for groups of 16 and `R` to refresh. On Cardputer, `Enter` adds or deletes a hit, and each change is read back from the instrument. `Alt+E` reports `HIT TIMING READ ONLY`. `Ctrl+C` copies all seven lanes and `Ctrl+V` previews a bar. If any hit needs replacement or deletion the whole plan is read-only. Choose an empty bar. New hits are centered. `T` cannot enable timing writes. Locked targets are skipped. `Enter` confirms additions and `Esc` stops after the current step. Earlier additions remain on the device. Local Undo cannot reverse them.
+
+After a stopped drum bar paste, `R` reads the bar again. At `MISSING`, press `Esc` to inspect the first missing step and `Ctrl+V` for a new preview. After leaving the page, copy the source again. At `CHANGED`, inspect the old hits. At `READ INCOMPLETE` or `CHECK PATTERN`, `R` reads again and Backspace drops only the comparison. [Readback examples](../../../MANUAL.md#check-an-interrupted-drum-paste).
 
 Lane labels include their direct mute keys. Default mapping is `3KIK 4SNR 5HH1 6HH2 7PR1 8PR2 9RIM 0CLP`; SP12 follows its global swap as `0RIM 9CLP`. Accent is shown on the individual hit cell; there is no separate aggregate ACC row.
 

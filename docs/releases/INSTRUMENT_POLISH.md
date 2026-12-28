@@ -1,8 +1,12 @@
-# Instrument Polish · 0.9.77-dev
+# Instrument Polish · 0.9.78-dev
 
 This unpublished Cardputer ADV build combines the `899bc48a` baseline (including #536), #538 at `f2987f7e` and #539 at `57a1dbbb`. The eight device profiles stay unchanged. The three acceptance paths are standalone use, Yamaha SEQTRAK and recording in REAPER. Hardware acceptance is pending.
 
-The 0.9.77-dev work follows the 0.9.75-polish.1 integration and the 0.9.76-dev editor fixes. Review the [plan and outstanding checks](../superpowers/plans/2026-12-28-0985-instrument-polish.md), [screen captures](../screenshots/0.9.77-dev/README.md) and [SEQTRAK write limits](../testing/SEQTRAK_WRITE_SAFETY.md). The host suite now exercises interrupted Save As on both storage adapters, including two cold starts after each interruption. The Cardputer adapter runs with a simulated card. Physical power cuts require a spare card.
+This build adds [drum bar readback](../../MANUAL.md#check-an-interrupted-drum-paste) to the 0.9.77-dev project protections. At PASTE STOPPED, reconnect the same SEQTRAK and select the same project and patterns. Press R to see what arrived. The first missing hit is shown only after a complete comparison. A retry always needs a new preview and confirmation.
+
+Use the [0.9.78 hardware checklist](../testing/0_9_78_HARDWARE.ru.md) on a spare card and a disposable Yamaha project. On Linux, `python3 -B scripts/check_instrument_stand.py` reads the MIDI port inventory without sending messages. It cannot identify the installed firmware or verify the DIN connection.
+
+Review the [plan and outstanding checks](../superpowers/plans/2026-12-28-0985-instrument-polish.md), [screen captures](../screenshots/0.9.78-dev/README.md) and [SEQTRAK write limits](../testing/SEQTRAK_WRITE_SAFETY.md). The host suite now exercises interrupted Save As on both storage adapters, including two cold starts after each interruption. The Cardputer adapter runs with a simulated card. Physical power cuts require a spare card.
 
 ## What to try
 
@@ -28,7 +32,7 @@ The ADV build uses the project's FS1B FatFs build, the M5Stack ESP32 board packa
 ```sh
 export FQBN='m5stack:esp32:m5stack_cardputer:PSRAM=disabled,PartitionScheme=huge_app,USBMode=default,CDCOnBoot=default,UploadMode=cdc'
 export GROOVEPUTER_BUILD_EXTRA_CPP_FLAGS=-DGROOVEPUTER_TILT=1
-export GROOVEPUTER_BUILD_VERSION=0.9.77-dev
+export GROOVEPUTER_BUILD_VERSION=0.9.78-dev
 export BUILD_PATH="$PWD/build/polish-adv"
 bash scripts/build_cardputer_dynbuffers.sh --jobs 3
 sha256sum "$BUILD_PATH/GroovePuter.ino.bin"

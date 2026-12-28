@@ -36,6 +36,8 @@ struct TestHost : SP::DrumBarHost {
   unsigned locked{};
   SP::BarClip clip{};
   bool clipOn[kLanes] = {};
+  uint32_t generation{1};
+  uint8_t project{3};
 
   TestHost() {
     for (uint8_t l = 0; l < kLanes; ++l) {
@@ -50,8 +52,8 @@ struct TestHost : SP::DrumBarHost {
     cells[lane].assign(n, SP::Cell{});
   }
   void fill(std::array<SP::LaneView, kLanes>& views, SP::Context& ctx) override {
-    ctx.generation = 1;
-    ctx.project = 3;
+    ctx.generation = generation;
+    ctx.project = project;
     for (uint8_t l = 0; l < kLanes; ++l) {
       SP::LaneView& v = views[l];
       v.cells = cells[l].empty() ? nullptr : cells[l].data();
@@ -131,9 +133,195 @@ void preparePaste(SP::DrumBarPaste& p, TestHost& h, bool timingOn, uint16_t barS
   p.prepare(h, barStart, timingOn);
 }
 
+// A disconnected paste may have reached Yamaha even though no verification
+// arrived. Read the device again, never the clipboard or the old grid cache.
+void interruptedBar() {
+  using State = SP::ReadbackState;
+  TestHost h;
+  h.setLaneSteps(1, 32);
+  h.setLaneSteps(4, 26);
+  loadClip(h, 1, 12);
+  loadClip(h, 4, 16);
+  const auto old = hitCell(45, 49, 88, 300);
+  const auto first = hitCell(60, 72, 100, 125);
+  const auto next = hitCell(61, 75, 70, 145);
+  h.cells[1][31] = old;  // original hit outside the shorter source
+  h.cells[4][16] = old;
+  clipHit(h, 4, 0, old);
+  clipHit(h, 1, 1, first);
+  clipHit(h, 4, 9, next);
+
+  SP::DrumBarPaste p;
+  p.prepare(h, 16, false);
+  assert(!p.hasReadback() && p.start(h));
+  FakeReader r;
+  r.codes = {3};
+  p.tick(r, h);
+  assert(p.hasReadback());  // navigation can interrupt even before the first reply
+  p.tick(r, h);
+  assert(p.hasReadback() && !p.busy() && p.summary().written == 0);
+  assert(r.sent.size() == 1 && r.sent[0].step == 17);
+  h.clip = {};  // new grid, new USB session and no access to the old grid
+  h.generation = 2;
+  for (auto& v : h.cells) v = std::vector<SP::Cell>(v);
+  auto read = [&] { return p.readback(h, 0x7f, 2); };
+  assert(p.readback(h, 0, 2).state == State::Incomplete);
+  assert(p.readback(h, 0x7d, 2).state == State::Incomplete);
+  assert(p.readback(h, 0x7f, 3).state == State::Incomplete);
+  h.usable[4] = false;
+  assert(read().state == State::Incomplete);
+  h.usable[4] = true;
+  ++h.project;
+  assert(read().state == State::WrongTarget);
+  --h.project;
+  ++h.slot[1];
+  assert(read().state == State::WrongTarget);
+  --h.slot[1];
+  --h.steps[4];
+  assert(read().state == State::WrongTarget);
+  ++h.steps[4];
+  auto s = read();
+  assert(s.state == State::Compared && s.found == 0 && s.planned == 2);
+  assert(s.lane == 1 && s.step == 17);
+  h.cells[1][17] = SP::addedCell(first, false);  // centered on the device
+  s = read();
+  assert(s.state == State::Compared && s.found == 1 && s.planned == 2);
+  assert(s.lane == 4 && s.step == 25);
+  h.cells[1][17].micro = first.micro;
+  assert(read().state == State::Changed);
+  h.cells[1][17].micro = SP::kNeutral;
+  h.cells[1][31].velocity++;
+  s = read();
+  assert(s.state == State::Changed && s.lane == 1 && s.step == 31);
+  h.cells[1][31] = old;
+  h.cells[4][16] = {};
+  assert(read().state == State::Changed);
+  h.cells[4][16] = old;
+  h.cells[4][22] = old;
+  assert(read().state == State::Changed);
+  h.cells[4][22] = {};
+  h.cells[4][25] = SP::addedCell(next, false);  // never sent, even though it matches
+  assert(read().state == State::Changed);
+  p.tick(r, h);
+  assert(r.sent.size() == 1 && p.hasReadback());
+}
+
+void capturedAdditions() {
+  // Rebuilding or releasing the clipboard cannot change the second command
+  // nor the UI report of what was actually written for the first.
+  TestHost h;
+  loadClip(h, 0, 16);
+  clipHit(h, 0, 0, hitCell(42, 83, 83, 111));
+  clipHit(h, 0, 1, hitCell(43, 97, 90, 115));
+  SP::DrumBarPaste paste;
+  paste.prepare(h, 0, false);
+  assert(paste.start(h));
+  FakeReader r;
+  paste.tick(r, h);
+  assert(r.sent.size() == 1);
+  clipHit(h, 0, 0, hitCell(50, 117, 60, 118));
+  clipHit(h, 0, 1, hitCell(51, 118, 60, 119));
+  paste.tick(r, h);
+  assert(h.cells[0][0].note == 42 && h.cells[0][0].micro == SP::kNeutral);
+  assert(r.sent.size() == 2 && r.sent[1].note == 43 && r.sent[1].velocity == 97);
+  h.clip = {};
+  paste.tick(r, h);
+  assert(!paste.busy() && !paste.hasReadback() && h.cells[0][1].note == 43);
+}
+
+void disconnectedDeviceReadback() {
+  using State = SP::ReadbackState;
+  unsigned cuts = 0;
+  uint8_t observed = 0;
+  for (unsigned boundary = 1; ; ++boundary) {
+    Peer peer;
+    Reader reader({true, true, true, true, 0}, 0x3ffffu);
+    uint32_t now = 500;
+    TestHost h;
+    const auto old = hitCell(64, 90, 57, 135);
+    peer.lanes[2].hasHit[0][6] = true;
+    peer.lanes[2].raw[0][6] = {64, 90, 0, 57, 1, 7};
+    h.cells[2][6] = old;
+    peer.pullLane(reader, 2, now);
+    loadClip(h, 2, 16);
+    clipHit(h, 2, 6, old);
+    for (uint8_t n : {0, 1, 2}) clipHit(h, 2, n, hitCell(62, 70+n, 80, 127));
+    SP::DrumBarPaste paste;
+    paste.prepare(h, 0, false);
+    assert(paste.start(h));
+    unsigned sent = 0;
+    for (unsigned i = 0; i < 5000 && paste.busy(); ++i) {
+      paste.tick(reader, h);
+      reader.service(++now, 1, true, true, true, [&](const Packet& p) {
+        return peer.acceptPacket(p, ++sent);
+      });
+      if (sent == boundary) break;
+      for (const auto& packet : peer.txToHost) reader.receive(packet, now, 1);
+      peer.txToHost.clear();
+    }
+    if (sent < boundary) {
+      assert(!paste.busy() && !paste.hasReadback() && peer.txWrites == 3);
+      break;
+    }
+    ++cuts;
+    const unsigned cut = peer.txWrites;
+    reader.service(++now, 1, false, false, true, [](Packet){ assert(false); return false; });
+    paste.tick(reader, h);
+    assert(!paste.busy() && !reader.editSucceeded());
+    if (!cut && !reader.editUnknown()) {
+      assert(!paste.hasReadback());  // disconnected during first preflight
+      continue;
+    }
+    assert(paste.hasReadback() && paste.summary().written <= cut && cut <= 3);
+    observed |= uint8_t(1u << cut);
+    ++peer.generation;
+    peer.rxAsm.reset();
+    reader.service(++now, 2, true, true, true, [](Packet){ assert(false); return false; });
+    for (const auto& packet : peer.txToHost) reader.receive(packet, now, 1);
+    peer.txToHost.clear();
+    if (reader.editUnknown()) assert(!reader.requestDrum(1));
+    h.generation = 2;
+    uint8_t fresh = 0;
+    for (uint8_t lane : {2, 0, 1, 3, 4, 5, 6}) {
+      assert(paste.readback(h, fresh, 2).state == State::Incomplete);
+      peer.pullLane(reader, lane, now);
+      const auto* snap = reader.drumView();
+      assert(snap && snap->usbGeneration == 2 && snap->globalPart == lane);
+      for (unsigned i = 0; i < snap->steps; ++i)
+        h.cells[lane][i] = SP::cellFromScan(snap->raw[i], snap->hit(i));
+      fresh |= uint8_t(1u << lane);
+    }
+    const auto read = paste.readback(h, fresh, 2);
+    assert(read.state == State::Compared && read.found == cut && read.planned == 3);
+    assert(!reader.editSucceeded() && !reader.editUnknown());
+    assert(peer.txWrites == cut && SP::sameWritten(h.cells[2][6], old, true));
+    if (paste.summary().written) {
+      const auto confirmed = h.cells[2][0];
+      h.cells[2][0] = {};
+      assert(paste.readback(h, fresh, 2).state == State::Changed);
+      h.cells[2][0] = confirmed;
+    }
+    SP::DrumBarPaste next;
+    next.prepare(h, 0, false);
+    assert(next.plan().counts().add == 3 - cut && next.plan().size() == 3 - cut);
+    assert(next.start(h));
+    for (unsigned i = 0; i < 100 && next.busy(); ++i) {
+      next.tick(reader, h);
+      if (next.busy()) peer.run(reader, now);
+    }
+    assert(!next.busy() && !next.hasReadback() && peer.txWrites == 3);
+    assert(countWrites(peer, 0x00, 15) == 3 && countWrites(peer, 0x20, 11) == 0);
+  }
+  assert(observed == 0x0f);  // readbacks after zero, one, two and all three hits
+  std::printf("SEQTRAK drum bar: %u USB cuts, 0/1/2/3 hits, no duplicate writes PASS\n", cuts);
+}
+
 }  // namespace
 
 int main() {
+  interruptedBar();
+  capturedAdditions();
+  disconnectedDeviceReadback();
   if (!seqtrak::kBenchWrites) {
     // A safe ADD first in a mixed plan must not leak out before a later DELETE.
     for (bool replacement : {false, true}) {

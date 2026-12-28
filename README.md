@@ -6,13 +6,13 @@
 
 **[v0.9.38](https://github.com/Ostrovsky42/GroovePuter/releases/tag/v0.9.38)** is the latest published and packaged release. For that version, use the [v0.9.38 quick start](https://github.com/Ostrovsky42/GroovePuter/blob/v0.9.38/docs/user/QUICKSTART.md).
 
-The walkthroughs and screenshots below cover **[Instrument Polish · 0.9.77-dev](docs/releases/INSTRUMENT_POLISH.md)**, a local preview for Cardputer ADV. Hardware acceptance is pending. Use a spare microSD card and a copy of your Yamaha project.
+The walkthroughs and screenshots below cover **[Instrument Polish · 0.9.78-dev](docs/releases/INSTRUMENT_POLISH.md)**, a local preview for Cardputer ADV. Hardware acceptance is pending. Use a spare microSD card and a copy of your Yamaha project.
 
-The preview bundle includes two printable manuals, `GroovePuter_0.9.77-dev_Manual_EN.pdf` in English and `GroovePuter_0.9.77-dev_Manual_RU.pdf` in Russian.
+The preview bundle includes two printable manuals, `GroovePuter_0.9.78-dev_Manual_EN.pdf` in English and `GroovePuter_0.9.78-dev_Manual_RU.pdf` in Russian.
 
 | Track overview | Live row launch |
 | --- | --- |
-| ![Tracks and drum hits at 124 BPM](docs/screenshots/0.9.77-dev/overview.png) | ![Song A with row 5 selected and BAR as the launch boundary](docs/screenshots/0.9.77-dev/launch.png) |
+| ![Tracks and drum hits at 124 BPM](docs/screenshots/0.9.78-dev/overview.png) | ![Song A with row 5 selected and BAR as the launch boundary](docs/screenshots/0.9.78-dev/launch.png) |
 
 *SDL captures of the 240 × 135 display. Press `Alt+\` to switch between CLEAN and CYBER.*
 
@@ -37,7 +37,7 @@ The example below takes 22 notes from bars 17–20 of **SAW LEAD**. The preview 
 
 | HUB MIDI · select four bars | GRAB · check the destination |
 | --- | --- |
-| ![SAW LEAD selected with a loop from bar 17 through bar 20](docs/screenshots/0.9.77-dev/hub-midi.png) | ![Preview of 22 notes for Synth A in a new slot B1](docs/screenshots/0.9.77-dev/hub-grab.png) |
+| ![SAW LEAD selected with a loop from bar 17 through bar 20](docs/screenshots/0.9.78-dev/hub-midi.png) | ![Preview of 22 notes for Synth A in a new slot B1](docs/screenshots/0.9.78-dev/hub-grab.png) |
 
 1. Put a `.mid` file in `/grooveputer/midi/` on the card. Open **MIDI PLAYER** with `Alt+8` and load it with `Enter`. If needed, use `T` to switch to the file’s own tempo.
 2. Press `H` for **HUB MIDI** and select a layer with `↑` or `↓`. With [MIDI output configured](docs/user/MIDI_SETUP.md), press `Space` to play and `S` to solo it. Press `A` on the first bar and `E` on the last.
@@ -53,7 +53,7 @@ Open **DRUMS** with `Alt+3`. Press `Alt+R` and use ↑/↓ to pick a rhythm and 
 
 | DRUMS · edit hits | SOUND · set the groove |
 | --- | --- |
-| ![Eight drum lanes on a sixteen-step grid](docs/screenshots/0.9.77-dev/drums.png) | ![Drum swing at 25% and humanization set to AUTO](docs/screenshots/0.9.77-dev/swing.png) |
+| ![Eight drum lanes on a sixteen-step grid](docs/screenshots/0.9.78-dev/drums.png) | ![Drum swing at 25% and humanization set to AUTO](docs/screenshots/0.9.78-dev/swing.png) |
 
 For swing, press `Tab` on DRUMS to open **SOUND**. Select **SWING** and use ←/→ to compare 0% and 25% on a repeating sixteenth-note hi-hat. The second and fourth hits of each beat play later at 25%. Press `Enter` to follow FEEL again.
 
@@ -65,7 +65,7 @@ In **SONG**, press `D` to repeat a row. To give the repeat a different beat, sto
 
 | SONG · arrange rows | FORM · preview new sections |
 | --- | --- |
-| ![Pattern references in Song A with row 5 selected](docs/screenshots/0.9.77-dev/song.png) | ![Electro form preview with separate drum, bass and lead lanes](docs/screenshots/0.9.77-dev/form.png) |
+| ![Pattern references in Song A with row 5 selected](docs/screenshots/0.9.78-dev/song.png) | ![Electro form preview with separate drum, bass and lead lanes](docs/screenshots/0.9.78-dev/form.png) |
 
 - **Listen to the join.** Stop playback. If Song mode is off, press `Alt+M` for `Song: ON`. Select the next row and press `K` to repeat the transition into it. Press `K` again to restore the previous position and loop.
 - **Shape the track.** Press `F` to preview the [song form](MANUAL.md#form). Follow the drum, bass and lead lanes to see where each part drops out or returns. Check the insertion point before pressing `G`.
@@ -86,7 +86,7 @@ Stop both devices and follow the [USB setup and first read](docs/user/MIDI_SETUP
 
 | SEQTRAK · melody | SEQTRAK · drums |
 | --- | --- |
-| ![Piano roll for Synth 2 in the simulated Yamaha project](docs/screenshots/0.9.77-dev/melody-roll.png) | ![Kick lane selected on the simulated Yamaha drum grid](docs/screenshots/0.9.77-dev/drums-kick.png) |
+| ![Piano roll for Synth 2 in the simulated Yamaha project](docs/screenshots/0.9.78-dev/melody-roll.png) | ![Kick lane selected on the simulated Yamaha drum grid](docs/screenshots/0.9.78-dev/drums-kick.png) |
 
 These screenshots use simulated device data. **Individual [Studio edits](keys_sheet.md) can change the Yamaha project immediately.** Local Undo cannot restore them.
 
@@ -138,14 +138,14 @@ GENERATE has two workflow pages, **GENRE** and **FEEL**. GEN is the optional mid
 
 For M5Launcher, choose **`GroovePuter-0.9.38.bin`**. The full `.merged.bin` image overwrites the first 4 MB, including M5Launcher and your saved USB role. If upgrading from v0.9.24 or earlier, move `scenes`, `patterns`, `projects` and `midi` under `/grooveputer/` after making a backup.
 
-## Build and test 0.9.77-dev
+## Build and test 0.9.78-dev
 
 Use Arduino CLI for the Cardputer ADV build. The installer pins the M5Stack board package and libraries, including NimBLE-Arduino 2.6.0. If your Arduino libraries are outside the default sketchbook, point `GROOVEPUTER_NIMBLE_PATH` at the NimBLE-Arduino 2.6.0 library directory. These commands build the firmware without flashing the device.
 
 ```bash
 bash scripts/install_arduino_deps.sh
 export FQBN="m5stack:esp32:m5stack_cardputer:PSRAM=disabled,PartitionScheme=huge_app,USBMode=default,CDCOnBoot=default,UploadMode=cdc"
-export GROOVEPUTER_BUILD_VERSION=0.9.77-dev
+export GROOVEPUTER_BUILD_VERSION=0.9.78-dev
 export GROOVEPUTER_BUILD_EXTRA_CPP_FLAGS="-DGROOVEPUTER_TILT=1"
 export BUILD_PATH="$PWD/build/polish-adv"
 bash scripts/build_cardputer_dynbuffers.sh --jobs 3

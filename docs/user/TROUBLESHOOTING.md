@@ -1,6 +1,6 @@
 # Troubleshooting
 
-**GroovePuter 0.9.77-dev** · [Quick start](QUICKSTART.md) · [MIDI setup](MIDI_SETUP.md) · [Studio keys](../../keys_sheet.md)
+**GroovePuter 0.9.78-dev** · [Quick start](QUICKSTART.md) · [MIDI setup](MIDI_SETUP.md) · [Studio keys](../../keys_sheet.md)
 
 ## Project and SD card
 
@@ -39,6 +39,8 @@ Stop both transports. For a direct SEQTRAK connection check **PROJECT → MIDI**
 | `STOP SEQTRAK` | Stop the Yamaha transport and wait for the new read. |
 | `STALE`, `CHANGED` or `TIMEOUT` | Treat the view as out of date. Confirm the device project and pattern, then press `R` for a new read. |
 | `USB LOCKED: REPLUG` | Stop, reconnect USB and read the part again. If a write had begun, inspect the actual pattern first. |
+| `R CHECK BAR` | Stop playback, restore the original Yamaha project and patterns, then press `R`. [Compare the drum bar](../../MANUAL.md#check-an-interrupted-drum-paste) before requesting a fresh preview. |
+| `CHECK PATTERN` / `READ INCOMPLETE` | Check the project, slots and lengths on the original device. Read again with `R`. For a custom retrigger compare manually. Backspace dismisses this comparison only. |
 | `CHECK DEVICE` | A change may already be on the instrument. **Do not repeat the write.** Compare the affected notes or hits on the device, then refresh with `R`. |
 | `PLAN UPDATED` | The target changed. Recheck the project, pattern numbers, skipped lanes and count of writes. `Esc` cancels before writing. |
 | `READ ONLY` or `PROTECTED` in a paste or import preview | Press `Esc` and choose empty bars. The entire plan is blocked if it would delete or replace hits, remove notes or shorten existing notes. A long note from an earlier bar can block a melody paste even with `OLD 0`. |

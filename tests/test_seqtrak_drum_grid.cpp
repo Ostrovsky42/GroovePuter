@@ -3,6 +3,7 @@
 #include "seqtrak_ui_screen.h"
 #include <cassert>
 #include <cstdio>
+#include <cstdlib>
 
 SerialMock Serial;
 SDMock SD;
@@ -106,6 +107,7 @@ int main() {
       unsigned addFrames{0}, delFrames{0};
       unsigned readsPerLane[kDrumLanes]{};
       // SEQTRAK transport playing while the Cardputer is stopped; statusReads counts polls.
+      bool notifyBeforeDraw{};
       bool devicePlays{};
       bool statusSilent{};
       unsigned statusReads{};
@@ -225,6 +227,15 @@ int main() {
         for (const auto& p : q) {
           if (r.engaged()) r.receive(p, t, generation);  // dispatcher gate
         }
+        if (notifyBeforeDraw && r.status() == SessionState::Ready &&
+            r.drumView() && r.drumView()->globalPart == 6) {
+          // A hardware edit arrives between publishing the last snapshot and
+          // consuming that snapshot in the UI. Do not count the stale step.
+          notifyBeforeDraw = false;
+          pushNotify({0x70, 0x06, 0x00, 0x15, 60, 100, 0x00, 0x78});
+          for (const auto& packet : toHost) r.receive(packet, t, generation);
+          toHost.clear();
+        }
         t += 2;
         d.tick(playing, t);
       }
@@ -273,6 +284,172 @@ int main() {
       assert(gfx.text.find("HAT1") != std::string::npos);
     }
     UI::currentStyle = VisualStyle::RETRO_CLASSIC;
+
+    if (!kBenchWrites) {
+      // The production image can only add. The old hit on step 17 must
+      // survive a cut after the device received the second of three additions.
+      auto draw = [&]() {
+        gfx.text.clear();
+        gfx.boxes.clear();
+        grid.draw(gfx);
+      };
+      auto waitFor = [&](const char* text) {
+        for (int i = 0; i < 16000; ++i) {
+          peer.pump(reader, grid, t);
+          if (i % 8) continue;
+          draw();
+          if (gfx.text.find(text) != std::string::npos) return;
+        }
+        std::fprintf(stderr, "Expected %s, screen:\n%s\n", text, gfx.text.c_str());
+        assert(false);
+      };
+      const char* shots = std::getenv("GP_DRUM_CHECK_SHOTS");
+      if (shots) gfx.begin();
+      auto capture = [&](const char* file) {
+        if (shots) gfx.capture(std::string(shots) + "/" + file + ".bmp");
+      };
+      const auto ctrlC = keyEv(0x03, GROOVEPUTER_NO_SCANCODE, false, true);
+      const auto ctrlV = keyEv(0x16, GROOVEPUTER_V, false, true);
+      auto& snare = peer.lanes[1];
+      auto& perc = peer.lanes[6];
+      for (int i : {0, 2, 4, 16}) {
+        snare.hit[1][i] = true;
+        snare.raw[1][i] = {60, 87, 0, 60, 0, 110};
+      }
+      perc.hit[3][5] = true;
+      perc.raw[3][5] = {60, 105, 0, 60, 0, 92};
+      grid.handle(keyEv('r'));
+      waitFor("ENT EDIT");
+      grid.handle(keyEv('2'));
+      grid.handle(ctrlC);
+      grid.handle(right);
+      grid.handle(ctrlV);
+      draw();
+      assert(gfx.text.find("ADD 3  REPLACE 0  DELETE 0") != std::string::npos);
+      grid.handle(keyEv('\n'));
+      for (int i = 0; i < 16000 && peer.addFrames < 2; ++i) peer.pump(reader, grid, t);
+      assert(peer.addFrames == 2 && !peer.delFrames);
+      peer.connected = false;
+      waitFor("PASTE STOPPED");
+      assert(gfx.text.find("CHECK DEVICE") != std::string::npos);
+      assert(gfx.text.find("R CHECK BAR") != std::string::npos);
+      capture("drum-interrupted");
+      grid.handle(keyEv(27));
+      peer.connected = true;
+      ++peer.generation;
+      peer.rxAsm.reset();
+      peer.toHost.clear();
+      for (int i = 0; i < 10; ++i) peer.pump(reader, grid, t);
+
+      // Do not accept the same lane number in a different project.
+      ++peer.project;
+      grid.handle(keyEv('r'));
+      for (int i = 0; i < 3000; ++i) peer.pump(reader, grid, t);
+      draw();
+      assert(reader.editUnknown() && gfx.text.find("MISSING") == std::string::npos);
+      --peer.project;
+      // Changing a second lane must not count as success, even when the
+      // lane that was being written now reads back correctly.
+      perc.slot = 1;
+      grid.handle(keyEv('r'));
+      waitFor("CHECK PATTERN");
+      assert(!reader.editUnknown());
+      grid.handle(ctrlV);
+      assert(peer.addFrames == 2 && !peer.delFrames);
+      perc.slot = 3;
+      peer.timeoutReads[6] = true;
+      grid.handle(keyEv('r'));
+      waitFor("READ INCOMPLETE");
+      assert(gfx.text.find("MISSING") == std::string::npos);
+      peer.timeoutReads[6] = false;
+      grid.handle(keyEv('r'));
+      peer.pump(reader, grid, t);
+      peer.notifyBeforeDraw = true;
+      waitFor("READ INCOMPLETE");
+      assert(!peer.notifyBeforeDraw && gfx.text.find("MISSING") == std::string::npos);
+      const auto before = peer.readsPerLane[6];
+      grid.handle(keyEv('r'));
+      waitFor("2/3  1 MISSING");
+      assert(peer.readsPerLane[6] > before);
+      assert(gfx.text.find("VERIFIED") == std::string::npos);
+      assert(gfx.text.find("L7") != std::string::npos);
+      assert(snare.hit[1][16] && snare.raw[1][16][1] == 87 && !perc.hit[3][21]);
+      assert(peer.addFrames == 2 && !peer.delFrames);
+      capture("drum-readback");
+      grid.handle(keyEv(27));
+      grid.handle(ctrlV);
+      draw();
+      assert(gfx.text.find("ADD 1  REPLACE 0  DELETE 0") != std::string::npos);
+      assert(peer.addFrames == 2 && !peer.delFrames);
+      capture("drum-retry");
+      grid.handle(keyEv('\n'));
+      waitFor("PASTE COMPLETE");
+      assert(peer.addFrames == 3 && !peer.delFrames && perc.hit[3][21]);
+      grid.handle(keyEv(27));
+
+      // When the grid closes its clipboard is freed. Comparison must still
+      // work, without offering Ctrl+V on a lost clipboard or replaying a hit.
+      grid.handle(keyEv('2'));
+      grid.handle(left);
+      grid.handle(left);
+      snare.hit[1][32] = true;
+      snare.raw[1][32] = snare.raw[1][0];
+      grid.handle(keyEv('r'));
+      waitFor("ENT EDIT");
+      grid.handle(ctrlC);
+      grid.handle(right);
+      grid.handle(right);
+      grid.handle(ctrlV);
+      draw();
+      assert(gfx.text.find("ADD 3  REPLACE 0  DELETE 0") != std::string::npos);
+      grid.handle(keyEv('\n'));
+      for (int i = 0; i < 16000 && peer.addFrames == 3; ++i) peer.pump(reader, grid, t);
+      assert(peer.addFrames == 4);
+      // A profile change closes the grid even between ADD and its reply.
+      profile.applyProfile(GroovePuterMidi::MidiDeviceProfile::GeneralMidi);
+      grid.tick(false, t);
+      assert(!grid.open());
+      peer.connected = false;
+      peer.pump(reader, grid, t);
+      profile.applyProfile(GroovePuterMidi::MidiDeviceProfile::SeqtrakNative);
+      ++peer.generation;
+      peer.connected = true;
+      peer.rxAsm.reset();
+      peer.toHost.clear();
+      peer.pump(reader, grid, t);
+      grid.enter(false);
+      assert(grid.open());
+      snare.raw[1][32][1] = 104;  // an original hit was changed elsewhere
+      grid.handle(keyEv('r'));
+      waitFor("CHANGED / CHECK HITS");
+      assert(gfx.text.find("L2 STEP 33") != std::string::npos);
+      assert(gfx.text.find("MISSING") == std::string::npos);
+      capture("drum-changed");
+      snare.raw[1][32][1] = 87;
+      grid.handle(keyEv('r'));
+      waitFor("1/3  2 MISSING");
+      assert(gfx.text.find("CTRL+V") == std::string::npos);
+      assert(gfx.text.find("COPY SOURCE AGAIN") != std::string::npos);
+      const auto total = peer.addFrames;
+      grid.handle(keyEv('\n'));
+      grid.handle(ctrlV);
+      for (int i = 0; i < 40; ++i) peer.pump(reader, grid, t);
+      assert(peer.addFrames == total && peer.delFrames == 0);
+      // A new USB connection must invalidate the displayed count immediately.
+      ++peer.generation;
+      peer.pump(reader, grid, t);
+      draw();
+      assert(gfx.text.find("MISSING") == std::string::npos);
+      // USB can be up in the dispatcher before the UI notices the replug.
+      ++peer.generation;
+      reader.service(t++, peer.generation, true, true, true, [](const Packet&) { return true; });
+      grid.handle(keyEv('r'));
+      waitFor("1/3  2 MISSING");
+      grid.handle(keyEv(27));
+      grid.close();
+      std::puts("SEQTRAK production drum bar readback and explicit retry PASS");
+      return 0;
+    }
 
     // Boundary steps 0 & 15 on KICK (lane 0), repeat suppression & cursor preservation.
     assert(grid.handle(keyEv('1')));

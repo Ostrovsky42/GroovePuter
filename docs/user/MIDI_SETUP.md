@@ -30,14 +30,14 @@ See the [profile table](../../MANUAL.md#device-profiles-what-they-cover-and-what
 
 | REAPER profile with USB output | REAPER selected, waiting for USB |
 | --- | --- |
-| ![REAPER profile with USB output](../screenshots/0.9.77-dev/reaper-usb.png) | ![REAPER selected, waiting for USB](../screenshots/0.9.77-dev/reaper-health.png) |
+| ![REAPER profile with USB output](../screenshots/0.9.78-dev/reaper-usb.png) | ![REAPER selected, waiting for USB](../screenshots/0.9.78-dev/reaper-health.png) |
 
 1. Connect Cardputer to the computer with a USB data cable. In `Alt+0` → PROJECT → MIDI choose COMPUTER, REAPER, INT + MIDI and USB. Save the settings and project, restart as prompted and select internal clock with `Alt+Y`.
 2. In REAPER preferences enable the Cardputer MIDI input. Create three tracks. Choose **Record input (audio or MIDI)** and select the Cardputer MIDI input on each track. The default REAPER profile sends GM drum notes on **CH1**, Synth A on **CH2** and Synth B on **CH4**. A route to DX uses **CH3**. Check any custom routes before recording.
 3. Arm the tracks and leave MIDI output back to Cardputer disabled to avoid an echo. Match the project tempos for this unsynced test. Start recording in REAPER, then press `Space` on a GroovePuter project page. After two bars stop both and inspect the notes on each track. Internal audio needs a separate audio recording.
 4. If a take is empty, open MIDI Player with `Alt+P`. Press `D` even if the file list is empty or the card is unavailable. Press it again to go back. The screen shows the active profile and clock, USB mount flag (`M`), TX/RX, rejected sends, busy/stall counts and the file queue (`Q`). `DIN OPEN` means the local output is open. The cable and receiver cannot be detected. Check that USB is mounted and TX increases during playback. An accepted send alone cannot confirm recording in REAPER.
 
-![Three recorded parts in REAPER using a virtual MIDI input](../screenshots/0.9.77-dev/reaper-live.png)
+![Three recorded parts in REAPER using a virtual MIDI input](../screenshots/0.9.78-dev/reaper-live.png)
 
 *The example uses a virtual MIDI input and a four-bar Song. Verify the recording separately with your own Cardputer.*
 
@@ -64,7 +64,7 @@ The active pattern route takes precedence over the standard mapping. If the dest
 
 | SEQTRAK HUB with simulated input | Read-only preview of a conflicting paste |
 | --- | --- |
-| ![SEQTRAK HUB with simulated input](../screenshots/0.9.77-dev/studio-hub.png) | ![Read-only preview of a conflicting paste](../screenshots/0.9.77-dev/paste-read-only.png) |
+| ![SEQTRAK HUB with simulated input](../screenshots/0.9.78-dev/studio-hub.png) | ![Read-only preview of a conflicting paste](../screenshots/0.9.78-dev/paste-read-only.png) |
 
 ### Before sending anything
 
@@ -75,6 +75,8 @@ The active pattern route takes precedence over the standard mapping. If the dest
 - Leave the project and pattern unchanged during `VERIFY`. `CHECK DEVICE` means the outcome is unknown. Inspect the instrument and read again before deciding what to do. A multi-step write can stop partway through. Local Undo cannot reverse a device write.
 
 If an additions-only paste stops, read the same part and pattern again. `READ P1 +2/3  1 MISSING` means the device now contains two of the three expected additions. Inspect those notes, then request a new preview for what remains. See [write safety](../testing/SEQTRAK_WRITE_SAFETY.md).
+
+After an interrupted drum bar paste, reconnect the original device, project and patterns. Press `R` for a fresh comparison. In `READ +2/3  1 MISSING`, two hits have arrived. Check the indicated lane and step first. Use `Esc`, then `Ctrl+V` for a new preview. If you left the grid, copy the source again. A changed hit, wrong pattern or incomplete read needs inspection. See [the three screens](../../MANUAL.md#check-an-interrupted-drum-paste).
 
 Physical acceptance of the combined firmware is pending. See the [test procedure](../research/seqtrak/ACCEPTANCE.md) for the scope of the remaining checks.
 
