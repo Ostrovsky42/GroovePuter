@@ -7,6 +7,7 @@
 #include "src/midi/pattern_route_view.h"
 #include "src/ui/miniacid_display.h"
 #include "src/ui/ui_common.h"
+#include "src/ui/screen_geometry.h"
 #include "src/ui/workflow_mode.h"
 
 SerialMock Serial;
@@ -42,6 +43,8 @@ int main() {
   GroovePuterMidi::publishPatternRouteView(routes);
   press('-',true);
   assert(!ui.dxEditorVisible());
+  UI::currentStyle=VisualStyle::MINIMAL;
+  capture("original","-/+ VOL");
   routes.dxChannel=9;
   GroovePuterMidi::publishPatternRouteView(routes);
   const auto drums=scene.drumBanks[0];
@@ -92,5 +95,30 @@ int main() {
   capture("muted","MUTED");
   press('-',true); assert(!ui.dxEditorVisible());
   assert(!std::memcmp(&drums,&scene.drumBanks[0],sizeof drums));
+  UI::currentStyle = VisualStyle::MINIMAL;
+  e.setSongMode(false);
+  dx.selected = 0;
+  ui.goToPage(WorkflowPages::kPattern);
+  assert(dx.muted);
+  for (auto stage : {"rest", "pulse", "audible"}) {
+    if (!std::strcmp(stage, "audible")) { e.stop(); press('-'); assert(!dx.muted); }
+    if (std::strcmp(stage, "rest")) {
+      e.start();
+      int16_t block[96]{};
+      e.generateAudioBuffer(block, 96);
+      assert(e.trackPulseMask() & (1<<10));
+    }
+    screen.fills.clear();
+    capture(stage, "FN+- DX");
+    assert(screen.text.find("-/+ VOL")==std::string::npos);
+    bool cell=false, line=false;
+    for(const auto& r : screen.fills) {
+      if (r.y == Layout::PERFORMANCE_HUD.y && r.x==Layout::PERFORMANCE_MUTE_X+89 && r.w==8 && r.h==8) cell=true;
+      if (r.y == Layout::PERFORMANCE_HUD.y+Layout::PERFORMANCE_HUD.h-1 && r.x==Layout::PERFORMANCE_MUTE_X+90 && r.w==6 && r.h==1) line=true;
+    }
+    assert(line==dx.muted && cell==e.isPlaying());
+  }
+  e.stop();
+  std::puts("DX eleventh HUD cell pulses while muted and after unmute PASS");
   std::puts("DX editor, global mute, generation, Undo, SONG and both profiles PASS");
 }
