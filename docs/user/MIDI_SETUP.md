@@ -1,6 +1,6 @@
 # MIDI setup and Song export
 
-**GroovePuter 0.9.75-dev · Cardputer ADV** · [First session](QUICKSTART.md) · [Studio key reference](../../keys_sheet.md) · [Troubleshooting](TROUBLESHOOTING.md)
+**GroovePuter Instrument Polish candidate · Cardputer ADV** · [First session](QUICKSTART.md) · [Studio key reference](../../keys_sheet.md) · [Troubleshooting](TROUBLESHOOTING.md)
 
 ## Choose what you want to do
 
@@ -10,6 +10,7 @@
 | Send notes and clock to a synth | Select its **Device Profile**, enable `INT + MIDI` and choose **MIDI OUT** for the connected port. |
 | Play from a USB keyboard | Choose **USB Role → KEYBOARD**, save and restart. Enable MIDI Input and choose its channel and route. Use DIN for outgoing hardware MIDI while USB hosts the keyboard. |
 | Inspect Yamaha SEQTRAK patterns | Use the [first read](#first-seqtrak-read) below. Studio needs USB and the SEQTRAK profile. |
+| Record a performance in REAPER | [Record live MIDI over USB](#record-live-midi-in-reaper). |
 | Open a Song in a DAW | [Export a MIDI file](#export-the-committed-song). A live USB connection is optional. |
 
 ## Configure the Cardputer
@@ -24,6 +25,13 @@ Stop playback. Press `Alt+0` and use `Tab` to reach **PROJECT → MIDI**. Select
 | MIDI OUT | `USB`, `DIN` through the Grove port, or `USB+DIN`. Use a MIDI adapter for the Grove port. | Changes immediately. Save the project to keep the choice. Start playback again to send clock to a newly enabled port. |
 
 See the [profile table](../../MANUAL.md#device-profiles-what-they-cover-and-what-is-seqtrak-only) for channel numbers and hardware status. The profile in effect at startup determines pattern routing. Changing a profile leaves the notes in your Song intact.
+
+## Record live MIDI in REAPER
+
+1. Connect Cardputer to the computer with a USB data cable. In `Alt+0` → PROJECT → MIDI choose COMPUTER, REAPER, INT + MIDI and USB. Save the settings and project, restart as prompted and select internal clock with `Alt+Y`.
+2. In REAPER preferences enable the Cardputer MIDI input. Create three tracks. Choose **Record input (audio or MIDI)** and select the Cardputer MIDI input on each track. The default REAPER profile sends GM drum notes on **CH1**, Synth A on **CH2** and Synth B on **CH4**. A route to DX uses **CH3**. Check any custom routes before recording.
+3. Arm the tracks and leave MIDI output back to Cardputer disabled to avoid an echo. Match the project tempos for this unsynced test. Start recording in REAPER, then press `Space` on a GroovePuter project page. After two bars stop both and inspect the notes on each track. Internal audio needs a separate audio recording.
+4. If a take is empty, open MIDI Player with `Alt+P`. `D` shows the active profile and clock, USB mount flag (`M`), TX/RX, rejected sends, busy/stall counts and the file queue (`Q`). `DIN OPEN` means the local output is open. The cable and receiver cannot be detected. Check that USB is mounted and TX increases during playback. An accepted send alone cannot confirm recording in REAPER.
 
 ## First SEQTRAK read
 
@@ -49,8 +57,9 @@ The active pattern route takes precedence over the standard mapping. If the dest
 ### Before sending anything
 
 - `Fn+digit` changes a local mute. During rhythm audition it temporarily changes what you hear. `M` in HUB requests a device mute. The first request for an unknown value needs a second press. `REQUESTED` records a request without device readback.
-- In MELODY, `Alt+E` opens note fields. `Esc` cancels the draft. `Enter` can send a write. In DRUMS, `Alt+E` opens hit timing. **Hardware verification of microtiming is pending.** Drum bar paste starts with TIMING ON. Check the preview and use `T` to switch it off. The choice carries over to the next paste.
-- In the SQ rhythm browser `Tab` auditions the rhythm, `Enter` previews the mapping and a second `Enter` confirms the writes. Read the project, pattern digits and operation count again after `PLAN UPDATED`.
+- In MELODY, `Alt+E` opens note fields. `Esc` cancels the draft. `Enter` can send a write. Whole-melody paste is read-only if it would remove or shorten an existing note. Check the preview even when `OLD 0` is shown.
+- In DRUMS, `Alt+E` reports `HIT TIMING READ ONLY`. Bar paste cannot replace or delete hits. New hits are centered. Manual single-step edits can still add or delete hits.
+- In the SQ rhythm browser `Tab` auditions and `Enter` previews the mapping. Any removal blocks the whole import. Choose an empty bar. With `REMOVE 0` and playback stopped, confirm additions with `Enter`. Check the project, pattern digits and counts again after `PLAN UPDATED`.
 - Leave the project and pattern unchanged during `VERIFY`. `CHECK DEVICE` means the outcome is unknown. Inspect the instrument and read again before deciding what to do. A multi-step write can stop partway through. Local Undo cannot reverse a device write.
 
 Physical acceptance of the combined firmware is pending. See the [test procedure](../research/seqtrak/ACCEPTANCE.md) for the scope of the remaining checks.

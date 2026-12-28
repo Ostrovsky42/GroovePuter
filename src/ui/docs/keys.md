@@ -1,6 +1,6 @@
-# GroovePuter Key Map — Cardputer ADV · v0.9.65-dev M0
+# GroovePuter Key Map — Cardputer ADV · Instrument Polish updates to v0.9.65-dev M0
 
-This unpublished candidate combines the 0.9.58-dev interface with 0.9.65 music generation. Press `Alt+H` for help on the current page.
+This manual describes the unpublished Instrument Polish candidate. Press `Alt+H` for help on the current page.
 
 ## First Five Minutes
 
@@ -378,7 +378,7 @@ In the local Melody Roll, use `Shift+J` to zoom between one, two and four bars, 
 | `Alt+E` on an empty step (MELODY) | `NEW NOTE` window for the next note: `PITCH`, `GATE`, `VEL`; `Up/Down` picks, `Left/Right` changes (`Ctrl` for VEL by 1). `Enter` inserts it on that step, `Esc` or `Alt+E` closes without a write |
 | `Alt+E` on MELODY | `NOTE SETTINGS` window for the focused note (or all notes in the selected bar when `Ctrl+A` is active, showing `MIXED` when values differ): `VEL` (1..127, step 5), `PROB` (0..100%, step 5), `SLIDE` (`OFF`/`ON`), `CHANCE` (`100%`/`80%`), `TIME` and `LENGTH`. `TIME` shows the 1-based step and the signed offset from that step (e.g. `5 +3`); `Left/Right` moves the note 2 ticks, `Ctrl+Left/Right` 1 tick, `Alt+Left/Right` one 1/16 cell (24 ticks); the note keeps the same focus after it moves or crosses a cell or bar, and a note of another pitch may share its tick (a chord). `LENGTH` changes the duration by the same steps (2, 1 or 24 ticks). A move that would pass tick 0, the melody end, or overlap a note of the same pitch is refused with a toast and no change; with a chord, the toast says `CHORD NOTE ONLY`. `Ctrl+A` (bar selected) refuses `TIME` and `LENGTH` with `SELECT ONE NOTE`. `Backspace` on `TIME` snaps the note to the nearest 1/16 line; on `LENGTH` it sets one cell. `Ctrl+Backspace` resets only VEL, PROB, SLIDE and CHANCE, never TIME or LENGTH. `[` and `]` do nothing while the window is open. On the SEQTRAK melody the window is see-through and sits clear of the focused note where the space allows (in the List it is opaque, clear of the focused row); its keys are on the status line. On the local melody the settings are a strip under the note plane (VEL PROB SLIDE / CHANCE TIME LENGTH, title `B1 C#4` or `BAR 1 xN`): it does not follow the note, and its keys (`UP/DN` field, `L/R` value, `ENT`/`ESC` close) are on the shell info line. `Backspace` resets the field, `Ctrl+Backspace` resets all fields; each key press is one edit, and `Ctrl+Z` takes back the last press only (a second `Ctrl+Z` redoes it). |
 | `Ctrl+C` / `Ctrl+V` / `Ctrl+D` on MELODY | Copy the current bar / replace the target bar with it / duplicate into the next empty bar; one Undo. A note or chord crossing the bar edge is refused. The copied bar also crosses to and from the SEQTRAK melody screen; there `Ctrl+V` needs an empty target bar, shows a preview, and `Enter` writes it. On SEQTRAK DRUMS, `Ctrl+C` / `Ctrl+V` copies one bar of all 7 lanes (hit, note, velocity, gate, timing) and opens a preview before writing: `T` toggles TIMING (starts ON), `Enter` writes one verified step at a time, `Esc` stops after the current step. Locked target steps are skipped and locks are not copied |
-| `Ctrl+Fn+C` on MELODY | Copy the whole melody (1, 2, 4 or 8 bars). `Ctrl+V` pastes it from the cursor step and replaces only the bars it covers (the cursor's bar onward, as many whole bars as the copy needs, wrapping at the loop end); other bars stay. A kept note running into the span, including round the loop end, is cut at the span start. `S` counts notes shortened (cut at the loop end or the span edges, or to a later same-pitch note, once per note); `D` counts repeated onsets dropped after the wrap (SEQTRAK only; local toast `D0`). A kept note past the loop end that the span does not reach refuses with `NOTE PAST LOOP END`; over-long local results show `MELODY FULL`. Locally: one Undo step. On SEQTRAK: the footer shows `OLD n NEW m` (rows removed, rows added) and `S`/`D`; a cut is one Gate edit, in neither count. `Enter` writes deletes (`DEL i/n`), then cut edits (`CUT i/g`), then adds (`ADD j/m`), each verified; `Esc` stops after the current write (summary `MELODY PARTIAL`, kept notes stay); `Ctrl+Z` cancels the preview. Summary `PASTE OK i/t Sx Dy`, `CHECK DEVICE` after a cable cut. More than 127 notes are refused. |
+| `Ctrl+Fn+C` on MELODY | Copy the whole melody (1, 2, 4 or 8 bars). `Ctrl+V` pastes it from the cursor step and replaces only the bars it covers (the cursor's bar onward, as many whole bars as the copy needs, wrapping at the loop end); other bars stay. A kept note running into the span, including round the loop end, is cut at the span start. `S` counts notes shortened (cut at the loop end or the span edges, or to a later same-pitch note, once per note); `D` counts repeated onsets dropped after the wrap (SEQTRAK only; local toast `D0`). A kept note past the loop end that the span does not reach refuses with `NOTE PAST LOOP END`; over-long local results show `MELODY FULL`. Locally: one Undo step. On SEQTRAK, `OLD n NEW m` counts removals and additions. Shortening a held destination note is a separate edit, so even `OLD 0` can be `READ ONLY`. If the plan would remove or shorten existing notes, press `Esc` and choose empty bars. For additions only, `Enter` writes and verifies each note. `Esc` stops after the current write. Earlier additions remain. After `CHECK DEVICE` inspect the instrument and press `R` to read again. Copies over 127 notes are refused. |
 | `C` in NOTE ENTRY | Repeat the last entered pitch on the current step |
 | `F` | Toggle audible step Retrig (starts at R2) |
 | `Alt+Up/Down` | Retrig count 1..8 when Retrig is active |
@@ -484,15 +484,16 @@ with an `A FILTER 800Hz` or `B FILTER 800Hz` toast. Other synth engines show
 
 ## DRUMS
 
-In the SEQTRAK drum browser (`Alt+R`), `Tab` auditions the rhythm. `Enter` previews the import. Check the SQ project and the pattern digits for tracks 1–7 (`-` skips a lane). With playback stopped, `Enter` again starts verified writes. After `PLAN UPDATED`, review the new preview before confirming. `Esc` goes back.
+In the SEQTRAK drum browser (`Alt+R`), `Tab` auditions the rhythm. `Enter` previews the import. Check the SQ project and the pattern digits for tracks 1–7 (`-` skips a lane). Any removal makes the plan read-only. With `REMOVE 0` and playback stopped, `Enter` again starts verified writes. After `PLAN UPDATED`, review the new preview before confirming. `Esc` goes back.
 
-With the same SEQTRAK settings and both transports stopped, `Alt+T` on GRID opens the same drum row and step. SOUND opens HUB and SAMPLES selects SAMPLER there. Use `1–7` to select a drum track, `Left/Right` for steps, `Ctrl+Left/Right` for groups of 16 and `R` to refresh. On Cardputer, `Enter` adds or deletes a hit, and each change is read back from the instrument. `Alt+E` on a hit opens `HIT TIMING` over the grid (Left/Right 10 ticks, Ctrl 1, Backspace centre, Enter writes once if changed, Esc closes); while the window is open the hit shows its draft timing as a tick in its cell, and the window sits clear of that hit. The write is not an Undo step and is not yet confirmed on real SEQTRAK hardware; try it first on a copy of the project. `Ctrl+C` / `Ctrl+V` copy the bar's 7 lanes (hit, note, velocity, gate, timing) and open the verified paste preview `PASTE BAR X -> BAR Y`. `T` toggles TIMING (starts ON), `Enter` writes one verified step at a time, and `Esc` stops after the current step. Locks are not copied; locked target steps are left alone. The writes change the SEQTRAK and are not an Undo step. `Esc` returns to the previous screen.
+With the same SEQTRAK settings and both transports stopped, `Alt+T` on GRID opens the same drum row and step. SOUND opens HUB and SAMPLES selects SAMPLER there. Use `1–7` to select a drum track, `Left/Right` for steps, `Ctrl+Left/Right` for groups of 16 and `R` to refresh. On Cardputer, `Enter` adds or deletes a hit, and each change is read back from the instrument. `Alt+E` reports `HIT TIMING READ ONLY`. `Ctrl+C` copies all seven lanes and `Ctrl+V` previews a bar. If any hit needs replacement or deletion the whole plan is read-only. Choose an empty bar. New hits are centered. `T` cannot enable timing writes. Locked targets are skipped. `Enter` confirms additions and `Esc` stops after the current step. Earlier additions remain on the device. Local Undo cannot reverse them.
 
 Lane labels include their direct mute keys. Default mapping is `3KIK 4SNR 5HH1 6HH2 7PR1 8PR2 9RIM 0CLP`; SP12 follows its global swap as `0RIM 9CLP`. Accent is shown on the individual hit cell; there is no separate aggregate ACC row.
 
 | Key | Action |
 |---|---|
-| `Tab` | Cycle DRUMS sub-pages: GRID / SOUND (SOUND = the timbre; the former GLOBAL SETTINGS, now titled DRUM SOUND: drum engine, drum effects, and the pattern's SWING / HUMAN fields on one line, AUTO (global) or a percentage; Up/Down picks the field, Left/Right steps it, Enter sets AUTO; the former AUTO sub-page is removed, its drum automation still plays but has no editor; SAMPLES exists only in the SDL emulator) |
+| `Tab` | Cycle GRID / SOUND. SOUND holds the drum engine, effects, SWING and HUMAN. Up/Down selects a field, Left/Right adjusts it and Enter restores AUTO. SAMPLES is emulator-only. |
+| SOUND | `SWING AUTO` follows FEEL and its lane selection. A manual 0–66% applies to all drum lanes. Try a repeating hi-hat on steps 1–4. At 25% the second and fourth hits move six ticks later (96 ticks per quarter). At 0% they play straight. Per-hit timing still applies. `HUMAN` adds repeatable timing variation up to six ticks either way at 100%. AUTO and 0% add none. Song MIDI export includes these offsets. |
 | `Q..I` | Pattern 1..8 |
 | `B` | Toggle bank A/B |
 | `Alt+[` / `Alt+]` | Previous / next pattern page |
@@ -601,23 +602,15 @@ If you see `HOUSE 8B: SET 4B P3, G THEN D`, start with four bars as above. For `
 
 ### Make room (MATERIAL, `R`)
 
-When `G` or `D` says `NO ROOM`, the page has no run of consecutive free pattern slots. Deleting Song
-rows removes only the Song reference; the generated patterns stay in their slots. Press plain `R`:
+Check `FREE n/16` on MATERIAL before pressing `G`. A four-bar TAKE needs four consecutive slots on the current pattern page. `NO ROOM IN SONG` is a different limit. Move `TO` to a suitable Song position.
 
-| Key | Action |
-|---|---|
-| `R` | Ask: `REUSE n UNUSED TAKES?` (takes generated in this session, not in Song, not edited by you) |
-| `Enter` | Yes: they will be replaced by the next `G`/`D`; you return to MATERIAL (`ROOM FOR 4B: PRESS G`) |
-| `Esc` / `R` | No, back |
-| `S` | Choose slots yourself (the slot-by-slot view below) |
+If you see `SONG USES 16: ALT+] NEXT PAGE`, press `Alt+]` and try `G` on a free page. `Alt+[` goes back. This keeps the Song intact. `D` needs the original TAKE on its page. Changing pages lets you start a new TAKE.
 
-The answer is one sentence: only takes made in this session that you have not edited, and that nothing
-uses, are offered. Older material, hand-made or edited patterns, anything in Song, the CURRENT selection or
-the live Undo are **never** offered automatically. Nothing is erased when you say yes; the next generation
-uses free slots first and replaces these only when nothing else fits. **After a replacement Undo restores
-the Song rows but not the old content.** The product line reads `NO SLOTS: R REUSE n` when there is something
-to offer and `REPLACES ALLOWED` when `G` will use allowed slots. Permissions are not saved: they end when a
-scene is loaded, a new scene is made or the page changes, and an edit cancels the permission of its slot.
+Press plain `R` for MAKE ROOM. `REUSE n UNUSED SLOTS?` offers unedited takes generated this session, outside the Song and clear of current, Working, NEXT and Undo protection. `Enter` allows later reuse. `Esc` cancels. `R` then `S` opens the slot chooser. If the slots are split, use the next page.
+
+Permission alone erases nothing. Generation tries empty space first. **After replacement, Undo restores the Song rows but cannot recover the old slot contents.** Removing a Song row alone leaves its patterns in place.
+
+Permissions expire on page changes, scene load or a new scene. Editing a slot cancels its permission.
 
 #### Choosing slots yourself (`R`, then `S`)
 
@@ -708,7 +701,7 @@ start path and has a short gap. In PROJECT tempo it re-arms on the next
 master bar like a seek. A new file clears the A/B marks.
 
 The trace responds to MIDI notes. The thin line below it shows file position
-and moves through rests. Press `D` for USB counters and timing statistics.
+and moves through rests. `D` shows the active profile and clock, USB mount flag (`M`), TX/RX, rejected sends, busy/stall counts and the file queue (`Q`). `DIN OPEN` means the local output is open. The cable and receiver cannot be detected.
 In `B` (MIDI FILES), the highlight follows the selection and `LOADED`
 identifies the file already in the player.
 
@@ -774,8 +767,8 @@ In PROJECT > MIDI, `Device Profile` selects `SEQTRAK`, `GM`, `GENERIC`, `REAPER`
 clock and transport: `USB`, `DIN` (Grove port) or `USB+DIN`. `Right` or
 `Enter` step forward USB -> DIN -> USB+DIN -> USB; `Left` steps back. The
 default is `USB+DIN` for new projects, after Clear Project and for older files.
-It is saved with the project. A wire that is switched off gets Stop and All
-Notes Off on all channels. A wire switched on during playback gets no clock
+It is saved with the project. Switching off a port requests Stop and All
+Notes Off on all channels. A disconnected device may miss both. A wire switched on during playback gets no clock
 until the next Start. MIDI input is not affected.
 
 PROJECT > SCENES includes **Export MIDI**. Select it and press `Enter` while

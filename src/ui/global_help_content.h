@@ -30,6 +30,10 @@ constexpr const char* kGlobalLines[] = {
     "Alt+\\       Theme: CLEAN/CYBER",
     "Alt+X       LiveMix ON/OFF",
     "Alt+U       LIVE CONTROL panel",
+    "  Ctrl+1..0  Live mute",
+    "  Hold 1..0 solo, QWER punch",
+    "  Exit clears temporary overrides",
+    "Alt+Space   Emergency Panic",
     "Alt+M       Song mode ON/OFF",
     "1..0        Track mute fallback",
     "Esc/Bksp/`  Back / previous page",
@@ -169,6 +173,7 @@ constexpr const char* kSynthALines[] = {
     "V           Roll / List view",
     "Ctrl+C/V/D  Copy/paste/dup bar",
     "Ctrl+Fn+C   Copy whole melody",
+    "Alt+I       Arm Saved while stopped",
 };
 
 constexpr const char* kSynthBLines[] = {
@@ -243,6 +248,7 @@ constexpr const char* kSynthBLines[] = {
     "V           Roll / List view",
     "Ctrl+C/V/D  Copy/paste/dup bar",
     "Ctrl+Fn+C   Copy whole melody",
+    "Alt+I       Arm Saved while stopped",
 };
 
 constexpr const char* kSynthASoundLines[] = {
@@ -286,6 +292,7 @@ constexpr const char* kDrumLines[] = {
 #endif
     "Tab         GRID/SOUND/SAMPLES",
     "SOUND       SWG HUM: L/R, Ent AUTO",
+    "  SWING AUTO FEEL, 0% straight",
     "            SAMPLES: emulator only",
     "Q..I        Select pattern 1..8",
     "B           Toggle bank A/B",
@@ -383,6 +390,8 @@ constexpr const char* kPhraseProductLines[] = {
     "Play first 8 bars in SONG",
     "            Refused: SONG, F FORM",
     "R           Make room / reuse",
+    "R then S    Inspect unused slots",
+    "Alt+]       Next pattern page",
     "LAST        Retrospective only",
     "FREE/OCCUPIED/NO ROOM at TO",
 };
@@ -537,7 +546,8 @@ constexpr const char* kPlayerLines[] = {
     "U           Physical mute mixer",
     "I           Channel inspector",
     "S           Structural inspector",
-    "D           Performance panel",
+    "D           MIDI health / stats",
+    "  DIN OPEN  Port only, cable unknown",
     "B/Bksp      Files or previous panel",
     "Arrows      Select/seek/adjust BPM",
     "C           Clock source",
@@ -566,6 +576,7 @@ constexpr const char* kSeqtrakLines[] = {
     "4           Switch to SEQTRAK DRUMS",
     "Ctrl+C/V    Copy/paste bar (Loc/SEQ)",
     "Ctrl+Fn+C   Copy whole melody",
+    "  Read only if removing or cutting",
     "Ctrl+Z/Esc  Cancel local bar preview",
     "G           Gate step 120/10/1",
     "L / Alt+L   Preview bar length preset",
@@ -587,11 +598,12 @@ constexpr const char* kSeqtrakLines[] = {
     "L/R         Step (Ctrl bar)",
     "Enter       Add/delete hit (60/100)",
     "Bksp/Del    Delete hit (lock confirm)",
-    "Ctrl+C/V  Copy/paste bar, T timing",
-    "Alt+E       Hit timing (L/R 10)",
+    "Ctrl+C/V    Add centered hits only",
+    "Alt+E       Hit timing read only",
     "Aa/Alt+R    Rhythm at bar (-/= range)",
     "  Tab/Space  Hear on SEQTRAK, no PLAY",
     "  M  Solo   Enter  Preview (stops)",
+    "  No removals on import",
     "  1..0 / Fn+1..0  Mute (hearing)",
     "Ctrl+R / R  Refresh lane / all 7",
 };

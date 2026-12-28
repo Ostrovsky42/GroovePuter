@@ -1,4 +1,4 @@
-# SEQTRAK Studio keys · 0.9.65-dev M0
+# SEQTRAK Studio keys · Instrument Polish candidate
 
 [USB setup and first read](docs/user/MIDI_SETUP.md#first-seqtrak-read) · [GENRE keys](#genre-keys) · [All local keys](src/ui/docs/keys.md) · [Automatic SONG page changes](docs/SONG_PAGE_QUICKSTART.md#play-across-pattern-pages) · [Recovery](docs/user/TROUBLESHOOTING.md)
 
@@ -29,6 +29,11 @@ On local SYNTH A/B, `Opt` or `Alt+R` switches between the 16 steps and Melody. T
 When you use `Alt+T` from a local melody, the linked SEQTRAK Roll opens a 17-row grid. Direct entry to Studio and entry from STEPS use a compact grid with the transport visible. In the linked Roll, `Alt+E` makes room for the note fields. `Esc` cancels the draft and restores the full grid.
 
 In the local Melody Roll, use `Shift+J` to zoom between one, two and four bars, up to the phrase length. Plain `J` joins notes locally and changes zoom in SEQTRAK. The labels `GP MUTE`, `HEAR` and `SQ MUTE` distinguish a local track, temporary listening and a device request. In HUB, `--` means unknown. `REQUESTED` identifies a value sent to the device without readback.
+
+- `Alt+U` opens LIVE CONTROL on project pages. `Ctrl+1..0` toggles temporary mutes. Hold `1..0` for solo or `Q/W/E/R` for a macro punch. Release to restore the preceding mix or macro values. Closing the panel or leaving the page clears temporary overrides. Use `Space` for normal transport and `Alt+Space` for emergency Panic.
+- MATERIAL shows `FREE n/16`. For `NO ROOM` check `R` for unused slots or `Alt+]` for the next page and `G` for a new TAKE.
+- DRUMS → SOUND has SWING and HUMAN. Manual swing delays steps 2, 4, … across all lanes. Enter restores AUTO.
+- MIDI Player `D` shows the active profile and clock, USB mount flag (`M`), TX/RX, rejected sends, busy/stall counts and the file queue (`Q`). `DIN OPEN` means the local output is open. The cable and receiver cannot be detected.
 
 | Key | Effect |
 |---|---|
@@ -84,7 +89,7 @@ AUTO? estimates grid phase when two or more distinct onsets agree modulo 120 tic
 | Alt+Enter | On an empty step: adds a note at once. On an occupied step: opens `NEW NOTE` prefilled from the note under the cursor; `Enter` inserts the changed note, `Esc` cancels, a same pitch shows `SAME NOTE OVERLAP`. |
 | N | Stage a local pre-insert draft (`NEW`): adjust pitch (`↑/↓`/`A/Z`/`S/X`), gate (`Alt+←/→`), audition (`Q`), then press `Enter` to send one `0x72` insert or `Esc` to cancel. |
 | M | Toggle key-lock & Scale-Fold (`KEY` vs `CHROMATIC`): when `KEY` is active on a non-chromatic project scale, pitch edits follow `ProjectKey::step` and Roll folds unused empty pitches. |
-| Ctrl+Fn+C | Copy the whole melody (1/2/4/8 bars). `Ctrl+V` pastes it from the cursor step, replacing only the bars it covers; a kept note running into them is cut at their start; other bars stay. SEQTRAK: preview, `Enter` writes, `Esc` stops after the current write. Summary `PASTE OK i/t Sx Dy` (S shortened, D dropped; the local toast is `S` and `D0`). `NOTE PAST LOOP END` refuses a kept note running past the loop end. Details in the MANUAL. |
+| Ctrl+Fn+C | Copy the whole melody (1/2/4/8 bars). `Ctrl+V` previews at the cursor. On SEQTRAK, `OLD n NEW m` counts removals and additions. Shortening a held destination note is a separate edit, so even `OLD 0` can be `READ ONLY`. If the plan would remove or shorten existing notes, press `Esc` and choose empty bars. For additions only, `Enter` writes and verifies each note. `Esc` stops after the current write. Earlier additions remain. After `CHECK DEVICE` inspect the instrument and press `R` to read again. Copies over 127 notes are refused. |
 | Ctrl+C / Ctrl+V | Copy the current bar (also bridges Local SYNTH MELODY ↔ SEQTRAK MELODY and across S1/S2/DX/SAMPLER parts) and preview it in an empty destination bar. `Ctrl+Z`/`Ctrl+Y` undo/redo the preview; `Enter` writes notes one at a time with verification. `Esc` cancels the preview or stops a running paste. A stopped paste may have written some notes; inspect the reported count and refresh. |
 | G | Cycle the Gate step through 120, 10 and 1 Yamaha ticks. One sixteenth equals 120 ticks. |
 | L / Alt+L | Open a length proposal (`1/2/4/8` bars); the screen shows current and target lengths. After checking the proposal, `Enter` writes once with verification, and `Esc` cancels. Notes must fit; for a non-empty pattern align the grid with `K` first. Hardware acceptance remains separate. |
@@ -124,7 +129,7 @@ Open via `Fn+M → SEQTRAK → HUB`, `Alt+T` from OVERVIEW, `[ / ]` from Melody/
 
 ## SEQTRAK drum patterns on Cardputer
 
-**TIMING starts ON for drum paste.** Check the preview and press `T` to turn it off. Studio remembers your choice for subsequent pastes. Timing writes still need hardware testing. If a paste stops, inspect the affected lanes before sending another change.
+**Use a spare project.** Bar paste and rhythm import can add centered hits. Any required removal or replacement blocks the entire plan. Manual single-hit edits still write directly. After an interruption inspect the instrument and press `R` before retrying.
 
 From GRID press **Alt+T** with both transports stopped. SOUND opens HUB. SAMPLES selects SAMPLER. From the melody editor use **4**, or open a track from **SEQTRAK HUB** / `[` `]`. The grid displays all 7 tracks (`KICK`, `SNARE`, `CLAP`, `HAT1`, `HAT2`, `PERC1`, `PERC2`) across 16 steps of the active bar (up to 128 steps total), reading each lane sequentially (`...` pending, `N/A` unsupported, `ERR` failed with request address).
 
@@ -133,13 +138,13 @@ From GRID press **Alt+T** with both transports stopped. SOUND opens HUB. SAMPLES
 | 1–7 or ↑ / ↓ | Select Kick, Snare, Clap, Hat 1 (`4`), Hat 2, Perc 1 or Perc 2 |
 | ← / → | Inspect one step |
 | Ctrl+← / Ctrl+→ | Jump one bar (16 steps). BAR shows current/total bars for this lane, STEP shows exact position/length |
-| Ctrl+C / Ctrl+V | Copy the current 7-lane drum bar (hit, note, velocity, gate, timing) and open the verified paste preview (`PASTE BAR X -> BAR Y`) on the destination bar. `T` toggles timing (starts ON), `Enter` writes one verified step at a time, `Esc` stops after the current step. Locks are not copied; locked target steps are skipped |
-| Alt+E | On a hit: `HIT TIMING` (Left/Right 10 ticks, Ctrl 1, Backspace centre). `Enter` writes once if changed, `Esc` closes. Not an Undo step; the timing write is not yet confirmed on real SEQTRAK hardware, try it on a copy of the project first |
+| Ctrl+C / Ctrl+V | Copy all seven lanes and preview the destination bar. Locked targets are skipped. Timing stays off. `Enter` confirms additions. `Esc` stops after the current step. Earlier writes remain. |
+| Alt+E | `HIT TIMING READ ONLY`. Microtiming writes are disabled. |
 | Enter | Add hit (`note=60, vel=100, gate=120`) on empty step or delete on hit (asks confirmation if custom/locked) |
 | Backspace / Del | Delete hit on occupied step (asks confirmation if custom/locked) |
 | Ctrl+R | Refresh only the selected drum track |
 | R | Request all 7 drum tracks again |
-| Alt+R, Aa or Opt | Open Rhythm Browser (the same keys close it while browsing; Aa/Opt do nothing in the preview, writing and summary screens) with a 7×16 miniature of the cursor bar. -/= shortens/extends the repeat range through bar 8. Short lanes never wrap. ↑/↓ rhythm, ←/→ variant, G/Alt+G group (the same rules as the local DRUMS browser; the position is remembered). 1..0 (or Fn+1..0) mutes SYN-A/SYN-B and the drum voices while hearing (toast, kept across restage, restored when hearing ends; without hearing: `TAB HEAR, THEN 1-0 MUTE`). Space or Tab hears the rhythm on the SEQTRAK drum tracks (solo, no SysEx, no MIDI Start/Stop/Clock: the pattern stored in the SEQTRAK does not play), M toggles SOLO / WITH SONG, a change waits for the next bar; Enter, Esc, Aa, Opt, Alt+T, [ ], a lost USB link, a stopped transport or an external clock end it. Enter opens the 8->7 mapping preview (`OPS`, `MRG`, `SKIP`, `LCK`, `LEN!=16`, `OMIT:TIM/FX/PRB/VEL`) with SQ project and pattern numbers in track order (– skips a lane). Check the destination. Enter again starts verified USB import when stopped. `PLAN UPDATED` requires a fresh confirmation. |
+| Alt+R, Aa or Opt | Open Rhythm Browser (the same keys close it while browsing; Aa/Opt do nothing in the preview, writing and summary screens) with a 7×16 miniature of the cursor bar. -/= shortens/extends the repeat range through bar 8. Short lanes never wrap. ↑/↓ rhythm, ←/→ variant, G/Alt+G group (the same rules as the local DRUMS browser; the position is remembered). 1..0 (or Fn+1..0) mutes SYN-A/SYN-B and the drum voices while hearing (toast, kept across restage, restored when hearing ends; without hearing: `TAB HEAR, THEN 1-0 MUTE`). Space or Tab hears the rhythm on the SEQTRAK drum tracks (solo, no SysEx, no MIDI Start/Stop/Clock: the pattern stored in the SEQTRAK does not play), M toggles SOLO / WITH SONG, a change waits for the next bar; Enter, Esc, Aa, Opt, Alt+T, [ ], a lost USB link, a stopped transport or an external clock end it. Enter opens the 8->7 mapping preview (`OPS`, `MRG`, `SKIP`, `LCK`, `LEN!=16`, `OMIT:TIM/FX/PRB/VEL`) with SQ project and pattern numbers in track order (– skips a lane). Check the destination. Enter again starts verified USB import when stopped with `REMOVE 0`. `PLAN UPDATED` requires a fresh confirmation. |
 | Space | Start/Stop transport (or toggle External Follow mute when synced to SEQTRAK clock) |
 | [ / ] | Cycle `HUB ↔ MELODY ↔ DRUMS` (when no edit/import is in flight) |
 | Esc | Close one level. After 4, return to Melody. |
