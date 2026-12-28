@@ -29,6 +29,7 @@
 #include "../midi_output_mode_ui.h"
 #include "../midi_input_ui.h"
 #include "src/audio/pattern_paging.h"
+#include "src/build_identity_generated.h"
 #include "src/midi/midi_device_capabilities.h"
 #include "src/midi/midi_device_profile_descriptor.h"
 #include "src/midi/midi_out_destination.h"
@@ -2519,7 +2520,7 @@ void ProjectPage::draw(IGfx& gfx) {
         }
       } else {
         // Preserve the failure sample even after NimBLE releases memory.
-        std::snprintf(info,sizeof(info),"BLE DIAG 0.9.75.2  %s",CardputerBle::status()); row(0);
+        std::snprintf(info,sizeof(info),"BLE DIAG  %s",CardputerBle::status()); row(0);
         std::snprintf(info,sizeof(info),"STAGE %s",d.stage); row(1);
         std::snprintf(info,sizeof(info),"FREE %u B   MAX %u B",unsigned(d.freeBytes),unsigned(d.largest)); row(2);
         std::snprintf(info,sizeof(info),"MIN  %u B",unsigned(d.minimum)); row(3);
@@ -2527,6 +2528,7 @@ void ProjectPage::draw(IGfx& gfx) {
         else if (d.code) std::snprintf(info,sizeof(info),"NVS CODE 0x%08X",unsigned(d.code));
         else std::snprintf(info,sizeof(info),"GP75   INTERNAL RAM");
         row(4);
+        std::snprintf(info,sizeof(info),"FW %s",GroovePuterBuild::kVersion); row(5);
         std::snprintf(info,sizeof(info),"%s",d.reboot?"REBOOT REQUIRED":"B BLE TOGGLE   M RAM   U/D BACK"); row(6);
       }
     }

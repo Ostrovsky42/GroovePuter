@@ -25,7 +25,8 @@ fi
 "${ARDUINO_CLI}" lib install \
   "M5Cardputer@${M5CARDPUTER_VERSION}" \
   "M5Unified@${M5UNIFIED_VERSION}" \
-  "M5GFX@${M5GFX_VERSION}"
+  "M5GFX@${M5GFX_VERSION}" \
+  "NimBLE-Arduino@2.6.0"
 
 "${ARDUINO_CLI}" core list
-"${ARDUINO_CLI}" lib list | grep -E '^(M5Cardputer|M5Unified|M5GFX)[[:space:]]'
+"${ARDUINO_CLI}" lib list | grep -E '^(M5Cardputer|M5Unified|M5GFX|NimBLE-Arduino)[[:space:]]'

@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <string>
 #include "sdl_display.h"
+#include "src/build_identity_generated.h"
 #include "src/ui/ui_common.h"
 #include "src/platform/cardputer_ble_midi.h"
 #include "src/ui/display_framebuffer.h"
@@ -90,7 +91,9 @@ int main(int argc,char** argv) {
   send('M'); send('m');
   draw("8952","ram-after.bmp");
   send('m');
-  draw("0.9.75.2","ram-return.bmp");
+  draw("BLE DIAG  ERROR","ram-return.bmp");
+  assert(screen.labels.find(std::string("FW ") + GroovePuterBuild::kVersion) != std::string::npos);
+  assert(screen.labels.find("PRE FREE") != std::string::npos);
   send('B');
   draw("WAIT","ram-wait.bmp");
   assert(SimulatedBle::toggles==2);

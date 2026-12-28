@@ -2,6 +2,8 @@
 #include "src/platform/cardputer_ble_midi.h"
 #include "../midi_learn_view.h"
 #include "src/midi/midi_learn.h"
+#include "src/midi/midi_device_profile_runtime.h"
+#include "src/midi/midi_pattern_startup_routes.h"
 #include "src/input/live_parameter.h"
 
 #include <algorithm>
@@ -34,6 +36,57 @@
 #endif
 
 namespace {
+// Show the same lanes as UsbMidiOutput, even while a different profile is
+// pending a restart. SDL can run without a published Cardputer startup map.
+GroovePuterOutput::Mode describeKeyboardOutput(char* text, size_t size, const PerformanceKeyboard& keyboard) {
+    using namespace GroovePuterMidi;
+    using namespace GroovePuterOutput;
+    const auto target = keyboard.target();
+    Track track{};
+    const auto output = trackForTarget(target, track) ? mode(track) : Mode::Midi;
+    if (output == Mode::Internal) {
+        std::snprintf(text, size, "INTERNAL");
+        return output;
+    }
+
+    MidiPatternStartupRoutes startup{};
+    if (!midiPatternStartupRouteRuntime().snapshot(startup)) {
+        const auto live = projectMidiPerformanceRoutes(midiDeviceProfileRuntime().settings());
+        startup.performanceRoutesComplete = live.complete;
+        startup.performanceSynthA = live.synthA;
+        startup.performanceSynthB = live.synthB;
+        startup.performanceDx = live.dx;
+        startup.performanceDrums = live.drums;
+    }
+    if (!startup.performanceRoutesComplete) {
+        // Legacy custom profiles use the keyboard's original channel map.
+        if (target == MusicalEventTarget::Drums)
+            std::snprintf(text, size, "%s CH1-7", modeName(output));
+        else
+            std::snprintf(text, size, "%s CH%u", modeName(output), unsigned(keyboard.targetMidiChannel()));
+        return output;
+    }
+    unsigned first = 17, last = 0;
+    const auto include = [&](const auto& lane) {
+        if (!lane.enabled) return;
+        const unsigned channel = unsigned(lane.channel) + 1;
+        first = std::min(first, channel);
+        last = std::max(last, channel);
+    };
+    switch (target) {
+        case MusicalEventTarget::SynthA: include(startup.performanceSynthA); break;
+        case MusicalEventTarget::SynthB: include(startup.performanceSynthB); break;
+        case MusicalEventTarget::Dx: include(startup.performanceDx); break;
+        case MusicalEventTarget::Drums:
+            for (const auto& lane : startup.performanceDrums) include(lane);
+            break;
+    }
+    if (!last) std::snprintf(text, size, "%s", output == Mode::Layer ? "INT MIDI OFF" : "MIDI OFF");
+    else if (first == last) std::snprintf(text, size, "%s CH%u", modeName(output), first);
+    else std::snprintf(text, size, "%s CH%u-%u", modeName(output), first, last);
+    return output;
+}
+
 struct InputRouteEditor {
     bool open{};
     GroovePuterMidi::MidiInputRoutingConfig draft{};
@@ -1919,21 +1972,9 @@ bool PerformPage::handleEvent(UIEvent& event) {
             return true;
         case '\\': {
             keyboard_.cycleTarget(1);
-            char toast[48];
-            if (keyboard_.target() == MusicalEventTarget::Dx) {
-                std::snprintf(toast, sizeof(toast), "TARGET: DX [MIDI CH10]");
-            } else {
-                GroovePuterOutput::Track track = GroovePuterOutput::Track::SynthA;
-                if (GroovePuterOutput::trackForTarget(keyboard_.target(), track)) {
-                    const GroovePuterOutput::Mode outMode = GroovePuterOutput::mode(track);
-                    std::snprintf(toast, sizeof(toast), "TARGET: %s [%s]",
-                                  keyboard_.targetName(),
-                                  GroovePuterOutput::modeName(outMode));
-                } else {
-                    std::snprintf(toast, sizeof(toast), "TARGET: %s",
-                                  keyboard_.targetName());
-                }
-            }
+            char toast[48], output[16];
+            describeKeyboardOutput(output, sizeof(output), keyboard_);
+            std::snprintf(toast, sizeof(toast), "TARGET: %s [%s]", keyboard_.targetName(), output);
             UI::showToast(toast, 1000);
             return true;
         }
@@ -2013,17 +2054,7 @@ void PerformPage::drawContent(IGfx& gfx) {
     constexpr int top = Layout::CONTENT.y + 3;
     // The keyboard and loop can feed different destinations. This first row
     // describes the keyboard only, including the external receiver mode.
-    GroovePuterOutput::Track track = GroovePuterOutput::Track::SynthA;
-    const auto mode = GroovePuterOutput::trackForTarget(keyboard_.target(), track)
-        ? GroovePuterOutput::mode(track) : GroovePuterOutput::Mode::Midi;
-    if (mode == GroovePuterOutput::Mode::Internal) {
-        std::snprintf(line, sizeof(line), "INTERNAL");
-    } else if (drums) {
-        std::snprintf(line, sizeof(line), "%s CH1-7", GroovePuterOutput::modeName(mode));
-    } else {
-        std::snprintf(line, sizeof(line), "%s CH%u", GroovePuterOutput::modeName(mode),
-                      static_cast<unsigned>(keyboard_.targetMidiChannel()));
-    }
+    const auto mode = describeKeyboardOutput(line, sizeof(line), keyboard_);
     gfx.setTextColor(p.ink);
     gfx.drawText(Layout::COL_1, top, keyboard_.targetName());
     gfx.setTextColor(p.text);

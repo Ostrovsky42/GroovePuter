@@ -8,7 +8,7 @@ export TMPDIR="$GP_WORK" SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy
 out="$PWD/build/instrument-polish"
 mkdir -p "$out"
 cxx="${CXX:-g++}"
-cases=(instrument_session local_melody_compare performance_boundary_ui digit_jumps_player
+cases=(instrument_session local_melody_compare performance_boundary_ui perform_page_arrows digit_jumps_player
        drum_sound_groove 0_9_14_pml_e_ui 0_9_14_pml_c_reuse 0_9_9_phw_p1_placement
        h5_sdl_process_restart project_new_dialog g6_failed_save 0975_matrix
        u4b6_make_phrase_entry looper_melody_undo)

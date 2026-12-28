@@ -24,6 +24,24 @@ def require(condition: bool, message: str) -> None:
         raise SystemExit(message)
 
 
+# A fresh release runner needs the same NimBLE library as the local ADV build.
+# Exercise the actual installer arguments without downloading any packages.
+installer = subprocess.check_output(
+    ["bash", "-c", """
+        mock_arduino_cli() {
+          if [[ "$1 $2" == "lib list" ]]; then echo 'M5Cardputer 1.1.0'
+          elif [[ "$1 $2" == "lib install" ]]; then printf '%s\\n' "${@:3}"
+          fi
+        }
+        export ARDUINO_CLI=mock_arduino_cli
+        source scripts/install_arduino_deps.sh
+    """],
+    cwd=ROOT,
+    text=True,
+)
+require("NimBLE-Arduino@2.6.0" in installer.splitlines(), "Release must install NimBLE-Arduino 2.6.0")
+
+
 release_match = re.search(r"(?m)^\s*FQBN:\s*['\"]?([^'\"\n]+)", RELEASE)
 if release_match is None:
     # Also accept the workflow's environment assignment form.
