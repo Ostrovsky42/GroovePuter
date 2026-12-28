@@ -179,6 +179,32 @@ int main() {
   display.handleEvent(enter);
   const auto& melody = engine.currentPhraseBuffer(0);
   assert(melody.count == 1);
+  // STEPS can hide an unsaved Melody. Neither navigation nor NEW may
+  // discard that draft or turn it into a new empty Melody.
+  {
+    const auto draft = melody;
+    auto altR = altKey('r');
+    assert(display.handleEvent(altR));
+    assert(engine.currentSequencedSource(0) == MiniAcid::SequencedSource::Pattern);
+    for (auto attempt : {key('w'), key('b'), altKey('n')}) {
+      assert(display.handleEvent(attempt));
+      assert(engine.current303BankIndex(0) == 0);
+      assert(engine.display303LocalPatternIndex(0) == 3);
+      const auto* retained = engine.retainedWorkingMelody(0);
+      assert(retained && RuntimePhraseEdit::same(draft, *retained));
+      assert(engine.hasUnsavedWorkingMelody(0));
+      assert(engine.currentSequencedSource(0) == MiniAcid::SequencedSource::Pattern);
+      assert(!engine.isMelodySlot(0, 0, 3));
+      if (attempt.alt) {
+        gfx.texts.clear();
+        UI::drawToast(gfx);
+        assert(gfx.has("ALT+R RETURN TO DRAFT"));
+      }
+    }
+    assert(display.handleEvent(altR));
+    assert(engine.currentSequencedSource(0) == MiniAcid::SequencedSource::Phrase);
+    assert(RuntimePhraseEdit::same(draft, melody));
+  }
   const uint8_t rootNote = melody.events[0].note;
   auto left = scan(GROOVEPUTER_LEFT);
   display.handleEvent(left);

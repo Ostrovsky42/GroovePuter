@@ -7,6 +7,7 @@
 #include "platform_sdl/scene_storage_sdl.h"
 #include "src/dsp/miniacid_engine.h"
 #include "src/input/performance_keyboard.h"
+#include "src/phrase/runtime_phrase_edit.h"
 #include "src/state/scene_revision.h"
 #include "src/ui/miniacid_display.h"
 #include "src/ui/workflow_mode.h"
@@ -19,7 +20,8 @@ int main() {
   SD.setRoot(std::filesystem::current_path());
   Screen screen;
   screen.begin();
-  auto check = [&](int voice, bool laterEdit, bool shortcut = false) {
+  enum class Scenario { Make, LaterEdit, Shortcut, HiddenDraft };
+  auto check = [&](int voice, Scenario scenario) {
     SceneStorageSdl storage;
     MiniAcid engine(44100.f, &storage);
     engine.init();
@@ -49,21 +51,38 @@ int main() {
     const SynthPattern before = engine.synthPatternForDisplay(voice);
     const auto revision = GroovePuterState::sceneRevisionSnapshot().currentRevision;
 
+    PhraseRuntime::RuntimeSynthEventBuffer draft{};
+    if (scenario == Scenario::HiddenDraft) {
+      press(KeyScanCode{}, 'n', false, true);
+      press(KeyScanCode{}, '\n');
+      draft = engine.currentPhraseBuffer(voice);
+      assert(draft.count == 1);
+      press(GROOVEPUTER_R, 'r', false, true);
+      assert(engine.hasUnsavedWorkingMelody(voice));
+    }
+
     press(GROOVEPUTER_TAB, '\t');
     press(GROOVEPUTER_TAB, '\t');
-    if (shortcut) {
+    if (scenario == Scenario::Shortcut) {
       press(GROOVEPUTER_R, 'r', false, true);
       assert(screen.text.find("MELODY <- STEPS") != std::string::npos);
     } else {
       press(GROOVEPUTER_UP);  // wrap to MAKE MELODY
       press(GROOVEPUTER_RIGHT);
+      if (scenario == Scenario::HiddenDraft) {
+        assert(engine.currentSequencedSource(voice) == Source::Pattern);
+        const auto* retained = engine.retainedWorkingMelody(voice);
+        assert(retained && RuntimePhraseEdit::same(draft, *retained));
+        assert(screen.text.find("ALT+R RETURN TO DRAFT") != std::string::npos);
+        return;
+      }
       assert(screen.text.find("MELODY MADE") != std::string::npos);
     }
     assert(engine.currentSequencedSource(voice) == Source::Phrase);
     press(GROOVEPUTER_TAB, '\t');
-    if (laterEdit) GroovePuterState::markSceneMutated();
+    if (scenario == Scenario::LaterEdit) GroovePuterState::markSceneMutated();
     press(KeyScanCode{}, 'z', true);
-    if (laterEdit) {
+    if (scenario == Scenario::LaterEdit) {
       assert(screen.text.find("UNDO: EXPIRED") != std::string::npos);
       assert(engine.currentSequencedSource(voice) == Source::Phrase);
       assert(GroovePuterState::sceneRevisionSnapshot().currentRevision == revision + 1);
@@ -74,8 +93,9 @@ int main() {
     assert(std::memcmp(&before, &engine.synthPatternForDisplay(voice), sizeof(before)) == 0);
     assert(GroovePuterState::sceneRevisionSnapshot().currentRevision == revision);
   };
-  check(0, false);
-  check(1, false);
-  check(0, true);
-  check(1, false, true);
+  check(0, Scenario::Make);
+  check(1, Scenario::Make);
+  check(0, Scenario::LaterEdit);
+  check(1, Scenario::Shortcut);
+  check(0, Scenario::HiddenDraft);
 }

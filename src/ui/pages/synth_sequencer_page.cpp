@@ -1223,8 +1223,9 @@ bool SynthSequencerPage::selectStepsSlot(int bank, int pattern) {
 bool SynthSequencerPage::newEmptyMelody() {
   const bool onMelody = mini_acid_.currentSequencedSource(voice_index_) ==
                         MiniAcid::SequencedSource::Phrase;
-  if (onMelody && mini_acid_.hasUnsavedWorkingMelody(voice_index_)) {
-    UI::showToast("ALT+ENTER SAVE OR ALT+BKSP FIRST", 1400);
+  if (mini_acid_.hasUnsavedWorkingMelody(voice_index_)) {
+    UI::showToast(onMelody ? "ALT+ENTER SAVE OR ALT+BKSP FIRST"
+                            : "ALT+R RETURN TO DRAFT", 1400);
     return true;
   }
   if (!onMelody) {

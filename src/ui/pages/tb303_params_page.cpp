@@ -749,6 +749,10 @@ void TB303ParamsPage::adjustFocusedElement(int direction, bool fine) {
     return;
   }
   if (make_phrase_control_ && make_phrase_control_->isFocused()) {
+    if (mini_acid_.hasUnsavedWorkingMelody(voice_index_)) {
+      UI::showToast("ALT+R RETURN TO DRAFT", 1400);
+      return;
+    }
     // This is a Working edit. The parameter wrapper also marks the scene
     // persistent, which expires the runtime Undo receipt just created here.
     const bool made = PhraseSourceToggle::makePhrase(mini_acid_, audio_guard_, voice_index_);
