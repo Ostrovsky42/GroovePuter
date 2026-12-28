@@ -372,9 +372,9 @@ bool SceneStorageCardputer::hasSceneAuto() const {
          SD.exists(siblingPath(path, kBackupSuffix).c_str());
 }
 
-bool SceneStorageCardputer::clearSceneFiles(ClearPhase phase) {
+bool SceneStorageCardputer::clearSceneFiles(ClearPhase phase, bool recoveryOnly) {
   return isInitialized_ && GroovePuterStorage::clearSceneFiles(
-      SD, phase, currentScenePath(), currentAutoScenePath());
+      SD, phase, currentScenePath(), currentAutoScenePath(), recoveryOnly);
 }
 
 bool SceneStorageCardputer::clearSceneAuto() {

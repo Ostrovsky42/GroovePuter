@@ -10,6 +10,8 @@ SerialMock Serial; SDMock SD;
 class SaveFaultStorage final : public SceneStorageSdl {
 public:
  struct Interrupted {};
+ enum class AutoFault { None, Refuse, BeforeCommit, AfterCommit };
+ AutoFault autoFault = AutoFault::None;
  bool failWrite=false, failCleanup=false, failRollback=false, interrupt=false;
  bool setCurrentSceneName(const std::string& name) override {
   if(failRollback && name=="source" && getCurrentSceneName()!="source") return false;
@@ -26,13 +28,107 @@ public:
   ++cleanups;
   return !failCleanup && SceneStorageSdl::clearSceneAuto();
  }
+ bool writeSceneAuto(const SceneManager& manager) override {
+  if (autoFault == AutoFault::Refuse || !SceneStorageSdl::writeSceneAuto(manager)) return false;
+  if (autoFault == AutoFault::BeforeCommit) throw Interrupted{};
+  return true;
+ }
+ bool clearSceneFiles(ClearPhase phase, bool recoveryOnly = false) override {
+  if (recoveryOnly && phase == ClearPhase::RetireSave && autoFault == AutoFault::AfterCommit)
+    throw Interrupted{};
+  return SceneStorageSdl::clearSceneFiles(phase, recoveryOnly);
+ }
 };
 static std::string read(const std::filesystem::path& p) {
  std::ifstream f(p);return {std::istreambuf_iterator<char>(f),{}};
 }
+static void checkAutosave(const std::filesystem::path& root, bool prior,
+                          SaveFaultStorage::AutoFault fault) {
+ namespace fs = std::filesystem;
+ using Fault = SaveFaultStorage::AutoFault;
+ fs::create_directories(root);
+ fs::current_path(root);
+ SD.setRoot(root);
+ const auto page = root/"grooveputer/patterns/source/page_00.gpp";
+ const auto otherPage = page.parent_path()/"page_02.gpp";
+ const auto recovery = root/"source.auto.json";
+ std::string mainJson, oldPage, oldRecovery, other;
+ {
+  SaveFaultStorage storage;
+  assert(storage.setCurrentSceneName("source"));
+  MiniAcid engine(kSampleRate, &storage);
+  engine.init();
+  engine.setSongMode(false);
+  auto& scene = engine.sceneManager().currentScene();
+  auto& note = scene.synthABanks[0].patterns[0].steps[0].note;
+  note = 42;
+  engine.setBpm(100);
+  assert(engine.saveSceneAs("source"));
+  mainJson = read(root/"source.json");
+  assert(!mainJson.empty());
+  assert(PatternPagingService::savePage(2, scene));
+  assert(PatternPagingService::loadPage(0, scene));
+  other = read(otherPage);
+  assert(!other.empty());
+  if (prior) {
+   note = 46;
+   engine.setBpm(110);
+   assert(engine.autoSaveSceneRecovery());
+   assert(PatternPagingService::residentPageUnchanged(0, scene));
+   oldRecovery = read(recovery);
+   assert(!oldRecovery.empty());
+  }
+  oldPage = read(page);
+  assert(!oldPage.empty());
+  note = 61;
+  engine.setBpm(137);
+  storage.autoFault = fault;
+  if (fault == Fault::Refuse) {
+   assert(!engine.autoSaveSceneRecovery());
+   assert(note == 61 && engine.projectBpm() == 137);
+   assert(!PatternPagingService::residentPageUnchanged(0, scene));
+   assert(read(page) == oldPage && read(recovery) == oldRecovery);
+  } else {
+   try { engine.autoSaveSceneRecovery(); assert(false); }
+   catch (const SaveFaultStorage::Interrupted&) {}
+   if (fault == Fault::BeforeCommit) {
+    // A power cut can leave either candidate truncated, even after close.
+    std::ofstream(recovery) << "{";
+    std::ofstream(page) << "partial";
+   }
+  }
+ }
+ // A fresh engine must recover through normal startup, without an explicit reload.
+ SceneStorageSdl storage;
+ MiniAcid cold(kSampleRate, &storage);
+ cold.init();
+ const bool committed = fault == Fault::AfterCommit;
+ assert(storage.getCurrentSceneName() == "source");
+ assert(cold.lastSceneLoadRecoveredAutosave() == (prior || committed));
+ assert(cold.projectBpm() == (committed ? 137 : prior ? 110 : 100));
+ assert(cold.sceneManager().currentScene().synthABanks[0].patterns[0].steps[0].note ==
+        (committed ? 61 : prior ? 46 : 42));
+ assert(read(root/"source.json") == mainJson && read(otherPage) == other);
+ if (!committed) {
+  assert(read(page) == oldPage && read(recovery) == oldRecovery);
+  assert(fs::exists(recovery) == prior);
+ } else {
+  assert(read(page.string() + ".bak") == oldPage);
+  assert(read(recovery.string() + ".bak") == oldRecovery);
+ }
+ assert(PatternPagingService::recoverClear(storage));
+ assert(cold.saveSceneToStorage());
+ assert(!storage.hasSceneAuto());
+}
 int main() {
  namespace fs=std::filesystem;
  auto root=fs::temp_directory_path()/("gp-g6-save-fault-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+ using Fault = SaveFaultStorage::AutoFault;
+ checkAutosave(root/"first", false, Fault::Refuse);
+ checkAutosave(root/"second", true, Fault::Refuse);
+ checkAutosave(root/"interrupted-first", false, Fault::BeforeCommit);
+ checkAutosave(root/"interrupted-next", true, Fault::BeforeCommit);
+ checkAutosave(root/"committed", true, Fault::AfterCommit);
  fs::create_directories(root);fs::current_path(root);SD.setRoot(root);
  SaveFaultStorage storage;assert(storage.setCurrentSceneName("source"));
  MiniAcid engine(kSampleRate,&storage);engine.init();engine.setSongMode(false);

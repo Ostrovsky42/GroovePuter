@@ -4325,9 +4325,11 @@ bool MiniAcid::saveSceneToStorage() {
 bool MiniAcid::autoSaveSceneRecovery() {
   if (draftMask_ || !sceneStorage_ || playing) return false;
   syncSceneStateToManager();
-  if (!PatternPagingService::savePage(currentPageIndex(),
-                                      sceneManager_.currentScene())) return false;
-  return sceneStorage_->writeSceneAuto(sceneManager_);
+  // A resident page takes precedence over JSON on boot. Commit both or keep
+  // the previous pair, including when power fails between the two writes.
+  return PatternPagingService::saveProject(
+      *sceneStorage_, sceneManager_, currentPageIndex(), sceneStorage_->getCurrentSceneName(),
+      PatternPagingService::SaveKind::Recovery);
 }
 
 float MiniAcid::mainVolume() const {

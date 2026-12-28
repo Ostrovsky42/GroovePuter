@@ -81,9 +81,11 @@ def main() -> None:
             "setDeviceMasterVolume" in display,
             "master volume must restore as device session state")
 
+    paging = (ROOT / "src/audio/pattern_paging.cpp").read_text(encoding="utf-8")
     require("autoSaveSceneRecovery" in engine_h and
-            "writeSceneAuto(sceneManager_)" in engine,
-            "dirty project recovery autosave is not wired")
+            "PatternPagingService::SaveKind::Recovery" in engine and
+            "storage.writeSceneAuto(manager)" in paging,
+            "dirty project recovery must save the resident page and JSON together")
     require("if (draftMask_ || !sceneStorage_ || playing) return false" in engine,
             "recovery autosave must reject playback-time writes")
     require("hasSceneAuto" in storage and "clearSceneAuto" in storage,

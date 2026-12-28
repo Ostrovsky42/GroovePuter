@@ -1021,7 +1021,7 @@ bool ProjectPage::saveCurrentScene() {
                                 : "Project and songs saved");
   } else {
     GroovePuterState::restoreSceneRevision(revisionBefore);
-    UI::showToast("Project save failed");
+    UI::showToast("SAVE FAILED / CHECK SD AND RETRY", 2300);
   }
   return true;
 }

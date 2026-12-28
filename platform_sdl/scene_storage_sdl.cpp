@@ -450,7 +450,8 @@ bool SceneStorageSdl::writeSceneAuto(const SceneManager& manager) {
   std::ofstream file(autoSceneFilePath(), std::ios::out | std::ios::trunc);
   if (!file.is_open()) return false;
   file << serialized;
-  return file.good();
+  file.close();
+  return !file.fail();
 #endif
 }
 
@@ -488,11 +489,13 @@ bool SceneStorageSdl::hasSceneAuto() const {
 #endif
 }
 
-bool SceneStorageSdl::clearSceneFiles(ClearPhase phase) {
+bool SceneStorageSdl::clearSceneFiles(ClearPhase phase, bool recoveryOnly) {
 #ifdef __EMSCRIPTEN__
   // LocalStorage has no rename. Retain both snapshots until the SD stage
   // succeeds, then either restore the original values or drop the copies.
-  for (const auto& key : {sceneKeyForStorage(currentSceneName_), autoSceneKeyForStorage()}) {
+  const auto recovery = autoSceneKeyForStorage();
+  for (const auto& key : {sceneKeyForStorage(currentSceneName_), recovery}) {
+    if (recoveryOnly && key != recovery) continue;
     const auto saved = "gp-clear:" + key;
     if (phase == ClearPhase::Retire || phase == ClearPhase::RetireSave) {
       if (wasm_remove_scene(saved.c_str()) <= 0) return false;
@@ -515,7 +518,8 @@ bool SceneStorageSdl::clearSceneFiles(ClearPhase phase) {
   return true;
 #else
   SDMock files;  // native SDL scene files are relative to the working directory
-  return GroovePuterStorage::clearSceneFiles(files, phase, sceneFilePath(), autoSceneFilePath());
+  return GroovePuterStorage::clearSceneFiles(
+      files, phase, sceneFilePath(), autoSceneFilePath(), recoveryOnly);
 #endif
 }
 

@@ -20,9 +20,9 @@ struct ClearStorage final : SceneStorageSdl {
     if (interruptAfterWrite) throw Interrupted{};
     return true;
   }
-  bool clearSceneFiles(ClearPhase phase) override {
+  bool clearSceneFiles(ClearPhase phase, bool recoveryOnly = false) override {
     if (interruptAfterCommit && phase == ClearPhase::Retire) throw Interrupted{};
-    if (!SceneStorageSdl::clearSceneFiles(phase)) return false;
+    if (!SceneStorageSdl::clearSceneFiles(phase, recoveryOnly)) return false;
     return phase != ClearPhase::Stage || !refuseStage;
   }
   bool clearSceneAuto() override {

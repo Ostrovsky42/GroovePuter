@@ -19,7 +19,8 @@ public:
   // A Clear is a single transaction across the scene, recovery snapshot
   // and pattern pages. The paging journal owns the order of these phases.
   enum class ClearPhase { Stage, DiscardNew, Restore, Retire, RetireSave };
-  virtual bool clearSceneFiles(ClearPhase) { return false; }
+  // An autosave transaction owns only the recovery JSON and its siblings.
+  virtual bool clearSceneFiles(ClearPhase, bool /*recoveryOnly*/ = false) { return false; }
   // Clearing in place must not rotate the boot pointer or its backup.
   bool writeClearedScene(const SceneManager& blank) {
     struct Scope {

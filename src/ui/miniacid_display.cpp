@@ -557,6 +557,7 @@ void MiniAcidDisplay::servicePersistence_() {
     if (!revision.dirty()) {
         observed_scene_revision_ = revision.currentRevision;
         recovery_save_pending_ = false;
+        recovery_failure_shown_ = false;
         return;
     }
     if (revision.currentRevision != observed_scene_revision_) {
@@ -581,10 +582,15 @@ void MiniAcidDisplay::servicePersistence_() {
     SAVE_PROBE_END(saved);
     if (saved) {
         recovery_save_pending_ = false;
+        recovery_failure_shown_ = false;
         Serial.printf("[AUTOSAVE] recovery revision=%u\n",
                       static_cast<unsigned>(observed_scene_revision_));
     } else {
         recovery_save_due_ms_ = now + 5000;
+        if (!recovery_failure_shown_) {
+            showToast("AUTOSAVE FAILED / CHECK SD", 2300);
+            recovery_failure_shown_ = true;
+        }
         Serial.println("[AUTOSAVE] recovery write failed; retry deferred");
     }
 }

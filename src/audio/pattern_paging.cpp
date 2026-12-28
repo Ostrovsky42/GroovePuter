@@ -1178,7 +1178,10 @@ bool PatternPagingService::writePage(int pageIndex, const Scene& scene, bool new
             SD.remove(temporaryPath.c_str());
             return false;
         }
-        if (!deferPublication) GroovePuterPlatform::clearMaterialPublication(proj, pageIndex);
+        // Keep the verified checksum, but leave residentIndex invalid until
+        // the journal commits both files. A failed snapshot must stay dirty.
+        if (deferPublication) residentHash = header.payloadCrc32;
+        else GroovePuterPlatform::clearMaterialPublication(proj, pageIndex);
         return true;
     }
 
@@ -1901,6 +1904,14 @@ struct ClearJournal {
     // the only page that may be discarded, or kMaxPages for a full Save As.
     static constexpr int kClear = -1;
     static constexpr int kAll = kMaxPages;
+    // The next kMaxPages scoped values denote an autosave. A restart must
+    // discard only the candidate .auto.json, never the explicit Save.
+    static constexpr int kRecovery = kAll + 1;
+    static_assert(kRecovery + kMaxPages - 1 <= 0xff, "Save scope must fit in the journal trailer");
+    static constexpr int pageFor(int scope) {
+        if (scope == kAll) return -1;
+        return scope >= kRecovery ? scope - kRecovery : scope;
+    }
     bool readMarker(const std::string& folder, int& scope) const {
         File marker = SD.open((folder + "/owner").c_str(), FILE_READ);
         if (!marker || project.empty()) return false;
@@ -1911,7 +1922,7 @@ struct ClearJournal {
         if (marker.size() == project.size()) return true;
         if (marker.size() != project.size() + 3 || marker.read() != 0) return false;
         scope = marker.read();
-        return scope >= 0 && scope <= kAll && marker.read() == (scope ^ 0xff);
+        return scope >= 0 && scope < kRecovery + kMaxPages && marker.read() == (scope ^ 0xff);
     }
 
     // Save As also replaces the NVS pointers to dual-generation page files.
@@ -1963,11 +1974,11 @@ struct ClearJournal {
         int scope = kClear;
         if (SD.exists(writing.c_str())) {
             if (saved || SD.exists(holding.c_str()) || !readMarker(writing, scope)) return false;
-            if (!storage.clearSceneFiles(Phase::DiscardNew)) return false;
+            if (!storage.clearSceneFiles(Phase::DiscardNew, scope >= kRecovery)) return false;
             if (scope == kAll) {
                 if (!clearProjectPagesFor(project) || !restorePublications()) return false;
             } else {
-                const auto page = pagePathFor(project, scope == kClear ? 0 : scope);
+                const auto page = pagePathFor(project, scope == kClear ? 0 : pageFor(scope));
                 if (!removeIfExists(page) || !removeIfExists(page + ".tmp")) return false;
             }
             if (!SD.rename(writing.c_str(), holding.c_str())) return false;
@@ -1980,7 +1991,7 @@ struct ClearJournal {
         int recorded;
         if (readMarker(folder, recorded)) scope = recorded;
         const Phase phase = saved ? Phase::Retire : Phase::Restore;
-        const int page = scope == kAll ? -1 : scope;
+        const int page = pageFor(scope);
         if (saved && page >= 0) {
             const auto live = pagePathFor(project, page);
             const auto prior = folder + live.substr(projectDirectoryFor(project).size());
@@ -1988,7 +1999,8 @@ struct ClearJournal {
                 !SD.rename(prior.c_str(), (live + ".bak").c_str())) return false;
         }
         const auto scenePhase = saved && page >= 0 ? Phase::RetireSave : phase;
-        return storage.clearSceneFiles(scenePhase) && moveClearPages(project, folder, phase, page) &&
+        return storage.clearSceneFiles(scenePhase, scope >= kRecovery) &&
+               moveClearPages(project, folder, phase, page) &&
                removeIfExists(folder + "/pub") && removeIfExists(folder + "/owner") && removeEmptyDirectory(folder);
     }
 
@@ -2001,26 +2013,35 @@ bool PatternPagingService::recoverClear(SceneStorage& storage) {
 }
 
 bool PatternPagingService::saveProject(SceneStorage& storage, const SceneManager& manager,
-                                      int page, const std::string& source) {
+                                      int page, const std::string& source, SaveKind kind) {
     const auto project = storage.getCurrentSceneName();
     const bool copy = source != project;
+    const bool recovery = kind == SaveKind::Recovery;
+    if (recovery && copy) return false;
     if (!validPageIndex(page) || project != currentProjectName() ||
         (copy && SceneStorage::sameSceneName(source, project)) || !ensureDirectory()) return false;
     const ClearJournal journal(project);
     if (!journal.recover(storage) || !SD.mkdir(journal.holding.c_str())) return false;
     const uint32_t generation = copy ? 1 : activeStorageGeneration(page) + 1;
-    if (!storage.clearSceneFiles(Phase::Stage) ||
+    const int scope = recovery ? ClearJournal::kRecovery + page :
+                      copy ? ClearJournal::kAll : page;
+    const auto writeSnapshot = [&]() {
+        if (recovery) return storage.writeSceneAuto(manager);
+        return storage.writeScene(manager) && storage.clearSceneAuto();
+    };
+    if (!storage.clearSceneFiles(Phase::Stage, recovery) ||
         !moveClearPages(project, journal.holding, Phase::Stage, copy ? -1 : page) ||
-        !journal.beginWrite(copy ? ClearJournal::kAll : page) ||
+        !journal.beginWrite(scope) ||
         (copy && !copyProjectPages(source, project)) ||
         !writePage(page, manager.currentScene(), !copy, true, generation) ||
-        !storage.writeScene(manager) || !storage.clearSceneAuto() ||
+        !writeSnapshot() ||
         !SD.rename(journal.writing.c_str(), journal.done.c_str())) {
         if (!journal.recover(storage)) Serial.println("[Save] rollback pending on SD");
         return false;
     }
     GroovePuterPlatform::clearMaterialPublication(project, page);
     activePageIndexStorage() = page;
+    residentIndex = page;
     if (!journal.recover(storage)) Serial.println("[Save] cleanup pending on SD");
     return true;
 }

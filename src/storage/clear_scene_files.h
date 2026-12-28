@@ -8,9 +8,12 @@ namespace GroovePuterStorage {
 // scene JSON outside the mock SD tree. Restore and Retire are idempotent.
 template <class Files>
 bool clearSceneFiles(Files& fs, SceneStorage::ClearPhase phase,
-                     const std::string& main, const std::string& recovery) {
+                     const std::string& main, const std::string& recovery,
+                     bool recoveryOnly = false) {
   using Phase = SceneStorage::ClearPhase;
+  const auto* written = recoveryOnly ? &recovery : &main;
   for (const auto* base : {&main, &recovery}) {
+    if (recoveryOnly && base == &main) continue;
     for (const char* suffix : {"", ".bak", ".tmp"}) {
       const auto live = *base + suffix;
       const auto saved = live + ".gpclear";
@@ -28,8 +31,8 @@ bool clearSceneFiles(Files& fs, SceneStorage::ClearPhase phase,
           break;
         case Phase::RetireSave:
           // Keep the same previous-generation fallback as commitTempFile.
-          if (base == &main && !*suffix && fs.exists(saved.c_str())) {
-            const auto backup = main + ".bak";
+          if (base == written && !*suffix && fs.exists(saved.c_str())) {
+            const auto backup = *written + ".bak";
             if (!fs.rename(saved.c_str(), backup.c_str())) return false;
             break;
           }

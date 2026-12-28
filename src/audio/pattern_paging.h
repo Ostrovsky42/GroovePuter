@@ -73,8 +73,10 @@ public:
     static bool replaceWithBlank(SceneStorage& storage, const SceneManager& blank);
     static bool recoverClear(SceneStorage& storage);
     // Save stages just the resident page. Save As owns the entire destination.
+    enum class SaveKind { Manual, Recovery };
     static bool saveProject(SceneStorage& storage, const SceneManager& manager,
-                            int page, const std::string& source);
+                            int page, const std::string& source,
+                            SaveKind kind = SaveKind::Manual);
     static bool loadPage(int pageIndex, Scene& scene, bool publishPageIndex = true);
     using PageMaterialDescriptors = std::array<GroovePuterMaterial::MaterialSlotDescriptor,
         Scene::kMaterialVoices * Scene::kMaterialSlotsPerVoice>;
