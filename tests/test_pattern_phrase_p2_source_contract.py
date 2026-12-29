@@ -70,8 +70,19 @@ require("PatternPagingService::activePageIndex()" in rebuild,
 require("sceneManager_.currentPageIndex()" not in rebuild and
         "sceneManager().currentPageIndex()" not in rebuild,
         "SceneManager page bookkeeping must not choose runtime bank identity")
-require("publishPageIdentity" in rebuild,
-        "complete resident bank must publish its page identity last")
+# Rebuild prepares a private candidate. The audio path must not see a
+# partially refreshed bank or a page identity for a rejected candidate.
+prepare = between(engine,
+                  "bool MiniAcid::preparePatternRuntimeEventBank",
+                  "void MiniAcid::publishPatternRuntimeEventBank")
+require("candidate.refresh(" in prepare and
+        prepare.rstrip().endswith("return candidate.publishPageIdentity(page);\n}"),
+        "the candidate must publish its page identity after refreshing all slots")
+require("if (!preparePatternRuntimeEventBank(candidate," in rebuild and
+        "return false;" in rebuild and "publishPatternRuntimeEventBank(candidate);" in rebuild and
+        rebuild.index("if (!preparePatternRuntimeEventBank(candidate,") <
+        rebuild.index("return false;") < rebuild.index("publishPatternRuntimeEventBank(candidate);"),
+        "only a successfully prepared bank may become resident")
 
 active = between(engine,
                  "const PhraseRuntime::RuntimePatternEventBuffer&\nMiniAcid::activePatternRuntimeEvents",
