@@ -1,4 +1,4 @@
-# GroovePuter Manual — v0.9.78-dx.3
+# GroovePuter Manual — v0.9.78-dx.8
 
 **Instrument Polish · M5Stack Cardputer ADV**
 
@@ -491,7 +491,7 @@ The MIDI page of each synth edits one controller at a time, chosen from a list: 
 
 ### DX MIDI track
 
-Open **DX** with `Fn+3` or `Alt+3`. DX has 16 slots shared across all pattern pages. Each slot can play STEPS or MELODY. For live sound, enable **INT + MIDI** with SEQTRAK (CH10) or REAPER (CH3). DX has no built-in sound. You can write and export a part while disconnected.
+Open **DX** with `Fn+3` or `Alt+3`. DX has 16 slots shared across all pattern pages. Each slot can play STEPS or MELODY. For an external instrument, enable **INT + MIDI** with SEQTRAK (CH10) or REAPER (CH3). On DX, press `Alt+O` to turn the local TB-303 on or off. This sequencer voice plays the highest note of each chord, while MIDI carries the full chord. The local voice starts off after reboot. PERFORM DX stays external. You can write and export a part while disconnected.
 
 1. In STEPS, use `B` to choose bank A (01–08) or B (09–16), then `Q` through `I` to choose a slot. `Ctrl+1` and `Ctrl+2` select the banks directly. The arrows move through two rows of eight steps. `Enter` toggles a note. Outside NOTE ENTRY, `P` cycles generation styles and `G` fills an empty slot with one bar in the project’s genre and key.
 2. Press `N` for NOTE ENTRY. Play a pitch with `A..L` or `Q..P` and press `Enter` to advance. `-` and `=` change octave. Press `N` again to return to editing. `A/Z` change pitch by a semitone and `S/X` by an octave.
@@ -499,7 +499,7 @@ Open **DX** with `Fn+3` or `Alt+3`. DX has 16 slots shared across all pattern pa
 4. For chords or longer notes, use `Opt` or `Alt+R` to switch to MELODY. `Alt+N` starts a fresh Melody. Use `Enter` to insert a note, `Alt+E` to edit its settings, `Alt+Left/Right` to change length and `G` to generate a Melody. `V` switches between the roll and list.
 5. Press `Fn+6` for SONG. Press `V` until ALL is visible, move right to **DX** and choose a row. Use `B` and `Q..I` to assign the slot. For example, bank B and `I` give you 16. `Backspace` unlinks the cell and leaves the slot intact. `Enter` opens the linked slot, or the current slot if the cell is blank.
 
-Use `Alt+M` to switch between the selected pattern and the Song. Press `3` to mute or restore DX. Hold `Fn` first and press `3` to open the editor. On DX, `Tab` or `Alt+Tab` switches between NOTES and MIDI. On MIDI, check the [route and ports](docs/user/MIDI_SETUP.md#dx-output-status) or press `M` to inspect memory.
+Use `Alt+M` to switch between the selected pattern and the Song. Press `3` to mute or restore DX. Hold `Fn` first and press `3` to open the editor. On DX, `Tab` or `Alt+Tab` switches between NOTES and MIDI. On MIDI, check the [route and ports](docs/user/MIDI_SETUP.md#dx-output-status) or press `M` to inspect memory. Press `D` for audio and interface timing or `P` for the average and slowest audio block. Stop keeps the readings until the next run.
 
 ## 5. DRUMS
 

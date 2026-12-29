@@ -102,6 +102,8 @@ static uint32_t g_audioMidiBlockSequence = 0;
 TaskHandle_t g_audioTaskHandle = nullptr;
 static AudioMutationGate g_audioMutationGate;
 static std::atomic<uint32_t> g_lastUiLoopUs{0};
+static std::atomic<uint32_t> g_totalRenderUs{0};
+static UiDrawCadence g_uiDrawCadence;
 static uint32_t g_lastUiDrawUs = 0;
 static uint32_t g_peakUiDrawUs = 0;
 
@@ -306,6 +308,9 @@ void audioTask(void *param) {
       stats.cpuAudioPctIdeal.store(idealCpu, std::memory_order_relaxed);
       stats.cpuAudioPctActual.store(actualCpu, std::memory_order_relaxed);
       stats.dspTimeUs.store(dsp_time, std::memory_order_relaxed);
+      // AudioTask is the sole writer. The UI takes unsigned deltas at each poll.
+      g_totalRenderUs.store(g_totalRenderUs.load(std::memory_order_relaxed) + dsp_time,
+                            std::memory_order_relaxed);
       stats.lastCallbackMicros.store(now, std::memory_order_relaxed);
       const float previousPeak =
           stats.cpuAudioPeakPct.load(std::memory_order_relaxed);
@@ -336,11 +341,13 @@ void audioTask(void *param) {
       taskYIELD();
     } else if (ARDUINO_RUNNING_CORE == 1) {
       const uint32_t writtenUs = micros();
-      if (uiRelief.shouldYield(writtenUs, g_lastUiLoopUs.load(std::memory_order_relaxed),
-                               renderingPlayback, dsp_time > PerfStats::blockBudgetUs,
-                               writtenUs - writeStartedUs, g_audioMutationGate.pauseRequested())) {
+      const uint8_t ticks = uiRelief.yieldTicks(
+          writtenUs, g_lastUiLoopUs.load(std::memory_order_relaxed),
+          renderingPlayback, dsp_time > PerfStats::blockBudgetUs,
+          writtenUs - writeStartedUs, g_audioMutationGate.pauseRequested());
+      if (ticks) {
         // A plain taskYIELD() cannot let the lower-priority loop task run.
-        vTaskDelay(1);
+        vTaskDelay(ticks);
       }
     }
   }
@@ -359,7 +366,9 @@ void drawUI() {
 #else
   if (g_miniDisplay) g_miniDisplay->update();
 #endif
-  g_lastUiDrawUs = micros() - startedAt;
+  const uint32_t finishedAt = micros();
+  g_uiDrawCadence.recordDraw(startedAt, finishedAt);
+  g_lastUiDrawUs = finishedAt - startedAt;
   if (g_lastUiDrawUs > g_peakUiDrawUs) {
     g_peakUiDrawUs = g_lastUiDrawUs;
   }
@@ -1250,7 +1259,11 @@ static void serviceLooper() {
 void loop() {
   const uint32_t uiLoopUs = micros();
   g_lastUiLoopUs.store(uiLoopUs, std::memory_order_relaxed);
-  if (g_miniAcid) g_miniAcid->perfStats.recordUiLoop(g_miniAcid->isPlaying(), uiLoopUs);
+  if (g_miniAcid) {
+    g_miniAcid->perfStats.recordUiLoop(
+        g_miniAcid->isPlaying(), uiLoopUs, g_totalRenderUs.load(std::memory_order_relaxed),
+        g_uiDrawCadence.takeDrawUs());
+  }
 #ifdef GROOVEPUTER_BLE_PROBE
   GroovePuterBleProbe::service();
 #else
@@ -1984,11 +1997,7 @@ void loop() {
   previousKeysState = currentKeysState;
   hasPreviousKeysState = true;
 
-  static unsigned long lastUIUpdate = 0;
-  if (millis() - lastUIUpdate > 40) {
-    lastUIUpdate = millis();
-    drawUI();
-  }
+  if (g_uiDrawCadence.due(micros())) drawUI();
 
   static unsigned long lastMemLog = 0;
   if (millis() - lastMemLog > 5000) {

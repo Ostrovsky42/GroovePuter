@@ -2,6 +2,10 @@
 #include "src/platform/gp_breadcrumb.h"
 #include "miniacid_engine.h"
 #include "drum_timing.h"
+#if defined(ESP32) || defined(ESP_PLATFORM)
+#include <esp_cpu.h>
+#include <esp_rom_sys.h>
+#endif
 #include "src/midi/midi_learn.h"
 #include "src/performance/knob_automation.h"
 #include "sound_quality_presets.h"
@@ -3553,6 +3557,16 @@ void MiniAcid::processSequencerEvents(uint32_t absoluteTick) {
 
 
 
+// AudioTask stays on one core. Reading CCOUNT avoids thousands of timer
+// calls per block. The desktop build does not emulate hardware stage timings.
+static inline uint32_t renderCycles() {
+#if defined(ESP32) || defined(ESP_PLATFORM)
+  return esp_cpu_get_cycle_count();
+#else
+  return 0;
+#endif
+}
+
 void MiniAcid::generateAudioBuffer(int16_t *buffer, size_t numSamples) {
   if (!buffer || numSamples == 0) return;
 
@@ -3645,11 +3659,6 @@ void MiniAcid::generateAudioBuffer(int16_t *buffer, size_t numSamples) {
 #endif
   AudioDiagnostics& diag = AudioDiagnostics::instance();
   const bool diagEnabled = diag.isEnabled();
-  // Fine-grained profiling makes ten micros() calls per sample: the profiled
-  // block costs about four plain ones (47 ms against a 23 ms budget on the
-  // Cardputer), so it stutters audio and MIDI. It stays behind AudioDiagnostics
-  // and runs on one block in 128.
-  const bool detailedProfile = diagEnabled && ((perfDetailCounter_++ & 0x7Fu) == 0);
 
 #if GROOVEPUTER_ENABLE_TAPE
   // FX safety guard: if previous callback was near/over budget, reduce FX wet path
@@ -3677,18 +3686,15 @@ void MiniAcid::generateAudioBuffer(int16_t *buffer, size_t numSamples) {
   if (fxSafetyMix_ > 1.0f) fxSafetyMix_ = 1.0f;
 
 #endif
-  // Profiling accumulators (detailed sections only when diagnostics is enabled)
-  uint32_t tVoicesTotal = 0;
-  uint32_t tDrumsTotal = 0;
-  uint32_t tSamplerTotal = 0;
-  uint32_t tFxTotal = 0;
-  uint32_t tVocalTotal = 0;
-  uint32_t tLoopStart = micros();
+  DspTiming::Cycles cycles{};
+  bool haveDrumRetrig = false;
+  uint32_t lastSubtick = 0;
 
   for (size_t i = 0; i < numSamples; ++i) {
     if (playing) {
       tickPhaseAccum_ += tickPhaseInc_;
-      if (tickPhaseAccum_ >= 0x100000000ULL) {
+      const bool tickDue = tickPhaseAccum_ >= 0x100000000ULL;
+      if (tickDue) {
         uint32_t ticksToAdvance = (uint32_t)(tickPhaseAccum_ >> 32);
         tickPhaseAccum_ &= 0xFFFFFFFFULL;
         
@@ -3697,11 +3703,20 @@ void MiniAcid::generateAudioBuffer(int16_t *buffer, size_t numSamples) {
           advanceTick();
         }
       }
+      // New drum repeats can only start at a step. Existing counters still
+      // run at sample resolution, including repeats carried into this block.
+      if (i == 0 || tickDue) {
+        haveDrumRetrig = false;
+        for (const auto& repeat : retrigDrums_) haveDrumRetrig |= repeat.active;
+      }
       const uint32_t absoluteSubtick = currentAbsoluteSubtick_();
-      for (int synth = 0; synth < NUM_303_VOICES; ++synth) {
-        auto& state = patternPlaybackState_[synth];
-        if (state.hasReleaseDue(absoluteSubtick)) {
-          consumePatternPlaybackActions_(synth, state.releaseDue(absoluteSubtick));
+      if (i == 0 || absoluteSubtick != lastSubtick) {
+        lastSubtick = absoluteSubtick;
+        for (int synth = 0; synth < NUM_303_VOICES; ++synth) {
+          auto& state = patternPlaybackState_[synth];
+          if (state.hasReleaseDue(absoluteSubtick)) {
+            consumePatternPlaybackActions_(synth, state.releaseDue(absoluteSubtick));
+          }
         }
       }
     }
@@ -3732,7 +3747,7 @@ void MiniAcid::generateAudioBuffer(int16_t *buffer, size_t numSamples) {
         if (retrigB_.countRemaining <= 0) retrigB_.active = false;
       }
     }
-    if (playing && currentStepIndex >= 0)
+    if (playing && haveDrumRetrig && currentStepIndex >= 0)
     for (int v = 0; v < NUM_DRUM_VOICES; ++v) {
         if (retrigDrums_[v].active) {
              if (--retrigDrums_[v].counter <= 0 && retrigDrums_[v].countRemaining > 0) {
@@ -3809,8 +3824,7 @@ if(sampleStore) samplerTrack->triggerPad(7, accent?1.0f:0.6f, *sampleStore, step
         }
     }
 
-    uint32_t tV0 = 0;
-    if (detailedProfile) tV0 = micros();
+    cycles.start(renderCycles());
     // Synth voices are instruments as well as sequencer voices. Their envelopes
     // must be rendered while transport is stopped so live NoteOn/NoteOff reaches
     // the audio output and release tails can complete naturally.
@@ -3820,20 +3834,20 @@ if(sampleStore) samplerTrack->triggerPad(7, accent?1.0f:0.6f, *sampleStore, step
       v *= trackVolumes[(int)VoiceId::SynthA];
       sample303 += delay303.process(v);
     } else delay303.process(0.0f);
+    cycles.finish(DspTiming::SynthA, renderCycles());
     if (!playbackMute303_2 && synthVoices_[1]) {
       float v = synthVoices_[1]->process() * 0.5f;
       v = distortion3032.process(v);
       v *= trackVolumes[(int)VoiceId::SynthB];
       sample303 += delay3032.process(v);
     } else delay3032.process(0.0f);
+    cycles.finish(DspTiming::SynthB, renderCycles());
     if (dxLocalNote_ >= 0 || dxTailSamples_ > 0) {
       sample303 += dxVoice_->process() * 0.35f;
       if (dxTailSamples_ > 0) --dxTailSamples_;
     }
-    if (detailedProfile) tVoicesTotal += (micros() - tV0);
+    cycles.finish(DspTiming::Dx, renderCycles());
 
-    uint32_t tD0 = 0;
-    if (detailedProfile) tD0 = micros();
     if (playing) {
       // Engine-wide drum state must not depend on any individual mute.
       drums->beginSample();
@@ -3846,6 +3860,7 @@ if(sampleStore) samplerTrack->triggerPad(7, accent?1.0f:0.6f, *sampleStore, step
       if (!playbackMuteRim)     drumsMix += drums->processRim() * trackVolumes[(int)VoiceId::DrumRim];
       if (!playbackMuteClap)    drumsMix += drums->processClap() * trackVolumes[(int)VoiceId::DrumClap];
       drumsMix *= 0.60f * liveDrumLevel;
+      cycles.finish(DspTiming::Drums, renderCycles());
       
       // DC blocker: y[n] = x[n] - x[n-1] + 0.995 * y[n-1]
       dcBlockOut_ = drumsMix - dcBlockPrev_ + 0.995f * dcBlockOut_;
@@ -3861,10 +3876,8 @@ if(sampleStore) samplerTrack->triggerPad(7, accent?1.0f:0.6f, *sampleStore, step
       sample += drumsMix;
     }
     sample += sample303;
-    if (detailedProfile) tDrumsTotal += (micros() - tD0);
+    cycles.finish(DspTiming::Effects, renderCycles());
 
-    uint32_t tS0 = 0;
-    if (detailedProfile) tS0 = micros();
 #if GROOVEPUTER_ENABLE_SAMPLER
     if (hasSampleStore) {
       // Tick/retrig dispatch above can start a sampler voice at this exact
@@ -3874,18 +3887,13 @@ if(sampleStore) samplerTrack->triggerPad(7, accent?1.0f:0.6f, *sampleStore, step
       sample += samplerSample;
     }
 #endif
-    if (detailedProfile) tSamplerTotal += (micros() - tS0);
-    uint32_t tVocal0 = 0;
-    if (detailedProfile) tVocal0 = micros();
     float vocalSample = 0.0f;
     if (!voiceTrackMuted_ && vocalSynth_.isActive()) {
       vocalSample = voiceCompressor_.process(vocalSynth_.process());
     }
     sample += vocalSample;
-    if (detailedProfile) tVocalTotal += (micros() - tVocal0);
+    cycles.finish(DspTiming::Other, renderCycles());
 
-    uint32_t tF0 = 0;
-    if (detailedProfile) tF0 = micros();
     if (diagEnabled) {
 #if GROOVEPUTER_ENABLE_TAPE
       diag.trackSource(sample303, drumsMix, samplerSample, 0.0f, vocalSample, tapeLooper->getPeak(), 0.0f);
@@ -3933,17 +3941,12 @@ if(sampleStore) samplerTrack->triggerPad(7, accent?1.0f:0.6f, *sampleStore, step
     if (finalSample < -1.0f) finalSample = -1.0f;
     if (diagEnabled) diag.accumulate(preLimiter, limited);
     buffer[i] = (int16_t)(finalSample * 32767.0f);
-    if (detailedProfile) tFxTotal += (micros() - tF0);
+    cycles.finish(DspTiming::Effects, renderCycles());
   }
-  // seq handled by wrapper for accuracy
 
-  perfStats.dspTimeUs = micros() - tLoopStart;
-  if (detailedProfile) {
-    perfStats.dspVoicesUs = tVoicesTotal;
-    perfStats.dspDrumsUs = tDrumsTotal;
-    perfStats.dspSamplerUs = tSamplerTotal + tVocalTotal;
-    perfStats.dspFxUs = tFxTotal;
-  }
+#if defined(ESP32) || defined(ESP_PLATFORM)
+  perfStats.renderParts = cycles.microseconds(esp_rom_get_cpu_ticks_per_us());
+#endif
 
 #if GROOVEPUTER_ENABLE_TAPE
   // Tape looper can change mode internally (e.g. REC->PLAY, safety DUB->PLAY).

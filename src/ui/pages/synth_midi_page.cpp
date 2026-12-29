@@ -244,8 +244,9 @@ bool SynthMidiPage::handleEvent(UIEvent& ui_event) {
         ui_event.meta) return false;
     const bool memory = ui_event.key == 'm' || ui_event.key == 'M' || ui_event.scancode == GROOVEPUTER_M;
     const bool timing = ui_event.key == 'd' || ui_event.key == 'D' || ui_event.scancode == GROOVEPUTER_D;
-    if (!memory && !timing) return false;
-    const auto next = memory ? DxView::Memory : DxView::Timing;
+    const bool profile = ui_event.key == 'p' || ui_event.key == 'P' || ui_event.scancode == GROOVEPUTER_P;
+    if (!memory && !timing && !profile) return false;
+    const auto next = memory ? DxView::Memory : timing ? DxView::Timing : DxView::Profile;
     if (!ui_event.repeat) dxView_ = dxView_ == next ? DxView::Output : next;
     return true;
   }
@@ -407,6 +408,34 @@ void SynthMidiPage::drawDxOutput(IGfx& gfx) {
   };
   gfx.setFont(GfxFont::kFont5x7);
   char label[40];
+  if (dxView_ == DxView::Profile) {
+    text(6, 21, p.text, "DSP MS");
+    text(108, 21, p.secondary, "AVG");
+    text(166, 21, p.secondary, "WORST");
+    DspTiming::Snapshot snapshot{};
+    if (mini_acid_.perfStats.readProfile(snapshot)) {
+      static constexpr const char* names[] = {
+        "SYNTH A", "SYNTH B", "DX", "DRUMS", "BUS FX", "OTHER", "BLOCK"
+      };
+      static_assert(sizeof names / sizeof names[0] == DspTiming::Count, "Missing DSP row");
+      for (int row = 0; row < DspTiming::Count; ++row) {
+        const int y = 33 + row * 10;
+        const bool total = row == DspTiming::Total;
+        text(8, y, total ? p.text : p.secondary, names[row]);
+        auto value = [&](int x, uint32_t us) {
+          const uint32_t tenths = us / 100;
+          std::snprintf(label, sizeof label, "%u.%u", unsigned(tenths / 10), unsigned(tenths % 10));
+          text(x, y, total && us > PerfStats::blockBudgetUs ? p.danger : p.text, label);
+        };
+        value(108, snapshot.average[row]);
+        value(166, snapshot.worst[row]);
+      }
+    } else {
+      text(8, 55, p.secondary, "WAITING FOR AUDIO BLOCK");
+    }
+    UI::publishShellInfo("P BACK", "D TIMING");
+    return;
+  }
   if (dxView_ == DxView::Timing) {
     const auto& stats = mini_acid_.perfStats;
     text(6, 21, p.text, "AUDIO TIMING");
@@ -418,10 +447,13 @@ void SynthMidiPage::drawDxOutput(IGfx& gfx) {
       text(164, y, p.text, label);
     };
     duration(33, "BLOCK BUDGET", PerfStats::blockBudgetUs);
-    duration(45, "RENDER MAX", stats.maxRenderUs);
-    duration(57, "START GAP MAX", stats.maxBlockGapUs);
-    duration(69, "GATE WAIT MAX", stats.maxGateUs);
-    duration(81, "UI GAP MAX", stats.maxUiGapUs);
+    duration(43, "RENDER MAX", stats.maxRenderUs);
+    duration(53, "START GAP MAX", stats.maxBlockGapUs);
+    duration(63, "GATE WAIT MAX", stats.maxGateUs);
+    duration(73, "UI GAP MAX", stats.maxUiGapUs);
+    std::snprintf(label, sizeof label, "IN GAP  DSP %u  DRAW %u ms",
+                  unsigned(stats.uiGapRenderUs / 1000), unsigned(stats.uiGapDrawUs / 1000));
+    text(8, 83, p.secondary, label);
     const unsigned late = stats.overBudgetBlocks.load(std::memory_order_relaxed);
     const unsigned total = stats.playbackBlocks.load(std::memory_order_relaxed);
     text(8, 93, p.secondary, "OVER BUDGET");
@@ -432,7 +464,7 @@ void SynthMidiPage::drawDxOutput(IGfx& gfx) {
     }
     std::snprintf(label, sizeof label, "%u", late);
     text(164, 93, late ? p.danger : p.text, label);
-    UI::publishShellInfo("D BACK", "M MEMORY");
+    UI::publishShellInfo("D BACK", "P DSP TIME");
     return;
   }
   if (dxView_ == DxView::Memory) {

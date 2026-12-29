@@ -2,7 +2,11 @@
 
 **A pocket groovebox for the M5Stack Cardputer ADV.** Jam with two built-in synths, eight drum lanes and a DX MIDI part with an optional local TB-303 voice. Lift a melody from a MIDI file and export your song to a DAW.
 
-**Experimental MIDI branch · 0.9.78-dx.3** · Open [DX](MANUAL.md#dx-midi-track) with `Fn+3` or `Alt+3`. Edit STEPS or MELODY and [export the Song](MANUAL.md#12-export-midi) even with MIDI output disabled. To hear DX, choose SEQTRAK (CH10) or REAPER (CH3) and enable INT + MIDI. In `Alt+Y` choose INTERNAL, USB or DIN for clock. Older external-clock settings load as USB. DIN users need to select DIN once.
+**Experimental MIDI branch · 0.9.78-dx.8** · Open [DX](MANUAL.md#dx-midi-track) with `Fn+3` or `Alt+3`. Edit STEPS or MELODY and [export the Song](MANUAL.md#12-export-midi) even with MIDI output disabled. On DX, press `Alt+O` to toggle the local TB-303. To play an external instrument, choose SEQTRAK (CH10) or REAPER (CH3) and enable INT + MIDI. In `Alt+Y` choose INTERNAL, USB or DIN for clock. Older external-clock settings load as USB. DIN users need to select DIN once.
+
+**Try different engines on A and B.** Open either synth, choose MORE → TYPE and press `Enter`. You can switch during playback. The two sounds overlap for 10 ms, so a switch briefly costs more CPU. All seven engines and all 49 A/B pairings were tested on desktop. Timing on Cardputer ADV still needs a hardware check.
+
+**If the beat slows down or keys lag**, try the busiest part of your song with the same sounds and effects. After Stop, open `Fn+3 → Tab → D` to see how often audio ran late. Press `P` to see which parts took the most time in the slowest block. If you use external DX, turning off its local voice with `Alt+O` keeps the MIDI part playing. [How to compare runs at 97 BPM](docs/testing/DX_MIDI_11.ru.md).
 
 **Project mutes.** In HUB OVERVIEW (`Fn+5`), tap `1` for A, `2` for B, `3` for DX or `4 5 6 7 8 9 0 -` for the eight drum lanes. Tap again to unmute. An underline marks a muted track. To open a page, hold `Fn` or `Alt` before pressing its digit.
 
@@ -107,7 +111,7 @@ Alt+M     switch between Song and Pattern playback
 Fn+M      workspace launcher
 Alt+H     help for the current screen
 Alt+1/2   Synth A or B
-Alt+3     DX (external MIDI)
+Alt+3     DX (MIDI and optional local TB-303)
 Alt+4     drums
 Alt+5     track overview
 Alt+6     song

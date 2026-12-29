@@ -18,7 +18,11 @@ private:
     void reset();
     void setSampleRate(float sr);
     void setTimes(float attackMs, float releaseMs);
-    float process(float input);
+    float processLevel(float level) {
+      const float coeff = (level > env) ? attackCoeff : releaseCoeff;
+      env = coeff * (env - level) + level;
+      return env;
+    }
 
     float attackCoeff = 0.0f;
     float releaseCoeff = 0.0f;
@@ -31,6 +35,6 @@ private:
   EnvelopeFollower fastEnv_;
   EnvelopeFollower slowEnv_;
   float sampleRate_ = 44100.0f;
-  float attackAmount_ = 0.0f;
-  float sustainAmount_ = 0.0f;
+  float attackLeverage_ = 0.0f;
+  float sustainLeverage_ = 0.0f;
 };

@@ -3,10 +3,10 @@
 #include <atomic>
 #include <cstdint>
 #include "../audio/audio_config.h"
+#include "dsp_timing.h"
 
 // Cross-core telemetry published by the audio task and sampled by UI/control
-// code. Every field is atomic so the odd/even sequence protocol does not rely
-// on undefined concurrent access to non-atomic payload values.
+// code. Shared fields are atomic. Scratch and UI-only fields have one owner.
 struct PerfStats {
   std::atomic<uint32_t> seq{0};  // odd = writer active, even = stable snapshot
   std::atomic<uint32_t> audioUnderruns{0};
@@ -31,11 +31,38 @@ struct PerfStats {
   std::atomic<uint32_t> overBudgetBlocks{0};
   std::atomic<uint32_t> playbackBlocks{0};
 
+  // Audio task scratch. Never read from the UI.
+  DspTiming::Times renderParts{};
+
+  bool readProfile(DspTiming::Snapshot& out) const {
+    for (int attempt = 0; attempt < 3; ++attempt) {
+      const uint32_t before = seq.load(std::memory_order_acquire);
+      if (before & 1u) continue;
+      if (!playbackBlocks.load(std::memory_order_relaxed)) return false;
+      for (int i = 0; i < DspTiming::Count; ++i) {
+        out.average[i] = meanUs_[i].load(std::memory_order_relaxed);
+        out.worst[i] = worstUs_[i].load(std::memory_order_relaxed);
+      }
+      std::atomic_thread_fence(std::memory_order_acquire);
+      if (before == seq.load(std::memory_order_relaxed)) return true;
+    }
+    return false;
+  }
+
   // One writer (AudioTask). Keep the last take readable after Stop. The
   // first interval includes the stopped state and is not a playback gap.
   void recordPlaybackBlock(bool playing, uint32_t render, uint32_t gap, uint32_t gate) {
+    // Publish serial counters inside the same beginWrite/endWrite as the
+    // callback duration, before Other is expanded to the full residual.
+    dspVoicesUs.store(renderParts[DspTiming::SynthA] + renderParts[DspTiming::SynthB] +
+                      renderParts[DspTiming::Dx], std::memory_order_relaxed);
+    dspDrumsUs.store(renderParts[DspTiming::Drums], std::memory_order_relaxed);
+    dspSamplerUs.store(renderParts[DspTiming::Other], std::memory_order_relaxed);
+    dspFxUs.store(renderParts[DspTiming::Effects], std::memory_order_relaxed);
     if (playing) {
-      if (!previousPlaying_) {
+      const bool first = !previousPlaying_ || playbackBlocks.load(std::memory_order_relaxed) == UINT32_MAX;
+      const bool slowest = first || render > maxRenderUs.load(std::memory_order_relaxed);
+      if (first) {
         maxRenderUs.store(render, std::memory_order_relaxed);
         maxBlockGapUs.store(0, std::memory_order_relaxed);
         maxGateUs.store(0, std::memory_order_relaxed);
@@ -49,18 +76,31 @@ struct PerfStats {
         recordMax(maxGateUs, gate);
       }
       if (render > blockBudgetUs) overBudgetBlocks.fetch_add(1, std::memory_order_relaxed);
+      recordProfile(render, first, slowest);
     }
+    renderParts = {};
     previousPlaying_ = playing;
   }
 
   // UI loop only. Measure input-service intervals, not the 40 ms draw timer.
   uint32_t maxUiGapUs{0};
-  void recordUiLoop(bool playing, uint32_t now) {
+  // Same window as maxUiGapUs. Drawing can be preempted by audio, so these
+  // two durations overlap. The first/last render may straddle this window.
+  uint32_t uiGapRenderUs{0};
+  uint32_t uiGapDrawUs{0};
+  void recordUiLoop(bool playing, uint32_t now, uint32_t totalRenderUs = 0,
+                    uint32_t drawUs = 0) {
     if (playing) {
       const uint32_t gap = now - lastUiLoopUs_;
-      if (!uiPlaying_) maxUiGapUs = 0;
-      else if (gap > maxUiGapUs) maxUiGapUs = gap;
+      if (!uiPlaying_) {
+        maxUiGapUs = uiGapRenderUs = uiGapDrawUs = 0;
+      } else if (gap > maxUiGapUs) {
+        maxUiGapUs = gap;
+        uiGapRenderUs = totalRenderUs - lastUiRenderUs_;
+        uiGapDrawUs = drawUs;
+      }
     }
+    lastUiRenderUs_ = totalRenderUs;
     lastUiLoopUs_ = now;
     uiPlaying_ = playing;
   }
@@ -73,6 +113,27 @@ struct PerfStats {
     seq.fetch_add(1, std::memory_order_release);
   }
 private:
+  uint64_t sums_[DspTiming::Count]{};  // Audio task only.
+  std::atomic<uint32_t> meanUs_[DspTiming::Count]{};
+  std::atomic<uint32_t> worstUs_[DspTiming::Count]{};
+  void recordProfile(uint32_t render, bool first, bool slowest) {
+    const uint32_t blocks = playbackBlocks.load(std::memory_order_relaxed);
+    // The measured audio callback includes sequencing, sampler, vocals and
+    // work outside the sample loop. Keep those in the residual, without wrap.
+    uint32_t remaining = render;
+    for (int i = 0; i < DspTiming::Other; ++i) {
+      remaining = remaining > renderParts[i] ? remaining - renderParts[i] : 0;
+    }
+    renderParts[DspTiming::Other] = remaining;
+    renderParts[DspTiming::Total] = render;
+    for (int i = 0; i < DspTiming::Count; ++i) {
+      sums_[i] = (first ? 0 : sums_[i]) + renderParts[i];
+      meanUs_[i].store(sums_[i] / blocks, std::memory_order_relaxed);
+      if (slowest) worstUs_[i].store(renderParts[i], std::memory_order_relaxed);
+    }
+  }
+
+  uint32_t lastUiRenderUs_{0};
   uint32_t lastUiLoopUs_{0};
   bool uiPlaying_{false};
   bool previousPlaying_{false};

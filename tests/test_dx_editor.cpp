@@ -178,17 +178,19 @@ int main() {
   output("midi-offline","NO ROUTE","USB OFFLINE","DIN OPEN");
   press('m'); capture("memory","DX MEMORY"); press('m');
   auto& perf = e.perfStats;
+  press('p'); capture("profile-empty","WAITING FOR AUDIO BLOCK"); press('p');
   // Start ignores the stopped interval. Stop freezes the previous run.
   perf.recordPlaybackBlock(true, 23219, 900000, 500000);
   assert(perf.overBudgetBlocks == 0 && perf.maxBlockGapUs == 0);
   perf.recordPlaybackBlock(true, 23220, 24000, 3400);
+  perf.renderParts = {12000, 16300, 3200, 23800, 12800};
   perf.recordPlaybackBlock(true, 79200, 85123, 0);
   perf.recordPlaybackBlock(false, 99999, 99999, 99999);
   assert(perf.overBudgetBlocks == 2 && perf.maxRenderUs == 79200);
   assert(perf.playbackBlocks == 3);
   assert(perf.maxBlockGapUs == 85123 && perf.maxGateUs == 3400);
   perf.recordUiLoop(true, UINT32_MAX - 999);
-  perf.recordUiLoop(true, 42000);
+  perf.recordUiLoop(true, 42000, 37000, 39500);
   perf.recordUiLoop(false, 200000);
   assert(perf.maxUiGapUs == 43000);
   press('d'); capture("timing","AUDIO TIMING");
@@ -197,7 +199,13 @@ int main() {
   perf.recordUiLoop(true, 200001);
   assert(perf.maxUiGapUs == 0);
   assert(screen.text.find("79.2") != std::string::npos);
-  press('d');
+  assert(screen.text.find("DSP 37  DRAW 39") != std::string::npos);
+  press(0,false,false,GROOVEPUTER_P); capture("profile","DSP MS");
+  for (const char* expected : {"AVG","WORST","SYNTH A","SYNTH B","DX","DRUMS",
+                               "BUS FX","OTHER","BLOCK","12.0","23.8","79.2","41.8"}) {
+    assert(screen.text.find(expected) != std::string::npos);
+  }
+  press('d'); capture("timing-return","AUDIO TIMING"); press('d');
   perf.recordPlaybackBlock(true, 1000, 500000, 12345);
   assert(perf.overBudgetBlocks == 0 && perf.maxRenderUs == 1000);
   assert(perf.playbackBlocks == 1);

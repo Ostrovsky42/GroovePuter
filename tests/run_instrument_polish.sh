@@ -8,7 +8,7 @@ export TMPDIR="$GP_WORK" SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy
 out="$PWD/build/instrument-polish"
 mkdir -p "$out"
 cxx="${CXX:-g++}"
-cases=(tempo_sync_ui dx_editor dx_steps_shared dx_midi_track dx_song_ui dx_storage dx_song_export song_export_map_storage song_export_map_ui
+cases=(tempo_sync_ui dx_editor dx_steps_shared dx_midi_track dx_engine_switch dx_song_ui dx_storage dx_song_export song_export_map_storage song_export_map_ui
        instrument_session local_melody_compare performance_boundary_ui perform_page_arrows digit_jumps_player
        melody_new_empty_ui melody_slot_navigation more_melody_undo melody_vary_bar cr_phase10_menu
        drum_sound_groove 0_9_14_pml_e_ui 0_9_14_pml_c_reuse 0_9_9_phw_p1_placement
@@ -74,6 +74,8 @@ done
 midi_check_case midi_transport_settings_persistence src/midi/midi_companion_settings.cpp src/midi/midi_companion_settings_codec.cpp
 midi_check_case musical_event_queue
 midi_check_case audio_ui_relief
+midi_check_case audio_profile
+midi_check_case drum_render_coefficients src/dsp/{mini_drumvoices,transient_shaper,tube_distortion,audio_wavetables}.cpp -Wno-unused-parameter -Wno-misleading-indentation
 midi_check_case midi_transport_sync
 midi_check_case smf_external_transport_policy
 midi_check_case energy_curve

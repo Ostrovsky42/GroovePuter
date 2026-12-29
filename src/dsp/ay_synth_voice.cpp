@@ -45,6 +45,10 @@ void AySynthVoice::reset() {
 void AySynthVoice::setSampleRate(float sampleRate) {
   if (sampleRate <= 0.0f) sampleRate = 44100.0f;
   sampleRate_ = sampleRate;
+  slewStep_ = 1000.0f / sampleRate_;
+  updateNoiseStep();
+  updateToneSteps();
+  updateEnvelope();
 }
 
 void AySynthVoice::startNote(float freqHz, bool /*accent*/, bool slideFlag, uint8_t velocity) {
@@ -53,6 +57,7 @@ void AySynthVoice::startNote(float freqHz, bool /*accent*/, bool slideFlag, uint
   // Quantize against the PSG clock. The host sample rate only renders the
   // resulting oscillator and must not be reused as the AY master clock.
   freqHz_ = ChipTuning::quantizeAyToneFrequency(freqHz);
+  updateToneSteps();
 
   gate_ = true;
   env_ = 1.0f;
@@ -64,15 +69,44 @@ void AySynthVoice::release() {
   gate_ = false;
 }
 
-float AySynthVoice::nextPhase(float phase, float hz) const {
-  phase += hz / sampleRate_;
+// Preserve the original divisions, including rounding. Recalculate only
+// when the corresponding pitch, patch setting or sample rate changes.
+void AySynthVoice::updateToneSteps() {
+  const float chorus = params_[2].value();
+  const float detune = chorus * 0.018f;
+  const float aHz = freqHz_;
+  const float bHz = freqHz_ * (1.0f + detune);
+  const float cHz = freqHz_ * (0.5f - detune * 0.25f);
+  stepA_ = aHz / sampleRate_;
+  stepB_ = bHz / sampleRate_;
+  stepC_ = cHz / sampleRate_;
+}
+
+void AySynthVoice::updateNoiseStep() {
+  noiseStep_ = (350.0f + params_[0].value() * 4500.0f) / sampleRate_;
+}
+
+void AySynthVoice::updateEnvelope() {
+  const int shape = params_[3].optionIndex();
+  hold_ = shape == 0;
+  if (shape == 3) {
+    decay_ = expDecayCoef(sampleRate_, 4000.0f);
+    releaseDecay_ = expDecayCoef(sampleRate_, 35.0f);
+  } else {
+    const float decayMs = params_[1].value();
+    decay_ = expDecayCoef(sampleRate_, shape == 2 ? decayMs * 0.35f : decayMs);
+    releaseDecay_ = decay_;
+  }
+}
+
+float AySynthVoice::nextPhase(float phase, float step) {
+  phase += step;
   if (phase >= 1.0f) phase -= 1.0f;
   return phase;
 }
 
 float AySynthVoice::genNoise() {
-  const float noiseRate = 350.0f + params_[0].value() * 4500.0f;
-  noisePhase_ += noiseRate / sampleRate_;
+  noisePhase_ += noiseStep_;
   if (noisePhase_ >= 1.0f) {
     noisePhase_ -= 1.0f;
     // 17-bit LFSR, taps close to AY-style metallic noise feel.
@@ -86,15 +120,9 @@ float AySynthVoice::genNoise() {
 float AySynthVoice::process() {
   if (!gate_ && env_ <= 0.0001f) return 0.0f;
 
-  const float chorus = params_[2].value();
-  const float detune = chorus * 0.018f;
-  const float aHz = freqHz_;
-  const float bHz = freqHz_ * (1.0f + detune);
-  const float cHz = freqHz_ * (0.5f - detune * 0.25f);
-
-  phaseA_ = nextPhase(phaseA_, aHz);
-  phaseB_ = nextPhase(phaseB_, bHz);
-  phaseC_ = nextPhase(phaseC_, cHz);
+  phaseA_ = nextPhase(phaseA_, stepA_);
+  phaseB_ = nextPhase(phaseB_, stepB_);
+  phaseC_ = nextPhase(phaseC_, stepC_);
 
   const float osc = (square(phaseA_) + 0.65f * square(phaseB_) + 0.45f * square(phaseC_)) * (1.0f / 2.1f);
   const float noise = genNoise();
@@ -102,20 +130,10 @@ float AySynthVoice::process() {
   const float noiseMix = params_[0].value();
   float mixed = osc * (1.0f - noiseMix) + noise * (noiseMix * 0.85f);
 
-  const int envShape = params_[3].optionIndex();
-  const float decayMs = params_[1].value();
-  float coef = expDecayCoef(sampleRate_, decayMs);
-
-  if (envShape == 2) {
-    coef = expDecayCoef(sampleRate_, decayMs * 0.35f);  // Pluck
-  } else if (envShape == 3) {
-    coef = gate_ ? expDecayCoef(sampleRate_, 4000.0f) : expDecayCoef(sampleRate_, 35.0f); // Gate-like
-  }
-
-  if (envShape == 0 && gate_) {
-    env_ = 1.0f; // Hold
+  if (hold_ && gate_) {
+    env_ = 1.0f;
   } else {
-    env_ *= coef;
+    env_ *= gate_ ? decay_ : releaseDecay_;
   }
   if (!gate_ && env_ < 0.0001f) env_ = 0.0f;
 
@@ -124,7 +142,7 @@ float AySynthVoice::process() {
   
   // 1-2ms anti-click smoothing on the quantized amplitude step
   const float targetAmp = v4 * velocityGain_ * 0.30f;
-  ampSlew_ += (targetAmp - ampSlew_) * (1000.0f / sampleRate_);
+  ampSlew_ += (targetAmp - ampSlew_) * slewStep_;
 
   float out = mixed * ampSlew_;
 
@@ -146,6 +164,9 @@ float AySynthVoice::process() {
 void AySynthVoice::setParameterNormalized(uint8_t index, float norm) {
   if (index >= parameterCount()) return;
   params_[index].setNormalized(clamp01(norm));
+  if (index == 0) updateNoiseStep();
+  else if (index == 2) updateToneSteps();
+  else updateEnvelope();
 }
 
 float AySynthVoice::getParameterNormalized(uint8_t index) const {

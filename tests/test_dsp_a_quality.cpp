@@ -3,6 +3,7 @@
 #include <cstring>
 #include <cstdio>
 #include "src/dsp/mini_tb303.h"
+#include "src/dsp/ay_synth_voice.h"
 #include "src/dsp/wave_morph_synth_voice.h"
 #include "src/dsp/sound_quality_presets.h"
 #include "src/dsp/swappable_synth_voice.h"
@@ -125,6 +126,59 @@ void explicitPresets() {
   assert(untouched.parameterValue(TB303ParamId::Cutoff)==800);
 }
 
+// A live edit and the same patch loaded before a sample-rate change must
+// produce the exact same samples, including the release tail.
+void compareVoiceSamples(IMonoSynthVoice& a, IMonoSynthVoice& b) {
+  bool audible = false;
+  for (int i = 0; i < 4096; ++i) {
+    if (i == 2048) { a.release(); b.release(); }
+    const float sample = a.process();
+    assert(sample == b.process());
+    audible |= sample != 0.0f;
+  }
+  assert(audible);
+}
+
+void voiceParameterChanges() {
+  using Id = TB303ParamId;
+  TB303Voice edited(sr), loaded(44100);
+  edited.applyLoFiPreset(2);
+  edited.adjustParameter(Id::Oscillator, 2);
+  edited.adjustParameter(Id::FilterType, 1);
+  edited.adjustParameter(Id::Resonance, 19);
+  edited.adjustParameter(Id::EnvDecay, -7);
+  assert(edited.oscillatorIndex() == 2);
+  for (auto id : {Id::Cutoff, Id::EnvAmount, Id::EnvDecay, Id::Resonance})
+    loaded.setParameter(id, edited.parameterValue(id));
+  loaded.setParameterNormalized(Id::Oscillator, .5f);
+  loaded.setParameterNormalized(Id::FilterType, 1.f / 6.f);
+  loaded.setSampleRate(sr);
+  edited.startNote(110, false, false);
+  loaded.startNote(110, false, false);
+  compareVoiceSamples(edited, loaded);
+  edited.reset();
+  TB303Voice defaults(sr);
+  edited.startNote(220, false, false);
+  defaults.startNote(220, false, false);
+  compareVoiceSamples(edited, defaults);
+
+  AySynthVoice live(sr);
+  for (int shape = 0; shape < 4; ++shape) {
+    live.reset();
+    live.startNote(331, false, false);
+    AySynthVoice patch(44100);
+    const float controls[] = {.15f + shape * .2f, .08f + shape * .1f,
+                              .9f - shape * .2f, shape / 3.f};
+    for (uint8_t p = 0; p < live.parameterCount(); ++p) {
+      live.setParameterNormalized(p, controls[p]);
+      patch.setParameterNormalized(p, controls[p]);
+    }
+    patch.setSampleRate(sr);
+    patch.startNote(331, false, false);
+    compareVoiceSamples(live, patch);
+  }
+}
+
 void persistedTbControls() {
   SwappableSynthVoice source(sr,SynthEngineType::TB303);
   auto* tb=static_cast<TB303Voice*>(source.activeVoice());assert(tb);
@@ -156,6 +210,6 @@ int main(int argc,char**argv) {
   else if(!std::strcmp(argv[1],"wave-retrigger")) retriggerWave();
   else if(!std::strcmp(argv[1],"presets")) explicitPresets();
   else if(!std::strcmp(argv[1],"automation")) automatedFilter();
-  else if(!std::strcmp(argv[1],"state")) persistedTbControls();
+  else if(!std::strcmp(argv[1],"state")) { persistedTbControls(); voiceParameterChanges(); }
   else return 2;
 }

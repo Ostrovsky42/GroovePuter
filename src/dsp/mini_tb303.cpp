@@ -44,6 +44,10 @@ constexpr FilterProfile kFilterProfiles[] = {
   {FilterCore::Diode,      0.85f, 0.60f, 0.00f, PreProcessType::TanhDrive, 2.5f, 1.55f, 0.85f},
 };
 
+constexpr int kFilterCount = sizeof(kFilterProfiles) / sizeof(kFilterProfiles[0]);
+static_assert(kFilterCount == sizeof(kFilterTypeOptions) / sizeof(kFilterTypeOptions[0]),
+              "Every filter selection needs a profile");
+
 const TB303Preset kLoFiMinimalPresets[] = {
     {400.0f, 0.25f, 150.0f, 400.0f, true, false, "DEEP"},
     {550.0f, 0.30f, 200.0f, 300.0f, true, true,  "DUSTY"},
@@ -69,7 +73,9 @@ TB303Voice::TB303Voice(float sampleRateHz)
 
 void TB303Voice::reset() {
   initParameters();
-  updateFilterModel();
+  parameterChanged(TB303ParamId::Oscillator);
+  parameterChanged(TB303ParamId::FilterType);
+  updateDecayCoefficient();
   if (!Wavetable::isInitialized()) Wavetable::init();
 
   phase = 0.0f;
@@ -105,6 +111,7 @@ void TB303Voice::setSampleRate(float sampleRateHz) {
   const float nyquist = sampleRate * 0.5f;
   maxCutoff_ = fminf(nyquist * 0.9f, 8000.0f);
   updateAmplitudeCoefficients();
+  updateDecayCoefficient();
   if (filter) filter->setSampleRate(sampleRate);
 }
 
@@ -291,17 +298,6 @@ float TB303Voice::svfProcess(float input) {
   if (!isfinite(freq)) freq = targetFreq;
 
   if (gate || env > 0.0001f) {
-    // 0.9.19 P1: expf only when the decay time or the sample rate changes;
-    // the cached coefficient is the same expression, so env is bit-identical.
-    const float decayMs = parameterValue(TB303ParamId::EnvDecay);
-    if (decayMs != cachedDecayMs_ || sampleRate != cachedDecayRate_) {
-      float decaySamples = decayMs * sampleRate * 0.001f;
-      if (decaySamples < 1.0f) decaySamples = 1.0f;
-      constexpr float kDecayTargetLog = -4.60517019f;
-      cachedDecayCoeff_ = expf(kDecayTargetLog / decaySamples);
-      cachedDecayMs_ = decayMs;
-      cachedDecayRate_ = sampleRate;
-    }
     env *= cachedDecayCoeff_;
   }
 
@@ -316,18 +312,10 @@ float TB303Voice::svfProcess(float input) {
   if (cutoffHz < 50.0f) cutoffHz = 50.0f;
   if (cutoffHz > maxCutoff_) cutoffHz = maxCutoff_;
 
-  float resonance = parameterValue(TB303ParamId::Resonance);
-  const int filterType = params[static_cast<int>(TB303ParamId::FilterType)].optionIndex();
-  constexpr int kProfileCount = static_cast<int>(sizeof(kFilterProfiles) / sizeof(kFilterProfiles[0]));
-  const FilterProfile& profile = kFilterProfiles[
-      filterType >= 0 && filterType < kProfileCount ? filterType : 0];
-
+  const FilterProfile& profile = kFilterProfiles[filterProfile_];
   cutoffHz *= profile.cutoffMul;
-  resonance = resonance * profile.resMul + profile.resOffset;
   if (cutoffHz > maxCutoff_) cutoffHz = maxCutoff_;
   if (cutoffHz < 50.0f) cutoffHz = 50.0f;
-  if (resonance < 0.0f) resonance = 0.0f;
-  if (resonance > 0.95f) resonance = 0.95f;
 
   switch (profile.preType) {
     case PreProcessType::TanhDrive:
@@ -347,7 +335,7 @@ float TB303Voice::svfProcess(float input) {
       break;
   }
 
-  const float filtered = filter->process(input, cutoffHz, resonance);
+  const float filtered = filter->process(input, cutoffHz, filterResonance_);
   float out = fastSaturate(filtered * profile.makeup);
   if (profile.postLpfAlpha < 1.0f) {
     postLPF_ += profile.postLpfAlpha * (out - postLPF_);
@@ -400,12 +388,12 @@ const Parameter& TB303Voice::parameter(TB303ParamId id) const {
 
 void TB303Voice::setParameter(TB303ParamId id, float value) {
   params[static_cast<int>(id)].setValue(value);
-  if (id == TB303ParamId::FilterType) updateFilterModel();
+  parameterChanged(id);
 }
 
 void TB303Voice::setParameterNormalized(TB303ParamId id, float norm) {
   params[static_cast<int>(id)].setNormalized(norm);
-  if (id == TB303ParamId::FilterType) updateFilterModel();
+  parameterChanged(id);
 }
 
 void TB303Voice::setParameterNormalized(uint8_t index, float norm) {
@@ -441,7 +429,7 @@ const Parameter& TB303Voice::getParameter(uint8_t index) const {
 
 void TB303Voice::adjustParameter(TB303ParamId id, int steps) {
   params[static_cast<int>(id)].addSteps(steps);
-  if (id == TB303ParamId::FilterType) updateFilterModel();
+  parameterChanged(id);
 }
 
 float TB303Voice::parameterValue(TB303ParamId id) const {
@@ -449,7 +437,7 @@ float TB303Voice::parameterValue(TB303ParamId id) const {
 }
 
 int TB303Voice::oscillatorIndex() const {
-  return params[static_cast<int>(TB303ParamId::Oscillator)].optionIndex();
+  return oscillatorIndex_;
 }
 
 void TB303Voice::applyLoFiPreset(int index) {
@@ -498,20 +486,47 @@ void TB303Voice::initParameters() {
   params[static_cast<int>(TB303ParamId::Oscillator)] =
       Parameter("Oscillator", "", kOscillatorOptions, 5, 0);
   params[static_cast<int>(TB303ParamId::FilterType)] =
-      Parameter("Filter", "", kFilterTypeOptions, 7, 0);
+      Parameter("Filter", "", kFilterTypeOptions, kFilterCount, 0);
   params[static_cast<int>(TB303ParamId::MainVolume)] =
       Parameter("Volume", "", 0.0f, 1.0f, 0.8f, 1.0f / 128.0f);
 }
 
-void TB303Voice::updateFilterModel() {
-  const int currentType =
-      params[static_cast<int>(TB303ParamId::FilterType)].optionIndex();
-  if (currentType == lastFilterType_) return;
+// Only the envelope and cutoff move at sample rate. Recompute the static
+// part of the selected profile on every parameter mutation, including reset.
+void TB303Voice::parameterChanged(TB303ParamId id) {
+  if (id == TB303ParamId::Oscillator) {
+    oscillatorIndex_ = parameter(id).optionIndex();
+  } else if (id == TB303ParamId::EnvDecay) {
+    updateDecayCoefficient();
+  } else if (id == TB303ParamId::FilterType || id == TB303ParamId::Resonance) {
+    if (id == TB303ParamId::FilterType) {
+      const int index = parameter(id).optionIndex();
+      filterProfile_ = index >= 0 && index < kFilterCount ? index : 0;
+      updateFilterModel();
+    }
+    const auto& profile = kFilterProfiles[filterProfile_];
+    float res = parameterValue(TB303ParamId::Resonance) * profile.resMul + profile.resOffset;
+    if (res < 0.0f) res = 0.0f;
+    if (res > 0.95f) res = 0.95f;
+    filterResonance_ = res;
+  }
+}
 
-  constexpr int kProfileCount = static_cast<int>(sizeof(kFilterProfiles) / sizeof(kFilterProfiles[0]));
-  const FilterCore core = kFilterProfiles[
-      currentType >= 0 && currentType < kProfileCount ? currentType : 0]
-                              .core;
+void TB303Voice::updateDecayCoefficient() {
+  const float decayMs = parameterValue(TB303ParamId::EnvDecay);
+  if (decayMs == cachedDecayMs_ && sampleRate == cachedDecayRate_) return;
+  float decaySamples = decayMs * sampleRate * 0.001f;
+  if (decaySamples < 1.0f) decaySamples = 1.0f;
+  constexpr float kDecayTargetLog = -4.60517019f;
+  cachedDecayCoeff_ = expf(kDecayTargetLog / decaySamples);
+  cachedDecayMs_ = decayMs;
+  cachedDecayRate_ = sampleRate;
+}
+
+void TB303Voice::updateFilterModel() {
+  const int currentType = filterProfile_;
+  if (currentType == lastFilterType_) return;
+  const FilterCore core = kFilterProfiles[currentType].core;
   // nothrow: with the DRAM heap exhausted a throwing new aborts the device
   // (no emergency exception pool); keep the current filter instead.
   AudioFilter* next = nullptr;

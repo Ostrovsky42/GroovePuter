@@ -25,13 +25,22 @@ public:
   void setLoFiAmount(float amount) override;
 
 private:
-  float nextPhase(float phase, float hz) const;
+  void updateToneSteps();
+  void updateNoiseStep();
+  void updateEnvelope();
+  static float nextPhase(float phase, float step);
   float square(float phase) const { return (phase < 0.5f) ? 1.0f : -1.0f; }
   float genNoise();
 
   Parameter params_[4];
   float sampleRate_ = 44100.0f;
   float freqHz_ = 220.0f;
+
+  float stepA_ = 0.0f, stepB_ = 0.0f, stepC_ = 0.0f;
+  float noiseStep_ = 0.0f;
+  float slewStep_ = 0.0f;
+  float decay_ = 0.0f, releaseDecay_ = 0.0f;
+  bool hold_ = false;
 
   float phaseA_ = 0.0f;
   float phaseB_ = 0.0f;

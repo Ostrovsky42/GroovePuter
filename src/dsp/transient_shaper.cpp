@@ -29,18 +29,21 @@ void TransientShaper::setSampleRate(float sr) {
 void TransientShaper::setAttackAmount(float amount) {
   if (amount < -1.0f) amount = -1.0f;
   if (amount > 1.0f) amount = 1.0f;
-  attackAmount_ = amount;
+  attackLeverage_ = amount * (amount >= 0.0f ? 4.0f : 0.9f);
 }
 
 void TransientShaper::setSustainAmount(float amount) {
   if (amount < -1.0f) amount = -1.0f;
   if (amount > 1.0f) amount = 1.0f;
-  sustainAmount_ = amount;
+  sustainLeverage_ = amount * (amount >= 0.0f ? 2.0f : 0.9f);
 }
 
 float TransientShaper::process(float input) {
-  float fast = fastEnv_.process(input);
-  float slow = slowEnv_.process(input);
+  // Keep the followers warm even when the knobs are neutral.
+  const float level = std::fabs(input);
+  const float fast = fastEnv_.processLevel(level);
+  const float slow = slowEnv_.processLevel(level);
+  if (attackLeverage_ == 0.0f && sustainLeverage_ == 0.0f) return input;
   
   // Transient mask: how much "more" signal is in the fast vs slow follower
   // Boost sensitivity so it responds to real-world drum levels
@@ -49,15 +52,9 @@ float TransientShaper::process(float input) {
   float transientMask = delta * 12.0f; 
   if (transientMask > 1.0f) transientMask = 1.0f;
 
-  // Calculate gains. Use higher multipliers for audible effect.
-  // Attack: range from 0.1x to 5.0x
-  float attackLeverage = (attackAmount_ >= 0.0f) ? (attackAmount_ * 4.0f) : (attackAmount_ * 0.9f);
-  // Sustain: range from 0.1x to 3.0x
-  float sustainLeverage = (sustainAmount_ >= 0.0f) ? (sustainAmount_ * 2.0f) : (sustainAmount_ * 0.9f);
-
   float totalGain = 1.0f;
-  totalGain += attackLeverage * transientMask;
-  totalGain += sustainLeverage * (1.0f - transientMask);
+  totalGain += attackLeverage_ * transientMask;
+  totalGain += sustainLeverage_ * (1.0f - transientMask);
 
   return input * totalGain;
 }
@@ -78,16 +75,6 @@ void TransientShaper::EnvelopeFollower::setTimes(float attackMs, float releaseMs
   if (releaseTime <= 0.0f) releaseTime = 0.0001f;
   attackCoeff = std::exp(-1.0f / (attackTime * sampleRate));
   releaseCoeff = std::exp(-1.0f / (releaseTime * sampleRate));
-}
-
-float TransientShaper::EnvelopeFollower::process(float input) {
-  float x = std::fabs(input);
-  if (x > env) {
-    env = attackCoeff * (env - x) + x;
-  } else {
-    env = releaseCoeff * (env - x) + x;
-  }
-  return env;
 }
 
 void TransientShaper::updateEnvelopeTimes() {

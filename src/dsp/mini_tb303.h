@@ -81,6 +81,8 @@ private:
   void updateAmplitudeCoefficients();
   void initParameters();
   void updateFilterModel();
+  void parameterChanged(TB303ParamId id);
+  void updateDecayCoefficient();
 
   static constexpr int kSuperSawOscCount = 6;
 
@@ -125,7 +127,10 @@ private:
   float subLPF_prev_ = 0.0f;
   float noiseAmount_ = 0.0f;
 
-  int lastFilterType_ = -1;
+  int8_t lastFilterType_ = -1;
+  uint8_t oscillatorIndex_ = 0;
+  uint8_t filterProfile_ = 0;
+  float filterResonance_ = 0.0f;
   // Filter-envelope decay coefficient for (cachedDecayMs_, cachedDecayRate_).
   float cachedDecayMs_ = -1.0f;
   float cachedDecayRate_ = -1.0f;

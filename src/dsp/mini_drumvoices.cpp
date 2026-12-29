@@ -85,7 +85,6 @@ TR808DrumSynthVoice::TR808DrumSynthVoice(float sampleRate)
 
 void TR808DrumSynthVoice::reset() {
   kickPhase = 0.0f;
-  kickFreq = 60.0f;
   kickEnvAmp = 0.0f;
   kickEnvPitch = 0.0f;
   kickActive = false;
@@ -150,10 +149,8 @@ void TR808DrumSynthVoice::reset() {
   rimAccentDistortion = false;
 
   clapEnv = 0.0f;
-  clapTrans = 0.0f;
   clapNoise = 0.0f;
   clapActive = false;
-  clapDelay = 0.0f;
   clapTime = 0.0f;
   clapAccentAmount = 0.0f;
   clapAccentGain = 1.0f;
@@ -212,7 +209,6 @@ void TR808DrumSynthVoice::triggerKick(bool accent, uint8_t velocity) {
   float vel = velocity / 100.0f;
   kickEnvAmp = (accent ? 1.4f : 1.2f) * vel;
   kickEnvPitch = 1.0f;
-  kickFreq = 55.0f;
   kickAccentGain = accent ? 1.15f : 1.0f;
   kickAccentDistortion = accent;
   kickAmpDecay = accent ? 0.99965f : 0.9995f;
@@ -291,9 +287,7 @@ void TR808DrumSynthVoice::triggerClap(bool accent, uint8_t velocity) {
   clapActive = true;
   float vel = velocity / 100.0f;
   clapEnv = 1.0f * vel;
-  clapTrans = 1.0f;
   clapNoise = frand();
-  clapDelay = 0.0f;
   clapTime = 0.0f;
   clapAccentAmount = accent ? 0.2f: 0.0f;
   clapAccentGain = accent ? 1.45f : 1.0f;
@@ -397,8 +391,7 @@ float TR808DrumSynthVoice::processKick() {
 
   float pitchFactor = kickEnvPitch * kickEnvPitch;
   float f = kickBaseFreq + 170.0f * pitchFactor;
-  kickFreq = f;
-  kickPhase += kickFreq * invSampleRate;
+  kickPhase += f * invSampleRate;
   if (kickPhase >= 1.0f)
     kickPhase -= 1.0f;
 
@@ -640,8 +633,6 @@ float TR808DrumSynthVoice::processClap() {
     return 0.0f;
 
   clapEnv *= 0.9992f;
-  clapTrans *= 0.9985f;
-  clapDelay += invSampleRate;
   clapTime += invSampleRate;
   if (clapEnv < 0.0002f) {
     clapActive = false;
@@ -733,7 +724,6 @@ TR909DrumSynthVoice::TR909DrumSynthVoice(float sampleRate)
 
 void TR909DrumSynthVoice::reset() {
   kickPhase = 0.0f;
-  kickFreq = 60.0f;
   kickEnvAmp = 0.0f;
   kickEnvPitch = 0.0f;
   kickActive = false;
@@ -796,10 +786,8 @@ void TR909DrumSynthVoice::reset() {
   rimAccentDistortion = false;
 
   clapEnv = 0.0f;
-  clapTrans = 0.0f;
   clapNoise = 0.0f;
   clapActive = false;
-  clapDelay = 0.0f;
   clapTime = 0.0f;
   clapAccentGain = 1.0f;
   clapAccentDistortion = false;
@@ -828,7 +816,6 @@ void TR909DrumSynthVoice::triggerKick(bool accent, uint8_t velocity) {
   float vel = velocity / 100.0f;
   kickEnvAmp = (accent ? 1.35f : 1.15f) * vel;
   kickEnvPitch = 0.85f;
-  kickFreq = 58.0f;
   kickAccentGain = accent ? 1.2f : 1.0f;
   kickAccentDistortion = accent;
   kickAmpDecay = accent ? 0.99935f : 0.99925f;
@@ -905,9 +892,7 @@ void TR909DrumSynthVoice::triggerClap(bool accent, uint8_t velocity) {
   clapActive = true;
   float vel = velocity / 100.0f;
   clapEnv = 1.0f * vel;
-  clapTrans = 1.0f;
   clapNoise = frand();
-  clapDelay = 0.0f;
   clapTime = 0.0f;
   clapAccentGain = accent ? 1.35f : 1.0f;
   clapAccentDistortion = accent;
@@ -975,7 +960,7 @@ float TR909DrumSynthVoice::processKick() {
   }
 
   float pitchFactor = kickEnvPitch * kickEnvPitch;
-  kickFreq = kickBaseFreq + 140.0f * pitchFactor;
+  const float kickFreq = kickBaseFreq + 140.0f * pitchFactor;
   kickPhase += kickFreq * invSampleRate;
   if (kickPhase >= 1.0f)
     kickPhase -= 1.0f;
@@ -1154,7 +1139,6 @@ float TR909DrumSynthVoice::processClap() {
     return 0.0f;
 
   clapEnv *= 0.9988f;
-  clapDelay += invSampleRate;
   clapTime += invSampleRate;
   if (clapEnv < 0.0002f) {
     clapActive = false;
@@ -1164,11 +1148,16 @@ float TR909DrumSynthVoice::processClap() {
   float bursts = 0.0f;
   const float burstSpacing = 0.006f;
   const float burstLength = 0.0008f;
-  for (int i = 0; i < 6; ++i) {
-    float start = i * burstSpacing;
-    if (clapTime >= start && clapTime < start + burstLength) {
-      float localT = (clapTime - start) / burstLength;
-      bursts += frand() * (1.0f - localT);
+  constexpr int burstCount = 6;
+  if (clapTime < (burstCount - 1) * burstSpacing + burstLength) {
+    for (int i = 0; i < burstCount; ++i) {
+      const float start = i * burstSpacing;
+      if (clapTime < start) break;
+      if (clapTime < start + burstLength) {
+        const float localT = (clapTime - start) / burstLength;
+        bursts += frand() * (1.0f - localT);
+        break;
+      }
     }
   }
 
@@ -1641,6 +1630,20 @@ void CR78DrumSynthVoice::setSampleRate(float sr) {
   if (sr <= 0) sr = 44100.0f;
   sampleRate = sr;
   lofi.setSampleRate(sr);
+
+  decay30ms = decayCoef(30.0f);
+  decay50ms = decayCoef(50.0f);
+  decay60ms = decayCoef(60.0f);
+  decay100ms = decayCoef(100.0f);
+  decay120ms = decayCoef(120.0f);
+  decay150ms = decayCoef(150.0f);
+  decay200ms = decayCoef(200.0f);
+  decay700ms = decayCoef(700.0f);
+  midTomStep = 150.0f / sampleRate;
+  highTomStep = 220.0f / sampleRate;
+  rimStep = 1800.0f / sampleRate;
+  constexpr float freqs[] = {300.0f, 450.0f, 800.0f, 1100.0f};
+  for (int i = 0; i < 4; ++i) hatStep[i] = freqs[i] / sampleRate;
 }
 
 float CR78DrumSynthVoice::decayCoef(float ms) {
@@ -1662,7 +1665,7 @@ void CR78DrumSynthVoice::triggerKick(bool accent, uint8_t velocity) {
 
 float CR78DrumSynthVoice::processKick() {
   if (kickEnv < 0.001f) return 0.0f;
-  kickEnv *= decayCoef(200.0f);
+  kickEnv *= decay200ms;
   
   float freq = 55.0f * (1.0f + kickEnv * 0.5f);
   kickPhase += freq / sampleRate;
@@ -1680,8 +1683,8 @@ void CR78DrumSynthVoice::triggerSnare(bool accent, uint8_t velocity) {
 
 float CR78DrumSynthVoice::processSnare() {
   if (snareEnv < 0.001f && snareNoiseEnv < 0.001f) return 0.0f;
-  snareEnv *= decayCoef(100.0f);
-  snareNoiseEnv *= decayCoef(200.0f); 
+  snareEnv *= decay100ms;
+  snareNoiseEnv *= decay200ms;
   
   float noise = lcgFrand() * snareNoiseEnv;
   static float lastNoise = 0;
@@ -1700,12 +1703,11 @@ void CR78DrumSynthVoice::triggerOpenHat(bool accent, uint8_t velocity) {
 
 float CR78DrumSynthVoice::processHat() {
   if (hatEnv < 0.001f) return 0.0f;
-  hatEnv *= decayCoef(50.0f); 
+  hatEnv *= decay50ms;
   
   float sig = 0.0f;
-  float freqs[] = {300.0f, 450.0f, 800.0f, 1100.0f};
   for(int i=0; i<4; i++) {
-    hatMetalPhase[i] += freqs[i] / sampleRate;
+    hatMetalPhase[i] += hatStep[i];
     if(hatMetalPhase[i] >= 1.0f) hatMetalPhase[i] -= 1.0f;
     sig += (hatMetalPhase[i] > 0.5f ? 1.0f : -1.0f);
   }
@@ -1723,16 +1725,16 @@ void CR78DrumSynthVoice::triggerHighTom(bool accent, uint8_t velocity) { tomEnv[
 
 float CR78DrumSynthVoice::processMidTom() {
   if (tomEnv[0] < 0.001f) return 0.0f;
-  tomEnv[0] *= decayCoef(150.0f);
-  tomPhase[0] += 150.0f / sampleRate;
+  tomEnv[0] *= decay150ms;
+  tomPhase[0] += midTomStep;
   if(tomPhase[0] >= 1.0f) tomPhase[0] -= 1.0f;
   float out = Wavetable::lookupSine((uint32_t)(tomPhase[0] * kPhaseToUint32)) * tomEnv[0];
   return lofiEnabled ? lofi.process(out, MID_TOM) : out;
 }
 float CR78DrumSynthVoice::processHighTom() {
   if (tomEnv[1] < 0.001f) return 0.0f;
-  tomEnv[1] *= decayCoef(120.0f);
-  tomPhase[1] += 220.0f / sampleRate;
+  tomEnv[1] *= decay120ms;
+  tomPhase[1] += highTomStep;
   if(tomPhase[1] >= 1.0f) tomPhase[1] -= 1.0f;
   float out = Wavetable::lookupSine((uint32_t)(tomPhase[1] * kPhaseToUint32)) * tomEnv[1];
   return lofiEnabled ? lofi.process(out, HIGH_TOM) : out;
@@ -1741,9 +1743,9 @@ float CR78DrumSynthVoice::processHighTom() {
 void CR78DrumSynthVoice::triggerRim(bool accent, uint8_t velocity) { rimEnv = velocity/127.0f; }
 float CR78DrumSynthVoice::processRim() {
   if (rimEnv < 0.001f) return 0.0f;
-  rimEnv *= decayCoef(30.0f);
+  rimEnv *= decay30ms;
   float val = Wavetable::lookupSine((uint32_t)(rimPhase * kPhaseToUint32)) * rimEnv;
-  rimPhase += 1800.0f / sampleRate; 
+  rimPhase += rimStep;
   if (rimPhase >= 1.0f) rimPhase -= 1.0f;
   return lofiEnabled ? lofi.process(val, RIM) : val;
 }
@@ -1751,7 +1753,7 @@ float CR78DrumSynthVoice::processRim() {
 void CR78DrumSynthVoice::triggerClap(bool accent, uint8_t velocity) { clapEnv = velocity/127.0f; }
 float CR78DrumSynthVoice::processClap() {
   if (clapEnv < 0.001f) return 0.0f;
-  clapEnv *= decayCoef(60.0f);
+  clapEnv *= decay60ms;
   float noise = lcgFrand();
   float scrap =  Wavetable::lookupSine((uint32_t)(rimPhase * 0.1f * kPhaseToUint32)); 
   return noise * clapEnv * (scrap * 0.5f + 0.5f);
@@ -1760,7 +1762,7 @@ float CR78DrumSynthVoice::processClap() {
 void CR78DrumSynthVoice::triggerCymbal(bool accent, uint8_t velocity) { cymbalEnv = velocity/127.0f; }
 float CR78DrumSynthVoice::processCymbal() {
   if (cymbalEnv < 0.001f) return 0.0f;
-  cymbalEnv *= decayCoef(700.0f);
+  cymbalEnv *= decay700ms;
   float out = (lcgFrand() + (hatMetalPhase[0] > 0.5f ? 0.5f : -0.5f)) * 0.5f; 
   return out * cymbalEnv * 0.3f;
 }
@@ -1789,6 +1791,15 @@ void KPR77DrumSynthVoice::setSampleRate(float sr) {
   if(sr<=0) sr=44100; 
   sampleRate=sr; 
   lofi.setSampleRate(sr);
+
+  decay50ms = decayCoef(50.0f);
+  decay120ms = decayCoef(120.0f);
+  decay150ms = decayCoef(150.0f);
+  decay180ms = decayCoef(180.0f);
+  decay200ms = decayCoef(200.0f);
+  decay250ms = decayCoef(250.0f);
+  snareStep = 180.0f / sampleRate;
+  highTomStep = 150.0f / sampleRate;
 }
 float KPR77DrumSynthVoice::decayCoef(float ms) { return expf(-1.0f / (ms * 0.001f * sampleRate)); }
 float KPR77DrumSynthVoice::lcgFrand() {
@@ -1805,7 +1816,7 @@ void KPR77DrumSynthVoice::triggerKick(bool accent, uint8_t velocity) {
 }
 float KPR77DrumSynthVoice::processKick() {
   if(kickEnv < 0.001f) return 0.0f;
-  kickEnv *= decayCoef(250.0f);
+  kickEnv *= decay250ms;
   kickPhase += (50.0f + kickEnv * 20.0f) / sampleRate;
   if(kickPhase>=1.0f) kickPhase-=1.0f;
   float out = Wavetable::lookupSine((uint32_t)(kickPhase*kPhaseToUint32)) * kickEnv;
@@ -1819,11 +1830,11 @@ void KPR77DrumSynthVoice::triggerSnare(bool accent, uint8_t velocity) {
 }
 float KPR77DrumSynthVoice::processSnare() {
   if(snareEnva < 0.001f && snareEnvb < 0.001f) return 0.0f;
-  snareEnva *= decayCoef(120.0f);
-  snareEnvb *= decayCoef(200.0f);
+  snareEnva *= decay120ms;
+  snareEnvb *= decay200ms;
   
   static float ph = 0;
-  ph += 180.0f / sampleRate;
+  ph += snareStep;
   if(ph>=1.0f) ph-=1.0f;
   float tone = Wavetable::lookupSine((uint32_t)(ph * kPhaseToUint32)) * snareEnva;
   float noise = lcgFrand() * snareEnvb;
@@ -1834,12 +1845,12 @@ void KPR77DrumSynthVoice::triggerHat(bool accent, uint8_t velocity) { hatEnv = v
 void KPR77DrumSynthVoice::triggerOpenHat(bool accent, uint8_t velocity) { hatEnv = velocity/127.0f * 1.5f; }
 float KPR77DrumSynthVoice::processHat() {
   if (hatEnv < 0.001f) return 0.0f;
-  hatEnv *= decayCoef(50.0f);
+  hatEnv *= decay50ms;
   return lcgFrand() * hatEnv * 0.3f; 
 }
 float KPR77DrumSynthVoice::processOpenHat() {
    if (hatEnv < 0.001f) return 0.0f;
-   hatEnv *= decayCoef(200.0f);
+   hatEnv *= decay200ms;
    return lcgFrand() * hatEnv * 0.3f;
 }
 
@@ -1847,15 +1858,15 @@ void KPR77DrumSynthVoice::triggerMidTom(bool accent, uint8_t velocity) { tomEnv[
 void KPR77DrumSynthVoice::triggerHighTom(bool accent, uint8_t velocity) { tomEnv[1] = velocity/127.0f; }
 float KPR77DrumSynthVoice::processMidTom() {
   if (tomEnv[0] < 0.001f) return 0.0f;
-  tomEnv[0] *= decayCoef(180.0f);
+  tomEnv[0] *= decay180ms;
   tomPhase[0] += (100.0f - tomEnv[0] * 10.0f) / sampleRate;
   if(tomPhase[0]>=1.0f) tomPhase[0]-=1.0f;
   return Wavetable::lookupSine((uint32_t)(tomPhase[0]*kPhaseToUint32)) * tomEnv[0];
 }
 float KPR77DrumSynthVoice::processHighTom() {
   if (tomEnv[1] < 0.001f) return 0.0f;
-  tomEnv[1] *= decayCoef(150.0f);
-  tomPhase[1] += 150.0f / sampleRate; 
+  tomEnv[1] *= decay150ms;
+  tomPhase[1] += highTomStep;
   if(tomPhase[1]>=1.0f) tomPhase[1]-=1.0f;
   return Wavetable::lookupSine((uint32_t)(tomPhase[1]*kPhaseToUint32)) * tomEnv[1];
 }
@@ -1868,7 +1879,7 @@ void KPR77DrumSynthVoice::triggerClap(bool accent, uint8_t velocity) {
 float KPR77DrumSynthVoice::processClap() {
   if(clapEnv < 0.001f) return 0.0f;
   
-  clapEnv *= decayCoef(180.0f);
+  clapEnv *= decay180ms;
   float noise = lcgFrand();
   static float bp = 0;
   bp += 0.4f * (noise - bp);

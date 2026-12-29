@@ -36,11 +36,11 @@ In MIDI Player, `C` cycles the same sources while preserving FOLLOW. `G` toggles
 
 ## DX output status
 
-**Check project mutes first.** In `0.9.78-dx.3`, press `Fn+5` for HUB OVERVIEW. Underlined keys are muted. Tap `1` for A, `2` for B or `3` for DX to restore a muted part. The drum keys are `4 5 6 7 8 9 0 -`. A flashing key shows a sequencer hit even if the part is muted.
+**Check project mutes first.** Press `Fn+5` for HUB OVERVIEW. Underlined keys are muted. Tap `1` for A, `2` for B or `3` for DX to restore a muted part. The drum keys are `4 5 6 7 8 9 0 -`. A flashing key shows a sequencer hit even if the part is muted.
 
-Press `Fn+3` for DX, then `Tab` or `Alt+Tab` to open MIDI. Check the pattern route. `NO ROUTE` means the part has no live destination. You can still edit, save and [export it](#export-the-committed-song). To hear DX, enable `INT + MIDI` with SEQTRAK (CH10) or REAPER (CH3). DX has no internal sound.
+Press `Fn+3` for DX, then `Tab` or `Alt+Tab` to open MIDI. Check the pattern route. `NO ROUTE` means the part has no external MIDI destination. You can still edit, save and [export it](#export-the-committed-song). For external DX, enable `INT + MIDI` with SEQTRAK (CH10) or REAPER (CH3). On the DX page, `Alt+O` toggles a separate local TB-303 for the sequencer. It plays the top note of a chord and leaves MIDI chords intact. It starts off after reboot.
 
-The MIDI tab shows the active ports. `USB+DIN` sends the same notes and channels to both. `NEXT` shows a pending MIDI OUT change. Press `M` here to check device memory. Since dx.6, `D` on the DX MIDI tab shows audio block and UI timing across all tracks. In dx.7, OVER BUDGET shows the percentage and count of audio blocks that exceeded their time budget. Stop holds the last run. The next playback resets the measurements. See the [comparison procedure](../testing/DX_MIDI_11.ru.md).
+The MIDI tab shows the active ports. `USB+DIN` sends the same notes and channels to both. `NEXT` shows a pending MIDI OUT change. Press `M` here to check device memory. Since dx.6, `D` on the DX MIDI tab shows audio block and UI timing across all tracks. OVER BUDGET shows the percentage and count of late blocks. In dx.8, press `P` on this tab for average times and a breakdown of the slowest block. A and B include their own delay and distortion. BUS FX covers the drum bus and master output. Stop holds the last run. The next playback resets the measurements. See the [comparison procedure](../testing/DX_MIDI_11.ru.md).
 
 **If SEQTRAK drums play but Synth A or B is silent**, check the output on `Fn+1` and `Fn+2`. In the status row, `SND` keeps that synth local. Use `Alt+O` to select `LAYER` (shown as `BOTH`) or `MIDI`. The global `INT + MIDI` switch alone does not override a local track. SEQTRAK expects A on CH8, B on CH9 and DX on CH10. Check an assigned pattern with notes and the mute indicators in HUB.
 

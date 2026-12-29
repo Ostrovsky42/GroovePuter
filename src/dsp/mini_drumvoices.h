@@ -155,7 +155,6 @@ private:
   void updateClapFilters(float accentAmount);
 
   float kickPhase;
-  float kickFreq;
   float kickEnvAmp;
   float kickEnvPitch;
   bool kickActive;
@@ -220,10 +219,8 @@ private:
   bool rimAccentDistortion;
 
   float clapEnv;
-  float clapTrans;
   float clapNoise;
   bool clapActive;
-  float clapDelay;
   float clapTime;
   
   // Optimized Clap State (replaces expensive expf)
@@ -325,7 +322,6 @@ private:
   uint32_t noiseState_ = 54321;
 
   float kickPhase;
-  float kickFreq;
   float kickEnvAmp;
   float kickEnvPitch;
   bool kickActive;
@@ -388,10 +384,8 @@ private:
   bool rimAccentDistortion;
 
   float clapEnv;
-  float clapTrans;
   float clapNoise;
   bool clapActive;
-  float clapDelay;
   float clapTime;
   float clapTailEnv;
   float clapTailDecay;
@@ -593,6 +587,12 @@ private:
   float sampleRate;
   uint32_t noiseState = 12345;
 
+  // Constant between sample-rate changes.
+  float decay30ms, decay50ms, decay60ms, decay100ms;
+  float decay120ms, decay150ms, decay200ms, decay700ms;
+  float midTomStep, highTomStep, rimStep;
+  float hatStep[4];
+
   // CR-78 specific state
   float kickEnv, kickPhase;
   float snareEnv, snareNoiseEnv;
@@ -647,10 +647,15 @@ private:
   float sampleRate;
   uint32_t noiseState = 67890;
 
+  // Constant between sample-rate changes.
+  float decay50ms, decay120ms, decay150ms, decay180ms;
+  float decay200ms, decay250ms;
+  float snareStep, highTomStep;
+
   float kickEnv, kickPhase;
   float snareEnva, snareEnvb; // Body/Noise
   float hatEnv;
-  float tomEnv[2], tomPhase[2];
+  float tomEnv[2], tomPhase[2]{};
   float clapEnv, clapPulseTimer; // KPR-77 Clap is distinctive
   int clapState; 
   float cymbalEnv;

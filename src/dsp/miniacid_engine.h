@@ -1513,7 +1513,6 @@ private:
   uint16_t fxSafetyHold_ = 0;
   uint32_t lastUnderrunCount_ = 0;
 #endif
-  uint32_t perfDetailCounter_ = 0;
 
   bool waitingForRehearsal_ = false;
   bool rehearsalAcknowledged_ = false;
