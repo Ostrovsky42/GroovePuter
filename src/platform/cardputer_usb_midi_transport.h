@@ -53,6 +53,10 @@ public:
     bool begin() override;
     bool started() const { return begun_; }
     bool mounted() const override;
+    bool readyToSend(uint32_t nowMicros) const override;
+    uint32_t controllerStateEpoch() const override {
+        return diagnostics_.mountDownEvents;
+    }
     bool suspended() const;
     // Polled from the dispatcher: the Arduino core already owns the TinyUSB
     // suspend/resume callbacks, so edges are detected here instead.

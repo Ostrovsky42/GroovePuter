@@ -94,6 +94,7 @@ bash tests/run_0975_live.sh
 bash tests/run_performance_macro_engine_tests.sh
 bash tests/run_0_9_11_c4_midi_convergence_tests.sh
 bash tests/run_midi_output_destination_tests.sh
+OUT="$out/p1-dx" bash tests/run_dx_output_bench.sh
 OUT="$out/p79-midi" bash tests/run_0979_midi_matrix.sh
 OUT="$out/p77-storage" bash tests/run_project_power_loss.sh
 echo 'Instrument Polish host checks PASS'

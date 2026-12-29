@@ -38,6 +38,9 @@
 #include "src/midi/scheduled_midi_transport_event.h"
 #include "src/midi/scheduled_musical_event_queue.h"
 #include "src/midi/tee_midi_transport.h"
+#ifdef GROOVEPUTER_DX_SPLIT_BENCH
+#include "src/midi/dx_bench_dispatch.h"
+#endif
 #include "src/platform/cardputer_uart_midi_transport.h"
 #include "src/midi/smf_dispatch_policy.h"
 #include "src/midi/smf_late_policy.h"
@@ -252,6 +255,11 @@ UsbEndpointHealth g_endpointHealth(kUsbEndpointStallThresholdMs);
 GroovePuterMidi::TeeMidiTransport g_wire(
     g_transport, GroovePuterMidi::cardputerUartMidiTransport());
 MidiRealtimeWord g_dinDriverOpen;
+#ifdef GROOVEPUTER_DX_SPLIT_BENCH
+GroovePuterMidi::DxBenchDispatch g_dxBench(
+    g_transport, GroovePuterMidi::cardputerUartMidiTransport());
+MidiRealtimeWord g_dxBenchState;
+#endif
 UsbMidiOutput g_output(
     g_wire,
     UsbMidiRouteConfig{
@@ -428,30 +436,40 @@ MusicalEvent panicEvent(MusicalEventSource source,
     };
 }
 
+// The test build has one exclusive DX owner. The normal build pays no
+// additional queue or ownership cost and retains the existing output path.
+inline void dispatchVoice(const MusicalEvent& event) {
+#ifdef GROOVEPUTER_DX_SPLIT_BENCH
+    g_dxBench.event(event);
+#else
+    g_output.handleMusicalEvent(event);
+#endif
+}
+
 void dispatchPatternPanics() {
     if (g_patternQueue == nullptr) return;
     const uint8_t mask = g_patternQueue->takePendingAllNotesOffMask();
     if (mask & ScheduledMusicalEventQueue::kSynthAMask) {
-        g_output.handleMusicalEvent(
+        dispatchVoice(
             panicEvent(MusicalEventSource::PatternPlayer,
                        MusicalEventTarget::SynthA));
         ++g_diagnostics.patternPanics;
     }
     if (mask & ScheduledMusicalEventQueue::kSynthBMask) {
-        g_output.handleMusicalEvent(
+        dispatchVoice(
             panicEvent(MusicalEventSource::PatternPlayer,
                        MusicalEventTarget::SynthB));
         ++g_diagnostics.patternPanics;
     }
     if (mask & ScheduledMusicalEventQueue::kDxMask) {
-        g_output.handleMusicalEvent(
+        dispatchVoice(
             panicEvent(MusicalEventSource::PatternPlayer,
                        MusicalEventTarget::Dx));
         ++g_diagnostics.patternPanics;
     }
     if (mask & ScheduledMusicalEventQueue::kDrumsMask) {
         g_patternDrumGates.clear();
-        g_output.handleMusicalEvent(
+        dispatchVoice(
             panicEvent(MusicalEventSource::PatternPlayer,
                        MusicalEventTarget::Drums));
         ++g_diagnostics.patternPanics;
@@ -467,17 +485,17 @@ void serviceFollowMute() {
     static bool wasSilenced = false;
     const bool silenced = GroovePuterMidi::followOutputSilenced();
     if (silenced && !wasSilenced) {
-        g_output.handleMusicalEvent(
+        dispatchVoice(
             panicEvent(MusicalEventSource::PatternPlayer,
                        MusicalEventTarget::SynthA));
-        g_output.handleMusicalEvent(
+        dispatchVoice(
             panicEvent(MusicalEventSource::PatternPlayer,
                        MusicalEventTarget::SynthB));
-        g_output.handleMusicalEvent(
+        dispatchVoice(
             panicEvent(MusicalEventSource::PatternPlayer,
                        MusicalEventTarget::Dx));
         g_patternDrumGates.clear();
-        g_output.handleMusicalEvent(
+        dispatchVoice(
             panicEvent(MusicalEventSource::PatternPlayer,
                        MusicalEventTarget::Drums));
         beginSmfCleanup();
@@ -488,25 +506,25 @@ void serviceFollowMute() {
 void dispatchControlPanics() {
     const uint8_t mask = g_controlQueue.takePendingAllNotesOffMask();
     if (mask & MidiControlEventQueue::kSynthAMask) {
-        g_output.handleMusicalEvent(
+        dispatchVoice(
             panicEvent(MusicalEventSource::PerformanceKeyboard,
                        MusicalEventTarget::SynthA));
         ++g_diagnostics.controlPanics;
     }
     if (mask & MidiControlEventQueue::kSynthBMask) {
-        g_output.handleMusicalEvent(
+        dispatchVoice(
             panicEvent(MusicalEventSource::PerformanceKeyboard,
                        MusicalEventTarget::SynthB));
         ++g_diagnostics.controlPanics;
     }
     if (mask & MidiControlEventQueue::kDrumsMask) {
-        g_output.handleMusicalEvent(
+        dispatchVoice(
             panicEvent(MusicalEventSource::PerformanceKeyboard,
                        MusicalEventTarget::Drums));
         ++g_diagnostics.controlPanics;
     }
     if (mask & MidiControlEventQueue::kDxMask) {
-        g_output.handleMusicalEvent(
+        dispatchVoice(
             panicEvent(MusicalEventSource::PerformanceKeyboard,
                        MusicalEventTarget::Dx));
         ++g_diagnostics.controlPanics;
@@ -556,7 +574,7 @@ void drainControlEvents(std::size_t budget = kControlDrainBudget) {
     MusicalEvent event{};
     std::size_t drained = 0;
     while (drained < budget && g_controlQueue.tryPop(event)) {
-        g_output.handleMusicalEvent(event);
+        dispatchVoice(event);
         ++g_diagnostics.dispatchedControl;
         ++drained;
     }
@@ -772,6 +790,11 @@ bool musicalBeforeSmf(const ScheduledMusicalEvent& musical,
 // Clock and transport follow PROJECT -> MIDI OUT like the notes: the tee sends
 // them only to the selected wires.
 bool dispatchTransportEvent(const ScheduledMidiTransportEvent& event) {
+#ifdef GROOVEPUTER_DX_SPLIT_BENCH
+    if (event.type == MidiTransportEventType::Stop) g_controlQueue.discardPending();
+    g_dxBench.transport(event.type);
+    return true; // delivery and bounded retry belong to each port
+#else
     bool sent = false;
     switch (event.type) {
         case MidiTransportEventType::Clock:
@@ -821,9 +844,17 @@ bool dispatchTransportEvent(const ScheduledMidiTransportEvent& event) {
             break;
     }
     return sent;
+#endif
 }
 
 bool dispatchSmfEvent(const ScheduledSmfMidiEvent& event) {
+#ifdef GROOVEPUTER_DX_SPLIT_BENCH
+    // SMF notes are outside the exclusive DX bench. Position still has to
+    // obey the selected source and the capabilities of the sync recipient.
+    if (event.type == ScheduledSmfMidiEventType::SongPositionPointer)
+        g_dxBench.songPosition(scheduledSmfSongPositionPointerValue(event));
+    return true;
+#else
     switch (event.type) {
         case ScheduledSmfMidiEventType::NoteOn:
             return g_output.handleSmfNoteOn(
@@ -836,6 +867,7 @@ bool dispatchSmfEvent(const ScheduledSmfMidiEvent& event) {
                 scheduledSmfSongPositionPointerValue(event));
     }
     return false;
+#endif
 }
 
 // Policy lives in smf_project_gate_policy.h. A seqlock miss is "unknown", not
@@ -1167,14 +1199,18 @@ void midiDispatchTask(void*) {
         // D5: retry NoteOffs the wire refused, without waiting for another event
         // on the same lane. Bounded to a 5 ms cadence inside the output object.
         (void)g_output.servicePendingReleases(static_cast<uint32_t>(micros()));
+#ifndef GROOVEPUTER_DX_SPLIT_BENCH
         serviceCutoffAutomation();
 #ifdef GROOVEPUTER_SEQTRAK_DIAGNOSTIC
         serviceSeqtrakQuickMidi();
 #endif
+#endif
         g_transport.pollSuspendState();
+#ifndef GROOVEPUTER_DX_SPLIT_BENCH
         // Bounded per iteration: the DIN wire moves 320 us per byte, so the
         // transport queues and this drains what the UART driver will take.
         GroovePuterMidi::cardputerUartMidiTransport().service();
+#endif
         drainIncomingMidiPackets();
         drainIncomingUartRealtime();
 
@@ -1189,7 +1225,12 @@ void midiDispatchTask(void*) {
             if(g_patternQueue) {
                 for(unsigned i=0;i<256 && g_patternQueue->tryPop(pendingMusical);++i) {}
             }
+#ifdef GROOVEPUTER_DX_SPLIT_BENCH
+            g_dxBench.panic(true);
+            g_dxBench.panic(false);
+#else
             g_output.panicLiveOutputs();
+#endif
             clearPendingSmf();
             beginSmfCleanup();
         }
@@ -1212,12 +1253,27 @@ void midiDispatchTask(void*) {
         dispatchPatternPanics();
         dispatchControlPanics();
         dispatchSmfPanic();
+#ifdef GROOVEPUTER_DX_SPLIT_BENCH
+        // Retire a generation before any pending attack can reach a wire.
+        // Service even without new input so refused releases cannot stick.
+        g_dxBench.setClockSource(GroovePuterMidi::transportClockRuntime().source());
+        g_dxBench.service(micros());
+        // Drain this pass's Clock before any idle wait.
+        GroovePuterMidi::cardputerUartMidiTransport().service();
+        g_dxBenchState.storeRelease((g_dxBench.active() ? 1u : 0u) |
+                                    (g_dxBench.checkOutput() ? 2u : 0u));
+#endif
 
         if (g_smfQueue != nullptr && !hasPendingSmf && !g_smfCleanupPending) {
             hasPendingSmf = g_smfQueue->tryPop(pendingSmf);
+#ifdef GROOVEPUTER_DX_SPLIT_BENCH
+            // Never count an excluded SMF note as sent or acquire its owner.
+            if (hasPendingSmf && pendingSmf.type != ScheduledSmfMidiEventType::SongPositionPointer)
+                clearPendingSmf();
+#endif
         }
 
-#ifdef GROOVEPUTER_SEQTRAK_DIAGNOSTIC
+#if defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC) && !defined(GROOVEPUTER_DX_SPLIT_BENCH)
         {
             const auto timeline = GroovePuterMidi::projectTransportTimeline().snapshot();
             GroovePuterMidi::ExternalDeviceLink::serviceStopped(
@@ -1511,7 +1567,7 @@ void midiDispatchTask(void*) {
                     }
                 }
                 if (dispatch) {
-                    g_output.handleMusicalEvent(pendingMusical.event);
+                    dispatchVoice(pendingMusical.event);
                     ++g_diagnostics.dispatchedScheduled;
                 }
             } else {
@@ -1530,7 +1586,7 @@ void midiDispatchTask(void*) {
                 const uint8_t releases = g_patternDrumGates.releaseCount(
                     pendingDrumGate.event.channel);
                 for (uint8_t i = 0; i < releases; ++i) {
-                    g_output.handleMusicalEvent(pendingDrumGate.event);
+                    dispatchVoice(pendingDrumGate.event);
                     ++g_diagnostics.patternDrumGateReleases;
                 }
                 g_patternDrumGates.consume(pendingDrumGate.event.channel);
@@ -1633,6 +1689,16 @@ void applyCardputerMidiOutDestination(bool panicSwitchedOffWires) {
         if (panicSwitchedOffWires) return;
         // Boot without a request yet: the default stays in force.
     }
+#ifdef GROOVEPUTER_DX_SPLIT_BENCH
+    // begin() still opens both drivers. Keep every legacy writer, including
+    // controller recovery and any old SMF cleanup, off the physical ports.
+    g_wire.setPrimaryEnabled(false, false);
+    g_wire.setSecondaryEnabled(false, false);
+    if (panicSwitchedOffWires) g_controlQueue.discardPending();
+    g_dxBench.configure(GroovePuterMidi::midiDeviceProfileRuntime().settings(),
+                        !usbHostRole() && CardputerUsbRoleRuntime::activeRole() == UsbBootRole::Device,
+                        destination);
+#else
     const bool usb = GroovePuterMidi::midiOutUsesUsb(destination);
     const bool din = GroovePuterMidi::midiOutUsesDin(destination);
     if (panicSwitchedOffWires && !din && g_wire.secondaryEnabled()) {
@@ -1654,6 +1720,7 @@ void applyCardputerMidiOutDestination(bool panicSwitchedOffWires) {
     g_wire.setPrimaryEnabled(usb, panicSwitchedOffWires);
     g_wire.setSecondaryEnabled(din, panicSwitchedOffWires);
     g_nextUsbOffPanicAttemptMs = 0;
+#endif
     g_midiOutDestination.markApplied(destination);
 }
 
@@ -1984,6 +2051,12 @@ bool CardputerUsbMidiTransport::mounted() const {
     return nextMounted;
 }
 
+bool CardputerUsbMidiTransport::readyToSend(uint32_t) const {
+    // A pass can write more than once. Its start time can predate the last
+    // physical attempt, so sample the device clock for each readiness check.
+    return txPacer_.ready(micros()) && !suspended();
+}
+
 bool CardputerUsbMidiTransport::suspended() const {
     return begun_ && tud_suspended();
 }
@@ -2300,6 +2373,11 @@ CardputerUsbMidiStatusSnapshot snapshotCardputerUsbMidiStatus() {
     snapshot.usbOutputEnabled = GroovePuterMidi::midiOutUsesUsb(destination);
     snapshot.dinOutputEnabled = GroovePuterMidi::midiOutUsesDin(destination);
     snapshot.dinOpen = g_dinDriverOpen.loadAcquire() != 0u;
+#ifdef GROOVEPUTER_DX_SPLIT_BENCH
+    const auto bench = g_dxBenchState.loadAcquire();
+    snapshot.dxBenchActive = (bench & 1u) != 0;
+    snapshot.dxCheckOutput = (bench & 2u) != 0;
+#endif
     snapshot.rxPackets = usbHostRole()
         ? GroovePuterMidi::CardputerUsbHostMidi::packetCount() : usb.rxPackets;
     snapshot.externalRxOtherPortIgnored = g_externalClockInput.otherPortIgnoredCount();

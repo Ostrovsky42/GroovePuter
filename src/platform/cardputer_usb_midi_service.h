@@ -25,6 +25,10 @@ struct CardputerUsbMidiStatusSnapshot {
     // missing USB host is expected and is not a wait state.
     bool usbOutputEnabled{true};
     bool dinOutputEnabled{false};
+#ifdef GROOVEPUTER_DX_SPLIT_BENCH
+    bool dxBenchActive{false};
+    bool dxCheckOutput{false};
+#endif
     bool dinOpen{false};  // local UART driver, never a cable-detect signal
     bool suspended{false};
     bool stalled{false};

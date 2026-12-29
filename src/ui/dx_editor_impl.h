@@ -184,7 +184,9 @@ void MiniAcidDisplay::drawDxEditor_() {
         gfx_.drawText(x, y, value);
     };
     char label[40]{};
+#ifndef GROOVEPUTER_DX_SPLIT_BENCH
     const int ch = GroovePuterUi::editorPatternRoutes().dxChannel;
+#endif
     const auto& manager = mini_acid_.sceneManager();
     const auto& track = manager.currentScene().dx;
     const auto& song = manager.song();
@@ -193,13 +195,19 @@ void MiniAcidDisplay::drawDxEditor_() {
     const auto& pattern = track.patterns[slot];
     const int playing = mini_acid_.isPlaying() ? mini_acid_.dxPlayingPattern() : 0;
     text(5, 2, p.text, dx_.memory ? "DX MEMORY" : dx_.song ? "DX SONG" : "DX STEPS");
+    const auto ports = snapshotCardputerUsbMidiStatus();
+#ifdef GROOVEPUTER_DX_SPLIT_BENCH
+    text(86, 2, ports.dxCheckOutput ? p.danger : p.secondary,
+         ports.dxCheckOutput ? "CHECK OUTPUT" :
+         ports.dxBenchActive ? "DIN10 USB3" : "BENCH OFF");
+#else
     text(86, 2, p.secondary, ch == 9 ? "SEQTRAK CH10" : ch == 2 ? "REAPER CH3" : "NO ROUTE");
+#endif
     text(194, 2, mini_acid_.dxAudible() ? p.active : p.danger,
          !mini_acid_.dxAudible() ? "MUTED" : mini_acid_.isPlaying() ? "PLAY" : "STOP");
 
     // The binding and the ports are independent. Only the dispatcher knows
     // which wires are already enabled. DIN OPEN refers to the local UART.
-    const auto ports = snapshotCardputerUsbMidiStatus();
     text(5, 12, ports.usbOutputEnabled ? p.text : p.secondary, dxUsbOutputLabel(ports));
     std::snprintf(label, sizeof label, "DIN %s", ports.dinStatus());
     text(86, 12, ports.dinOutputEnabled ? p.text : p.secondary, label);

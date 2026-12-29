@@ -33,6 +33,10 @@ public:
     // user as connection state.
     virtual bool mounted() const = 0;
 
+    // Dispatcher only. A paced port may be online but not due yet. Defer its
+    // head packet without retrying it or waiting on behalf of the other port.
+    virtual bool readyToSend(uint32_t /*nowMicros*/) const { return true; }
+
     // Changes when a transport's receiver state may have been reset without
     // changing the aggregate mounted() state (for example, one endpoint of a
     // USB+DIN tee reconnecting while the other endpoint stays mounted).

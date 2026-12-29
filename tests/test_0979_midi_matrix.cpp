@@ -5,12 +5,15 @@
 #include <cstdio>
 #include <initializer_list>
 
+#include "midi_trace_receiver.h"
 #include "platform_sdl/scene_storage_sdl.h"
 #include "src/audio/pattern_paging.h"
 #include "src/dsp/miniacid_engine.h"
 #include "src/input/musical_event_queue.h"
 #include "src/input/performance_keyboard.h"
+#include "src/midi/dx_output_bench.h"
 #include "src/midi/external_midi_clock_follower.h"
+#include "src/midi/midi_control_event_queue.h"
 #include "src/midi/midi_out_destination.h"
 #include "src/midi/tee_midi_transport.h"
 #include "src/midi/usb_midi_output.h"
@@ -26,53 +29,7 @@ using Type = MusicalEventType;
 using Source = MusicalEventSource;
 using Target = MusicalEventTarget;
 
-struct Receiver final : IMidiTransport {
-    explicit Receiver(bool din) : isDin(din) {}
-    const bool isDin;
-    bool cable = true, blockPanic = false, blockBend = false;
-    bool held[16][128]{};
-    unsigned ons = 0, offs = 0, stops = 0, clocks = 0, bends = 0, attempts = 0;
-    unsigned panicAttempts = 0;
-    uint16_t panicMask = 0, bend = 8192;
-    bool begin() override { return true; }
-    bool mounted() const override { return isDin || cable; }
-    MidiTransportLink linkKind() const override {
-        return isDin ? MidiTransportLink::Unverifiable : MidiTransportLink::Enumerated;
-    }
-    bool sendNoteOn(uint8_t ch, uint8_t key, uint8_t) override {
-        if (cable) { assert(!held[ch][key]); held[ch][key] = true; ++ons; }
-        return mounted();
-    }
-    bool sendNoteOff(uint8_t ch, uint8_t key, uint8_t) override {
-        if (cable) { held[ch][key] = false; ++offs; }
-        return mounted();
-    }
-    bool sendControlChange(uint8_t ch, uint8_t cc, uint8_t value) override {
-        if (cc == 123) {
-            assert(value == 0);
-            ++panicAttempts;
-            if (blockPanic) return false;
-            if (cable) {
-                panicMask |= 1u << ch;
-                for (bool &note : held[ch]) note = false;
-            }
-        }
-        return mounted();
-    }
-    bool sendPitchBend(uint8_t, uint16_t amount) override {
-        ++attempts;
-        if (blockBend) return false;
-        if (cable) { ++bends; bend = amount; }
-        return mounted();
-    }
-    bool sendStop() override { if (cable) ++stops; return mounted(); }
-    bool sendStart() override { return mounted(); }
-    bool sendTimingClock() override { if (cable) ++clocks; return mounted(); }
-    void flush() override {}
-    void silent() const {
-        for (const auto& channel : held) for (bool note : channel) assert(!note);
-    }
-};
+using MidiTest::Receiver;
 
 struct Rig {
     Receiver usb{false}, din{true};
@@ -101,6 +58,87 @@ struct Rig {
         din.silent();
     }
 };
+
+// A real DX step, its engine mute barrier, and the PERFORM control queue.
+// This rig has exclusive outputs: there is no tee or second UsbMidiOutput.
+void dxStepAndHeldKey() {
+    Receiver usb{false}, din{true};
+    DxOutputBench bench(usb, din);
+    bench.setComputerRole(true);
+    auto service = [&](uint32_t us) {
+        usb.now = din.now = us;
+        bench.service(us);
+    };
+    MusicalEventQueue pattern;
+    SceneStorageSdl storage;
+    constexpr float rate = 22050.0f;
+    MiniAcid engine{rate, &storage};
+    engine.init();
+    engine.setSongMode(false);
+    engine.setBpm(120.0f);
+    for (int track = 0; track < 10; ++track) engine.setTrackMuted(track, true);
+    engine.sceneManager().currentScene().dx.patterns[0].steps[0] = {60, 87, 24};
+    engine.setPatternEventQueue(&pattern);
+    pattern.setPhaseReader([](void* context) {
+        return static_cast<MiniAcid*>(context)->transportPhaseSteps();
+    }, &engine);
+    engine.start();
+    constexpr int frames = 128;
+    int16_t audio[frames]{};
+    pattern.beginMidiRenderBlock(1, frames, engine.transportPhaseSteps(),
+                                 engine.bpm(), rate, true);
+    engine.generateAudioBuffer(audio, frames);
+    pattern.endMidiRenderBlock();
+
+    (void)pattern.takePendingAllNotesOffMask();
+    bench.mutePlay(false, pattern.generationFor(Target::Dx));
+    ScheduledMidiTransportEvent transport{};
+    while (pattern.transportQueue().tryPop(transport)) bench.transport(transport.type);
+    // DX PLAY is monophonic. The Off has a publication number of its
+    // own, so carry the instance of the matching On across the gate.
+    uint32_t press = 0;
+    ScheduledMusicalEvent step{};
+    while (pattern.tryPop(step)) {
+        if (step.event.target != Target::Dx) continue;
+        if (step.event.type == Type::NoteOn) press = step.publicationSequence;
+        bench.handleMusicalEvent(step.event, press, step.generation);
+    }
+    service(10);
+    assert(din.clocks == 1 && !usb.clocks);
+    assert(usb.held[2][60] && din.held[9][60] && usb.ons == 1 && din.ons == 1);
+
+    struct LiveQueue final : IMusicalEventSink {
+        MidiControlEventQueue queue;
+        void handleMusicalEvent(const MusicalEvent& event) override {
+            assert(queue.tryPush(event));
+        }
+    } live;
+    MusicalEventRouter router;
+    PerformanceKeyboard keys{router};
+    keys.setTarget(Target::Dx);
+    assert(router.addSink(live));
+    auto drainKey = [&] {
+        MusicalEvent key{};
+        while (live.queue.tryPop(key)) bench.handleMusicalEvent(key, 1, 0);
+    };
+    assert(keys.externalNoteOn(60, 95));
+    drainKey();
+    service(20);
+    assert(bench.din().ownerCount(9, 60) == 2 && din.ons == 1);
+    engine.setTrackMuted(10, true);
+    assert(pattern.takePendingAllNotesOffMask() & pattern.kDxMask);
+    bench.mutePlay(true, pattern.generationFor(Target::Dx));
+    service(30);
+    assert(usb.offs == 1 && !din.offs && din.held[9][60]);
+    assert(keys.externalNoteOff(60));
+    drainKey();
+    service(40);
+    assert(din.offs == 1 && !usb.panicAttempts && !din.panicAttempts);
+    usb.silent();
+    din.silent();
+    assert(!bench.usb().voiceCount() && !bench.din().voiceCount());
+    engine.setPatternEventQueue(nullptr);
+}
 
 void chordAndPedal(Port port) {
     Rig r(port);
@@ -303,6 +341,7 @@ int main() {
         clockStopsChord(port, false);
         clockStopsChord(port, true);
     }
+    dxStepAndHeldKey();
     switchAndRetry();
     refusedPortSwitch();
     dinPanicUnderPressure();

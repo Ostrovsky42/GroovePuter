@@ -11,24 +11,25 @@ public:
 
     uint32_t waitMicros(uint32_t nowMicros) const {
         if (!armed_) return 0;
-        const int32_t remaining = static_cast<int32_t>(
-            nextAttemptMicros_ - nowMicros);
-        return remaining > 0 ? static_cast<uint32_t>(remaining) : 0;
+        const uint32_t elapsed = nowMicros - lastAttemptMicros_;
+        return elapsed < spacingMicros_ ? spacingMicros_ - elapsed : 0;
     }
 
+    bool ready(uint32_t nowMicros) const { return waitMicros(nowMicros) == 0; }
+
     void recordAttempt(uint32_t nowMicros) {
-        nextAttemptMicros_ = nowMicros + spacingMicros_;
+        lastAttemptMicros_ = nowMicros;
         armed_ = true;
     }
 
     void reset() {
         armed_ = false;
-        nextAttemptMicros_ = 0;
+        lastAttemptMicros_ = 0;
     }
 
 private:
     uint32_t spacingMicros_{0};
-    uint32_t nextAttemptMicros_{0};
+    uint32_t lastAttemptMicros_{0};
     bool armed_{false};
 };
 

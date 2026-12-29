@@ -111,6 +111,10 @@ public:
         return mask;
     }
 
+    // Consumer only, after all live owners have been released. Discard
+    // exactly the pre-barrier prefix, leaving later publications intact.
+    void discardPending() { tail_.storeRelease(head_.loadAcquire()); }
+
     std::size_t approximateSize() const {
         const uint32_t head = head_.loadAcquire();
         const uint32_t tail = tail_.loadAcquire();
