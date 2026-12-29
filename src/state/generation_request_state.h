@@ -1,4 +1,6 @@
 #pragma once
+#ifndef GROOVEPUTER_SRC_STATE_GENERATION_REQUEST_STATE_H
+#define GROOVEPUTER_SRC_STATE_GENERATION_REQUEST_STATE_H
 
 #include <cstddef>
 #include <cstdint>
@@ -244,3 +246,5 @@ inline void resetGenerationAttemptState() {
 }
 
 }  // namespace GroovePuterState
+
+#endif  // GROOVEPUTER_SRC_STATE_GENERATION_REQUEST_STATE_H
