@@ -2,7 +2,9 @@
 
 **A pocket groovebox for the M5Stack Cardputer ADV.** Jam with two synths and eight drum lanes, lift a melody from a MIDI file and export your song to a DAW.
 
-**Experimental branch · 0.9.78-dx.1** adds a MIDI-only eleventh track on `-` for SEQTRAK and REAPER. Open it with `Fn+-`. The ten local instruments stay available. Use a project copy and see the [DX hardware checklist in Russian](docs/testing/DX_MIDI_11.ru.md).
+**Experimental MIDI branch** · Edit the eleventh part with `Fn+-` even with MIDI output disabled. For DX playback select SEQTRAK (CH10) or REAPER (CH3) and enable INT + MIDI. In `Alt+Y` choose INTERNAL, USB or DIN for clock. Older external-clock settings load as USB. DIN users need to select DIN once.
+
+[DX hardware checklist](docs/testing/DX_MIDI_11.ru.md) · [Целевая архитектура MIDI в C4](docs/architecture/GROOVEPUTER_MIDI_C4.ru.md) · [План и статус P0–P3](docs/superpowers/plans/2026-12-29-midi-routing.md)
 
 [First five minutes](docs/user/QUICKSTART.md) · [Быстрый старт](docs/user/QUICKSTART.ru.md) · [Manual](MANUAL.md) · [Key map](src/ui/docs/keys.md) · [MIDI setup](docs/user/MIDI_SETUP.md)
 

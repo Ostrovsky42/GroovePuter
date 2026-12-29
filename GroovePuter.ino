@@ -203,15 +203,11 @@ void audioTask(void *param) {
           GroovePuterMidi::transportClockRuntime().externalFollowEnabled(),
           cardputerUsbMidiOutputLatencyUs());
       GroovePuterMidi::transportClockRuntime().publishExternalEstimate(
-          externalClock.estimate, g_externalClockFollower.failureCount());
+          clockSource, externalClock.estimate, g_externalClockFollower.failureCount());
 
-      // Clock ownership just returned from external follow: setExternalClockBpm()
-      // only ever wrote the effective tempo, never the project tempo, so nothing
-      // else resyncs it back. Without this, the engine keeps rendering at the
-      // last followed BPM until the next explicit tempo edit or a reboot.
-      if (externalClock.sourceChanged &&
-          clockSource != GroovePuterMidi::TransportClockSource::SeqtrakExternal) {
-        g_miniAcid->restoreProjectBpm();
+      externalClock.applyTempo(*g_miniAcid);
+      if (externalClock.sourceChanged ||
+          (externalClock.followChanged && !externalClock.followsExternalTempo)) {
         GroovePuterMidi::transportClockRuntime().setFollowOutputMuted(false);
       }
       // A new Start from the master is a new take: GroovePuter sounds again.
@@ -220,28 +216,20 @@ void audioTask(void *param) {
       }
 
       bool restartFromBeginning = true;
-      if (clockSource ==
-          GroovePuterMidi::TransportClockSource::SeqtrakExternal) {
-        if (externalClock.estimate.validTempo) {
-          const float externalBpm =
-              static_cast<float>(externalClock.estimate.bpmQ16) / 65536.0f;
-          const float bpmDelta = externalBpm - g_miniAcid->bpm();
-          if (bpmDelta > 0.001f || bpmDelta < -0.001f) {
-            g_miniAcid->setExternalClockBpm(externalBpm);
-          }
-        }
-      }
       // Start arrives with the master's downbeat. Begin where the master will
       // be when this block's notes leave, so the first bar is on its grid
       // instead of catching up through the bounded trim.
       double startedAtPhaseSteps = 0.0;
       switch (externalClock.command) {
         case GroovePuterMidi::ExternalTransportCommand::Start:
+          g_patternMusicalEventQueue.beginExternalTransportEpoch();
           g_miniAcid->start();
           startedAtPhaseSteps =
               g_miniAcid->advanceStartPhase(externalClock.startPhaseSteps);
           break;
         case GroovePuterMidi::ExternalTransportCommand::Continue:
+          if (externalClock.sourceChanged)
+            g_patternMusicalEventQueue.beginExternalTransportEpoch();
           g_miniAcid->continueTransport();
           restartFromBeginning = false;
           break;
@@ -1563,6 +1551,7 @@ void loop() {
       evt.meta ? 1 : 0, evt.alt ? 1 : 0, evt.ctrl ? 1 : 0,
       evt.shift ? 1 : 0, (uint8_t)evt.key, evt.scancode);
     evt.event_type = GROOVEPUTER_KEY_DOWN;
+    evt.repeat = repeat;
 
 #ifdef GROOVEPUTER_USB_ACCEPT_DIAG
     if (!repeat && evt.meta && !evt.alt && !evt.ctrl &&
@@ -1647,19 +1636,17 @@ void loop() {
         else g_miniAcid->toggleMuteClap();
         needsDraw = true;
       } else if (c == 'k' || c == 'K') {
-        if (GroovePuterMidi::transportClockRuntime().source() ==
-            GroovePuterMidi::TransportClockSource::GroovePuterInternal) {
-          g_miniAcid->setBpm(g_miniAcid->bpm() - 2.5f);
+        if (!GroovePuterMidi::externalClockOwnsTransport()) {
+          g_miniAcid->setBpm(g_miniAcid->projectBpm() - 2.5f);
         } else {
-          UI::showToast("SEQ MASTER BPM", 700);
+          UI::showToast("EXTERNAL CLOCK BPM", 700);
         }
         needsDraw = true;
       } else if (c == 'l' || c == 'L') {
-        if (GroovePuterMidi::transportClockRuntime().source() ==
-            GroovePuterMidi::TransportClockSource::GroovePuterInternal) {
-          g_miniAcid->setBpm(g_miniAcid->bpm() + 2.5f);
+        if (!GroovePuterMidi::externalClockOwnsTransport()) {
+          g_miniAcid->setBpm(g_miniAcid->projectBpm() + 2.5f);
         } else {
-          UI::showToast("SEQ MASTER BPM", 700);
+          UI::showToast("EXTERNAL CLOCK BPM", 700);
         }
         needsDraw = true;
       } else if (c == '-' || c == '_') {

@@ -11,12 +11,14 @@
 // retain reserved capacity. A critical overflow is surfaced explicitly and
 // must force the external follower into a safe Lost/Stopped state.
 class ExternalMidiTransportEventQueue {
+    using Source = GroovePuterMidi::TransportClockSource;
 public:
     static constexpr std::size_t kStorageSize = 128;
     static constexpr std::size_t kCapacity = kStorageSize - 1;
     static constexpr std::size_t kCriticalReserve = 8;
 
-    bool tryPushClock(uint32_t timestampMicros, uint32_t pulseOrdinal) {
+    bool tryPushClock(uint32_t timestampMicros, uint32_t pulseOrdinal,
+                      Source source = Source::UsbExternal) {
         const uint32_t head = head_.loadRelaxed();
         const uint32_t tail = tail_.loadAcquire();
         if (sizeFrom(head, tail) >= (kCapacity - kCriticalReserve)) {
@@ -25,17 +27,18 @@ public:
         }
         return tryPush(makeEvent(ExternalMidiTransportEventType::Clock,
                                  timestampMicros,
-                                 pulseOrdinal));
+                                 pulseOrdinal, source));
     }
 
     bool tryPushCritical(ExternalMidiTransportEventType type,
                          uint32_t timestampMicros,
-                         uint32_t pulseOrdinal) {
+                         uint32_t pulseOrdinal,
+                         Source source = Source::UsbExternal) {
         if (!externalMidiTransportEventIsCritical(type)) {
             invalidEvent_.incrementRelaxed();
             return false;
         }
-        if (tryPush(makeEvent(type, timestampMicros, pulseOrdinal))) {
+        if (tryPush(makeEvent(type, timestampMicros, pulseOrdinal, source))) {
             return true;
         }
         criticalOverflow_.incrementRelaxed();
@@ -85,9 +88,11 @@ private:
     ExternalMidiTransportEvent makeEvent(
             ExternalMidiTransportEventType type,
             uint32_t timestampMicros,
-            uint32_t pulseOrdinal) {
+            uint32_t pulseOrdinal,
+            Source source) {
         ExternalMidiTransportEvent event{};
         event.type = type;
+        event.source = source;
         event.timestampMicros = timestampMicros;
         event.pulseOrdinal = pulseOrdinal;
         event.receiveSequence = receiveSequence_.incrementRelaxed();

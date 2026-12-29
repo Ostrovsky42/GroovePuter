@@ -118,7 +118,7 @@ SongLive::Result MiniAcid::requestLiveLaunch(int row, int first, int count,
 bool MiniAcid::consumeLiveLaunch_(uint32_t tick) {
   using namespace SongLive;
   const auto& transport = GroovePuterMidi::transportClockRuntime();
-  if (transport.source() == GroovePuterMidi::TransportClockSource::SeqtrakExternal &&
+  if (GroovePuterMidi::externalClockOwnsTransport() &&
       transport.snapshot().externalState == GroovePuterMidi::ExternalClockLockState::Lost) {
     cancelLiveLaunch();
     return false;

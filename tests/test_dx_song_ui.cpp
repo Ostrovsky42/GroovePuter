@@ -49,7 +49,7 @@ int main() {
     screen.text.clear();
     page.draw(screen);
     const std::string hint = UI::publishedShellInfoLeft();
-    assert((hint.find("FN+- DX") != std::string::npos) == (panes > 0));
+    assert(hint.find("FN+- DX") != std::string::npos);
     assert(hint.find("D LINK") != std::string::npos && hint.find("UNIQUE") == std::string::npos);
     std::istringstream labels(screen.text);
     std::string text;
@@ -72,14 +72,11 @@ int main() {
       if (dxColumns == 2 && text == "07" && box.x == dxX[1]) have7 = true;
     }
     assert(dxColumns == panes);
-    assert(have16 == (panes > 0) && have7 == (panes == 2));
+    assert(have16 && have7 == (panes == 2));
     if (std::getenv("GP_DX_SHOTS")) screen.capture(name);
   };
 
   GroovePuterMidi::PatternRouteView routes{};
-  GroovePuterMidi::publishPatternRouteView(routes);
-  check(0, "song-normal.bmp");
-  routes.dxChannel = 9;
   GroovePuterMidi::publishPatternRouteView(routes);
   for (auto style : {VisualStyle::MINIMAL, VisualStyle::RETRO_CLASSIC}) {
     UI::currentStyle = style;
@@ -89,6 +86,13 @@ int main() {
     check(1, style == VisualStyle::MINIMAL ? "song-clean.bmp" : "song-cyber.bmp");
     key('x');
   }
+  routes.dxChannel = 9;
+  GroovePuterMidi::publishPatternRouteView(routes);
+  check(2, "split-routed.bmp");
+  key('x');
+  check(1, "song-routed.bmp");
+  key('x');
+  GroovePuterMidi::publishPatternRouteView({});
   key('d', true);  // Unique must not silently create another reference.
   assert(a.length == 2 && a.positions[0].dx == 16);
   key('d');

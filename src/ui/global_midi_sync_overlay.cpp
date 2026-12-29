@@ -8,13 +8,6 @@
 #include "arrangement_style.h"
 #include "fonts/Adafruit5x7.h"
 
-namespace {
-bool followsMidiClock(const GroovePuterMidi::TransportClockRuntime& runtime) {
-    return runtime.source() == GroovePuterMidi::TransportClockSource::SeqtrakExternal &&
-           runtime.externalFollowEnabled();
-}
-}
-
 bool GlobalMidiSyncOverlay::handleEvent(UIEvent& event) {
     if (!visible_) return false;
     if (event.event_type != GROOVEPUTER_KEY_DOWN) return true;
@@ -38,39 +31,40 @@ bool GlobalMidiSyncOverlay::handleEvent(UIEvent& event) {
         return true;
     }
 
-    auto& runtime = GroovePuterMidi::transportClockRuntime();
-    // Y switches the clock source from any row; Alt+Y (handled above) closes.
-    const bool toggleClock = !event.alt && (event.key == 'y' || event.key == 'Y');
-    if (toggleClock) {
-        const bool midiIn = !followsMidiClock(runtime);
-        if (midiIn) runtime.setExternalFollowEnabled(true);
-        runtime.setSource(midiIn
-            ? GroovePuterMidi::TransportClockSource::SeqtrakExternal
-            : GroovePuterMidi::TransportClockSource::GroovePuterInternal);
+    using namespace GroovePuterMidi;
+    auto& runtime = transportClockRuntime();
+    // Y works on either row. Ignore repeats so a held key cannot cycle masters.
+    const bool cycle = !event.alt && (event.key == 'y' || event.key == 'Y' ||
+                                      (selectedRow_ == 1 && confirm));
+    const bool select = selectedRow_ == 1 && !event.alt &&
+                        (nav == GROOVEPUTER_LEFT || nav == GROOVEPUTER_RIGHT);
+    if (cycle || select) {
+        if (event.repeat) return true;
+        const auto current = runtime.source();
+        auto next = nextTransportClockSource(current);
+        if (select) {
+            // Arrows stop at the visible ends. Enter and Y wrap around.
+            if (nav == GROOVEPUTER_LEFT) {
+                next = current == TransportClockSource::DinExternal
+                    ? TransportClockSource::UsbExternal
+                    : TransportClockSource::GroovePuterInternal;
+            } else if (current == TransportClockSource::DinExternal) {
+                next = current;
+            }
+        }
+        if (isExternalClockSource(next)) runtime.setExternalFollowEnabled(true);
+        runtime.setSource(next);
         return true;
     }
 
     // Row 0: BPM. Read-only while the tempo comes from incoming MIDI Clock.
-    if (selectedRow_ == 0 && !followsMidiClock(runtime) &&
+    if (selectedRow_ == 0 && !externalClockOwnsTransport() &&
         (nav == GROOVEPUTER_LEFT || nav == GROOVEPUTER_RIGHT)) {
         // Held arrows repeat (Alt+arrows deliberately do not), so a held
         // arrow ramps 1 -> 4 BPM per repeat; Alt+Left/Right is a 5 BPM tap.
         const int direction = nav == GROOVEPUTER_RIGHT ? 1 : -1;
         if (event.alt) bpmHold_.reset();
         tempoDelta_ = direction * (event.alt ? 5 : bpmHold_.multiplier(direction));
-        return true;
-    }
-
-    // Row 1: clock source. Choosing MIDI IN always means following it; the
-    // legacy "external but follow off" state is only shown, never created here.
-    if (selectedRow_ == 1 && !event.alt &&
-        (nav == GROOVEPUTER_LEFT || nav == GROOVEPUTER_RIGHT || confirm)) {
-        const bool midiIn = confirm ? !followsMidiClock(runtime)
-                                    : nav == GROOVEPUTER_RIGHT;
-        if (midiIn) runtime.setExternalFollowEnabled(true);
-        runtime.setSource(midiIn
-            ? GroovePuterMidi::TransportClockSource::SeqtrakExternal
-            : GroovePuterMidi::TransportClockSource::GroovePuterInternal);
         return true;
     }
 
@@ -105,8 +99,7 @@ void GlobalMidiSyncOverlay::draw(IGfx& gfx, const MiniAcid& miniAcid) const {
     using GroovePuterMidi::ExternalClockLockState;
     const auto p = UI::arrangementStyle();
     const auto clock = GroovePuterMidi::transportClockRuntime().snapshot();
-    const bool midiIn = clock.source ==
-        GroovePuterMidi::TransportClockSource::SeqtrakExternal;
+    const bool midiIn = GroovePuterMidi::isExternalClockSource(clock.source);
     const bool following = midiIn && clock.externalFollowEnabled;
     const bool held = clock.externalState == ExternalClockLockState::Hold ||
                       clock.externalState == ExternalClockLockState::Lost;
@@ -179,11 +172,18 @@ void GlobalMidiSyncOverlay::draw(IGfx& gfx, const MiniAcid& miniAcid) const {
 
     gfx.setTextColor(p.secondary);
     gfx.drawText(8, 81, "CLOCK");
-    for (int i = 0; i < 2; ++i) {
-        const bool active = i == (midiIn ? 1 : 0);
+    using GroovePuterMidi::TransportClockSource;
+    struct ClockChoice { TransportClockSource source; const char* label; int x; };
+    const ClockChoice choices[] = {
+        {TransportClockSource::GroovePuterInternal, "INTERNAL", 64},
+        {TransportClockSource::UsbExternal, "USB", w - 94},
+        {TransportClockSource::DinExternal, "DIN", w - 43},
+    };
+    for (const auto& choice : choices) {
+        const bool active = clock.source == choice.source;
         const bool focused = active && selectedRow_ == 1;
-        const char* label = i == 0 ? "INTERNAL" : "MIDI IN";
-        const int x = i == 0 ? 75 : w - 67;
+        const char* label = choice.label;
+        const int x = choice.x;
         const int width = gfx.textWidth(label);
         if (focused) gfx.fillRect(x - 5, 78, width + 9, 13, p.cursor);
         else if (active) gfx.fillRect(x - 5, 78, width + 9, 13, p.chip);
@@ -193,8 +193,10 @@ void GlobalMidiSyncOverlay::draw(IGfx& gfx, const MiniAcid& miniAcid) const {
 
     gfx.setTextColor(p.secondary);
     if (following) {
+        const char* check = clock.source == TransportClockSource::DinExternal
+            ? "CHECK DIN MIDI" : "CHECK USB MIDI";
         gfx.drawText(8, 101, clock.externalState == ExternalClockLockState::Lost
-                              ? "CHECK USB MIDI" : "START/STOP ON DEVICE");
+                              ? check : "START/STOP ON DEVICE");
     } else if (midiIn) {
         gfx.drawText(8, 101, "USING PROJECT BPM");
     } else if (selectedRow_ == 1) {

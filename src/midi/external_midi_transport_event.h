@@ -2,6 +2,8 @@
 
 #include <cstdint>
 
+#include "transport_clock_source.h"
+
 enum class ExternalMidiTransportEventType : uint8_t {
     Clock = 0,
     Start,
@@ -11,7 +13,9 @@ enum class ExternalMidiTransportEventType : uint8_t {
 
 struct ExternalMidiTransportEvent {
     ExternalMidiTransportEventType type{ExternalMidiTransportEventType::Clock};
-    uint8_t reserved[3]{};
+    GroovePuterMidi::TransportClockSource source{
+        GroovePuterMidi::TransportClockSource::UsbExternal};
+    uint8_t reserved[2]{};
     uint32_t timestampMicros{0};
     uint32_t pulseOrdinal{0};
     uint32_t receiveSequence{0};

@@ -18,7 +18,7 @@ struct TransportClockRuntimeSnapshot {
     bool externalFollowEnabled{true};
     bool externalRunning{false};
     bool externalTempoValid{false};
-    // The displayed BPM is the actual SEQTRAK source tempo. The small local PLL
+    // The displayed BPM is the actual external source tempo. The small local PLL
     // trim is exposed separately as a phase correction diagnostic.
     uint32_t externalBpmQ16{0};
     int32_t externalPhaseErrorQ16{0};
@@ -60,10 +60,7 @@ public:
     }
 
     TransportClockSource toggleSource() {
-        const TransportClockSource next =
-            source() == TransportClockSource::GroovePuterInternal
-                ? TransportClockSource::SeqtrakExternal
-                : TransportClockSource::GroovePuterInternal;
+        const auto next = nextTransportClockSource(source());
         setSource(next);
         return next;
     }
@@ -124,10 +121,12 @@ public:
         controlChangedCallback_ = callback;
     }
 
-    void publishExternalEstimate(const ExternalClockEstimate& estimate,
+    void publishExternalEstimate(TransportClockSource blockSource,
+                                 const ExternalClockEstimate& estimate,
                                  uint32_t failureCount) {
         const uint32_t version = version_.loadRelaxed();
         version_.storeRelease(version + 1u);
+        estimateSource_.storeRelaxed(static_cast<uint32_t>(blockSource));
         externalState_.storeRelaxed(static_cast<uint32_t>(estimate.state));
         externalRunning_.storeRelaxed(estimate.transportRunning ? 1u : 0u);
         externalTempoValid_.storeRelaxed(estimate.validTempo ? 1u : 0u);
@@ -152,6 +151,7 @@ public:
             if (before & 1u) continue;
             out.source = source();
             out.externalFollowEnabled = externalFollowEnabled();
+            const auto measured = static_cast<TransportClockSource>(estimateSource_.loadRelaxed());
             out.externalState = static_cast<ExternalClockLockState>(
                 externalState_.loadRelaxed());
             out.externalRunning = externalRunning_.loadRelaxed() != 0u;
@@ -166,7 +166,14 @@ public:
             out.externalPulseCount = externalPulseCount_.loadRelaxed();
             out.externalFailureCount = externalFailureCount_.loadRelaxed();
             const uint32_t after = version_.loadAcquire();
-            if (before == after && !(after & 1u)) return true;
+            if (before != after || (after & 1u)) continue;
+            if (measured != out.source) {
+                // Until the first estimate from the new port is ready, expose
+                // only the selected controls. Never relabel the old lock.
+                out = TransportClockRuntimeSnapshot{out.source,
+                    ExternalClockLockState::Waiting, out.externalFollowEnabled};
+            }
+            return true;
         }
         return false;
     }
@@ -174,6 +181,7 @@ public:
     TransportClockRuntimeSnapshot snapshot() const {
         TransportClockRuntimeSnapshot out{};
         if (!trySnapshot(out)) {
+            out = {};
             out.source = source();
             out.externalFollowEnabled = externalFollowEnabled();
         }
@@ -205,6 +213,7 @@ private:
     MidiRealtimeWord followOutputMuted_;
     MidiRealtimeWord outboundSuppressed_;
     MidiRealtimeWord version_;
+    MidiRealtimeWord estimateSource_;
     MidiRealtimeWord externalState_;
     MidiRealtimeWord externalRunning_;
     MidiRealtimeWord externalTempoValid_;
@@ -227,7 +236,7 @@ inline TransportClockRuntime& transportClockRuntime() {
 // it on a transport the follower does not own.
 inline bool externalClockOwnsTransport() {
     const TransportClockRuntime& runtime = transportClockRuntime();
-    return runtime.source() == TransportClockSource::SeqtrakExternal &&
+    return isExternalClockSource(runtime.source()) &&
            runtime.externalFollowEnabled();
 }
 

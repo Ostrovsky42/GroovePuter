@@ -99,10 +99,16 @@ def main() -> None:
     require("event.key == 'c' || event.key == 'C'" in player and
             "transportClockRuntime().toggleSource()" in player,
             "MIDI Player must expose an explicit master-source control")
-    require("toggleExternalFollowEnabled()" in player and
+    require("isExternalClockSource(clockRuntime.source())" in player and
+            "toggleExternalFollowEnabled()" in player and
             '"EXT FOLLOW OFF / STOP"' in player and
-            '"SEQ MASTER: FOLLOW OFF"' in player,
-            "G must expose an explicit SEQ MASTER follow safety gate")
+            'transportClockSourceName(clock.source)' in player and
+            '"FOLLOW OFF"' in player,
+            "G must expose the follow safety gate for both USB and DIN masters")
+    require("isExternalClockSource(" in smf_service and
+            "TransportClockSource::SeqtrakExternal" not in smf_service and
+            "TransportClockSource::SeqtrakExternal" not in player,
+            "SMF transport and Player controls must accept both external masters")
     require("externalFollowDisabled_" in runtime and
             "externalFollowEnabled()" in runtime,
             "follow state must remain lock-free and default ON")
@@ -138,6 +144,22 @@ def main() -> None:
             "an active PROJECT SMF needs bounded restart/Continue relaunch")
     require("kExternalRelaunchPrefillBlocks" not in timeline,
             "generic project bar quantization must not own SMF resume policy")
+    require("handleExternalPlanChange(state, transport)" in smf_service and
+            "handleExternalPlanChange(playerState, projectTransport)" in smf_service,
+            "both the transport poll and schedule-ahead read can first see an external stop or restart")
+    require("handleExternalPlanChange(SmfPlayerState::Playing, refreshed)" in smf_service,
+            "a source change during a tempo rescan must preserve external relaunch")
+    launch = smf_service.split("bool CardputerSmfPlayerService::planProjectLaunch(")[1].split("\n}")[0]
+    require("projectRelaunchAfterExternalStop_ = false" not in launch and
+            "smfExternalLaunchStep(" in smf_service,
+            "an external relaunch keeps its original deadline across tempo estimates")
+    change = smf_service.split("bool CardputerSmfPlayerService::handleExternalPlanChange(")[1].split("\n}")[0]
+    require("smfExternalPlanChange(" in change and
+            "eventQueue_.invalidateAndRequestPanic()" in change and
+            "projectLaunchPlanned_ = false" in change and
+            "prepareStreamAt(pausedTick_)" in change and
+            "publishSnapshot(SmfPlayerState::Armed" in change,
+            "a cancelled external launch must discard old deadlines, rewind and remain armed")
 
     require("transportClockSource" in settings_h and
             "externalFollowEnabled" in settings_h,
@@ -223,6 +245,7 @@ def main() -> None:
     compile_and_run("test_follow_mute_ramp.cpp")
 
     compile_and_run("test_project_transport_continue.cpp")
+    compile_and_run("test_smf_external_transport_policy.cpp")
     compile_and_run("test_external_midi_clock_startup.cpp")
     compile_and_run("test_external_follow_gate.cpp")
     compile_and_run(

@@ -99,12 +99,8 @@ bool validLiveTarget(MidiLiveTarget target) {
 }
 
 bool validTransportClockSource(TransportClockSource source) {
-    switch (source) {
-        case TransportClockSource::GroovePuterInternal:
-        case TransportClockSource::SeqtrakExternal:
-            return true;
-    }
-    return false;
+    return source == TransportClockSource::GroovePuterInternal ||
+           isExternalClockSource(source);
 }
 
 }  // namespace

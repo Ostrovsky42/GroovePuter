@@ -197,5 +197,19 @@ int main() {
     assert(follower.failureCount() == 1);
     assert(failedQueue.approximateSize() == 0);
 
+    // A critical event may be lost before the audio task even notices the
+    // changed input. Do not clear the failure and start on the surviving FA.
+    for (std::size_t i = 0; i < failedQueue.kCapacity; ++i) {
+        assert(failedQueue.tryPushCritical(
+            ExternalMidiTransportEventType::Start, now, ordinal));
+    }
+    assert(!failedQueue.tryPushCritical(
+        ExternalMidiTransportEventType::Stop, now, ordinal));
+    ExternalMidiClockFollower fresh;
+    result = fresh.processBlock(failedQueue, TransportClockSource::UsbExternal, now);
+    assert(result.queueFailure && result.command == ExternalTransportCommand::Stop);
+    assert(result.estimate.state == ExternalClockLockState::Lost);
+    assert(failedQueue.approximateSize() == 0);
+
     return 0;
 }

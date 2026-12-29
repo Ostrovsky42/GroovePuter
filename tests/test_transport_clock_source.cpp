@@ -11,6 +11,10 @@ int main() {
            TransportClockSource::GroovePuterInternal);
     assert(normalizeTransportClockSource(1) ==
            TransportClockSource::SeqtrakExternal);
+    assert(normalizeTransportClockSource(1) == TransportClockSource::UsbExternal);
+    assert(normalizeTransportClockSource(2) == TransportClockSource::DinExternal);
+    assert(normalizeTransportClockSource(3) ==
+           TransportClockSource::GroovePuterInternal);
     assert(normalizeTransportClockSource(255) ==
            TransportClockSource::GroovePuterInternal);
 
@@ -21,8 +25,16 @@ int main() {
     assert(std::strcmp(
                transportClockSourceName(
                    TransportClockSource::SeqtrakExternal),
-               "SEQ MASTER") == 0);
+               "USB MASTER") == 0);
 
+    assert(std::strcmp(transportClockSourceName(TransportClockSource::DinExternal),
+                       "DIN MASTER") == 0);
+    assert(!isExternalClockSource(TransportClockSource::GroovePuterInternal));
+    assert(!isExternalClockSource(static_cast<TransportClockSource>(255)));
+    assert(isExternalClockSource(TransportClockSource::UsbExternal));
+    assert(isExternalClockSource(TransportClockSource::DinExternal));
+    assert(!transportClockSourcePublishesOutboundClock(
+        TransportClockSource::DinExternal));
     assert(transportClockSourcePublishesOutboundClock(
         TransportClockSource::GroovePuterInternal));
     assert(!transportClockSourcePublishesOutboundClock(

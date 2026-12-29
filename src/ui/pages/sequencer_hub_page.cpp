@@ -2,7 +2,6 @@
 #include "src/midi/transport_clock_runtime.h"
 #include "../arrangement_style.h"
 #include "../components/track_row.h"
-#include "../editor_pattern_routes.h"
 #include "../ui_common.h"
 #include "../ui_input.h"
 #include "../external_device_studio.h"
@@ -128,11 +127,7 @@ void SequencerHubPage::draw(IGfx& gfx) {
     }
     if (mode_ == Mode::OVERVIEW) {
         const bool drum = isDrumTrack(selectedTrack_);
-        if (GroovePuterUi::editorPatternRoutes().dxChannel >= 0) {
-            UI::publishShellInfo(drum ? "X HIT  A ACC  FN+- DX" : "U/D TRK  L/R STEP  FN+- DX", "ENT OPEN");
-        } else if (hub_style_ == VisualStyle::MINIMAL || hub_style_ == VisualStyle::RETRO_CLASSIC) {
-            UI::publishShellInfo(drum ? "X HIT  A ACC  -/+ VOL" : "U/D TRK  L/R STEP  -/+ VOL", "ENT OPEN");
-        }
+        UI::publishShellInfo(drum ? "X HIT  A ACC  FN+- DX" : "U/D TRK  L/R STEP  FN+- DX", "ENT OPEN");
     }
 }
 

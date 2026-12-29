@@ -30,7 +30,7 @@
 #include "src/midi/midi_io_state.h"
 #include "src/midi/midi_out_destination.h"
 #include "src/midi/cutoff_sweep.h"
-#include "src/midi/external_midi_transport_event_queue.h"
+#include "src/midi/external_midi_clock_input.h"
 #include "src/midi/pattern_drum_gate_scheduler.h"
 #include "src/midi/project_smf_dispatch_policy.h"
 #include "src/midi/smf_project_gate_policy.h"
@@ -236,7 +236,6 @@ struct MidiDispatchDiagnostics {
     uint32_t externalRxContinue{0};
     uint32_t externalRxStop{0};
     uint32_t externalRxIgnored{0};
-    uint32_t externalRxMasterIgnored{0};
     uint32_t uartRxBytes{0};
     uint32_t outboundTransportSuppressed{0};
     uint32_t followMuteDrops{0};
@@ -309,7 +308,7 @@ uint8_t g_smfCleanupAttempts = 0;
 // Timestamp of the first failed SMF write of the current stall, used to report
 // how long the endpoint actually refused data.
 uint32_t g_smfSendBlockStartedUs = 0;
-uint32_t g_externalRxPulseOrdinal = 0;
+GroovePuterMidi::ExternalMidiClockInput g_externalClockInput;
 
 // Logged at the exact moment the endpoint enters or leaves a stall, so a phase
 // change can be aligned with mount and suspend edges. A momentary
@@ -612,38 +611,17 @@ void syncUsbMidiInputLifecycle() {
     }
 }
 
-// Clock, Start, Continue and Stop from any input (USB or DIN) go to the one
-// follower queue. Ignored while GroovePuter owns the clock.
-void pushExternalRealtime(ExternalMidiTransportEventType type) {
-    if (type == ExternalMidiTransportEventType::Start ||
-        type == ExternalMidiTransportEventType::Continue) {
-        GroovePuterMidi::ExternalDeviceLink::invalidateSession();
-    }
-    if (GroovePuterMidi::transportClockRuntime().source() !=
-        GroovePuterMidi::TransportClockSource::SeqtrakExternal) {
-        ++g_diagnostics.externalRxMasterIgnored;
-        return;
-    }
-
-    const uint32_t receivedAtMicros = micros();
+void pushExternalRealtime(GroovePuterMidi::TransportClockSource port,
+                          ExternalMidiTransportEventType type) {
+    const auto& runtime = GroovePuterMidi::transportClockRuntime();
+    if (!g_externalClockInput.push(*g_externalTransportQueue,
+            runtime.source(), runtime.externalFollowEnabled(), port, type, micros(),
+            GroovePuterMidi::ExternalDeviceLink::invalidateSession)) return;
     switch (type) {
-        case ExternalMidiTransportEventType::Clock:
-            ++g_externalRxPulseOrdinal;
-            if (g_externalTransportQueue->tryPushClock(
-                    receivedAtMicros, g_externalRxPulseOrdinal)) {
-                ++g_diagnostics.externalRxClock;
-            }
-            break;
-        case ExternalMidiTransportEventType::Start:
-        case ExternalMidiTransportEventType::Continue:
-        case ExternalMidiTransportEventType::Stop:
-            if (g_externalTransportQueue->tryPushCritical(
-                    type, receivedAtMicros, g_externalRxPulseOrdinal)) {
-                if (type == ExternalMidiTransportEventType::Start) ++g_diagnostics.externalRxStart;
-                else if (type == ExternalMidiTransportEventType::Continue) ++g_diagnostics.externalRxContinue;
-                else ++g_diagnostics.externalRxStop;
-            }
-            break;
+        case ExternalMidiTransportEventType::Clock: ++g_diagnostics.externalRxClock; break;
+        case ExternalMidiTransportEventType::Start: ++g_diagnostics.externalRxStart; break;
+        case ExternalMidiTransportEventType::Continue: ++g_diagnostics.externalRxContinue; break;
+        case ExternalMidiTransportEventType::Stop: ++g_diagnostics.externalRxStop; break;
     }
 }
 
@@ -659,7 +637,7 @@ void drainIncomingUartRealtime() {
         ++g_diagnostics.uartRxBytes;
         ExternalMidiTransportEventType type{};
         if (GroovePuterMidi::parseMidiRealtimeTransportByte(byte, type)) {
-            pushExternalRealtime(type);
+            pushExternalRealtime(GroovePuterMidi::TransportClockSource::DinExternal, type);
         }
     }
 }
@@ -700,7 +678,7 @@ void drainIncomingMidiPackets() {
         ExternalMidiTransportEventType type{};
         if (GroovePuterMidi::parseUsbMidiRealtimeTransport(
                 packet.header, packet.byte1, type)) {
-            pushExternalRealtime(type);
+            pushExternalRealtime(GroovePuterMidi::TransportClockSource::UsbExternal, type);
             continue;
         }
 
@@ -1018,7 +996,7 @@ void logDiagnosticsIfDue() {
     const auto clock = GroovePuterMidi::transportClockRuntime().snapshot();
     Serial.printf(
         "[MIDI-RX] source=%s state=%s running=%u bpm=%.2f "
-        "rx=%u/%u/%u/%u ignored=%u masterIgnored=%u queue=%u "
+        "rx=%u/%u/%u/%u ignored=%u masterIgnored=%u otherPortIgnored=%u queue=%u "
         "clockDrop=%u criticalOverflow=%u failures=%u txSuppressed=%u\n",
         GroovePuterMidi::transportClockSourceName(clock.source),
         GroovePuterMidi::externalClockLockStateName(clock.externalState),
@@ -1029,7 +1007,8 @@ void logDiagnosticsIfDue() {
         static_cast<unsigned>(g_diagnostics.externalRxContinue),
         static_cast<unsigned>(g_diagnostics.externalRxStop),
         static_cast<unsigned>(g_diagnostics.externalRxIgnored),
-        static_cast<unsigned>(g_diagnostics.externalRxMasterIgnored),
+        static_cast<unsigned>(g_externalClockInput.masterIgnoredCount()),
+        static_cast<unsigned>(g_externalClockInput.otherPortIgnoredCount()),
         static_cast<unsigned>(g_externalTransportQueue
             ? g_externalTransportQueue->approximateSize() : 0),
         static_cast<unsigned>(g_externalTransportQueue
@@ -2323,6 +2302,7 @@ CardputerUsbMidiStatusSnapshot snapshotCardputerUsbMidiStatus() {
     snapshot.dinOpen = g_dinDriverOpen.loadAcquire() != 0u;
     snapshot.rxPackets = usbHostRole()
         ? GroovePuterMidi::CardputerUsbHostMidi::packetCount() : usb.rxPackets;
+    snapshot.externalRxOtherPortIgnored = g_externalClockInput.otherPortIgnoredCount();
     snapshot.suspended = g_transport.suspended();
     snapshot.stalled = g_endpointHealth.isFreshlyStalled(nowMs, kUsbBlockedFreshMs);
     snapshot.txAccepted = usb.txAccepted;
@@ -2366,11 +2346,12 @@ uint32_t cardputerUsbDispatchStackFreeBytes() {
 void cardputerUsbClockRxText(char* out, size_t size) {
 #ifdef GROOVEPUTER_USB_ACCEPT_DIAG
     // Racy reads of monotonically increasing counters; display only.
-    std::snprintf(out, size, "RX pk=%lu din=%lu f8=%lu ign=%lu fa=%lu fc=%lu",
+    std::snprintf(out, size, "RX pk=%lu din=%lu f8=%lu ign=%lu other=%lu fa=%lu fc=%lu",
                   static_cast<unsigned long>(g_transport.diagnostics().rxPackets),
                   static_cast<unsigned long>(g_diagnostics.uartRxBytes),
                   static_cast<unsigned long>(g_diagnostics.externalRxClock),
-                  static_cast<unsigned long>(g_diagnostics.externalRxMasterIgnored),
+                  static_cast<unsigned long>(g_externalClockInput.masterIgnoredCount()),
+                  static_cast<unsigned long>(g_externalClockInput.otherPortIgnoredCount()),
                   static_cast<unsigned long>(g_diagnostics.externalRxStart),
                   static_cast<unsigned long>(g_diagnostics.externalRxStop));
 #else

@@ -323,9 +323,10 @@ def test_smf_player_is_additive_and_keeps_single_usb_owner() -> None:
             "case CommandType::Pause:" in player_service,
             "SMF transport needs an explicit idempotent Pause command")
     require('"GP STOP / MIDI PAUSED"' in player_service and
-            '"WAIT SEQTRAK PLAY"' in player_service and
+            '"WAIT USB MASTER PLAY"' in player_service and
+            '"WAIT DIN MASTER PLAY"' in player_service and
             "projectRelaunchAfterExternalStop_" in player_service,
-            "project stop must pause GP MASTER but preserve SEQ MASTER arming")
+            "project stop must pause GP MASTER but preserve USB and DIN arming")
 
     require('"MIDI FILES / %s"' in midi_manager and
             "currentPath_" in midi_manager and

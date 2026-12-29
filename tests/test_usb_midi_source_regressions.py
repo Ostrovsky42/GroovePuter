@@ -346,9 +346,14 @@ def main() -> None:
     # a sequencer/DAW on the COMPUTER side sends clock, not step entry.
     require("MidiRoutes{\n        usbHostRole(), false, true, true}" in transport,
             "USB note input must be routed only in the Host (KEYBOARD) role")
-    require(transport.index("pushExternalRealtime(type);") <
-            transport.index("g_inputParser.usbPacket("),
-            "realtime transport must be handled before the note input route")
+    uart_rx = transport[transport.index("void drainIncomingUartRealtime() {"):
+                        transport.index("void drainIncomingMidiPackets() {")]
+    usb_rx = transport[transport.index("void drainIncomingMidiPackets() {"):
+                       transport.index("g_inputParser.usbPacket(")]
+    require("pushExternalRealtime(GroovePuterMidi::TransportClockSource::DinExternal, type);" in uart_rx,
+            "Grove UART realtime must identify DIN as its input")
+    require("pushExternalRealtime(GroovePuterMidi::TransportClockSource::UsbExternal, type);" in usb_rx,
+            "USB realtime must identify USB before the note input route")
 
     # The timeline snapshot is a seqlock and may fail on a pass. A failed read is
     # not a STOP: the controller sweep must not be ticked (and so cancelled) with

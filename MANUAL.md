@@ -2,7 +2,7 @@
 
 **Instrument Polish · M5Stack Cardputer ADV**
 
-**Branch preview 0.9.78-dx.1** adds DX to the ten existing parts. With INT + MIDI and the SEQTRAK (CH10) or REAPER (CH3) profile active, press `Fn+-` in HUB, then `Enter` and `Space` to try one note. Use `-` to mute, `S` to assign a pattern to a SONG row and `M` to inspect memory on the device. DX needs an external sound source. Use Save As before experimenting. Older firmware can discard DX edits when saving. [Full DX controls and hardware checks](docs/testing/DX_MIDI_11.ru.md).
+**DX and MIDI clock preview** · In HUB press `Fn+-` to edit DX even without an output. `NO ROUTE` means you can edit and save a silent part. To hear it, enable INT + MIDI and select SEQTRAK (CH10) or REAPER (CH3). Try `Enter` on an empty step and `Space` with INTERNAL clock in PATTERN. Use `-` to mute, `S` to assign a pattern to a SONG row and `M` to inspect memory. Use Save As before experimenting. Older firmware can discard DX edits when saving. [Full DX controls and hardware checks](docs/testing/DX_MIDI_11.ru.md).
 
 Make a beat with the built-in instruments, arrange it in SONG and save it to microSD. You can also edit a Yamaha SEQTRAK over USB or record live MIDI in REAPER. Start with a writable card and a backup of any projects you want to keep.
 
@@ -784,7 +784,7 @@ Core controls include:
 - `D` opens [MIDI Health](#midi-health), even before you load a file.
 - `H`: Player <-> HUB MIDI;
 - `M`: RAW / SEQTRAK routing mode;
-- `C`: clock source;
+- `C` cycles INTERNAL → USB → DIN, keeping the current FOLLOW setting.
 - `T`: tempo mode;
 - `L`: loop `OFF -> SONG -> A-B -> OFF`;
 - `R`: restart file;
@@ -801,13 +801,16 @@ If a cable came loose, reconnect it, select the intended **PROJECT → MIDI → 
 | --- | --- |
 | ![Open D HEALTH with no card](docs/screenshots/0.9.78-dev/files.png) | ![REAPER profile and internal clock](docs/screenshots/0.9.78-dev/reaper-health.png) |
 
+Use `Alt+Y` → Down to select the [clock input](docs/user/MIDI_SETUP.md#clock-input). Older external settings default to USB. If a DIN device used to drive playback, select DIN once. Changing the source resets synchronization. Wait for the newly selected device to start.
+
 Press `Alt+P`, then `D`. You can do this from an empty file browser, even without a card. Press `D` again to return to the browser or player. The bottom right shows the **active profile** and clock source. A pending profile change may still need a restart.
 
 | Display | How to read it |
 | --- | --- |
-| `CLK INT` or `CLK EXT` | INTERNAL uses the project tempo. With external sync, `LOCKED` means the clock is following. At `HOLD` or `LOST`, check the sender and cable. Open `Alt+Y` to choose INTERNAL if you want to continue on your own. |
+| `CLK INT`, `CLK USB` or `CLK DIN` | INTERNAL uses the project tempo. With external sync, `LOCKED` means the clock is following. At `HOLD` or `LOST`, check the sender and cable. Open `Alt+Y` to choose INTERNAL if you want to continue on your own. |
 | `USB` and `M` | `M1` means USB is mounted. `WAIT` means the output is waiting for USB. `SLEEP` means suspended, `BLOCKED` means stalled and `OFF` means the output is disabled. `READY` alone cannot confirm recording at the other end. |
 | `DIN OPEN`, `WAIT` or `OFF` | OPEN means the local port is open. GroovePuter cannot detect a DIN cable or a listening receiver. WAIT means the port is selected but unavailable. OFF means it is deselected. |
+| `OTHER PORT` | Count of Clock, Start, Continue and Stop messages ignored on the other input while an external source was selected. The count accumulates until reboot. |
 | `USB TX` / `RX` | USB sends accepted locally and packets received. Compare the counts before and after playing a few notes. Check the receiving device or DAW too. |
 | `REJECT`, `BUSY`, `STALL` | If these counts keep rising, stop playback and check the USB route, host and cable before retrying. |
 | `Q` and `QMIN` | The number of queued MIDI file events and the lowest observed queue depth. `--` means no minimum has been measured yet. |

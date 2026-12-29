@@ -10,7 +10,6 @@
 #include "../ui_common.h"
 #include "../ui_theme.h"
 #include "../arrangement_style.h"
-#include "../editor_pattern_routes.h"
 #include "../pattern_matrix_navigation.h"
 #include "../../dsp/atlas_runtime.h"
 #include "../retro_widgets.h"
@@ -1751,8 +1750,7 @@ void SongPage::draw(IGfx& gfx) {
         std::snprintf(shared, sizeof(shared), "LINK x%d CTRL+U SPLIT ENT OPEN F FORM", refs);
         songHint = shared;
       } else if (dxLinked) {
-        songHint = GroovePuterUi::editorPatternRoutes().dxChannel >= 0
-            ? "D LINK  FN+- DX  L LOOP  F FORM" : "D LINK  L LOOP  F FORM";
+        songHint = "D LINK  FN+- DX  L LOOP  F FORM";
       } else if (refs == 1) {
         songHint = "D LINK CTRL+D UNIQUE ENT OPEN F FORM";
       }
@@ -2464,11 +2462,10 @@ void SongPage::drawRetroClassicStyle(IGfx &gfx) {
 
   // DX is a read-only row reference. Fn+- opens its editor without adding
   // another cursor stop to the existing grid or changing selection bounds.
-  const bool showDx = GroovePuterUi::editorPatternRoutes().dxChannel >= 0;
   auto drawPane = [&](int paneX, int paneW, int paneSlot, bool editable) {
     const int barW = 24;
     const int usableW = paneW - 2;
-    const int dxWidth = !showDx ? 0 : split_compare_ ? 16 : 42;
+    const int dxWidth = split_compare_ ? 16 : 42;
     const int cellW = (usableW - barW - dxWidth) / trackCount;
     const int dxX = paneX + usableW - (dxWidth + gfx.textWidth("DX")) / 2;
     const auto& song = mini_acid_.sceneManager().currentScene().songs[paneSlot];
@@ -2487,10 +2484,8 @@ void SongPage::drawRetroClassicStyle(IGfx &gfx) {
       gfx.drawText(tx + (cellW - gfx.textWidth(label)) / 2, gridTop + 1, label);
     }
 
-    if (showDx) {
-      gfx.setTextColor(editable ? p.text : p.secondary);
-      gfx.drawText(dxX, gridTop + 1, "DX");
-    }
+    gfx.setTextColor(editable ? p.text : p.secondary);
+    gfx.drawText(dxX, gridTop + 1, "DX");
 
     for (int i = 0; i < visibleRows; ++i) {
       const int row = scroll_row_ + i;
@@ -2536,7 +2531,7 @@ void SongPage::drawRetroClassicStyle(IGfx &gfx) {
           value = patBuf;
           // In split view the largest address (e.g. P16B8) fits without
           // its kind prefix. Keep the full page, bank and pattern number.
-          if (showDx && split_compare_ && gfx.textWidth(value) > cellW &&
+          if (split_compare_ && gfx.textWidth(value) > cellW &&
               (track == SongTrack::SynthA || track == SongTrack::SynthB)) ++value;
         }
         if (selected) gfx.fillRect(tx, ry, cellW - 1, rowH, p.cursor);
@@ -2546,13 +2541,11 @@ void SongPage::drawRetroClassicStyle(IGfx &gfx) {
                          pattern < 0 ? p.rule : ink);
         gfx.drawText(tx + (cellW - gfx.textWidth(value)) / 2, ry + 1, value);
       }
-      if (showDx) {
-        const unsigned dx = row < song.length ? song.positions[row].dx : 0;
-        char label[4] = "--";
-        if (dx > 0 && dx <= 16) std::snprintf(label, sizeof(label), "%02u", dx);
-        gfx.setTextColor(!dx ? p.rule : playingRow ? p.live : editable ? p.text : p.secondary);
-        gfx.drawText(dxX, ry + 1, label);
-      }
+      const unsigned dx = row < song.length ? song.positions[row].dx : 0;
+      char label[4] = "--";
+      if (dx > 0 && dx <= 16) std::snprintf(label, sizeof(label), "%02u", dx);
+      gfx.setTextColor(!dx ? p.rule : playingRow ? p.live : editable ? p.text : p.secondary);
+      gfx.drawText(dxX, ry + 1, label);
       // Final playhead overlay remains visible even on the focused cell.
       if (playingRow)
         gfx.fillRect(paneX, ry, 1, rowH, p.live);

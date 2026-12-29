@@ -40,7 +40,7 @@ void MiniAcidDisplay::toggleDxMute_() {
     const bool mute = mini_acid_.isTrackActive(10);
     withAudioGuard([&] { mini_acid_.setTrackMuted(10, mute); });
     GroovePuterState::markSceneMutated();
-    if (!dx_.open) showToast(mute ? "DX MUTED   FN+- EDIT" : "DX ON   FN+- EDIT", 750);
+    if (!dx_.open) showToast(mute ? "DX MUTED   FN+- EDIT" : "DX UNMUTED   FN+- EDIT", 750);
 }
 
 void MiniAcidDisplay::handleDxEditor_(const UIEvent& e) {

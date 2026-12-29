@@ -354,6 +354,19 @@ int main() {
     CHECK(!gfx.clipped);
   };
   auto shows = [&](const char* s) { return gfx.frameText.find(s) != std::string::npos; };
+  auto checkHealthRows = [&]() {
+    struct HealthGfx : DigitGfx {
+      int nextY = Layout::CONTENT.y;
+      void drawText(int x, int y, const char* text) override {
+        DigitGfx::drawText(x, y, text);
+        CHECK(y >= nextY);
+        nextY = y + fontHeight();
+        CHECK(nextY <= Layout::PERFORMANCE_HUD.y);
+      }
+    } health;
+    player->drawPerformance(health);
+    CHECK(!health.clipped);
+  };
   auto& smf = service.transport;
   std::strcpy(smf.filename, "Night Shift.mid");
   smf.bpmX10 = 1225;
@@ -401,18 +414,70 @@ int main() {
   const auto originalClock = runtime.source();
   const bool originalFollow = runtime.externalFollowEnabled();
   const bool originalMute = runtime.followOutputMuted();
-  runtime.setSource(TransportClockSource::SeqtrakExternal);
+  runtime.setSource(TransportClockSource::GroovePuterInternal);
   runtime.setExternalFollowEnabled(true);
-  runtime.setFollowOutputMuted(true);
-  key('d');
-  frame();
-  CHECK(shows("CLK EXT"));
-  key('d');
-  frame();
-  CHECK(shows("OFF  A 17  E END") && shows("GP MUTED") && !shows("SPC SOUND"));
-  smf.state = SmfPlayerState::Playing;
-  frame();
-  CHECK(shows("SPC SOUND"));
+  smf.tempoMode = SmfTempoMode::Project;
+  auto& endpoint = simulatedCardputerUsbMidiStatus();
+  endpoint.externalRxOtherPortIgnored = UINT32_MAX;
+  smf.performance.trackCount = 32;
+  smf.performance.cacheBytesPerTrack = 128;
+  smf.performance.maxScheduleMicros = UINT32_MAX;
+  smf.performance.lookaheadMs = UINT16_MAX;
+  for (auto source : {TransportClockSource::UsbExternal, TransportClockSource::DinExternal}) {
+    const bool usb = source == TransportClockSource::UsbExternal;
+    key('c');
+    CHECK(runtime.source() == source);
+    smf.state = SmfPlayerState::Paused;
+    runtime.setFollowOutputMuted(false);
+    key('d');
+    frame();
+    CHECK(shows(usb ? "CLK USB WAIT" : "CLK DIN WAIT"));
+    CHECK(shows("SCHED") && shows("AHEAD") && shows("QMIN"));
+    CHECK(shows("OTHER PORT IGNORED 4294967295") && shows("32 TRK  128 B/TRK  PROJECT"));
+    CHECK(shows("MAX 4294967295 US  AHEAD 65535 MS"));
+    checkHealthRows();
+    key('d');
+    frame();
+    CHECK(shows(usb ? "USB MASTER: WAIT" : "DIN MASTER: WAIT"));
+    CHECK(shows("SPC ARM") && !shows("G START"));
+    const float bpm = engine.projectBpm();
+    // The audio block may still report the last followed tempo when G turns
+    // FOLLOW off. The first local nudge must start at the saved project BPM.
+    engine.setExternalClockBpm(50.0f);
+    CHECK(engine.bpm() == 50.0f && engine.projectBpm() == bpm && bpm != 50.0f);
+    UIEvent up{};
+    up.event_type = GROOVEPUTER_KEY_DOWN;
+    up.scancode = GROOVEPUTER_UP;
+    CHECK(ui.handleEvent(up) && engine.projectBpm() == bpm && engine.bpm() == 50.0f);
+    const bool playing = engine.isPlaying();
+    key('g');
+    CHECK(!runtime.externalFollowEnabled() && engine.isPlaying() == playing);
+    frame();
+    CHECK(shows(usb ? "USB MASTER: FOLLOW OFF" : "DIN MASTER: FOLLOW OFF"));
+    CHECK(shows("G FOLLOW"));
+    CHECK(ui.handleEvent(up) && engine.projectBpm() == bpm + 1.0f);
+    UIEvent down = up;
+    down.scancode = GROOVEPUTER_DOWN;
+    CHECK(ui.handleEvent(down) && engine.projectBpm() == bpm);
+    key('g');
+    CHECK(runtime.externalFollowEnabled() && engine.isPlaying() == playing);
+    for (auto mode : {SmfTempoMode::Original, SmfTempoMode::Project}) {
+      smf.tempoMode = mode;
+      runtime.setFollowOutputMuted(false);
+      smf.state = SmfPlayerState::Playing;
+      key(' ');
+      CHECK(runtime.followOutputMuted() && service.toggles == 0);
+      frame();
+      CHECK(shows("SPC SOUND"));
+      smf.state = SmfPlayerState::Paused;
+      frame();
+      CHECK(shows("OFF  A 17  E END") && shows("GP MUTED") && !shows("SPC SOUND"));
+    }
+  }
+  key('c');
+  CHECK(runtime.source() == TransportClockSource::GroovePuterInternal);
+  smf.tempoMode = SmfTempoMode::Original;
+  endpoint = {};
   runtime.setSource(originalClock);
   runtime.setExternalFollowEnabled(originalFollow);
   runtime.setFollowOutputMuted(originalMute);
@@ -512,7 +577,6 @@ int main() {
   CHECK(shows("2 PROJECT > MIDI > MIDI OUT") && shows("3 ALT+SPACE PANIC"));
   CHECK(!shows("SCHED") && !shows("CONNECTED"));
 
-  auto& endpoint = simulatedCardputerUsbMidiStatus();
   endpoint.registered = endpoint.started = endpoint.mounted = true;
   endpoint.dinOutputEnabled = endpoint.dinOpen = true;
   endpoint.txAccepted = UINT32_MAX;
@@ -521,13 +585,16 @@ int main() {
   endpoint.txRejectedEndpointBusy = 12;
   endpoint.txRejectedEndpointStalled = 23;
   endpoint.queuedSmfEvents = 17;
+  endpoint.externalRxOtherPortIgnored = 47;
   midiDeviceProfileRuntime().applyProfile(MidiDeviceProfile::Reaper);
-  runtime.setSource(TransportClockSource::SeqtrakExternal);
+  runtime.setSource(TransportClockSource::DinExternal);
   runtime.setExternalFollowEnabled(true);
   frame();
-  CHECK(shows("REAPER  CLK EXT") && shows("USB READY M1  DIN OPEN  Q17"));
+  CHECK(shows("REAPER  CLK DIN WAIT") && shows("USB READY M1  DIN OPEN  Q17"));
   CHECK(shows("USB TX 4294967295  RX 4294967294"));
   CHECK(shows("REJECT 35") && shows("BUSY 12  STALL 23"));
+  CHECK(shows("OTHER PORT IGNORED 47"));
+  checkHealthRows();
   CHECK(shows("DIN OPEN = LOCAL PORT ONLY") && !shows("CONNECTED"));
   endpoint.suspended = true;
   frame();

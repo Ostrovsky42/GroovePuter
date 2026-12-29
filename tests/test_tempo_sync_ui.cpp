@@ -113,7 +113,7 @@ int main() {
 
   // Following MIDI Clock: local Space must not start the engine (start() sends
   // all-notes-off and would run a transport the clock source does not own).
-  clock.setSource(TransportClockSource::SeqtrakExternal);
+  clock.setSource(TransportClockSource::UsbExternal);
   clock.setExternalFollowEnabled(true);
   assert(externalClockOwnsTransport());
   // Instead Space silences GroovePuter in place and a second Space restores it.
@@ -154,23 +154,34 @@ int main() {
   gfx.texts.clear(); sync.draw(gfx,engine);
   assert(gfx.has("TEMPO") && gfx.has("INTERNAL") && gfx.has("BPM"));
 
-  // Clock row: Right = MIDI IN (always following), Left = INTERNAL.
+  // Clock row selects exactly one input. External selection enables follow.
   clock.setExternalFollowEnabled(false);
   sync.handleEvent(down); sync.handleEvent(right);
-  assert(clock.source()==TransportClockSource::SeqtrakExternal && clock.externalFollowEnabled());
+  right.repeat=true; sync.handleEvent(right); right.repeat=false;
+  assert(clock.source()==TransportClockSource::UsbExternal && clock.externalFollowEnabled());
   assert(sync.takeTempoDelta()==0);
+  sync.handleEvent(right);
+  assert(clock.source()==TransportClockSource::DinExternal && clock.externalFollowEnabled());
+  sync.handleEvent(right);
+  assert(clock.source()==TransportClockSource::DinExternal);
+  sync.handleEvent(left);
+  assert(clock.source()==TransportClockSource::UsbExternal);
   sync.handleEvent(left);
   assert(clock.source()==TransportClockSource::GroovePuterInternal);
   auto enter=key('\n'); sync.handleEvent(enter);
-  assert(clock.source()==TransportClockSource::SeqtrakExternal);
+  assert(clock.source()==TransportClockSource::UsbExternal);
+  sync.handleEvent(enter);
+  assert(clock.source()==TransportClockSource::DinExternal);
   sync.handleEvent(enter);
   assert(clock.source()==TransportClockSource::GroovePuterInternal);
 
   // Y switches the clock source from the BPM row as well.
   sync.open();
   auto yKey=key('y'); sync.handleEvent(yKey);
-  assert(clock.source()==TransportClockSource::SeqtrakExternal && clock.externalFollowEnabled());
+  assert(clock.source()==TransportClockSource::UsbExternal && clock.externalFollowEnabled());
   auto bigY=key('Y'); sync.handleEvent(bigY);
+  assert(clock.source()==TransportClockSource::DinExternal && clock.externalFollowEnabled());
+  sync.handleEvent(yKey);
   assert(clock.source()==TransportClockSource::GroovePuterInternal);
   assert(sync.isVisible() && sync.takeTempoDelta()==0);
   // A held arrow ramps up through the accelerator.
@@ -188,8 +199,10 @@ int main() {
   left.alt=true; engine.setBpm(10); display.handleEvent(left); assert(engine.bpm()==10);
   right.alt=left.alt=false;
   // Following MIDI Clock: BPM is read-only.
-  clock.setSource(TransportClockSource::SeqtrakExternal);
+  clock.setSource(TransportClockSource::UsbExternal);
   clock.setExternalFollowEnabled(true);
+  display.handleEvent(right); assert(engine.bpm()==10);
+  clock.setSource(TransportClockSource::DinExternal);
   display.handleEvent(right); assert(engine.bpm()==10);
   // Legacy MIDI IN + follow off runs on project BPM, so it stays editable.
   clock.setExternalFollowEnabled(false);
@@ -205,12 +218,12 @@ int main() {
     sync.draw(gfx,engine); gfx.bodyFits();
     assert(!gfx.has("SEQ") && !gfx.has("SPACE"));
   };
-  estimate.state=ExternalClockLockState::Waiting; clock.publishExternalEstimate(estimate,0);
-  render(); assert(gfx.has("WAITING") && gfx.has("MIDI IN") && gfx.playheadX == -1);
-  estimate.state=ExternalClockLockState::Locking; clock.publishExternalEstimate(estimate,0);
+  estimate.state=ExternalClockLockState::Waiting; clock.publishExternalEstimate(clock.source(),estimate,0);
+  render(); assert(gfx.has("WAITING") && gfx.has("USB") && gfx.has("DIN") && gfx.playheadX == -1);
+  estimate.state=ExternalClockLockState::Locking; clock.publishExternalEstimate(clock.source(),estimate,0);
   render(); assert(gfx.has("SYNCING") && gfx.playheadX == -1);
   estimate.state=ExternalClockLockState::Locked; estimate.validTempo=true;
-  estimate.sourceBpmQ16=50u*65536u; clock.publishExternalEstimate(estimate,0);
+  estimate.sourceBpmQ16=50u*65536u; clock.publishExternalEstimate(clock.source(),estimate,0);
   render(); assert(gfx.has("IN SYNC") && gfx.has("BPM IN") && gfx.has("STOP") && gfx.playheadX == -1);
   // A running engine alone does not imply that the external master is moving.
   engine.start();
@@ -218,15 +231,21 @@ int main() {
   int16_t sample{};
   engine.generateAudioBuffer(&sample,1);
   render(); assert(gfx.playheadX == -1);
-  estimate.transportRunning=true; clock.publishExternalEstimate(estimate,0);
+  estimate.transportRunning=true; clock.publishExternalEstimate(clock.source(),estimate,0);
   render(); assert(gfx.has("PLAY") && gfx.playheadX == 10 + 14 * engine.currentStep());
   clock.setFollowOutputMuted(true);
   render(); assert(gfx.has("MUTE") && gfx.playheadX != -1);
   clock.setFollowOutputMuted(false);
-  estimate.state=ExternalClockLockState::Hold; clock.publishExternalEstimate(estimate,0);
+  estimate.state=ExternalClockLockState::Hold; clock.publishExternalEstimate(clock.source(),estimate,0);
   render(); assert(gfx.has("CLOCK HOLD") && gfx.has("LAST BPM") && gfx.playheadX == -1);
-  estimate.state=ExternalClockLockState::Lost; clock.publishExternalEstimate(estimate,0);
-  render(); assert(gfx.has("LAST BPM") && gfx.has("CLOCK LOST") && gfx.playheadX == -1);
+  estimate = {};
+  estimate.state=ExternalClockLockState::Lost; clock.publishExternalEstimate(clock.source(),estimate,0);
+  render(); assert(!gfx.has("LAST BPM") && gfx.has("CLOCK LOST") && gfx.playheadX == -1);
+  assert(gfx.has("CHECK DIN MIDI"));
+  clock.setSource(TransportClockSource::UsbExternal);
+  render(); assert(gfx.has("WAITING") && !gfx.has("CLOCK LOST"));
+  clock.publishExternalEstimate(clock.source(),estimate,0);
+  render(); assert(gfx.has("CHECK USB MIDI"));
   clock.setExternalFollowEnabled(false);
   render(); assert(gfx.has("FOLLOW OFF") && gfx.playheadX != -1 && !gfx.has("MUTE"));
   clock.setExternalFollowEnabled(true);
@@ -261,18 +280,19 @@ int main() {
     save("tempo-playing");
     engine.stop();
     sync.handleEvent(down); save("tempo-clock-row");
-    clock.setSource(TransportClockSource::SeqtrakExternal);
+    clock.setSource(TransportClockSource::UsbExternal);
     estimate.transportRunning=false;
     estimate.state=ExternalClockLockState::Waiting; estimate.validTempo=false;
-    clock.publishExternalEstimate(estimate,0); save("midi-in-waiting");
+    clock.publishExternalEstimate(clock.source(),estimate,0); save("midi-in-waiting");
     estimate.state=ExternalClockLockState::Locked; estimate.validTempo=true;
     estimate.sourceBpmQ16=124u*65536u+32768u; // 124.5 BPM from MIDI Clock.
-    clock.publishExternalEstimate(estimate,0); save("midi-in-locked");
-    estimate.transportRunning=true; clock.publishExternalEstimate(estimate,0);
+    clock.publishExternalEstimate(clock.source(),estimate,0); save("midi-in-locked");
+    estimate.transportRunning=true; clock.publishExternalEstimate(clock.source(),estimate,0);
     engine.start(); engine.advanceStartPhase(4.0); engine.generateAudioBuffer(&sample,1);
     clock.setFollowOutputMuted(true); save("midi-in-muted");
     clock.setFollowOutputMuted(false); engine.stop(); estimate.transportRunning=false;
-    estimate.state=ExternalClockLockState::Lost; clock.publishExternalEstimate(estimate,0);
+    estimate = {};
+    estimate.state=ExternalClockLockState::Lost; clock.publishExternalEstimate(clock.source(),estimate,0);
     save("midi-in-lost");
     clock.setExternalFollowEnabled(false); save("midi-in-follow-off");
   }

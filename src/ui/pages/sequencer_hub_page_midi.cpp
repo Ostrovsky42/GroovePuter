@@ -159,7 +159,7 @@ bool toggleHubMidiTransport(MiniAcid& miniAcid) {
     } else if (wasActive) {
         UI::showToast("MIDI: PAUSE", 700);
     } else if (state.tempoMode == SmfTempoMode::Project) {
-        UI::showToast(clock.source == TransportClockSource::SeqtrakExternal
+        UI::showToast(isExternalClockSource(clock.source)
                           ? (!clock.externalFollowEnabled
                                  ? "MIDI ARMED / FOLLOW OFF"
                                  : (clock.externalRunning

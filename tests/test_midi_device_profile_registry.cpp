@@ -380,7 +380,7 @@ void testTransportClockSourceLabels() {
                "GP MASTER") == 0);
     assert(std::strcmp(
                transportClockSourceName(TransportClockSource::SeqtrakExternal),
-               "SEQ MASTER") == 0);
+               "USB MASTER") == 0);
 
     for (std::size_t i = 0; i < kMidiDeviceProfileCount; ++i) {
         const auto profile = static_cast<MidiDeviceProfile>(i);

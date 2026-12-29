@@ -8,7 +8,7 @@ export TMPDIR="$GP_WORK" SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy
 out="$PWD/build/instrument-polish"
 mkdir -p "$out"
 cxx="${CXX:-g++}"
-cases=(dx_editor dx_midi_track dx_song_ui dx_storage dx_song_export
+cases=(tempo_sync_ui dx_editor dx_midi_track dx_song_ui dx_storage dx_song_export
        instrument_session local_melody_compare performance_boundary_ui perform_page_arrows digit_jumps_player
        melody_new_empty_ui melody_slot_navigation more_melody_undo melody_vary_bar cr_phase10_menu
        drum_sound_groove 0_9_14_pml_e_ui 0_9_14_pml_c_reuse 0_9_9_phw_p1_placement
@@ -61,11 +61,14 @@ midi_check_case() {
   echo "PASS $name"
 }
 for name in tee_midi_transport c9_tee_recovery external_midi_clock_tracker external_midi_clock_startup \
-            external_midi_clock_follower external_midi_clock_follow_loop transport_clock_runtime \
-            external_midi_transport_event_queue transport_clock_source uart_midi_transport_core \
+            external_midi_clock_follower external_midi_clock_follow_loop external_follow_gate transport_clock_runtime \
+            external_midi_clock_input external_midi_transport_event_queue transport_clock_source uart_midi_transport_core \
             usb_endpoint_health midi_out_destination usb_midi_packet_pacer; do
   midi_check_case "$name"
 done
+midi_check_case midi_transport_settings_persistence src/midi/midi_companion_settings.cpp src/midi/midi_companion_settings_codec.cpp
+midi_check_case musical_event_queue
+midi_check_case smf_external_transport_policy
 midi_check_case energy_curve
 midi_check_case cardputer_uart_midi_transport src/platform/cardputer_uart_midi_transport.cpp
 for name in usb_midi_pending_release midi_out_switch_din_gap usb_midi_output usb_midi_disconnect_cleanup \

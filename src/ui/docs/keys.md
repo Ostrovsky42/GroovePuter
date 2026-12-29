@@ -2,9 +2,9 @@
 
 This key map covers the Instrument Polish pre-release. Press `Alt+H` for help on the current page.
 
-### Optional DX track in 0.9.78-dx.1
+### DX track
 
-Enable INT + MIDI with SEQTRAK or REAPER and restart if prompted. On HUB, `-` now toggles DX mute, `Ctrl+-` lowers the selected local volume and `Fn+-` opens DX. Pages that use minus for their own input, such as PERFORM octave, keep that action. On SONG, `Fn+-` opens the selected row.
+Edit and save DX even with no MIDI route. For playback, enable INT + MIDI with SEQTRAK or REAPER and restart if prompted. On HUB, `-` now toggles DX mute, `Ctrl+-` lowers the selected local volume and `Fn+-` opens DX. Pages that use minus for their own input, such as PERFORM octave, keep that action. On SONG, `Fn+-` opens the selected row.
 
 | In DX | Action |
 | --- | --- |
@@ -816,12 +816,12 @@ Holding Left/Right speeds up (1 -> 4 BPM per repeat).
 
 With the panel open, `Alt/Fn+digit` closes it and jumps to that page (`Alt+7` or `Fn+7` only closes it, like `Alt+Y`).
 
-`Y` switches CLOCK between INTERNAL and MIDI IN from anywhere in the panel
-(`Down` + `Left/Right` or `Enter` does the same on the CLOCK row).
-MIDI IN follows MIDI Clock from any USB MIDI device or DAW: BPM becomes
-read-only and Play/Stop come from that device. The panel shows WAITING,
+`Y` cycles INTERNAL → USB → DIN from either row. On the CLOCK row
+(`Down`), use `Left/Right` to select a source or `Enter` to cycle.
+Choosing USB or DIN in TEMPO enables FOLLOW. The selected input controls
+tempo and playback. BPM becomes read-only while following. The panel shows WAITING,
 SYNCING, IN SYNC, CLOCK HOLD or CLOCK LOST. Without a valid incoming clock
-BPM reads `--.-`; after HOLD/LOST it shows the LAST BPM.
+BPM reads `--.-`. HOLD shows the last valid tempo until the clock is lost.
 
 While following MIDI IN, `Space` on any page mutes or unmutes GroovePuter
 (its audio, Pattern MIDI and MIDI Player notes) without stopping it: it keeps

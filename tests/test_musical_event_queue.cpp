@@ -170,6 +170,27 @@ void testAdvancedTransportStartKeepsDownbeatAndShiftsGrid() {
     assert(std::labs(static_cast<long>(later.frameOffset) - expected) <= 1);
 }
 
+void testExternalStartWhilePlayingCreatesNewEpoch() {
+    MusicalEventQueue queue;
+    auto& timeline = GroovePuterMidi::projectTransportTimeline();
+    timeline.resetPublisher();
+    queue.beginMidiRenderBlock(3, 512, 12.f, 120.f, 22050.f, true, false);
+    queue.endMidiRenderBlock();
+    const auto first = timeline.snapshot();
+    // No intervening stopped block when DIN Start and its first F8 arrive
+    // together while the USB transport was already playing.
+    queue.beginExternalTransportEpoch();
+    queue.beginMidiRenderBlock(4, 512, 15.f + 23.f / 24.f, 100.f, 22050.f,
+                               true, false, true, 0.25f);
+    queue.endMidiRenderBlock();
+    const auto restart = timeline.snapshot();
+    assert(restart.transportEpoch == first.transportEpoch + 1);
+    assert(restart.barCounter == 0 && std::fabs(restart.phaseSteps() - 0.25) < 0.001);
+    queue.beginMidiRenderBlock(5, 512, 0.5f, 100.f, 22050.f, true, false);
+    queue.endMidiRenderBlock();
+    assert(timeline.snapshot().transportEpoch == restart.transportEpoch);
+}
+
 void testExternalMasterSuppressesOnlyOutboundTransport() {
     MusicalEventQueue queue;
     FakeSequencerPhase phase{};
@@ -235,6 +256,7 @@ int main() {
     testPatternLifecycleAlsoInvalidatesDrums();
     testForcedTransportStartMapsToFrameZero();
     testAdvancedTransportStartKeepsDownbeatAndShiftsGrid();
+    testExternalStartWhilePlayingCreatesNewEpoch();
     testExternalMasterSuppressesOnlyOutboundTransport();
     testOutsideRenderIsSuppressedAndCleansUp();
     testBoundedOverflowContract();

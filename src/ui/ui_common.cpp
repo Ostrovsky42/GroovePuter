@@ -1,5 +1,4 @@
 #include "ui_common.h"
-#include "editor_pattern_routes.h"
 #include "ui_utils.h"
 #include "ui_widgets.h"
 #include "ui_theme.h"
@@ -162,7 +161,7 @@ namespace UI {
             const GroovePuterMidi::TransportClockRuntimeSnapshot clock =
                 GroovePuterMidi::transportClockRuntime().snapshot();
             status.clock =
-                clock.source == GroovePuterMidi::TransportClockSource::SeqtrakExternal
+                GroovePuterMidi::isExternalClockSource(clock.source) && clock.externalFollowEnabled
                     ? UiStatusClock::External
                     : UiStatusClock::Internal;
 
@@ -733,9 +732,8 @@ namespace UI {
         const uint16_t pulses = mini_acid.trackPulseMask();
         const int y = Layout::PERFORMANCE_HUD.y;
 
-        const bool showDx = GroovePuterUi::editorPatternRoutes().dxChannel >= 0;
-        for (int i = 0; i < (showDx ? 11 : 10); ++i) {
-            const int x = Layout::PERFORMANCE_MUTE_X + i * (showDx ? 9 : 10);
+        for (int i = 0; i < 11; ++i) {
+            const int x = Layout::PERFORMANCE_MUTE_X + i * 9;
             const char digit[] = {i == 10 ? '-' : static_cast<char>('0' + (i + 1) % 10), 0};
             const auto bit = i == 10 ? 1u << 10 :
                 GroovePuterPerformance::LiveControlMix::trackBit(digit[0], sp12);

@@ -4,12 +4,13 @@
 #include "src/midi/external_midi_transport_event_queue.h"
 
 int main() {
+    using Source = GroovePuterMidi::TransportClockSource;
     ExternalMidiTransportEventQueue queue;
     ExternalMidiTransportEvent event{};
 
-    assert(queue.tryPushClock(1000, 1));
+    assert(queue.tryPushClock(1000, 1, Source::DinExternal));
     assert(queue.tryPushCritical(
-        ExternalMidiTransportEventType::Start, 1100, 1));
+        ExternalMidiTransportEventType::Start, 1100, 1, Source::DinExternal));
     assert(queue.tryPushCritical(
         ExternalMidiTransportEventType::Continue, 1200, 2));
     assert(queue.tryPushCritical(
@@ -17,15 +18,18 @@ int main() {
 
     assert(queue.tryPop(event));
     assert(event.type == ExternalMidiTransportEventType::Clock);
+    assert(event.source == Source::DinExternal);
     assert(event.timestampMicros == 1000);
     assert(event.pulseOrdinal == 1);
     assert(event.receiveSequence == 1);
 
     assert(queue.tryPop(event));
     assert(event.type == ExternalMidiTransportEventType::Start);
+    assert(event.source == Source::DinExternal);
     assert(event.receiveSequence == 2);
     assert(queue.tryPop(event));
     assert(event.type == ExternalMidiTransportEventType::Continue);
+    assert(event.source == Source::UsbExternal);
     assert(event.receiveSequence == 3);
     assert(queue.tryPop(event));
     assert(event.type == ExternalMidiTransportEventType::Stop);

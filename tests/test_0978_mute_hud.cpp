@@ -11,7 +11,7 @@ SerialMock Serial;
 SDMock SD;
 
 int main() {
-  GroovePuterMidi::publishPatternRouteView({});  // Original ten-key layout.
+  GroovePuterMidi::publishPatternRouteView({});  // Unrouted DX still owns '-'.
   MiniAcid engine(SAMPLE_RATE, nullptr);
   engine.init();
   engine.setSongMode(false);
@@ -44,21 +44,21 @@ int main() {
       screen.text.clear();
       screen.fills.clear();
       UI::drawMutesOverlay(screen, engine);
-      assert(screen.text == "1\n2\n3\n4\n5\n6\n7\n8\n9\n0\n");
+      assert(screen.text == "1\n2\n3\n4\n5\n6\n7\n8\n9\n0\n-\n");
       unsigned flashes = 0, underlines = 0;
       for (auto& fill : screen.fills) {
         if (fill.w == 6 && fill.h == 1) {
           const int dx = fill.x - Layout::PERFORMANCE_MUTE_X;
-          assert(dx >= 0 && dx <= 90 && dx % 10 == 0);
+          assert(dx >= 0 && dx <= 90 && dx % 9 == 0);
           assert(fill.y == Layout::PERFORMANCE_HUD.y + Layout::PERFORMANCE_HUD.h - 1);
-          underlines |= 1u << (dx / 10);
+          underlines |= 1u << (dx / 9);
           continue;
         }
         assert(fill.w == 8 && fill.h == 8);
         const int dx = fill.x + 1 - Layout::PERFORMANCE_MUTE_X;
-        assert(dx >= 0 && dx <= 90 && dx % 10 == 0);
+        assert(dx >= 0 && dx <= 90 && dx % 9 == 0);
         assert(fill.y == Layout::PERFORMANCE_HUD.y && fill.rgb != 0);
-        flashes |= 1u << (dx / 10);
+        flashes |= 1u << (dx / 9);
       }
       assert(underlines == muted);
       assert(flashes == expected);

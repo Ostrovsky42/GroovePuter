@@ -8,27 +8,43 @@ namespace GroovePuterMidi {
 
 enum class TransportClockSource : uint8_t {
     GroovePuterInternal = 0,
-    SeqtrakExternal,
+    UsbExternal = 1,
+    SeqtrakExternal = UsbExternal,  // Legacy schema-v2 external clock.
+    DinExternal = 2,
 };
+
+inline constexpr bool isExternalClockSource(TransportClockSource source) {
+    return source == TransportClockSource::UsbExternal ||
+           source == TransportClockSource::DinExternal;
+}
 
 inline constexpr TransportClockSource normalizeTransportClockSource(
         uint8_t raw) {
-    return raw == static_cast<uint8_t>(TransportClockSource::SeqtrakExternal)
-        ? TransportClockSource::SeqtrakExternal
-        : TransportClockSource::GroovePuterInternal;
+    const auto source = static_cast<TransportClockSource>(raw);
+    return isExternalClockSource(source) ? source
+                                         : TransportClockSource::GroovePuterInternal;
+}
+
+inline constexpr TransportClockSource nextTransportClockSource(
+        TransportClockSource source) {
+    if (source == TransportClockSource::GroovePuterInternal)
+        return TransportClockSource::UsbExternal;
+    if (source == TransportClockSource::UsbExternal)
+        return TransportClockSource::DinExternal;
+    return TransportClockSource::GroovePuterInternal;
 }
 
 inline constexpr const char* transportClockSourceName(
         TransportClockSource source) {
-    return source == TransportClockSource::SeqtrakExternal
-        ? "SEQ MASTER"
-        : "GP MASTER";
+    if (source == TransportClockSource::UsbExternal) return "USB MASTER";
+    if (source == TransportClockSource::DinExternal) return "DIN MASTER";
+    return "GP MASTER";
 }
 
 inline constexpr const char* transportClockSourceNameForExternalLabel(
         TransportClockSource source,
         const char* externalLabel) {
-    return source == TransportClockSource::SeqtrakExternal
+    return isExternalClockSource(source)
         ? (externalLabel != nullptr ? externalLabel : "EXT MASTER")
         : "GP MASTER";
 }

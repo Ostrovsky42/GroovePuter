@@ -97,7 +97,8 @@ int main() {
     source.externalFollowEnabled = false;
 
     const auto encoded = MidiSettingsCodec::encode(source);
-    assert(encoded.size() == MidiSettingsCodec::kEncodedSize);
+    assert(encoded.size() == 46 && encoded[4] == 2);
+    assert(encoded[40] == 1 && encoded[41] == 0);
     MidiOutputSettings decoded{};
     assert(MidiSettingsCodec::decode(encoded.data(), encoded.size(), decoded));
     assert(decoded == source);
@@ -138,6 +139,23 @@ int main() {
     MidiOutputSettings reloaded{};
     assert(persistence.load(reloaded) == MidiSettingsLoadStatus::Loaded);
     assert(reloaded == loaded);
+
+    loaded.transportClockSource = TransportClockSource::DinExternal;
+    assert(persistence.save(loaded));
+    assert(storage.storedSize == 46 && storage.bytes[40] == 2 && storage.bytes[41] == 0);
+    assert(persistence.load(reloaded) == MidiSettingsLoadStatus::Loaded);
+    assert(reloaded == loaded);
+    const auto next = composeNextBootMidiOutputSettings(
+        reloaded, MidiDeviceProfile::Reaper, false);
+    assert(next.transportClockSource == loaded.transportClockSource);
+    assert(!next.externalFollowEnabled && !next.enabled);
+
+    // A checksummed future source must not discard the rest of the record.
+    storage.bytes[40] = 0xfe;
+    writeU32(&storage.bytes[42], crc32(storage.bytes.data(), 42));
+    assert(persistence.load(reloaded) == MidiSettingsLoadStatus::Loaded);
+    assert(reloaded.transportClockSource == TransportClockSource::GroovePuterInternal);
+    assert(!reloaded.externalFollowEnabled && reloaded.liveChannel == 11);
 
     MidiOutputSettings invalid = loaded;
     invalid.transportClockSource = static_cast<TransportClockSource>(255);

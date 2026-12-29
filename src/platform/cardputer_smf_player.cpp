@@ -1,6 +1,7 @@
 #include "cardputer_smf_player.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -25,9 +26,18 @@ constexpr TickType_t kIdleDelay = pdMS_TO_TICKS(2);
 constexpr double kProjectBoundaryEpsilon = 1.0e-3;
 constexpr double kExternalRelaunchPrefillBlocks = 3.0;
 
-bool followsSeqtrakClock() {
-    return transportClockRuntime().source() ==
-        TransportClockSource::SeqtrakExternal;
+const char* waitForMaster(TransportClockSource source) {
+    if (!isExternalClockSource(source)) return "WAIT GP MASTER PLAY";
+    if (!transportClockRuntime().externalFollowEnabled()) return "FOLLOW OFF / G TO FOLLOW";
+    return source == TransportClockSource::DinExternal
+        ? "WAIT DIN MASTER PLAY" : "WAIT USB MASTER PLAY";
+}
+
+std::array<char, sizeof(SmfPlayerSnapshot::message)> projectClockMessage(const char* detail) {
+    std::array<char, sizeof(SmfPlayerSnapshot::message)> message{};
+    std::snprintf(message.data(), message.size(), "%s %s",
+                  transportClockSourceName(transportClockRuntime().source()), detail);
+    return message;
 }
 
 }
@@ -403,6 +413,33 @@ void CardputerSmfPlayerService::handleTransportFailure() {
     }
 }
 
+bool CardputerSmfPlayerService::handleExternalPlanChange(
+        SmfPlayerState state, const ProjectTransportBlockSnapshot& transport) {
+    const auto source = transportClockRuntime().source();
+    const auto change = smfExternalPlanChange(
+        state, projectLaunchPlanned_, source, transport, projectTransportEpoch_);
+    if (change == SmfExternalPlanChange::None) return false;
+
+    // Revoke every prefetched deadline before a potentially long stream seek.
+    // A stopped phase is zero, so retain the last playing tick or the exact
+    // tick the user armed. Replan only from a fresh snapshot on the next poll.
+    eventQueue_.invalidateAndRequestPanic();
+    projectLaunchPlanned_ = false;
+    if (change == SmfExternalPlanChange::Relaunch) {
+        projectRelaunchAfterExternalStop_ = true;
+        pausedTick_ = snapshot().currentTick;
+    }
+    resetMidiVisual();
+    if (!prepareStreamAt(pausedTick_)) {
+        projectRelaunchAfterExternalStop_ = false;
+        publishSnapshot(SmfPlayerState::Error, "SMF START RESET FAILED");
+        return true;
+    }
+    publishSnapshot(SmfPlayerState::Armed, transport.valid && transport.playing
+                        ? "ARMED / RESYNC" : waitForMaster(source));
+    return true;
+}
+
 void CardputerSmfPlayerService::handleProjectTransport() {
     if (!loaded_ || tempoMode_ != SmfTempoMode::Project) return;
 
@@ -414,22 +451,15 @@ void CardputerSmfPlayerService::handleProjectTransport() {
         return;
     }
     const SmfPlayerState state = snapshot().state;
+    if (handleExternalPlanChange(state, transport)) return;
+    const auto source = transportClockRuntime().source();
 
     if (state == SmfPlayerState::Armed) {
-        if (!transport.valid) {
-            publishSnapshot(SmfPlayerState::Armed,
-                            followsSeqtrakClock()
-                                ? "WAIT SEQTRAK PLAY"
-                                : "WAIT GP MASTER PLAY");
+        if (!transport.valid || (!transport.playing && isExternalClockSource(source))) {
+            publishSnapshot(SmfPlayerState::Armed, waitForMaster(source));
             return;
         }
         if (!transport.playing) {
-            if (transportClockRuntime().source() ==
-                TransportClockSource::SeqtrakExternal) {
-                publishSnapshot(SmfPlayerState::Armed,
-                                "WAIT SEQTRAK PLAY");
-                return;
-            }
             pausedTick_ = snapshot().currentTick;
             eventQueue_.invalidateAndRequestPanic();
             projectLaunchPlanned_ = false;
@@ -457,18 +487,24 @@ void CardputerSmfPlayerService::handleProjectTransport() {
             pauseForStaleProjectTimeline();
             return;
         }
-        if (projectLaunchPlanned_ && transport.bpmQ16 != projectBpmQ16_) {
+        if (projectLaunchPlanned_ && projectRelaunchAfterExternalStop_) {
+            // Keep the prefilled downbeat. The Playing path reanchors
+            // subsequent events at the measured BPM after the launch.
+            projectOriginStep_ = smfExternalLaunchStep(
+                transport, playbackOriginBlock_, playbackOriginFrame_);
+        } else if (projectLaunchPlanned_ && transport.bpmQ16 != projectBpmQ16_) {
             eventQueue_.invalidateScheduledEvents();
             projectLaunchPlanned_ = false;
-            prepareStreamAt(pausedTick_);
+            if (!prepareStreamAt(pausedTick_)) {
+                publishSnapshot(SmfPlayerState::Error, "SMF START RESET FAILED");
+                return;
+            }
         }
         if (!projectLaunchPlanned_ && !planProjectLaunch(transport)) return;
         if (projectLaunchPlanned_ &&
             transport.absoluteSteps() + kProjectBoundaryEpsilon >= projectOriginStep_) {
-            publishSnapshot(SmfPlayerState::Playing,
-                            followsSeqtrakClock()
-                                ? "SEQ MASTER / SYNC"
-                                : "GP MASTER / SYNC");
+            projectRelaunchAfterExternalStop_ = false;
+            publishSnapshot(SmfPlayerState::Playing, projectClockMessage("/ SYNC").data());
         }
         return;
     }
@@ -482,14 +518,8 @@ void CardputerSmfPlayerService::handleProjectTransport() {
         eventQueue_.invalidateAndRequestPanic();
         prepareStreamAt(pausedTick_);
         projectLaunchPlanned_ = false;
-        const bool followExternal = followsSeqtrakClock();
-        projectRelaunchAfterExternalStop_ = followExternal;
-        publishSnapshot(followExternal
-                            ? SmfPlayerState::Armed
-                            : SmfPlayerState::Paused,
-                        followExternal
-                            ? "WAIT SEQTRAK PLAY"
-                            : "GP STOP / MIDI PAUSED");
+        projectRelaunchAfterExternalStop_ = false;
+        publishSnapshot(SmfPlayerState::Paused, "GP STOP / MIDI PAUSED");
         updatePlaybackSnapshot();
         return;
     }
@@ -552,10 +582,11 @@ void CardputerSmfPlayerService::pauseForStaleProjectTimeline() {
     projectLaunchPlanned_ = false;
     projectRelaunchAfterExternalStop_ = false;
     prepareStreamAt(pausedTick_);
+    const auto source = transportClockRuntime().source();
     publishSnapshot(SmfPlayerState::Paused,
-                    followsSeqtrakClock()
-                        ? "SEQ CLOCK STALE / MIDI PAUSED"
-                        : "GP CLOCK STALE / MIDI PAUSED");
+                    !isExternalClockSource(source) ? "GP CLOCK STALE / MIDI PAUSED" :
+                    source == TransportClockSource::DinExternal ? "DIN CLOCK STALE / MIDI PAUSED" :
+                                                                  "USB CLOCK STALE / MIDI PAUSED");
     updatePlaybackSnapshot();
 }
 
@@ -608,6 +639,7 @@ void CardputerSmfPlayerService::reanchorProjectTempo(
         pauseForStaleProjectTimeline();
         return;
     }
+    if (handleExternalPlanChange(SmfPlayerState::Playing, refreshed)) return;
     if (!refreshed.valid || !refreshed.playing ||
         refreshed.transportEpoch != transport.transportEpoch) {
         failReanchor(SmfPlayerState::Paused, "GP TRANSPORT CHANGED");
@@ -638,10 +670,7 @@ void CardputerSmfPlayerService::reanchorProjectTempo(
     lastScheduledBlock_ = playbackOriginBlock_;
     projectLaunchPlanned_ = true;
     ++perfTempoReanchors_;
-    publishSnapshot(SmfPlayerState::Playing,
-                    followsSeqtrakClock()
-                        ? "SEQ MASTER TEMPO SYNC"
-                        : "GP MASTER TEMPO SYNC");
+    publishSnapshot(SmfPlayerState::Playing, projectClockMessage("TEMPO SYNC").data());
 }
 
 bool CardputerSmfPlayerService::enqueue(const Command& command) {
@@ -799,17 +828,15 @@ void CardputerSmfPlayerService::handleCommand(const Command& command) {
                         ? SmfPlayerState::Paused
                         : previous,
                     tempoMode_ == SmfTempoMode::Project
-                        ? (followsSeqtrakClock()
-                               ? "SPACE ARM / SEQ PLAY"
+                        ? (isExternalClockSource(transportClockRuntime().source())
+                               ? "SPACE ARM / PLAY MASTER"
                                : "G START / SPACE MIDI")
                         : "TEMPO ORIGINAL");
                 updatePlaybackSnapshot();
             } else {
                 publishSnapshot(previous,
                     tempoMode_ == SmfTempoMode::Project
-                        ? (followsSeqtrakClock()
-                               ? "SEQ MASTER TEMPO"
-                               : "GP MASTER TEMPO")
+                        ? projectClockMessage("TEMPO").data()
                         : "ORIGINAL TEMPO");
             }
             break;
@@ -817,10 +844,7 @@ void CardputerSmfPlayerService::handleCommand(const Command& command) {
         case CommandType::AdjustTempoBpm: {
             if (!loaded_ || !timing_.valid()) break;
             if (tempoMode_ == SmfTempoMode::Project) {
-                publishSnapshot(snapshot().state,
-                                followsSeqtrakClock()
-                                    ? "SEQ MASTER BPM"
-                                    : "GP MASTER BPM");
+                publishSnapshot(snapshot().state, projectClockMessage("BPM").data());
                 updatePlaybackSnapshot();
                 break;
             }
@@ -851,10 +875,7 @@ void CardputerSmfPlayerService::handleCommand(const Command& command) {
         case CommandType::ResetTempo: {
             if (!loaded_ || !timing_.valid()) break;
             if (tempoMode_ == SmfTempoMode::Project) {
-                publishSnapshot(snapshot().state,
-                                followsSeqtrakClock()
-                                    ? "SEQ MASTER BPM"
-                                    : "GP MASTER BPM");
+                publishSnapshot(snapshot().state, projectClockMessage("BPM").data());
                 updatePlaybackSnapshot();
                 break;
             }
@@ -1036,8 +1057,8 @@ bool CardputerSmfPlayerService::loadFile(const char* path) {
 
     publishSnapshot(SmfPlayerState::Stopped,
         tempoMode_ == SmfTempoMode::Project
-            ? (followsSeqtrakClock()
-                   ? "LOADED / SPACE ARM / SEQ PLAY"
+            ? (isExternalClockSource(transportClockRuntime().source())
+                   ? "LOADED / SPACE ARM / PLAY MASTER"
                    : "LOADED / G THEN SPACE")
             : (routingMode_ == SmfRoutingMode::Raw
                 ? "LOADED / RAW"
@@ -1264,7 +1285,6 @@ bool CardputerSmfPlayerService::planProjectLaunch(
     projectTransportEpoch_ = transport.transportEpoch;
     lastScheduledBlock_ = playbackOriginBlock_;
     projectLaunchPlanned_ = true;
-    projectRelaunchAfterExternalStop_ = false;
 
     publishSnapshot(SmfPlayerState::Armed,
                     externalRelaunch == SmfExternalRelaunchMode::Restart
@@ -1309,9 +1329,7 @@ void CardputerSmfPlayerService::pauseAtCurrentPosition() {
     prepareStreamAt(pausedTick_);
     publishSnapshot(SmfPlayerState::Paused,
         tempoMode_ == SmfTempoMode::Project
-            ? (followsSeqtrakClock()
-                   ? "SEQ MASTER / PAUSED"
-                   : "GP MASTER / PAUSED")
+            ? projectClockMessage("/ PAUSED").data()
             : (routingMode_ == SmfRoutingMode::Raw
                 ? "RAW / ORIGINAL"
                 : "SEQTRAK / ORIGINAL"));
@@ -1328,9 +1346,7 @@ void CardputerSmfPlayerService::stopAndCleanup(bool resetToMusicStart) {
         prepareStreamAt(pausedTick_);
         publishSnapshot(SmfPlayerState::Stopped,
             tempoMode_ == SmfTempoMode::Project
-                ? (followsSeqtrakClock()
-                       ? "SEQ MASTER / STOPPED"
-                       : "GP MASTER / STOPPED")
+                ? projectClockMessage("/ STOPPED").data()
                 : (routingMode_ == SmfRoutingMode::Raw
                     ? "RAW / ORIGINAL"
                     : "SEQTRAK / ORIGINAL"));
@@ -1372,8 +1388,12 @@ void CardputerSmfPlayerService::scheduleAhead() {
         const ProjectTransportReadResult readResult =
             readProjectTransport(projectTransport);
         if (readResult == ProjectTransportReadResult::Unavailable) return;
-        if (readResult == ProjectTransportReadResult::Stale ||
-            !projectTransport.valid || !projectTransport.playing ||
+        if (readResult == ProjectTransportReadResult::Stale) {
+            pauseForStaleProjectTimeline();
+            return;
+        }
+        if (handleExternalPlanChange(playerState, projectTransport)) return;
+        if (!projectTransport.valid || !projectTransport.playing ||
             projectTransport.transportEpoch != projectTransportEpoch_) {
             pauseForStaleProjectTimeline();
             return;

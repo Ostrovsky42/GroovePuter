@@ -41,21 +41,26 @@ int main() {
     assert(g_callbackSource == TransportClockSource::SeqtrakExternal);
     assert(g_callbackFollow);
 
+    assert(runtime.toggleSource() == TransportClockSource::DinExternal);
+    assert(runtime.snapshot().source == TransportClockSource::DinExternal);
+    assert(g_callbackCount == 2);
+    assert(g_callbackSource == TransportClockSource::DinExternal);
+    assert(g_callbackFollow);
     assert(runtime.toggleSource() == TransportClockSource::GroovePuterInternal);
     assert(runtime.source() == TransportClockSource::GroovePuterInternal);
-    assert(g_callbackCount == 2);
+    assert(g_callbackCount == 3);
     assert(g_callbackSource == TransportClockSource::GroovePuterInternal);
     assert(g_callbackFollow);
 
     assert(!runtime.toggleExternalFollowEnabled());
     assert(!runtime.externalFollowEnabled());
-    assert(g_callbackCount == 3);
+    assert(g_callbackCount == 4);
     assert(g_callbackSource == TransportClockSource::GroovePuterInternal);
     assert(!g_callbackFollow);
 
     assert(runtime.toggleSource() == TransportClockSource::SeqtrakExternal);
     assert(runtime.source() == TransportClockSource::SeqtrakExternal);
-    assert(g_callbackCount == 4);
+    assert(g_callbackCount == 5);
     assert(g_callbackSource == TransportClockSource::SeqtrakExternal);
     assert(!g_callbackFollow);
 
@@ -69,7 +74,7 @@ int main() {
     estimate.phaseCorrectionSteps = 0.0078125;
     estimate.transportEpoch = 9;
     estimate.pulseCount = 456;
-    runtime.publishExternalEstimate(estimate, 3);
+    runtime.publishExternalEstimate(TransportClockSource::UsbExternal, estimate, 3);
 
     TransportClockRuntimeSnapshot snapshot{};
     assert(runtime.trySnapshot(snapshot));
@@ -91,9 +96,27 @@ int main() {
     estimate.bpmQ16 = 95u << 16;
     estimate.phaseErrorSteps = 0.0;
     estimate.phaseCorrectionSteps = 0.0;
-    runtime.publishExternalEstimate(estimate, 4);
+    runtime.publishExternalEstimate(TransportClockSource::UsbExternal, estimate, 4);
     assert(runtime.trySnapshot(snapshot));
     assert(std::fabs(snapshot.externalBpm() - 95.0) < 1.0e-9);
     assert(snapshot.externalFailureCount == 4);
+    // A late estimate must never be displayed as a lock on a newly selected port.
+    runtime.setSource(TransportClockSource::DinExternal);
+    assert(runtime.trySnapshot(snapshot));
+    assert(snapshot.source == TransportClockSource::DinExternal);
+    assert(snapshot.externalState == ExternalClockLockState::Waiting);
+    assert(!snapshot.externalTempoValid && !snapshot.externalRunning);
+    assert(snapshot.externalPulseCount == 0 && snapshot.externalBpmQ16 == 0);
+    runtime.publishExternalEstimate(TransportClockSource::UsbExternal, estimate, 5);
+    assert(runtime.snapshot().externalState == ExternalClockLockState::Waiting);
+    runtime.publishExternalEstimate(TransportClockSource::DinExternal, estimate, 6);
+    assert(runtime.snapshot().externalState == ExternalClockLockState::Locked);
+    auto& shared = transportClockRuntime();
+    shared.applyPersistedControl(TransportClockSource::DinExternal, true);
+    assert(externalClockOwnsTransport());
+    assert(!publishesOutboundTransport(shared.source()));
+    shared.setExternalFollowEnabled(false);
+    assert(!externalClockOwnsTransport());
+    assert(!publishesOutboundTransport(shared.source()));
     return 0;
 }

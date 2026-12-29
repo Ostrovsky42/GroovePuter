@@ -38,6 +38,13 @@ public:
         phaseReaderContext_ = context;
     }
 
+    // A fresh MIDI Start can replace a running performance between two
+    // blocks. Both the phase mapper and the SMF timeline need a start edge.
+    void beginExternalTransportEpoch() {
+        previousTransportPlaying_ = false;
+        GroovePuterMidi::projectTransportTimeline().resetPublisher();
+    }
+
     void beginMidiRenderBlock(uint32_t blockSequence,
                               uint16_t blockFrames,
                               float startPhaseSteps,

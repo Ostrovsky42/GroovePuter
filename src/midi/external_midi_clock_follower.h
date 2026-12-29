@@ -25,6 +25,23 @@ struct ExternalClockBlockResult {
     bool sourceChanged{false};
     bool followChanged{false};
     bool queueFailure{false};
+    bool followsExternalTempo{false};
+
+    // Metering keeps tracking pulses even with FOLLOW off. Only a following
+    // block may apply that estimate to the engine's effective BPM.
+    template<class Engine>
+    void applyTempo(Engine& engine) const {
+        if (!followsExternalTempo || !estimate.validTempo) {
+            // A new port must not inherit the previous master's BPM while
+            // waiting for its first usable estimate.
+            if (sourceChanged || (followChanged && !followsExternalTempo))
+                engine.restoreProjectBpm();
+            return;
+        }
+        const float bpm = static_cast<float>(estimate.bpmQ16) / 65536.0f;
+        if (std::fabs(bpm - engine.bpm()) > 0.001f) engine.setExternalClockBpm(bpm);
+    }
+
     // With command == Start: where the master will be (in steps from its
     // downbeat) when this block's first events leave the device. Starting the
     // local sequencer there puts the whole first bar on the master's grid
@@ -56,6 +73,7 @@ public:
                 transportClockRuntime().externalFollowEnabled(),
             uint32_t outputLatencyMicros = 0) {
         ExternalClockBlockResult result{};
+        result.followsExternalTempo = isExternalClockSource(source) && followEnabled;
         if (!haveSource_ || source != source_) {
             source_ = source;
             haveSource_ = true;
@@ -63,12 +81,8 @@ public:
             driveBaseBpmQ16_ = 0;
             phaseTrimDirection_ = 0;
             startPending_ = false;
-            queue.clearFailure();
             result.sourceChanged = true;
             result.command = ExternalTransportCommand::Stop;
-            if (source != TransportClockSource::SeqtrakExternal) {
-                queue.discardPending();
-            }
         }
 
         if (!haveFollowState_ || followEnabled != followEnabled_) {
@@ -84,7 +98,7 @@ public:
             }
         }
 
-        if (source != TransportClockSource::SeqtrakExternal) {
+        if (!isExternalClockSource(source)) {
             queue.discardPending();
             queue.clearFailure();
             result.estimate = tracker_.estimate(nowMicros);
@@ -119,6 +133,9 @@ public:
 
         ExternalMidiTransportEvent event{};
         while (queue.tryPop(event)) {
+            // The input can switch between dispatch and this audio block.
+            // Keep the new downbeat and never coalesce clocks across ports.
+            if (event.source != source) continue;
             if (event.type == ExternalMidiTransportEventType::Clock) {
                 if (havePendingClock &&
                     static_cast<uint32_t>(event.timestampMicros -

@@ -25,6 +25,14 @@
 #endif
 
 namespace {
+void showClockToast(GroovePuterMidi::TransportClockSource source,
+                    const char* suffix, int durationMs) {
+    char toast[40];
+    std::snprintf(toast, sizeof(toast), "%s%s",
+                  GroovePuterMidi::transportClockSourceName(source), suffix);
+    UI::showToast(toast, durationMs);
+}
+
 bool smfStateIsActive(GroovePuterMidi::SmfPlayerState state) {
     return state == GroovePuterMidi::SmfPlayerState::Playing ||
            state == GroovePuterMidi::SmfPlayerState::Armed;
@@ -215,11 +223,10 @@ bool SmfPlayerPage::loadMidiPath(const char* path) {
     browserVisible_ = false;
     muteMixerVisible_ = false;
     const TransportClockRuntimeSnapshot clock = transportClockRuntime().snapshot();
-    const bool followSeqtrak = clock.source == TransportClockSource::SeqtrakExternal;
     UI::showToast(playerState.tempoMode == SmfTempoMode::Project
-                      ? (followSeqtrak
+                      ? (isExternalClockSource(clock.source)
                              ? (clock.externalFollowEnabled
-                                    ? "LOADING / SPACE ARM / SEQ PLAY"
+                                    ? "LOADING / SPACE ARM / PLAY MASTER"
                                     : "LOADING / FOLLOW OFF")
                              : "LOADING / G THEN SPACE")
                       : "LOADING / SPACE TO PLAY",
@@ -264,7 +271,7 @@ bool SmfPlayerPage::togglePlayerTransport() {
     } else if (state.tempoMode == SmfTempoMode::Project) {
         // An armed file joins a running master on the next bar; only a
         // stopped master needs its own Play.
-        UI::showToast(clock.source == TransportClockSource::SeqtrakExternal
+        UI::showToast(isExternalClockSource(clock.source)
                           ? (!clock.externalFollowEnabled
                                  ? "MIDI ARMED / FOLLOW OFF"
                                  : (clock.externalRunning
@@ -280,12 +287,10 @@ bool SmfPlayerPage::togglePlayerTransport() {
 
 void SmfPlayerPage::toggleGrooveTransport() {
     TransportClockRuntime& clockRuntime = transportClockRuntime();
-    if (clockRuntime.source() == TransportClockSource::SeqtrakExternal) {
+    if (isExternalClockSource(clockRuntime.source())) {
         const bool enabled = clockRuntime.toggleExternalFollowEnabled();
-        UI::showToast(enabled
-                          ? "EXT FOLLOW ON / WAIT SEQ"
-                          : "EXT FOLLOW OFF / STOP",
-                      1000);
+        if (enabled) showClockToast(clockRuntime.source(), " / FOLLOW ON", 1000);
+        else UI::showToast("EXT FOLLOW OFF / STOP", 1000);
         return;
     }
     player_ = smfPlayerService();
@@ -326,12 +331,9 @@ bool SmfPlayerPage::handleEvent(UIEvent& event) {
 
     if (event.key == 'c' || event.key == 'C') {
         const TransportClockSource source = transportClockRuntime().toggleSource();
-        const TransportClockRuntimeSnapshot clock = transportClockRuntime().snapshot();
-        UI::showToast(source == TransportClockSource::SeqtrakExternal &&
-                              !clock.externalFollowEnabled
-                          ? "SEQ MASTER / FOLLOW OFF"
-                          : transportClockSourceName(source),
-                      1000);
+        const bool followOff = isExternalClockSource(source) &&
+                               !transportClockRuntime().externalFollowEnabled();
+        showClockToast(source, followOff ? " / FOLLOW OFF" : "", 1000);
         return true;
     }
 
@@ -388,16 +390,9 @@ bool SmfPlayerPage::handleEvent(UIEvent& event) {
                 const SmfPlayerSnapshot state = player_->snapshot();
                 const bool toProject = state.tempoMode == SmfTempoMode::Original;
                 const bool queued = player_->toggleTempoMode();
-                const bool followSeqtrak = transportClockRuntime().source() ==
-                    TransportClockSource::SeqtrakExternal;
-                UI::showToast(queued
-                                  ? (toProject
-                                         ? (followSeqtrak
-                                                ? "TEMPO: SEQ MASTER"
-                                                : "TEMPO: GP MASTER > USB")
-                                         : "TEMPO: FILE ORIGINAL")
-                                  : smfCommandBusyToast(player_),
-                              900);
+                if (!queued) UI::showToast(smfCommandBusyToast(player_), 900);
+                else if (toProject) showClockToast(transportClockRuntime().source(), " TEMPO", 900);
+                else UI::showToast("TEMPO: FILE ORIGINAL", 900);
             }
             return true;
         }
@@ -541,17 +536,17 @@ bool SmfPlayerPage::handleEvent(UIEvent& event) {
         event.scancode == GROOVEPUTER_DOWN) {
         const int deltaBpm = event.scancode == GROOVEPUTER_UP ? 1 : -1;
         if (state.tempoMode == SmfTempoMode::Project) {
-            if (transportClockRuntime().source() == TransportClockSource::SeqtrakExternal) {
-                UI::showToast("SEQ MASTER BPM", 700);
+            if (externalClockOwnsTransport()) {
+                showClockToast(transportClockRuntime().source(), " BPM", 700);
             } else {
                 withAudioGuard([this, deltaBpm]() {
                     const float targetBpm = std::max(
                         10.0f,
                         std::min(250.0f,
-                                 miniAcid_.bpm() + static_cast<float>(deltaBpm)));
+                                 miniAcid_.projectBpm() + static_cast<float>(deltaBpm)));
                     miniAcid_.setBpm(targetBpm);
                 });
-                UI::showToast("GP MASTER BPM / USB CLOCK", 700);
+                UI::showToast("PROJECT BPM", 700);
             }
         } else {
             const bool queued = player_->adjustTempoBpm(deltaBpm);
@@ -561,10 +556,10 @@ bool SmfPlayerPage::handleEvent(UIEvent& event) {
     }
     if (event.key == 'o' || event.key == 'O') {
         if (state.tempoMode == SmfTempoMode::Project) {
-            UI::showToast(transportClockRuntime().source() == TransportClockSource::SeqtrakExternal
-                              ? "SEQ MASTER uses SEQTRAK BPM"
-                              : "GP MASTER uses GroovePuter BPM",
-                          900);
+            if (externalClockOwnsTransport())
+                showClockToast(transportClockRuntime().source(), " BPM", 900);
+            else
+                UI::showToast("PROJECT BPM", 900);
         } else {
             const bool queued = player_->resetTempo();
             UI::showToast(queued ? "MIDI: TEMPO ORIGINAL" : "MIDI PLAYER BUSY", 800);
@@ -578,8 +573,10 @@ bool SmfPlayerPage::handleEvent(UIEvent& event) {
         if (!modeQueued) {
             UI::showToast("MIDI PLAYER BUSY", 900);
         } else if (toProject) {
-            if (transportClockRuntime().source() == TransportClockSource::SeqtrakExternal) {
-                UI::showToast("SEQ MASTER: SPACE ARM / SEQ PLAY", 1000);
+            const auto source = transportClockRuntime().source();
+            if (isExternalClockSource(source)) {
+                showClockToast(source, transportClockRuntime().externalFollowEnabled()
+                    ? ": SPACE ARM / PLAY MASTER" : " / FOLLOW OFF", 1000);
             } else {
                 UI::showToast(miniAcid_.isPlaying()
                                   ? "GP MASTER: ARM NEXT BAR"
@@ -610,11 +607,11 @@ bool SmfPlayerPage::handleEvent(UIEvent& event) {
     }
     if (event.key == 'r' || event.key == 'R') {
         const bool queued = player_->restart(SmfPlayerRestartOrigin::MusicStart);
-        const bool followSeqtrak = transportClockRuntime().source() == TransportClockSource::SeqtrakExternal;
+        const bool external = isExternalClockSource(transportClockRuntime().source());
         UI::showToast(queued
                           ? (state.tempoMode == SmfTempoMode::Project && !miniAcid_.isPlaying()
-                                 ? (followSeqtrak
-                                        ? "MIDI RESTART ARMED - SEQ PLAY"
+                                 ? (external
+                                        ? "MIDI RESTART ARMED - PLAY MASTER"
                                         : "MIDI RESTART ARMED - G START")
                                  : "MIDI: RESTART")
                           : "MIDI PLAYER BUSY",
@@ -722,7 +719,7 @@ const char* playerSpaceHint(const SmfPlayerSnapshot& state, bool groovePlaying) 
         return "SPC PAUSE  B FILES";
     }
     if (state.tempoMode == SmfTempoMode::Project) {
-        if (transportClockRuntime().source() == TransportClockSource::SeqtrakExternal) {
+        if (isExternalClockSource(transportClockRuntime().source())) {
             if (!externalClockOwnsTransport()) return "G FOLLOW  B FILES";
         } else if (!groovePlaying) {
             return "G START  B FILES";
@@ -841,12 +838,10 @@ void SmfPlayerPage::drawNowPlaying(IGfx& gfx) {
     std::snprintf(output, sizeof(output), "USB %s", playerUsbState(usb));
     if (state.tempoMode == SmfTempoMode::Project) {
         const auto clock = transportClockRuntime().snapshot();
-        if (clock.source == TransportClockSource::SeqtrakExternal) {
-            if (!clock.externalFollowEnabled)
-                std::snprintf(line, sizeof(line), "SEQ MASTER: FOLLOW OFF");
-            else
-                std::snprintf(line, sizeof(line), "SEQ MASTER: %s",
-                              externalClockLockStateName(clock.externalState));
+        if (isExternalClockSource(clock.source)) {
+            std::snprintf(line, sizeof(line), "%s: %s", transportClockSourceName(clock.source),
+                          clock.externalFollowEnabled
+                              ? externalClockLockStateName(clock.externalState) : "FOLLOW OFF");
         } else {
             std::snprintf(line, sizeof(line), usb.usbOutputEnabled
                               ? "GP MASTER: %s > USB CLOCK" : "GP MASTER: %s > DIN CLOCK",
@@ -1091,8 +1086,10 @@ void SmfPlayerPage::drawPerformance(IGfx& gfx) {
     char line[64];
     const auto clock = transportClockRuntime().snapshot();
     const char* profile = deviceProfileDescriptor(midiDeviceProfileRuntime().profile()).shortName;
-    const bool external = clock.source == TransportClockSource::SeqtrakExternal;
-    std::snprintf(line, sizeof(line), "%s  CLK %s%s", profile, external ? "EXT " : "INT",
+    const bool external = isExternalClockSource(clock.source);
+    const char* source = !external ? "INT" :
+        clock.source == TransportClockSource::DinExternal ? "DIN " : "USB ";
+    std::snprintf(line, sizeof(line), "%s  CLK %s%s", profile, source,
                   !external ? "" : (clock.externalFollowEnabled
                       ? externalClockLockStateName(clock.externalState) : "OFF"));
     UI::publishShellInfo(browserVisible_ ? "D FILES" : "D PLAYER", line);
@@ -1101,7 +1098,7 @@ void SmfPlayerPage::drawPerformance(IGfx& gfx) {
         std::snprintf(line, sizeof(line), format, values...);
         gfx.setTextColor(color);
         Widgets::drawClippedText(gfx, r.x + 4, y, r.w - 8, line);
-        y += 10;
+        y += 9;  // Ten 8px rows fit inside CONTENT, above the performance strip.
     };
     char depth[12] = "--";
     if (perf.minQueueDepth >= 0)
@@ -1117,6 +1114,7 @@ void SmfPlayerPage::drawPerformance(IGfx& gfx) {
           "REJECT %lu  QMIN %s/%u", (unsigned long)usb.txRejected, depth, perf.queueFillLimit);
     print(p.text, "BUSY %lu  STALL %lu",
           (unsigned long)usb.txRejectedEndpointBusy, (unsigned long)usb.txRejectedEndpointStalled);
+    print(p.text, "OTHER PORT IGNORED %lu", static_cast<unsigned long>(usb.externalRxOtherPortIgnored));
     if (state.state == SmfPlayerState::Unloaded) {
         print(p.ink, "DIN OPEN = LOCAL PORT ONLY");
         print(p.text, "STUCK NOTES?");
@@ -1134,10 +1132,10 @@ void SmfPlayerPage::drawPerformance(IGfx& gfx) {
 }
 
 void SmfPlayerPage::drawFooter(IGfx& gfx) {
-    const bool seqMaster = transportClockRuntime().source() == TransportClockSource::SeqtrakExternal;
+    const bool external = isExternalClockSource(transportClockRuntime().source());
     if (browserVisible_) {
         UI::drawStandardFooter(gfx, "[ENT]OPEN R:NAME [X]DEL",
-                               seqMaster ? "F:REFRESH C:MSTR G:FOLLOW"
+                               external ? "F:REFRESH C:MSTR G:FOLLOW"
                                          : "F:REFRESH C:MSTR T:TEMPO");
     } else if (muteMixerVisible_) {
         UI::drawStandardFooter(gfx, "[U/D]SELECT [L/R]PAGE",
@@ -1147,11 +1145,11 @@ void SmfPlayerPage::drawFooter(IGfx& gfx) {
                                "U:MUTES D:PERF B Files");
     } else if (performanceVisible_) {
         UI::drawStandardFooter(gfx, "D:PLAYER B Files I:CHANNELS",
-                               seqMaster ? "U:MUTES G:FOLLOW T:TEMPO"
+                               external ? "U:MUTES G:FOLLOW T:TEMPO"
                                          : "U:MUTES [SPC]MIDI T:TEMPO");
     } else {
         UI::drawStandardFooter(gfx,
-                               seqMaster ? "[SPC]MIDI G:FOLLOW C:MSTR"
+                               external ? "[SPC]MIDI G:FOLLOW C:MSTR"
                                          : "[SPC]MIDI C:MSTR R RESTART",
                                "1-9:MUTE U:TABLE I:INFO");
     }

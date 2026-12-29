@@ -133,6 +133,9 @@ private:
     void taskLoop();
     void handleTransportFailure();
     void handleProjectTransport();
+    bool handleExternalPlanChange(
+        GroovePuterMidi::SmfPlayerState state,
+        const GroovePuterMidi::ProjectTransportBlockSnapshot& transport);
     ProjectTransportReadResult readProjectTransport(
         GroovePuterMidi::ProjectTransportBlockSnapshot& transport);
     void pauseForStaleProjectTimeline();

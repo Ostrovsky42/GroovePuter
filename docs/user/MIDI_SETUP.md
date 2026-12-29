@@ -26,9 +26,17 @@ Stop playback. Press `Alt+0` and use `Tab` to reach **PROJECT → MIDI**. Select
 
 See the [profile table](../../MANUAL.md#device-profiles-what-they-cover-and-what-is-seqtrak-only) for channel numbers and hardware status. The profile in effect at startup determines pattern routing. Changing a profile leaves the notes in your Song intact.
 
+## Clock input
+
+Open TEMPO with `Alt+Y`. Press Down, then Left or Right to select INTERNAL, USB or DIN. `Enter` cycles the choices, as does `Y` from either row. Selecting USB or DIN here enables FOLLOW. Older external settings load as USB. Select DIN once if your clock arrives through the Grove MIDI adapter.
+
+Only the selected input drives Clock, Start, Continue and Stop. The other input cannot take over automatically. If the signal disappears, check the indicated cable and restart the sender. Switch to INTERNAL to resume using the project tempo. The input choice is independent of MIDI OUT, the note-input channel and the device profile. USB Start and Continue still invalidate a stopped-device Studio session for write safety.
+
+In MIDI Player, `C` cycles the same sources while preserving FOLLOW. `G` toggles FOLLOW when an external source is selected. In `Alt+P` → `D`, check the source and the count of ignored messages from the other port. This is cumulative since startup. It does not measure dropped notes.
+
 ## Record live MIDI in REAPER
 
-**0.9.78-dx.1 experiment** · Add a fourth armed instrument track for DX on **CH3**. Keep drums on CH1, A on CH2 and B on CH4 with the default REAPER profile. In HUB press `Fn+-`, then `Enter` to add a note on an empty step. DX has no internal sound. With the SEQTRAK profile it uses **CH10**. See the [DX test guide](../testing/DX_MIDI_11.ru.md).
+**DX playback** · Add a fourth armed instrument track for DX on **CH3**. Keep drums on CH1, A on CH2 and B on CH4 with the default REAPER profile. In HUB press `Fn+-`, then `Enter` to add a note on an empty step. DX has no internal sound. With the SEQTRAK profile it uses **CH10**. See the [DX test guide](../testing/DX_MIDI_11.ru.md).
 
 | REAPER profile with USB output | REAPER selected, waiting for USB |
 | --- | --- |

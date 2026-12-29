@@ -913,10 +913,7 @@ bool MiniAcidDisplay::handleEvent(UIEvent event) {
         if (!overlayDigitJump) {
             global_midi_sync_overlay_.handleEvent(event);
             const int tempoDelta = global_midi_sync_overlay_.takeTempoDelta();
-            const auto& clock = GroovePuterMidi::transportClockRuntime();
-            const bool followsMidiClock = clock.source() ==
-                GroovePuterMidi::TransportClockSource::SeqtrakExternal &&
-                clock.externalFollowEnabled();
+            const bool followsMidiClock = GroovePuterMidi::externalClockOwnsTransport();
             if (tempoDelta != 0 && !followsMidiClock) {
                 const float before = mini_acid_.projectBpm();
                 withAudioGuard([&]() { mini_acid_.setBpm(before + tempoDelta); });
@@ -973,10 +970,8 @@ bool MiniAcidDisplay::handleEvent(UIEvent event) {
         !event.ctrl && !event.alt && page_index_ != kSmfPlayerPage) {
         IPage* page = getPage_(page_index_);
         const bool available = !page || (!page->capturesTextEntry() && !page->ownsBracketKeys());
-        const bool routed = GroovePuterUi::editorPatternRoutes().dxChannel >= 0;
         if (available && event.meta) {
             if (event.repeat) return true;
-            if (!routed) { showToast("DX: SEQTRAK / REAPER", 1000); return true; }
             if (mini_acid_.draftFirstSlot() >= 0 || mini_acid_.isPageLoading()) {
                 showToast("DX: FINISH DRAFT / LOAD", 1000);
                 return true;
@@ -991,7 +986,7 @@ bool MiniAcidDisplay::handleEvent(UIEvent event) {
             return true;
         }
         // HUB has a local volume shortcut. Keep Ctrl+- for its coarse control.
-        if (available && routed && !event.meta && page_index_ == WorkflowPages::kPattern) {
+        if (available && !event.meta && page_index_ == WorkflowPages::kPattern) {
             if (!event.repeat) toggleDxMute_();
             return true;
         }
@@ -1199,12 +1194,9 @@ bool MiniAcidDisplay::handleEvent(UIEvent event) {
         else if (event.key == '-' || event.key == '_') bpmDelta = -1;
         if (bpmDelta != 0) {
             if (event.alt) bpmDelta *= 5;
-            const auto& clock = GroovePuterMidi::transportClockRuntime();
-            const bool followsMidiClock = clock.source() ==
-                GroovePuterMidi::TransportClockSource::SeqtrakExternal &&
-                clock.externalFollowEnabled();
+            const bool followsMidiClock = GroovePuterMidi::externalClockOwnsTransport();
             if (followsMidiClock) {
-                showToast("SEQ MASTER BPM", 700);
+                showToast("EXTERNAL CLOCK BPM", 700);
                 return true;
             }
             const float before = mini_acid_.projectBpm();
@@ -1251,8 +1243,7 @@ bool MiniAcidDisplay::handleEvent(UIEvent event) {
         }
 
         if (event.key == '-' && !event.alt && !event.ctrl && !event.meta &&
-            page_index_ != kSmfPlayerPage && !(currentPage && currentPage->capturesTextEntry()) &&
-            GroovePuterUi::editorPatternRoutes().dxChannel >= 0) {
+            page_index_ != kSmfPlayerPage && !(currentPage && currentPage->capturesTextEntry())) {
             if (!event.repeat) toggleDxMute_();
             return true;
         }

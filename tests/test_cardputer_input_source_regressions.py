@@ -29,6 +29,10 @@ def main() -> None:
             "sketch must compare current and previous physical key snapshots")
     require('handleWithFallback(repeatEvent, "REPEAT"' in sketch,
             "repeat must dispatch one stored eligible event")
+    dispatch = sketch[sketch.index("auto handleWithFallback ="):sketch.index("handleWithFallback(evt,")]
+    require("evt.repeat = repeat;" in dispatch and
+            dispatch.index("evt.repeat = repeat;") < dispatch.index("handleEvent(evt)"),
+            "physical arrow repeats must reach single-press controls as repeats")
     require("shouldDispatchHid" in sketch and "shouldDispatchWord" in sketch,
             "HID and word paths need explicit edge filtering")
     require("[KEY] press=%u src=%s" in sketch,

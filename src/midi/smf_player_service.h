@@ -5,6 +5,8 @@
 
 #include "smf_channel_inspector.h"
 #include "smf_loop.h"
+#include "project_transport_timeline.h"
+#include "transport_clock_source.h"
 
 namespace PhraseRuntime {
 struct RuntimeSynthEventBuffer;
@@ -41,6 +43,34 @@ enum class SmfLaunchMode : uint8_t {
     Immediate = 0,
     NextBar,
 };
+
+// A new epoch can arrive between player polls, hiding the intervening Stop.
+// A file still waiting for its first bar keeps its selected tick and launch
+// mode. Only an already playing file needs bounded restart/Continue prefill.
+enum class SmfExternalPlanChange : uint8_t { None, Replan, Relaunch };
+
+inline SmfExternalPlanChange smfExternalPlanChange(
+        SmfPlayerState state, bool planned, TransportClockSource source,
+        const ProjectTransportBlockSnapshot& transport, uint32_t plannedEpoch) {
+    if (!planned || !isExternalClockSource(source) || transport.readMissed ||
+        (transport.valid && transport.playing && transport.transportEpoch == plannedEpoch)) {
+        return SmfExternalPlanChange::None;
+    }
+    if (state == SmfPlayerState::Armed) return SmfExternalPlanChange::Replan;
+    if (state == SmfPlayerState::Playing) return SmfExternalPlanChange::Relaunch;
+    return SmfExternalPlanChange::None;
+}
+
+// During a short external prefill, the first tempo estimate may replace the
+// project BPM. Keep the original audio deadline even if the PLL keeps moving.
+inline double smfExternalLaunchStep(const ProjectTransportBlockSnapshot& live,
+                                    uint32_t launchBlock, uint16_t launchFrame) {
+    if (live.sampleRate == 0) return live.absoluteSteps();
+    const int32_t blocks = static_cast<int32_t>(launchBlock - live.blockSequence);
+    const double frames = static_cast<double>(blocks) * live.blockFrames + launchFrame;
+    return live.absoluteSteps() + frames * live.bpm() * kProjectStepsPerQuarter /
+                                  (60.0 * live.sampleRate);
+}
 
 // SEQTRAK transmits Start and Stop but not Continue. Keep true MIDI Continue
 // support for other controllers while giving both post-Stop commands the same
