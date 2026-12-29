@@ -29,8 +29,7 @@ class Sh101SynthVoice final : public IMonoSynthVoice {
   static float polyBlep(float phase, float phaseIncrement);
   static float fastSaturate(float value);
 
-  float renderSaw(float phase, float phaseIncrement) const;
-  float renderPulse(float phase, float phaseIncrement, float duty) const;
+  float renderPulse(float phase, float phaseIncrement, float duty, float risingEdge) const;
   float renderOscillator(float phaseIncrement);
   float renderSub(float phaseIncrement);
   float nextNoise();

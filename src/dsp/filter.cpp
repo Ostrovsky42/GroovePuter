@@ -10,6 +10,13 @@ inline float fastSaturate(float x) {
   return x / (1.0f + fabsf(x));
 }
 
+// On the S3 each libm min/max also classifies both arguments. Keep the
+// previous fmaxf(x, 0) behavior for NaN and negative inputs.
+inline float positiveClamp(float x, float maximum) {
+  if (!(x > 0.0f)) return 0.0f;
+  return x > maximum ? maximum : x;
+}
+
 // Rational tan approximation for the bounded [0, .45*pi] coefficient.
 // At the product's 8 kHz / 22050 Hz limit its relative error is <0.008%.
 // Avoid a per-sample transcendental while the filter envelope moves cutoff.
@@ -39,11 +46,14 @@ float ChamberlinFilter::process(float input, float cutoffHz, float resonance) {
   // two states serve the same LP1/Warm/Retro profiles. The old explicit update
   // became unstable at reachable accented cutoffs; multiplying bandpass state
   // by 1.3 also created autonomous oscillation at zero resonance.
-  const float cutoff = fminf(fmaxf(cutoffHz, 0.0f), _sampleRate * 0.45f);
-  const float boundedResonance = fminf(fmaxf(resonance, 0.0f), 0.95f);
+  const float cutoff = positiveClamp(cutoffHz, _sampleRate * 0.45f);
+  const float boundedResonance = positiveClamp(resonance, 0.95f);
   const float g = fastTanForSvf(kPi * cutoff / _sampleRate);
-  const float damping = 1.0f / (1.0f + boundedResonance * 4.0f);
-  const float normalization = 1.0f / (1.0f + g * (g + damping));
+  if (boundedResonance != _lastResonance) {
+    _damping = 1.0f / (1.0f + boundedResonance * 4.0f);
+    _lastResonance = boundedResonance;
+  }
+  const float normalization = 1.0f / (1.0f + g * (g + _damping));
   const float band = (_bp + g * (input - _lp)) * normalization;
   const float low = _lp + g * band;
   _bp = 2.0f * band - _bp;

@@ -272,6 +272,25 @@ void testLifecycleClockAndNoteOrdering() {
     const ScheduledMidiTransportEvent laterClock{
         MidiTransportEventType::Clock, 100, 1, 1, 3};
     assert(!scheduledMidiTransportEventBeforeMusical(laterClock, note));
+    assert(midiClockRoundsPastPatternEvent(laterClock, note));
+    auto gate = note;
+    gate.event.target = MusicalEventTarget::Drums;
+    gate.event.type = MusicalEventType::NoteOff;
+    assert(midiClockRoundsPastPatternEvent(laterClock, gate));
+    assert(!midiClockRoundsPastPatternEvent(clock, note));
+    auto other = laterClock;
+    other.frameOffset = 2;
+    assert(!midiClockRoundsPastPatternEvent(other, note));
+    other = laterClock;
+    ++other.blockSequence;
+    assert(!midiClockRoundsPastPatternEvent(other, note));
+    for (const auto type : {MidiTransportEventType::Start,
+                            MidiTransportEventType::Continue,
+                            MidiTransportEventType::Stop}) {
+        other = laterClock;
+        other.type = type;
+        assert(!midiClockRoundsPastPatternEvent(other, note));
+    }
 }
 
 void testClockOverflowPreservesCriticalReserveAndRecovery() {

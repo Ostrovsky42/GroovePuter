@@ -36,6 +36,7 @@ static GroovePuterMidi::LatencyHistogram g_queueLatency;  // dispatch push -> lo
 #include "src/midi/nudge_repeater.h"
 static GroovePuterMidi::ModHoldTracker g_modHold;
 static GroovePuterMidi::NudgeRepeater g_nudgeRepeat;
+#include <atomic>
 #include <cstdarg>
 #include <cstdio>
 #include "src/ui/miniacid_display.h"
@@ -44,6 +45,7 @@ static GroovePuterMidi::NudgeRepeater g_nudgeRepeat;
 #include "src/ui/led_manager.h"
 #include "src/audio/audio_diagnostics.h"
 #include "src/audio/audio_mutation_gate.h"
+#include "src/audio/audio_ui_relief.h"
 #include "src/platform/cardputer_adv_hardware.h"
 #include "src/platform/cardputer_ble_midi.h"
 #include "src/platform/cardputer_control_memory.h"
@@ -99,6 +101,7 @@ static uint32_t g_audioMidiBlockSequence = 0;
 
 TaskHandle_t g_audioTaskHandle = nullptr;
 static AudioMutationGate g_audioMutationGate;
+static std::atomic<uint32_t> g_lastUiLoopUs{0};
 static uint32_t g_lastUiDrawUs = 0;
 static uint32_t g_peakUiDrawUs = 0;
 
@@ -181,6 +184,7 @@ void audioTask(void *param) {
     while (true) { delay(1000); }
   }
   Serial.println("AudioTask: Loop start");
+  AudioUiRelief uiRelief;
   
   while (true) {
     const uint32_t beforeGate = micros();
@@ -255,6 +259,10 @@ void audioTask(void *param) {
               transportClockSourcePublishesOutboundClock(clockSource)),
           restartFromBeginning,
           static_cast<float>(startedAtPhaseSteps));
+      // The transport queue is ready. Give the dispatcher this block's deadline
+      // now, so a slow voice cannot hold its Clock until the end of the render.
+      // The playback offset and the sequencer phase remain shared with notes.
+      publishCardputerUsbMidiBlockAnchor(midiBlockSequence, now);
 #if defined(GROOVEPUTER_BLOCK_HIST)
       const uint32_t blockT0 = micros();
 #endif
@@ -269,7 +277,6 @@ void audioTask(void *param) {
       followMuteGain = applyFollowMuteRamp(
           g_audioBuffer, kBlockFrames, followMuteGain,
           GroovePuterMidi::followOutputSilenced() ? 0.0f : 1.0f);
-      publishCardputerUsbMidiBlockAnchor(midiBlockSequence, now);
     } else {
       std::fill(g_audioBuffer, g_audioBuffer + kBlockFrames, 0);
     }
@@ -314,7 +321,9 @@ void audioTask(void *param) {
 
     // Write to I2S. Failed writes are real output underruns and must be
     // visible to diagnostics and the adaptive FX safety path.
+    const uint32_t writeStartedUs = micros();
     if (!g_audioOut.writeMono16(g_audioBuffer, kBlockFrames)) {
+      uiRelief = {};
       if (g_miniAcid) {
         g_miniAcid->perfStats.audioUnderruns.fetch_add(
             1, std::memory_order_relaxed);
@@ -325,6 +334,14 @@ void audioTask(void *param) {
         lastErrorLog = millis();
       }
       taskYIELD();
+    } else if (ARDUINO_RUNNING_CORE == 1) {
+      const uint32_t writtenUs = micros();
+      if (uiRelief.shouldYield(writtenUs, g_lastUiLoopUs.load(std::memory_order_relaxed),
+                               renderingPlayback, dsp_time > PerfStats::blockBudgetUs,
+                               writtenUs - writeStartedUs, g_audioMutationGate.pauseRequested())) {
+        // A plain taskYIELD() cannot let the lower-priority loop task run.
+        vTaskDelay(1);
+      }
     }
   }
 }
@@ -1231,7 +1248,9 @@ static void serviceLooper() {
 #include "src/platform/cardputer_ble_probe.h"
 #endif
 void loop() {
-  if (g_miniAcid) g_miniAcid->perfStats.recordUiLoop(g_miniAcid->isPlaying(), micros());
+  const uint32_t uiLoopUs = micros();
+  g_lastUiLoopUs.store(uiLoopUs, std::memory_order_relaxed);
+  if (g_miniAcid) g_miniAcid->perfStats.recordUiLoop(g_miniAcid->isPlaying(), uiLoopUs);
 #ifdef GROOVEPUTER_BLE_PROBE
   GroovePuterBleProbe::service();
 #else

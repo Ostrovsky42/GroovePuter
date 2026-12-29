@@ -73,6 +73,17 @@ inline constexpr bool scheduledMidiTransportEventBeforeMusical(
     return true;
 }
 
+// Pattern events own the sample that crosses a tick. Clock rounds to the
+// nearest sample, so the same edge can appear one frame later. Only promote
+// that Clock on the wire. A future block may not have a published anchor yet.
+inline constexpr bool midiClockRoundsPastPatternEvent(
+        const ScheduledMidiTransportEvent& transport,
+        const ScheduledMusicalEvent& pattern) {
+    return transport.type == MidiTransportEventType::Clock &&
+           transport.blockSequence == pattern.blockSequence &&
+           transport.frameOffset == pattern.frameOffset + 1u;
+}
+
 inline constexpr bool scheduledMidiTransportEventFrameIsValid(
         const ScheduledMidiTransportEvent& scheduled,
         uint16_t blockFrames) {

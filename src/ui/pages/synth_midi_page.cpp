@@ -423,7 +423,13 @@ void SynthMidiPage::drawDxOutput(IGfx& gfx) {
     duration(69, "GATE WAIT MAX", stats.maxGateUs);
     duration(81, "UI GAP MAX", stats.maxUiGapUs);
     const unsigned late = stats.overBudgetBlocks.load(std::memory_order_relaxed);
+    const unsigned total = stats.playbackBlocks.load(std::memory_order_relaxed);
     text(8, 93, p.secondary, "OVER BUDGET");
+    if (total && late <= total) {
+      const unsigned tenths = (1000ULL * late + total / 2) / total;
+      std::snprintf(label, sizeof label, "%u.%u%%", tenths / 10, tenths % 10);
+      text(104, 93, p.secondary, late && !tenths ? "<0.1%" : label);
+    }
     std::snprintf(label, sizeof label, "%u", late);
     text(164, 93, late ? p.danger : p.text, label);
     UI::publishShellInfo("D BACK", "M MEMORY");

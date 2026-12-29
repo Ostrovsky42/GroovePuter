@@ -109,7 +109,7 @@ private:
 
   float sampleRate;
   float invSampleRate;
-  float nyquist;
+  float maxCutoff_;
 
   Parameter params[static_cast<int>(TB303ParamId::Count)];
   std::unique_ptr<AudioFilter> filter;

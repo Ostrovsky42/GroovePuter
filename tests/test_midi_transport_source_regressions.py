@@ -76,6 +76,13 @@ def main() -> None:
             "restartFromBeginning" in facade and
             "transportQueue_" in facade,
             "AudioTask render bracket must publish transport timing")
+    audio_task = sketch[sketch.index("void audioTask("):sketch.index("void setup(")]
+    require(audio_task.count("publishCardputerUsbMidiBlockAnchor(") == 1 and
+            audio_task.index("beginMidiRenderBlock(") <
+            audio_task.index("publishCardputerUsbMidiBlockAnchor(midiBlockSequence, now)") <
+            audio_task.index("g_miniAcid->generateAudioBuffer(") <
+            audio_task.index("endMidiRenderBlock("),
+            "Clock must have its block deadline before rendering voices")
     require("MusicalEventQueue& patternQueue" in service,
             "dispatcher service must receive the facade that owns both queues")
 
@@ -187,9 +194,12 @@ def main() -> None:
             "writeRealtimePacket" in transport,
             "Cardputer implementation must use the pinned USBMIDI packet API")
 
-    require("transportBeforeMusical" in transport and
-            "return true;" in transport[transport.index("bool transportBeforeMusical"):transport.index("bool dispatchTransportEvent")],
-            "transport must deterministically win an equal sample deadline")
+    require(transport.count("scheduledMidiTransportEventBeforeMusical(") == 2,
+            "transport must win equal deadlines against both Pattern and drum gates")
+    require(transport.index("if (smfWins) kind = PendingKind::Smf") <
+            transport.index("midiClockRoundsPastPatternEvent(pendingTransport, first)") <
+            transport.index("if (!deadlineFor("),
+            "resolve one-frame Clock rounding after Pattern/SMF ties and before waiting")
     require("kClockStaleThresholdUs = 5000" in transport and
             "lateness > kClockStaleThresholdUs" in transport and
             "clockDropped" in transport,

@@ -81,7 +81,7 @@ void cardputerUsbRampText(char* ccOut, size_t ccSize, char* pbOut, size_t pbSize
 bool applyCardputerMidiInputRuntimeRoutingConfig(
     const GroovePuterMidi::MidiInputRoutingConfig& config);
 
-// Publishes the predicted playback start for one generated audio block. The
+// Publishes the predicted playback start before rendering the audio block. The
 // dispatcher combines this anchor with scheduled frame offsets for Pattern,
 // transport and SMF events.
 void publishCardputerUsbMidiBlockAnchor(uint32_t blockSequence,

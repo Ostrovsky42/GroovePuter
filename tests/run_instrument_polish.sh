@@ -73,6 +73,8 @@ for name in tee_midi_transport c9_tee_recovery external_midi_clock_tracker exter
 done
 midi_check_case midi_transport_settings_persistence src/midi/midi_companion_settings.cpp src/midi/midi_companion_settings_codec.cpp
 midi_check_case musical_event_queue
+midi_check_case audio_ui_relief
+midi_check_case midi_transport_sync
 midi_check_case smf_external_transport_policy
 midi_check_case energy_curve
 midi_check_case cardputer_uart_midi_transport src/platform/cardputer_uart_midi_transport.cpp

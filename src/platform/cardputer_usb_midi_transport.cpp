@@ -751,18 +751,6 @@ bool deadlineFor(uint32_t blockSequence,
     return true;
 }
 
-bool transportBeforeMusical(const ScheduledMidiTransportEvent& transport,
-                            const ScheduledMusicalEvent& musical) {
-    if (transport.blockSequence != musical.blockSequence) {
-        return midiSequenceBefore(transport.blockSequence,
-                                  musical.blockSequence);
-    }
-    if (transport.frameOffset != musical.frameOffset) {
-        return transport.frameOffset < musical.frameOffset;
-    }
-    return true;
-}
-
 bool transportBeforeSmf(const ScheduledMidiTransportEvent& transport,
                         const ScheduledSmfMidiEvent& smf) {
     if (transport.blockSequence != smf.blockSequence) {
@@ -1414,14 +1402,14 @@ void midiDispatchTask(void*) {
         if (hasPendingMusical) {
             if (kind == PendingKind::None ||
                 (kind == PendingKind::Transport &&
-                 !transportBeforeMusical(pendingTransport, pendingMusical))) {
+                 !scheduledMidiTransportEventBeforeMusical(pendingTransport, pendingMusical))) {
                 kind = PendingKind::Pattern;
             }
         }
         if (hasPendingDrumGate) {
             bool gateWins = kind == PendingKind::None;
             if (kind == PendingKind::Transport) {
-                gateWins = !transportBeforeMusical(
+                gateWins = !scheduledMidiTransportEventBeforeMusical(
                     pendingTransport, pendingDrumGate);
             } else if (kind == PendingKind::Pattern) {
                 gateWins = scheduledMusicalEventBefore(
@@ -1439,6 +1427,17 @@ void midiDispatchTask(void*) {
                 smfWins = !musicalBeforeSmf(pendingDrumGate, pendingSmf);
             }
             if (smfWins) kind = PendingKind::Smf;
+        }
+
+        // Resolve the original Pattern/SMF tie first. A paced burst of notes
+        // on this edge can otherwise exhaust Clock's 5 ms lateness allowance.
+        if (hasPendingTransport &&
+            (kind == PendingKind::Pattern || kind == PendingKind::PatternDrumGate)) {
+            const auto& first = kind == PendingKind::Pattern
+                ? pendingMusical : pendingDrumGate;
+            if (midiClockRoundsPastPatternEvent(pendingTransport, first)) {
+                kind = PendingKind::Transport;
+            }
         }
 
         if (kind == PendingKind::None) {

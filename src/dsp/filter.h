@@ -22,6 +22,8 @@ private:
   float _lp;
   float _bp;
   float _sampleRate;
+  float _lastResonance = -1.0f;
+  float _damping = 1.0f;
 };
 
 

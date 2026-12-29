@@ -1,6 +1,8 @@
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <cstdint>
+#include <vector>
 
 #include "src/dsp/pattern_drum_event_tap.h"
 #include "src/input/musical_event_queue.h"
@@ -58,6 +60,53 @@ void testRenderPhaseBecomesFrameOffset() {
     assert(second.frameOffset == 96);
     assert(first.publicationSequence < second.publicationSequence);
     assert(!queue.tryPop(first));
+}
+
+void testPatternClockDispatchAt97Bpm() {
+    // Match AudioTask's Q32.32 phase and MiniAcid's advance-before-trigger
+    // loop. Feed the real note and Clock publishers for one minute.
+    constexpr uint32_t rate = 22050, frames = 512, bpm = 97;
+    constexpr uint64_t step = 24ULL << 32;
+    constexpr uint64_t inc = (bpm * 96ULL << 32) / (60 * rate);
+    auto phaseAt = [](uint64_t sample) {
+        return static_cast<float>(static_cast<double>(sample * inc % (16 * step)) / step);
+    };
+    FakeSequencerPhase phase{};
+    MusicalEventQueue queue;
+    queue.setPhaseReader(readPhase, &phase);
+    std::vector<ScheduledMusicalEvent> notes;
+    std::vector<ScheduledMidiTransportEvent> clocks;
+    for (uint32_t at = 0; at < 60 * rate; at += frames) {
+        const uint32_t length = std::min(frames, 60 * rate - at);
+        queue.beginMidiRenderBlock(at / frames, length, phaseAt(at), bpm, rate, true);
+        for (uint64_t i = at; i < at + length; ++i) {
+            if (i && i * inc / step == (i + 1) * inc / step) continue;
+            phase.phaseSteps = phaseAt(i + 1);
+            assert(queue.tryPush(event(MusicalEventType::NoteOn, MusicalEventTarget::Drums, 60)));
+        }
+        queue.endMidiRenderBlock();
+        ScheduledMusicalEvent note{};
+        while (queue.tryPop(note)) notes.push_back(note);
+        ScheduledMidiTransportEvent pulse{};
+        while (queue.transportQueue().tryPop(pulse)) {
+            if (pulse.type == MidiTransportEventType::Clock) clocks.push_back(pulse);
+        }
+    }
+    assert(notes.size() == 4 * bpm);
+    assert(clocks.size() == 24 * bpm);
+    unsigned roundedLater = 0;
+    for (unsigned i = 0; i < notes.size(); ++i) {
+        const auto& note = notes[i];
+        const auto& clock = clocks[6 * i];
+        const auto offset = (clock.blockSequence * frames + clock.frameOffset) -
+                            (note.blockSequence * frames + note.frameOffset);
+        assert(offset <= 1);
+        if (clock.blockSequence != note.blockSequence) continue;
+        if (offset == 1) ++roundedLater;
+        assert(scheduledMidiTransportEventBeforeMusical(clock, note) ||
+               midiClockRoundsPastPatternEvent(clock, note));
+    }
+    assert(roundedLater > 0);
 }
 
 void testPatternDrumTapUsesCurrentRenderPhase() {
@@ -252,6 +301,7 @@ void testBoundedOverflowContract() {
 
 int main() {
     testRenderPhaseBecomesFrameOffset();
+    testPatternClockDispatchAt97Bpm();
     testPatternDrumTapUsesCurrentRenderPhase();
     testPatternLifecycleAlsoInvalidatesDrums();
     testForcedTransportStartMapsToFrameZero();

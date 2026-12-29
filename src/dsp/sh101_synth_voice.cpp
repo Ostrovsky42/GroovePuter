@@ -99,13 +99,10 @@ void Sh101SynthVoice::advancePhase(float& phase, float increment) {
   if (phase >= 1.0f) phase -= std::floor(phase);
 }
 
-float Sh101SynthVoice::renderSaw(float phase, float phaseIncrement) const {
-  return (phase + phase - 1.0f) - polyBlep(phase, phaseIncrement);
-}
-
-float Sh101SynthVoice::renderPulse(float phase, float phaseIncrement, float duty) const {
+float Sh101SynthVoice::renderPulse(float phase, float phaseIncrement, float duty,
+                                  float risingEdge) const {
   float value = (phase < duty) ? 1.0f : -1.0f;
-  value += polyBlep(phase, phaseIncrement);
+  value += risingEdge;
   float shifted = phase - duty;
   if (shifted < 0.0f) shifted += 1.0f;
   value -= polyBlep(shifted, phaseIncrement);
@@ -113,18 +110,19 @@ float Sh101SynthVoice::renderPulse(float phase, float phaseIncrement, float duty
 }
 
 float Sh101SynthVoice::renderOscillator(float phaseIncrement) {
-  const float saw = renderSaw(phase_, phaseIncrement);
-  const float pulse = renderPulse(phase_, phaseIncrement, 0.48f);
-  switch (params_[0].optionIndex()) {
-    case 0: return saw;
-    case 1: return pulse;
-    default: return saw * 0.58f + pulse * 0.42f;
-  }
+  // Both shapes cross the same phase boundary. Mix needs only one BLEP
+  // there, and a saw alone needs no pulse-width correction.
+  const int wave = params_[0].optionIndex();
+  const float edge = polyBlep(phase_, phaseIncrement);
+  const float saw = (phase_ + phase_ - 1.0f) - edge;
+  if (wave == 0) return saw;
+  const float pulse = renderPulse(phase_, phaseIncrement, 0.48f, edge);
+  return wave == 1 ? pulse : saw * 0.58f + pulse * 0.42f;
 }
 
 float Sh101SynthVoice::renderSub(float phaseIncrement) {
   const float subIncrement = phaseIncrement * 0.5f;
-  return renderPulse(subPhase_, subIncrement, 0.5f);
+  return renderPulse(subPhase_, subIncrement, 0.5f, polyBlep(subPhase_, subIncrement));
 }
 
 float Sh101SynthVoice::nextNoise() {

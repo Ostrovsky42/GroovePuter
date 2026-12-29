@@ -185,12 +185,14 @@ int main() {
   perf.recordPlaybackBlock(true, 79200, 85123, 0);
   perf.recordPlaybackBlock(false, 99999, 99999, 99999);
   assert(perf.overBudgetBlocks == 2 && perf.maxRenderUs == 79200);
+  assert(perf.playbackBlocks == 3);
   assert(perf.maxBlockGapUs == 85123 && perf.maxGateUs == 3400);
   perf.recordUiLoop(true, UINT32_MAX - 999);
   perf.recordUiLoop(true, 42000);
   perf.recordUiLoop(false, 200000);
   assert(perf.maxUiGapUs == 43000);
   press('d'); capture("timing","AUDIO TIMING");
+  assert(screen.text.find("66.7%") != std::string::npos);
   assert(screen.text.find("43.0") != std::string::npos);
   perf.recordUiLoop(true, 200001);
   assert(perf.maxUiGapUs == 0);
@@ -198,6 +200,7 @@ int main() {
   press('d');
   perf.recordPlaybackBlock(true, 1000, 500000, 12345);
   assert(perf.overBudgetBlocks == 0 && perf.maxRenderUs == 1000);
+  assert(perf.playbackBlocks == 1);
   assert(perf.maxBlockGapUs == 0 && perf.maxGateUs == 0);
   press('5',true); assert(!ui.dxEditorVisible());
   assert(!std::memcmp(&a,&scene.synthABanks[0],sizeof a));

@@ -29,6 +29,7 @@ struct PerfStats {
   std::atomic<uint32_t> maxBlockGapUs{0};
   std::atomic<uint32_t> maxGateUs{0};
   std::atomic<uint32_t> overBudgetBlocks{0};
+  std::atomic<uint32_t> playbackBlocks{0};
 
   // One writer (AudioTask). Keep the last take readable after Stop. The
   // first interval includes the stopped state and is not a playback gap.
@@ -39,7 +40,10 @@ struct PerfStats {
         maxBlockGapUs.store(0, std::memory_order_relaxed);
         maxGateUs.store(0, std::memory_order_relaxed);
         overBudgetBlocks.store(0, std::memory_order_relaxed);
+        playbackBlocks.store(1, std::memory_order_relaxed);
       } else {
+        playbackBlocks.store(playbackBlocks.load(std::memory_order_relaxed) + 1,
+                             std::memory_order_relaxed);
         recordMax(maxRenderUs, render);
         recordMax(maxBlockGapUs, gap);
         recordMax(maxGateUs, gate);

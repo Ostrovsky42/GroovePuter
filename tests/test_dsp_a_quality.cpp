@@ -8,7 +8,34 @@
 #include "src/dsp/swappable_synth_voice.h"
 
 constexpr int sr = 22050;
+// Keep the original, uncached coefficient path as a sample-by-sample oracle.
+void filterCoefficientChanges() {
+  ChamberlinFilter filter(sr);
+  float lp = 0.0f, bp = 0.0f;
+  for (float rate : {22050.0f, 44100.0f, 16000.0f}) {
+    filter.setSampleRate(rate);
+    for (float resonance : {0.0f, .65f, 1.2f, .95f, -.1f, .45f, NAN}) {
+      for (float cutoff : {400.f, 400.f, 3000.f, 50000.f, -1.f, NAN, 800.f}) {
+        const float input = .25f;
+        const float hz = std::fmin(std::fmax(cutoff, 0.f), rate * .45f);
+        const float res = std::fmin(std::fmax(resonance, 0.f), .95f);
+        const float x = 3.14159265358979323846f * hz / rate;
+        const float x2 = x * x;
+        const float g = x * (105.f - 10.f * x2) / (105.f - 45.f * x2 + x2 * x2);
+        const float damping = 1.f / (1.f + res * 4.f);
+        const float norm = 1.f / (1.f + g * (g + damping));
+        const float band = (bp + g * (input - lp)) * norm;
+        const float low = lp + g * band;
+        bp = 2.f * band - bp;
+        lp = 2.f * low - lp;
+        assert(filter.process(input, cutoff, resonance) == low);
+      }
+    }
+  }
+}
+
 void stableFilter() {
+  filterCoefficientChanges();
   for(float cutoff : {80.0f, 800.0f, 2500.0f, 6500.0f, 8000.0f}) {
     for(float resonance : {0.0f, .4f, .85f}) {
       ChamberlinFilter filter(sr);

@@ -61,7 +61,7 @@ constexpr float kAmpSilence = 0.00001f;
 TB303Voice::TB303Voice(float sampleRateHz)
     : sampleRate(sampleRateHz),
       invSampleRate(0.0f),
-      nyquist(0.0f),
+      maxCutoff_(0.0f),
       filter(std::make_unique<ChamberlinFilter>(sampleRateHz)) {
   setSampleRate(sampleRateHz);
   reset();
@@ -102,7 +102,8 @@ void TB303Voice::setSampleRate(float sampleRateHz) {
   if (sampleRateHz <= 0.0f) sampleRateHz = 44100.0f;
   sampleRate = sampleRateHz;
   invSampleRate = 1.0f / sampleRate;
-  nyquist = sampleRate * 0.5f;
+  const float nyquist = sampleRate * 0.5f;
+  maxCutoff_ = fminf(nyquist * 0.9f, 8000.0f);
   updateAmplitudeCoefficients();
   if (filter) filter->setSampleRate(sampleRate);
 }
@@ -304,17 +305,16 @@ float TB303Voice::svfProcess(float input) {
     env *= cachedDecayCoeff_;
   }
 
-  const float maxCutoff = fminf(nyquist * 0.9f, 8000.0f);
   const float baseCutoff = parameterValue(TB303ParamId::Cutoff);
   float envMod = parameterValue(TB303ParamId::EnvAmount) * env;
-  const float headroom = maxCutoff - baseCutoff;
+  const float headroom = maxCutoff_ - baseCutoff;
   if (headroom > 0.0f && envMod > headroom * 0.7f) {
     envMod = headroom * 0.7f + (envMod - headroom * 0.7f) * 0.25f;
   }
 
   float cutoffHz = baseCutoff + envMod;
   if (cutoffHz < 50.0f) cutoffHz = 50.0f;
-  if (cutoffHz > maxCutoff) cutoffHz = maxCutoff;
+  if (cutoffHz > maxCutoff_) cutoffHz = maxCutoff_;
 
   float resonance = parameterValue(TB303ParamId::Resonance);
   const int filterType = params[static_cast<int>(TB303ParamId::FilterType)].optionIndex();
@@ -324,7 +324,7 @@ float TB303Voice::svfProcess(float input) {
 
   cutoffHz *= profile.cutoffMul;
   resonance = resonance * profile.resMul + profile.resOffset;
-  if (cutoffHz > maxCutoff) cutoffHz = maxCutoff;
+  if (cutoffHz > maxCutoff_) cutoffHz = maxCutoff_;
   if (cutoffHz < 50.0f) cutoffHz = 50.0f;
   if (resonance < 0.0f) resonance = 0.0f;
   if (resonance > 0.95f) resonance = 0.95f;
