@@ -19,8 +19,8 @@ constexpr const char* kGlobalLines[] = {
     "Fn+[ / ]    Prev/next workflow",
     "Alt+[ / ]   Prev/next pattern page",
     "Alt/Fn+digit Jump to page:",
-    " 1 SYN-A 2 SYN-B 3 DRUMS 4 OVW 5 SONG",
-    " 6 PERF 7 TEMPO 8 PLAY 9 GENRE 0 PROJ",
+    " 1 SYN-A 2 SYN-B 3 DX 4 DRUMS 5 HUB",
+    " 6 SONG 7 PERF 8 PLAY 9 GENRE 0 PROJ",
     "Space       Active transport",
     "Alt+P       MIDI Player",
     "Alt+Y       Tempo / MIDI clock",
@@ -36,6 +36,7 @@ constexpr const char* kGlobalLines[] = {
     "Alt+Space   Emergency Panic",
     "Alt+M       Song mode ON/OFF",
     "1..0        Track mute fallback",
+    "-           DX mute fallback",
     "Esc/Bksp/`  Back / previous page",
     "Ctrl+Alt+Bksp x2 Reset project",
     "",
@@ -251,6 +252,37 @@ constexpr const char* kSynthBLines[] = {
     "Alt+I       Arm Saved while stopped",
 };
 
+constexpr const char* kDxLines[] = {
+    "=== DX ===",
+    "External MIDI only",
+    "Tab         Notes / MIDI",
+    "M on MIDI   Memory / route status",
+    "A1..B8      Same slots on every page",
+    "Enter       Toggle step",
+    "N           NOTE ENTRY on/off",
+    "-/=         NOTE row octave -/+",
+    "Q..I        Select pattern 1..8",
+    "B           Toggle bank A/B",
+    "Arrows      Move cursor",
+    "A/Z         Note +/-",
+    "S/X         Octave +/-",
+    "Alt+E       Velocity / gate",
+    "Ctrl+Arrows Select steps",
+    "Ctrl+C/V    Copy / paste steps",
+    "G           Generate steps",
+    "Bksp        Clear step",
+    "-           Mute / unmute DX",
+    "--- MELODY (Alt+R / Opt) ---",
+    "Alt+N       New empty melody",
+    "Enter       Insert note at cursor",
+    "L / Alt+L   Longer / shorter melody",
+    "Alt+E       Note settings",
+    "Alt+Left/Right Note length",
+    "G           Generate melody",
+    "V           Roll / List view",
+    "Bksp        Delete note",
+};
+
 constexpr const char* kSynthASoundLines[] = {
     "=== SYNTH A SOUND ===",
     "Tab         Main/More parameters",
@@ -334,6 +366,10 @@ constexpr const char* kSongLines[] = {
     "Ctrl+Arrows Select area",
     "Enter       Open cell pattern",
     "Q..I        Assign existing pattern",
+    "DX slots    A1..A8 = 01..08",
+    "            B1..B8 = 09..16",
+    "Enter on DX Open slot, B picks bank",
+    "Bksp on DX  Remove row assignment",
     "G           Generate/materialize cell",
     "G x2        Generate current row",
     "Alt+G       Generate selection",
@@ -342,6 +378,7 @@ constexpr const char* kSongLines[] = {
     "D           Repeat row (linked)",
     "Ctrl+D      Copy row to free slots",
     "Ctrl+U      Separate linked cell",
+    "DX links    Use D, no Ctrl+D/U",
     "Ctrl+Z      Undo / redo in SONG",
     "Ctrl+N/M    Insert/delete row",
     "Alt+B       Flip bank of stored refs",
@@ -420,7 +457,7 @@ constexpr const char* kHubLines[] = {
     "Up/Down     Select track",
     "Left/Right  Select step",
     "-           Mute DX",
-    "Fn+-        DX steps / SONG",
+    "Fn+3        Open DX",
     "Ctrl+- / =  Track volume down/up",
     "X           Toggle hit/note",
     "A           Toggle accent",
@@ -619,6 +656,8 @@ inline const char* const* pageLines(int pageIndex, int& count) {
             count = sizeof(kSynthALines) / sizeof(kSynthALines[0]); return kSynthALines;
         case WorkflowPages::kSynthB:
             count = sizeof(kSynthBLines) / sizeof(kSynthBLines[0]); return kSynthBLines;
+        case WorkflowPages::kDx:
+            count = sizeof(kDxLines) / sizeof(kDxLines[0]); return kDxLines;
         case WorkflowPages::kSynthAParameters:
             count = sizeof(kSynthASoundLines) / sizeof(kSynthASoundLines[0]); return kSynthASoundLines;
         case WorkflowPages::kSynthBParameters:

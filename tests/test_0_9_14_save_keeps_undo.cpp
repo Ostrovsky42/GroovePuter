@@ -211,7 +211,7 @@ void runSaveKeepsUndo(const char* project, bool viaGenre) {
   CHECK(f.storage.writes == beforeSave + 2);
   CHECK(rev() == revisionBeforeSave && !GroovePuterState::sceneDirty());
   CHECK(GroovePuterUndo::undoOwner().hasUndo());
-  step(ui, "Alt+5 (SONG)", key('5', true));  // owner digit map: 5 = SONG
+  step(ui, "Alt+6 (SONG)", key('6', true));
   CHECK(ui.currentPageIndex() == WorkflowPages::kArrange);
   if (viaGenre) {
     step(ui, "Alt+j (GENRE TAKE)", key('j', true));

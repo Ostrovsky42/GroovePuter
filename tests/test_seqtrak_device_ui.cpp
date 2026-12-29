@@ -254,7 +254,7 @@ int main() {
     assert(engine.sceneManager().getCurrentDrumPatternIndex()==localSlot);
     gfx.text.clear(); display.update();
     assert(gfx.text.find("Alt+T SEQTRAK")!=std::string::npos);
-    UIEvent toSynthA=shortcut; toSynthA.key='1';  // Alt+1 = SYNTH A (Alt+4 is now HUB OVERVIEW)
+    UIEvent toSynthA=shortcut; toSynthA.key='1';  // Alt+1 = SYNTH A (Alt+5 is HUB OVERVIEW)
     assert(display.handleEvent(toSynthA));
     assert(display.currentPageIndex()==WorkflowPages::kSynthA);
     shortcut.key=0; shortcut.scancode=GROOVEPUTER_T;

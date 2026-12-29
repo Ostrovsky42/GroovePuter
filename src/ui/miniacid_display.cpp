@@ -43,8 +43,6 @@
 #include "ui_colors.h"
 #include "ui_input.h"
 #include "ui_common.h"
-#include "editor_pattern_routes.h"
-#include "src/generation/tonal/scale_catalog.h"
 #include "ui_location.h"
 #include "ui_theme.h"
 #include "arrangement_style.h"
@@ -67,6 +65,8 @@
 
 namespace {
 constexpr int kSmfPlayerPage = WorkflowPages::kPlayer;
+static_assert(UI::kPageCount == GroovePuterState::kUiPageCount);
+static_assert(WorkflowPages::kDx == GroovePuterState::SessionPages::kDx);
 #if defined(ARDUINO) && (defined(ESP32) || defined(ESP_PLATFORM))
 int g_firstSynthFrameTracePage = -1;
 void traceSynthUiStage(int page, const char* stage) {
@@ -173,6 +173,9 @@ std::unique_ptr<IPage> MiniAcidDisplay::createPage_(int index) {
         case 0:  page = std::make_unique<GenrePage>(gfx_, mini_acid_, audio_guard_); break;
         case 1:  page = std::make_unique<SynthSequencerPage>(gfx_, mini_acid_, audio_guard_, 0); break;
         case 2:  page = std::make_unique<SynthSequencerPage>(gfx_, mini_acid_, audio_guard_, 1); break;
+        case WorkflowPages::kDx:
+            page = std::make_unique<SynthSequencerPage>(gfx_, mini_acid_, audio_guard_, 2);
+            break;
         case 5:  page = std::make_unique<DrumSequencerPage>(gfx_, mini_acid_, audio_guard_); break;
         case 6:  page = std::make_unique<SongPage>(gfx_, mini_acid_, audio_guard_); break;
         case 7:  page = std::make_unique<SequencerHubPage>(gfx_, mini_acid_, audio_guard_); break;
@@ -413,6 +416,7 @@ void MiniAcidDisplay::update(void (*frameOverlay)()) {
     // texture pass here instead of clearing the body a second time.
     const bool trackPage = statusContext == UI::UiStatusContext::SynthA ||
                            statusContext == UI::UiStatusContext::SynthB ||
+                           statusContext == UI::UiStatusContext::Dx ||
                            statusContext == UI::UiStatusContext::Drums;
     const bool trackStyle = trackPage && (UI::currentStyle == VisualStyle::MINIMAL ||
                                           UI::currentStyle == VisualStyle::RETRO_CLASSIC);
@@ -500,7 +504,6 @@ void MiniAcidDisplay::update(void (*frameOverlay)()) {
         global_midi_sync_overlay_.draw(gfx_, mini_acid_);
     }
     
-    if (dx_.open) drawDxEditor_();
     if (liveControlVisible_) drawLiveControl_();
     drawToast();
     pageLease.release();
@@ -667,7 +670,6 @@ void MiniAcidDisplay::transitionToPage_(int index, int context) {
     }
 
     if (page_index_ == index && context == 0) return;
-    dx_.open = false;
     GP_MARK(PageSwitch, index);
     closeLiveControl();
     reset_pending_until_ms_ = 0;
@@ -746,6 +748,13 @@ void MiniAcidDisplay::toggleGlobalMute_(char key, bool showToast) {
     if (showToast) RhythmAuditionSession::toastMute(&mini_acid_, track);
 }
 
+void MiniAcidDisplay::toggleDxMute_() {
+    const bool mute = mini_acid_.isTrackActive(10);
+    withAudioGuard([&] { mini_acid_.setTrackMuted(10, mute); });
+    GroovePuterState::markSceneMutated();
+    showToast(mute ? "DX MUTED" : "DX UNMUTED", 750);
+}
+
 bool MiniAcidDisplay::handleEvent(UIEvent event) {
     // Panic outranks page handlers, text entry, help, popups and temporary JOIN.
     if(event.event_type==GROOVEPUTER_KEY_DOWN && event.alt && event.key==' ') {
@@ -772,13 +781,6 @@ bool MiniAcidDisplay::handleEvent(UIEvent event) {
         return true;
     }
     if (liveControlVisible_) return handleLiveControl_(event);
-    if (dx_.open) {
-        if (event.event_type == GROOVEPUTER_KEY_UP) return false;
-        if (event.event_type == GROOVEPUTER_KEY_DOWN ||
-            GroovePuterUndoUx::isUndoEvent(event)) handleDxEditor_(event);
-        return true;
-    }
-
     if (event.repeat && UIInput::seqtrakShortcut(event)) return true;
     // A temporary join owns transport and may never be saved as the loop.
     if (page_index_ == WorkflowPages::kArrange &&
@@ -903,10 +905,8 @@ bool MiniAcidDisplay::handleEvent(UIEvent event) {
         }
     }
     if (global_midi_sync_overlay_.isVisible()) {
-        // Alt or Fn + digit leaves the overlay: it closes and the normal jump
-        // below runs. 7 is the TEMPO key itself, so it only closes. A name being
-        // typed keeps the overlay open and swallows the digit. The digit never
-        // reaches the overlay's handler, so no tempo delta is applied.
+        // Page shortcuts leave the panel without changing the tempo. A name
+        // being typed keeps the panel open and swallows the digit.
         const bool overlayDigitJump = event.event_type == GROOVEPUTER_KEY_DOWN &&
             (event.alt || event.meta) && !event.ctrl &&
             event.key >= '0' && event.key <= '9';
@@ -924,7 +924,6 @@ bool MiniAcidDisplay::handleEvent(UIEvent event) {
         IPage* typing = getPage_(page_index_);
         if (typing && typing->capturesTextEntry()) return true;
         global_midi_sync_overlay_.close();
-        if (event.key == '7') return true;
     }
 
     if (global_help_overlay_.isVisible()) {
@@ -966,29 +965,17 @@ bool MiniAcidDisplay::handleEvent(UIEvent event) {
         return true;
     }
 
-    if (event.event_type == GROOVEPUTER_KEY_DOWN && event.key == '-' &&
-        !event.ctrl && !event.alt && page_index_ != kSmfPlayerPage) {
-        IPage* page = getPage_(page_index_);
-        const bool available = !page || (!page->capturesTextEntry() && !page->ownsBracketKeys());
-        if (available && event.meta) {
-            if (event.repeat) return true;
-            if (mini_acid_.draftFirstSlot() >= 0 || mini_acid_.isPageLoading()) {
-                showToast("DX: FINISH DRAFT / LOAD", 1000);
+    if (event.event_type == GROOVEPUTER_KEY_DOWN && !event.ctrl && !event.alt) {
+        // Consume both Fn+minus glyphs before local volume or octave handlers.
+        if (event.meta && (event.key == '-' || event.key == '_')) return true;
+        // HUB also accepts minus for volume. Keep Ctrl+minus for that and
+        // let other pages handle their own minus keys before the mute fallback.
+        if (event.key == '-' && page_index_ == WorkflowPages::kPattern) {
+            IPage* page = getPage_(page_index_);
+            if (!page || (!page->capturesTextEntry() && !page->ownsBracketKeys())) {
+                if (!event.repeat) toggleDxMute_();
                 return true;
             }
-            performance_keyboard_.releaseMissingKeys(nullptr, 0);
-            dx_.open = true;
-            dx_.memory = false;
-            dx_.song = page && page_index_ == WorkflowPages::kArrange;
-            dx_.row = dx_.song ? static_cast<SongPage*>(page)->dxCursorRow()
-                               : mini_acid_.currentSongPosition();
-            dx_.row = std::clamp(dx_.row, 0, Song::kMaxPositions - 1);
-            return true;
-        }
-        // HUB has a local volume shortcut. Keep Ctrl+- for its coarse control.
-        if (available && !event.meta && page_index_ == WorkflowPages::kPattern) {
-            if (!event.repeat) toggleDxMute_();
-            return true;
         }
     }
 
@@ -1128,25 +1115,13 @@ bool MiniAcidDisplay::handleEvent(UIEvent event) {
             return true;
         }
 
-        // A name being typed owns the digits: no jump, no TEMPO, and the digit is
-        // not typed either (the name stays as it is).
-        if ((event.alt || event.meta) && !event.ctrl &&
-            event.key >= '0' && event.key <= '9') {
-            IPage* typing = getPage_(page_index_);
-            if (typing && typing->capturesTextEntry()) return true;
-        }
-
-        // Alt or Fn + digit jumps on every page, MIDI PLAYER included (plain
-        // 1..9 there mute tracks). Fn/Alt+7 opens TEMPO.
+        // MIDI PLAYER uses plain digits for track mutes. Modified digits
+        // navigate everywhere except text entry, which owns the keyboard.
         if ((event.alt || event.meta) && !event.ctrl) {
             const int targetPage = WorkflowPages::directJumpPage(event.key);
-            if (targetPage == WorkflowPages::kTempoOverlayJump) {
-                // Same as Alt+Y (see the MIDI sync handler above).
-                workspace_launcher_.close();
-                global_midi_sync_overlay_.open();
-                return true;
-            }
             if (targetPage >= 0) {
+                IPage* page = getPage_(page_index_);
+                if (page && page->capturesTextEntry()) return true;
                 Serial.printf("[UI] Shortcut Alt+%c -> Page %d\n", event.key, targetPage);
                 goToPage(targetPage);
                 return true;
@@ -1756,5 +1731,3 @@ void MiniAcidDisplay::handlePaging_() {
             break;
     }
 }
-
-#include "dx_editor_impl.h"

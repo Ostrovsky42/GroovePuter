@@ -2,7 +2,7 @@
 
 **Instrument Polish · M5Stack Cardputer ADV**
 
-**DX patterns** · In HUB press `Fn+-` to edit DX. Press `Enter` on an empty step, then `S` and `Enter` to link the pattern to a SONG row. Use `-` to mute and `M` to inspect memory. You can edit, save and [export](#12-export-midi) with `NO ROUTE`. To hear DX patterns, enable INT + MIDI and select SEQTRAK (CH10) or REAPER (CH3). Try `Space` with INTERNAL clock in PATTERN. Use Save As before experimenting. Older firmware can discard DX edits when saving. [DX controls and hardware checks](docs/testing/DX_MIDI_11.ru.md).
+**[DX MIDI track](#dx-midi-track)** · Press `Fn+3` to add an external part, then `Fn+6` to assign it in SONG. You can edit, save and [export](#12-export-midi) with `NO ROUTE`. Use Save As before experimenting. Older firmware can discard DX edits when saving. [DX hardware checks](docs/testing/DX_MIDI_11.ru.md).
 
 Make a beat with the built-in instruments, arrange it in SONG and save it to microSD. You can also edit a Yamaha SEQTRAK over USB or record live MIDI in REAPER. Start with a writable card and a backup of any projects you want to keep.
 
@@ -13,7 +13,7 @@ This build still needs [hardware checks](docs/releases/INSTRUMENT_POLISH.md#one-
 | I want to… | Go to |
 | --- | --- |
 | Generate a groove and shape it | [GENRE, GEN and FEEL](#3-genre-gen-and-feel) · [MATERIAL](#7-material--the-first-session-composition-page) |
-| Edit notes or drums | [Synth](#4-synth-a--synth-b) · [Drum grid](#5-drums) · [Rhythms](#rhythm-browser) |
+| Edit notes or drums | [Synth](#4-synth-a--synth-b) · [DX](#dx-midi-track) · [Drum grid](#5-drums) · [Rhythms](#rhythm-browser) |
 | Arrange a song and try a variation | [Song and JAM](#6-song) · [Song controls](docs/SONG_PAGE_QUICKSTART.md) |
 | Connect another instrument | [MIDI Health](#midi-health) · [MIDI setup](docs/user/MIDI_SETUP.md) · [SEQTRAK melody](#linked-seqtrak-melody) · [SEQTRAK drums](#seqtrak-drum-edits) · [Studio keys](keys_sheet.md) |
 | Save or move to a DAW | [Save and Undo](#11-save-and-undo) · [Record in REAPER](#record-live-midi-in-reaper) · [MIDI export](#12-export-midi) · [Troubleshooting](docs/user/TROUBLESHOOTING.md) |
@@ -23,7 +23,7 @@ This build still needs [hardware checks](docs/releases/INSTRUMENT_POLISH.md#one-
 1. Insert the card before switching on. Wait for the splash screen to clear. GroovePuter can reopen the previous page. Press `Alt+0` for PROJECT and use `Tab` to find DEVICE. Start with **Main Volume** low and raise it as you listen.
 2. In PROJECT → SCENES, [save any work you want to keep](#11-save-and-undo). Select **New**, press `Enter`, choose a name and press `Enter` again. Leave external MIDI equipment disconnected for this first pass. Open TEMPO with `Alt+Y`, select CLOCK with `Down` and choose INTERNAL with `Left`. Close with `Esc`.
 3. Follow [Develop a four-bar take](#develop-a-four-bar-take) through step 3. In a blank Song, `G` on MATERIAL fills rows 1–4. Press `Space` to listen and again to stop.
-4. For a variation, press `D` on MATERIAL before editing those bars. Open SONG with `Alt+5` to see the result. If only one pattern repeats, check [Song mode](#6-song).
+4. For a variation, press `D` on MATERIAL before editing those bars. Open SONG with `Alt+6` to see the result. If only one pattern repeats, check [Song mode](#6-song).
 5. Stop, choose **PROJECT → SCENES → Save** and press `Enter`. Reopen the project with **Load Scene** to check the arrangement. Choose **Export MIDI** to make a separate file for a DAW.
 
 ## 1. Workflow map
@@ -31,7 +31,7 @@ This build still needs [hardware checks](docs/releases/INSTRUMENT_POLISH.md#one-
 ```text
 PERFORM:  MIDI KEYBOARD -> MIDI PLAYER
 GENERATE: GENRE -> FEEL
-HUB:      OVERVIEW -> SYNTH A -> SYNTH B -> DRUMS
+HUB:      OVERVIEW -> SYNTH A -> SYNTH B -> DX -> DRUMS
 SONG:     SONG -> MATERIAL -> MATERIAL BANK
 PROJECT:  save/load -> MIDI setup -> Export MIDI
 SETTINGS: PROJECT / SETUP
@@ -49,7 +49,8 @@ SETTINGS: PROJECT / SETUP
 - `Alt+X`: LiveMix;
 - `Alt+U` opens LIVE CONTROL on project pages. `Ctrl+1..0` toggles temporary mutes. Hold `1..0` for solo or `Q/W/E/R` for a macro punch. Release to restore the preceding mix or macro values. Closing the panel or leaving the page clears temporary overrides. Use `Space` for normal transport and `Alt+Space` for emergency Panic.
 - `Fn+digit` controls local mutes inside SEQTRAK Studio. In OVERVIEW, `Alt+T` takes the selected channel to HUB. In SONG, `Alt+T` stores marker 4.
-- `Alt/Fn+1..0`: `1` SYNTH A, `2` SYNTH B, `3` DRUMS, `4` HUB OVERVIEW, `5` SONG, `6` PERFORM, `7` TEMPO (opens the MIDI sync overlay, as `Alt+Y`), `8` MIDI PLAYER, `9` GENRE, `0` PROJECT; for MATERIAL use `Fn+M → SONG → MATERIAL`. On MIDI PLAYER plain `1..9` mute tracks outside the file browser (inside it they do nothing), and Fn/Alt+digit jump like on every other page. With the TEMPO overlay open, Fn/Alt+digit closes it and jumps (`7` only closes it);
+- Hold `Alt` or `Fn` and press a digit to jump to a page. Use `1` for SYNTH A, `2` for SYNTH B, `3` for DX, `4` for DRUMS, `5` for HUB OVERVIEW, `6` for SONG, `7` for PERFORM, `8` for MIDI PLAYER, `9` for GENRE and `0` for PROJECT.
+- `Alt+Y` opens TEMPO. A page shortcut closes the panel and opens the selected page. On MIDI PLAYER, plain `1..9` mute tracks outside the file browser.
 - `Alt+M` switches between playing the arrangement (`Song: ON`) and repeating the selected patterns (`Song: OFF`).
 - `Alt+\`: switch between the `CLEAN` and `CYBER` themes.
 
@@ -57,7 +58,7 @@ SETTINGS: PROJECT / SETUP
 
 ### Screens and themes
 
-Press `Alt+\` or choose **PROJECT → DEVICE → Theme**. CLEAN highlights the selection in orange. CYBER uses cyan and pink. These examples show the desktop emulator.
+Press `Alt+\` or choose **PROJECT → DEVICE → Theme**. CLEAN highlights the selection in orange. CYBER uses cyan and pink. These emulator captures predate the DX column. In SONG, look for DX to the right of DR in ALL view.
 
 | SONG in CLEAN | The same arrangement in CYBER |
 | --- | --- |
@@ -486,6 +487,18 @@ For an additions-only plan, `Enter` writes one note at a time with readback. `Es
 
 The MIDI page of each synth edits one controller at a time, chosen from a list: `CUTOFF`, `REVERB`, `DELAY`, `RESO`, `VOLUME`, `ATTACK`, `RELEASE`, `PAN` and `EXPR` (EXPRESSION, CC11). `EQ HI` and `EQ LO` (CC20 and CC21) appear and are sent only with the SEQTRAK device profile. `Ctrl+A` on the controller row sets the selected controller to its own neutral: 64 for the offset controls, 0 for the sends, 127 for EXPRESSION. A controller is sent only after you set it, except for the layers from TILT and CC LINK, which start from the neutral when nothing was set.
 
+### DX MIDI track
+
+Open **DX** with `Fn+3` or `Alt+3`. DX has 16 slots shared across all pattern pages. Each slot can play STEPS or MELODY. For live sound, enable **INT + MIDI** with SEQTRAK (CH10) or REAPER (CH3). DX has no built-in sound. You can write and export a part while disconnected.
+
+1. In STEPS, use `B` to choose bank A (01–08) or B (09–16), then `Q` through `I` to choose a slot. `Ctrl+1` and `Ctrl+2` select the banks directly. The arrows move through two rows of eight steps. `Enter` toggles a note. Outside NOTE ENTRY, `P` cycles generation styles and `G` fills an empty slot with one bar in the project’s genre and key.
+2. Press `N` for NOTE ENTRY. Play a pitch with `A..L` or `Q..P` and press `Enter` to advance. `-` and `=` change octave. Press `N` again to return to editing. `A/Z` change pitch by a semitone and `S/X` by an octave.
+3. Press `Alt+E` for velocity (1–127) and gate (1–24 ticks). Use up/down to choose a field and left/right to change it. `Backspace` resets the field. `Enter` or `Esc` closes the window. To edit several steps together, select them first with `Ctrl` and the arrows. `Ctrl+C` copies the selection and `Ctrl+V` pastes it. `Ctrl+Z` toggles the last edit.
+4. For chords or longer notes, use `Opt` or `Alt+R` to switch to MELODY. `Alt+N` starts a fresh Melody. Use `Enter` to insert a note, `Alt+E` to edit its settings, `Alt+Left/Right` to change length and `G` to generate a Melody. `V` switches between the roll and list.
+5. Press `Fn+6` for SONG. Press `V` until ALL is visible, move right to **DX** and choose a row. Use `B` and `Q..I` to assign the slot. For example, bank B and `I` give you 16. `Backspace` unlinks the cell and leaves the slot intact. `Enter` opens the linked slot, or the current slot if the cell is blank.
+
+Use `Alt+M` to switch between the selected pattern and the Song. `-` mutes DX outside modes that use it for editing. On DX, `Tab` or `Alt+Tab` switches between NOTES and MIDI. On MIDI, check the [route and ports](docs/user/MIDI_SETUP.md#dx-output-status) or press `M` to inspect memory.
+
 ## 5. DRUMS
 
 After [USB setup](docs/user/MIDI_SETUP.md#first-seqtrak-read), with both transports stopped, press **Alt+T** on GRID to open the corresponding drum row and step. SOUND opens HUB and SAMPLES selects SAMPLER there. From SEQTRAK MELODY press **4**. Choose a track with 1–7 or Up/Down. Move with Left/Right or jump 16 steps with Ctrl+Left/Right. Hit brightness shows velocity when the device supplies it. `R` refreshes all seven lanes, `Ctrl+R` refreshes the selected lane and Esc returns to the previous editor.
@@ -574,9 +587,9 @@ See [Studio keys](keys_sheet.md) and [recovery instructions](docs/user/TROUBLESH
 
 ## 6. SONG
 
-`Alt+5` opens the arrangement. `Alt+M` changes what plays. With `Song: ON`, playback follows the sequence of rows. With `Song: OFF`, playback repeats the selected patterns. If you hear one bar over and over, check the mode and any active loop before regenerating. [Walk through a row variation and JAM](docs/SONG_PAGE_QUICKSTART.md).
+`Alt+6` opens the arrangement. `Alt+M` changes what plays. With `Song: ON`, playback follows the sequence of rows. With `Song: OFF`, playback repeats the selected patterns. If you hear one bar over and over, check the mode and any active loop before regenerating. [Walk through a row variation and JAM](docs/SONG_PAGE_QUICKSTART.md).
 
-Song rows point to slots. Each synth uses the slot’s saved Pattern or Melody unless the cell has a STEPS override. Press `Opt` on the synth cell to change the source for that row.
+Song rows point to slots. Synth A and B use the slot’s saved Pattern or Melody unless the cell has a STEPS override. Press `Opt` on the A or B cell to change the source for that row. The DX column uses [project-wide slots](#dx-midi-track) 01–16.
 
 ### Jam, loop and check a transition
 
@@ -596,12 +609,12 @@ Place the cursor on a row and press `D` to repeat it immediately after the origi
 
 For a drum fill on the fourth repeat, stop playback, move to the fourth DR cell, press `Ctrl+U`, then `Enter` to edit. Only that cell gets a new slot. To vary the entire bar, press `Ctrl+D` on the source row instead. It inserts a row with independent copies of A, B and drums, including timing and automation. Later rows move down. A loop containing the source in the playback song expands by one bar. The two synth patches, drum kit, mixer, global effects, tempo and project feel stay shared. Drum swing and humanize overrides are local to the pattern.
 
-Use one row at a time. Finish any working synth edits and load the source page first. Each copied track needs an unused slot on this page. A full song (128 rows) still allows in-place separation. A row containing VOICE can be repeated with `D` or varied one cell at a time. `Ctrl+Z` in SONG toggles Undo/Redo. Undo frees the new slots and retains the Melody files on SD for Redo and saved projects. Save the project to keep the arrangement.
+Use one row at a time. Finish any working synth edits and load the source page first. Each copied track needs an unused slot on this page. A full song (128 rows) still allows in-place separation. Use `D` for a linked repeat of a row containing VOICE or DX. `Ctrl+D` is unavailable on a row with a DX assignment. Use `Ctrl+U` on an A, B or drum cell to vary just that part. `Ctrl+Z` in SONG toggles Undo/Redo. Undo frees the new slots and retains the Melody files on SD for Redo and saved projects. Save the project to keep the arrangement.
 
 Important controls include:
 
 - `Up/Down`: Song row;
-- `Left/Right`: move across Synth A -> Synth B -> Drums;
+- `Left/Right` moves across Synth A → Synth B → Drums → DX in the ALL view.
 - `Q..I`: assign an existing slot;
 - `G`: generate safe material and assign the selected cell;
 - double `G`: materialize Synth A + Synth B + Drums for the current row;
@@ -652,7 +665,7 @@ In the [Electro Funk walkthrough](docs/user/QUICKSTART.md#4-develop-the-take), t
 
 If you see `HOUSE 8B: SET 4B P3, G THEN D`, keep House and start with a four-bar take at P3. A direct eight-bar House take is unavailable. With enough room, the added cycle gives 8 or 12 bars in total. Listen for the hats dropping out during the break and the pickup into the returning riff.
 
-The rhythm and recipe matter. For another example try House with Original or Club Groove, RHYTHM AUTO and P3. If you see `ACID CAN'T GROW: SONG F FORM` or the same message for another genre, open SONG with `Alt+5` and press `F` to use the genre’s form. If you see `TRY ANOTHER TAKE: G`, press `G` for a fresh take at the displayed destination.
+The rhythm and recipe matter. For another example try House with Original or Club Groove, RHYTHM AUTO and P3. If you see `ACID CAN'T GROW: SONG F FORM` or the same message for another genre, open SONG with `Alt+6` and press `F` to use the genre’s form. If you see `TRY ANOTHER TAKE: G`, press `G` for a fresh take at the displayed destination.
 
 ### Make room
 
@@ -769,7 +782,7 @@ Target, zero and TILT on/off are per session. `SENS` and the axis choices are ke
 
 Open MIDI Player with `Alt+P`. Press `B` to browse files in `/grooveputer/midi/`. Select a file and press `Enter` to open it.
 
-On MIDI Player, plain `1..9` mute audible MIDI tracks outside the file browser. Plain `0` has no mute action. `Fn+digit` and `Alt+digit` jump between pages. For example, `Fn+1` opens SYNTH A, `Fn+0` opens PROJECT, `Fn+7` opens TEMPO and `Fn+8` stays on the player.
+On MIDI Player, plain `1..9` mute audible MIDI tracks outside the file browser. Plain `0` has no mute action. `Fn+digit` and `Alt+digit` jump between pages. For example, `Fn+1` opens SYNTH A, `Fn+0` opens PROJECT, `Fn+7` opens PERFORM and `Fn+8` stays on the player.
 
 In the file browser, digits never mute tracks. When renaming a file in PLAYER or PROJECT → IMPORT MIDI, plain digits, letters and spaces go into the name. `Fn+digit` and `Alt+digit` keep you in the editor without changing the name.
 
@@ -820,7 +833,7 @@ Press `Alt+P`, then `D`. You can do this from an empty file browser, even withou
 1. Save the project. Connect the Cardputer to the computer with a USB data cable. In **PROJECT → MIDI** select USB Role `COMPUTER`, Device Profile `REAPER`, External MIDI `INT + MIDI` and MIDI OUT `USB`. Save each setting, save the project for MIDI OUT and restart when prompted.
 2. Check for `REAPER` and `USB READY` in [MIDI Health](#midi-health). For a first test, use INTERNAL clock and set both project tempos alike. This test uses separate starts.
 3. Enable the Cardputer MIDI input in REAPER. Arm three tracks with that input, one channel each. Use **CH1 for drums**, **CH2 for Synth A** and **CH4 for Synth B**. DX uses **CH3** when routed. Leave MIDI output back to the Cardputer disabled to avoid echo.
-4. Start recording in REAPER. Return to SONG with `Alt+5`, check Song mode and press `Space`. After a few bars stop both transports. Check the recorded notes and their ends in REAPER.
+4. Start recording in REAPER. Return to SONG with `Alt+6`, check Song mode and press `Space`. After a few bars stop both transports. Check the recorded notes and their ends in REAPER.
 
 See [MIDI setup](docs/user/MIDI_SETUP.md#record-live-midi-in-reaper) for input settings. Record audio separately to capture the built-in sounds and effects. For a file of the arrangement without a live take, use [Export MIDI](#12-export-midi).
 
@@ -855,7 +868,7 @@ Changing a layer’s route drops queued events for its old destination and relea
 
 **PROJECT → MIDI → MIDI OUT** selects `USB`, `DIN` through the Grove port, or `USB+DIN`. `Right` or `Enter` moves forward and `Left` moves back. New and cleared projects default to `USB+DIN`, as do older files without this setting. Save the project to keep the choice. MIDI input and incoming clock have separate controls.
 
-In `USB+DIN`, both ports carry the same notes on the same channels. The DX editor shows [port status](docs/user/MIDI_SETUP.md#dx-output-status) below the pattern assignment. `USB OFFLINE` means USB output is unavailable. `DIN OPEN` confirms only that the local port is open. `NEXT` shows a requested change until it takes effect.
+In `USB+DIN`, both ports carry the same notes on the same channels. Open DX with `Fn+3` and press `Tab` for [port status](docs/user/MIDI_SETUP.md#dx-output-status). `USB OFFLINE` means USB output is unavailable. `DIN OPEN` confirms only that the local port is open. `NEXT` shows a requested change until it takes effect.
 
 Enabled outputs carry notes and Pitch Bend on the routed channels, plus clock and transport messages supported by the profile. When you switch a port off, GroovePuter requests Stop and All Notes Off (CC123) on all 16 channels. A disconnected receiver can miss both. Reconnect, select the correct output and use `Alt+Space` if notes are still sounding. If needed, release the notes on the receiver.
 

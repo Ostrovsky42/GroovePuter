@@ -1,3 +1,9 @@
+#include "../editor_pattern_routes.h"
+#include "src/midi/midi_out_destination.h"
+#include "src/platform/cardputer_usb_midi_service.h"
+#if defined(ESP32) || defined(ESP_PLATFORM)
+#include <esp_heap_caps.h>
+#endif
 #include "../components/dial_math.h"
 #include "../arrangement_style.h"
 #include "fonts/Adafruit5x7.h"
@@ -69,7 +75,7 @@ SynthMidiPage::SynthMidiPage(IGfx& gfx, MiniAcid& mini_acid, AudioGuard audio_gu
       mini_acid_(mini_acid),
       audio_guard_(audio_guard),
       voice_index_(voiceIndex) {
-  title_ = (voice_index_ == 0) ? "SYNTH A MIDI" : "SYNTH B MIDI";
+  title_ = voice_index_ == 2 ? "DX MIDI" : (voice_index_ == 0) ? "SYNTH A MIDI" : "SYNTH B MIDI";
 }
 
 const std::string& SynthMidiPage::getTitle() const { return title_; }
@@ -77,6 +83,7 @@ const std::string& SynthMidiPage::getTitle() const { return title_; }
 void SynthMidiPage::draw(IGfx& gfx) {
   UI::drawStandardHeader(gfx, mini_acid_, title_.c_str());
   LayoutManager::clearContent(gfx);
+  if (voice_index_ == 2) return drawDxOutput(gfx);
 
   const Channel& channel = GroovePuterMidi::gCutoffControl[voice_index_];
   const bool sweeping = channel.sweeping();
@@ -232,6 +239,13 @@ void SynthMidiPage::draw(IGfx& gfx) {
 }
 
 bool SynthMidiPage::handleEvent(UIEvent& ui_event) {
+  if (voice_index_ == 2) {
+    if (ui_event.event_type != GROOVEPUTER_KEY_DOWN || ui_event.alt || ui_event.ctrl ||
+        ui_event.meta || (ui_event.key != 'm' && ui_event.key != 'M' &&
+        ui_event.scancode != GROOVEPUTER_M)) return false;
+    if (!ui_event.repeat) memory_open_ = !memory_open_;
+    return true;
+  }
   if (popup_.isOpen()) {
     // SDL reports Escape by scancode, Cardputer by character.
     if (ui_event.event_type == GROOVEPUTER_KEY_DOWN && ui_event.scancode == GROOVEPUTER_ESCAPE) {
@@ -378,4 +392,68 @@ void SynthMidiPage::toggleSweep() {
                 channel.returning() ? "RETURN" : "RAMP",
                 GroovePuterMidi::kDurations[channel.durationIndex()]);
   UI::showToast(toast, 900);
+}
+
+// DX owns no local synth controllers. Report the actual applied route and
+// endpoint health separately so a disconnected cable never hides the binding.
+void SynthMidiPage::drawDxOutput(IGfx& gfx) {
+  const auto p = UI::themePalette();
+  auto text = [&](int x, int y, IGfxColor color, const char* value) {
+    gfx.setTextColor(color);
+    gfx.drawText(x, y, value);
+  };
+  gfx.setFont(GfxFont::kFont5x7);
+  char label[40];
+  if (memory_open_) {
+    text(6, 21, p.text, "DX MEMORY");
+#if defined(ESP32) || defined(ESP_PLATFORM)
+    const uint32_t caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+    const auto& stats = mini_acid_.perfStats;
+    auto metric = [&](int y, const char* name, unsigned value) {
+      text(8, y, p.secondary, name);
+      std::snprintf(label, sizeof label, "%8u", value);
+      text(174, y, p.text, label);
+    };
+    metric(35, "FREE RAM     B", heap_caps_get_free_size(caps));
+    metric(49, "MIN SINCE BOOT", heap_caps_get_minimum_free_size(caps));
+    metric(63, "LARGEST BLOCK", heap_caps_get_largest_free_block(caps));
+    metric(77, "AUDIO CPU    %", static_cast<unsigned>(stats.cpuAudioPctActual));
+    metric(91, "UNDERRUNS", stats.audioUnderruns);
+#else
+    text(8, 49, p.text, "RAM COUNTERS ON CARDPUTER ONLY");
+    text(8, 68, p.secondary, "HOST SIMULATION");
+#endif
+    UI::publishShellInfo("M BACK", "TAB NOTES");
+    return;
+  }
+  const auto ports = snapshotCardputerUsbMidiStatus();
+  text(6, 21, p.text, "DX MIDI OUT");
+  text(120, 21, mini_acid_.dxAudible() ? p.active : p.danger,
+       !mini_acid_.dxAudible() ? "MUTED" : mini_acid_.isPlaying() ? "PLAY" : "STOP");
+  gfx.fillRect(6, 32, 228, 1, p.grid);
+  text(6, 40, p.secondary, "ROUTE");
+#ifdef GROOVEPUTER_DX_SPLIT_BENCH
+  text(92, 40, ports.dxCheckOutput ? p.danger : p.text, ports.dxCheckOutput
+       ? "CHECK OUTPUT" : ports.dxBenchActive ? "DIN10 USB3" : "BENCH OFF");
+#else
+  const int ch = GroovePuterUi::editorPatternRoutes().dxChannel;
+  text(92, 40, ch < 0 ? p.danger : p.text,
+       ch == 9 ? "SEQTRAK CH10" : ch == 2 ? "REAPER CH3" : "NO ROUTE");
+#endif
+  text(6, 55, p.secondary, "USB");
+  text(92, 55, ports.usbOutputEnabled ? p.text : p.secondary,
+       !ports.usbOutputEnabled ? "USB OFF" :
+       !ports.registered || !ports.started || !ports.mounted ? "USB OFFLINE" :
+       ports.suspended ? "USB SLEEP" : ports.stalled ? "USB BLOCKED" : "USB READY");
+  text(6, 70, p.secondary, "DIN");
+  std::snprintf(label, sizeof label, "DIN %s", ports.dinStatus());
+  text(92, 70, ports.dinOutputEnabled ? p.text : p.secondary, label);
+  const auto requested = GroovePuterMidi::midiOutDestinationFromStored(
+      mini_acid_.sceneManager().midiOutDestination());
+  if (ports.registered && (ports.usbOutputEnabled != midiOutUsesUsb(requested) ||
+                           ports.dinOutputEnabled != midiOutUsesDin(requested))) {
+    std::snprintf(label, sizeof label, "NEXT %s", midiOutDestinationName(requested));
+    text(92, 85, p.active, label);
+  }
+  UI::publishShellInfo("M MEMORY", "TAB NOTES");
 }

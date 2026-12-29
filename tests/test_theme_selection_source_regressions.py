@@ -129,10 +129,10 @@ def test_workflow_local_page_navigation() -> None:
             "case Workspace::Generation:" in workflow,
             "legacy GENERATION/TEXTURE addresses must redirect to FEEL")
 
-    require("kPattern, kSynthA, kSynthB, kDrums" in workflow,
-            "HUB workflow must expose overview, synth A/B and drums")
-    require("case WorkflowMode::Hub: return 4;" in workflow,
-            "HUB workflow must have four fixed page addresses")
+    require("kPattern, kSynthA, kSynthB, kDx, kDrums" in workflow,
+            "HUB workflow must expose overview, synth A/B, DX and drums")
+    require("case WorkflowMode::Hub: return 5;" in workflow,
+            "HUB workflow must have five fixed page addresses")
     hub_pages = workflow.split(
         "static constexpr int kHubPages[]", 1
     )[1].split("};", 1)[0]
@@ -163,7 +163,7 @@ def test_workflow_local_page_navigation() -> None:
             "rememberedAdjacentWorkflowPage" in session,
             "workflow changes must resolve through per-workflow page memory")
     require("case SessionWorkflow::Generate: return 2;" in session and
-            "case SessionWorkflow::Hub: return 4;" in session,
+            "case SessionWorkflow::Hub: return 5;" in session,
             "persisted workflow navigation must match the visible page rings")
     require("void switchWorkflow_(int direction);" in display_h and
             "rememberedAdjacentWorkflowPage" in display and

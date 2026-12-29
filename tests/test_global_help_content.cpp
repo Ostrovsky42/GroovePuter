@@ -28,7 +28,7 @@ bool globalContains(const char* needle) {
 
 int main() {
     constexpr int kFirstPage = WorkflowPages::kGenre;
-    constexpr int kLastPage = WorkflowPages::kPhraseCore;
+    constexpr int kLastPage = WorkflowPages::kDx;
 
     for (int page = kFirstPage; page <= kLastPage; ++page) {
         const int pageLineCount = HelpContent::getPageLineCount(page);
@@ -56,7 +56,17 @@ int main() {
     assert(globalContains("Track mute fallback"));
     assert(globalContains("Waveform except CORE"));
     assert(!globalContains("Ctrl+H"));
-    assert(globalContains("1 SYN-A 2 SYN-B 3 DRUMS 4 OVW 5 SONG"));
+    assert(globalContains("1 SYN-A 2 SYN-B 3 DX 4 DRUMS 5 HUB"));
+    assert(globalContains("6 SONG 7 PERF 8 PLAY 9 GENRE 0 PROJ"));
+    assert(globalContains("Alt+Y       Tempo / MIDI clock"));
+    assert(sectionContains(WorkflowPages::kDx, "=== DX"));
+    assert(sectionContains(WorkflowPages::kDx, "MIDI"));
+    assert(sectionContains(WorkflowPages::kDx, "Velocity / gate"));
+    assert(sectionContains(WorkflowPages::kDx, "Alt+R / Opt"));
+    assert(sectionContains(WorkflowPages::kDx, "Alt+N"));
+    assert(sectionContains(WorkflowPages::kArrange, "DX slots"));
+    assert(sectionContains(WorkflowPages::kPattern, "Fn+3"));
+    assert(!sectionContains(WorkflowPages::kPattern, "Fn+-"));
     // The synth help also covers the Melody editor, with the STEPS letters.
     assert(sectionContains(WorkflowPages::kSynthA, "--- MELODY (Alt+R / Opt) ---"));
     assert(sectionContains(WorkflowPages::kSynthB, "Alt+C       Chord -> arpeggio"));
@@ -68,24 +78,20 @@ int main() {
         assert(sectionContains(page, "REVERSE"));
     }
 
-    // Alt/Fn+1..0 (final): 1 SYNTH A, 2 SYNTH B, 3 DRUMS, 4 OVERVIEW, 5 SONG,
-    // 6 PERFORM, 7 TEMPO (not a page), 8 MIDI PLAYER, 9 GENRE, 0 PROJECT.
     // Every page digit maps to a distinct, non-legacy page.
     {
         const struct { char key; int page; } expected[] = {
             {'1', WorkflowPages::kSynthA},  {'2', WorkflowPages::kSynthB},
-            {'3', WorkflowPages::kDrums},   {'4', WorkflowPages::kPattern},
-            {'5', WorkflowPages::kArrange}, {'6', WorkflowPages::kPerform},
-            {'7', WorkflowPages::kTempoOverlayJump}, {'8', WorkflowPages::kPlayer},
+            {'3', WorkflowPages::kDx},      {'4', WorkflowPages::kDrums},
+            {'5', WorkflowPages::kPattern}, {'6', WorkflowPages::kArrange},
+            {'7', WorkflowPages::kPerform}, {'8', WorkflowPages::kPlayer},
             {'9', WorkflowPages::kGenre},   {'0', WorkflowPages::kProject},
         };
         for (size_t i = 0; i < sizeof(expected) / sizeof(expected[0]); ++i) {
             assert(WorkflowPages::directJumpPage(expected[i].key) == expected[i].page);
-            if (expected[i].page == WorkflowPages::kTempoOverlayJump) continue;
             assert(WorkflowPages::normalizeLegacyPage(expected[i].page) == expected[i].page);
             for (size_t j = 0; j < i; ++j) {
-                if (expected[j].page >= 0 && expected[j].page != WorkflowPages::kTempoOverlayJump)
-                    assert(expected[j].page != expected[i].page);
+                assert(expected[j].page != expected[i].page);
             }
         }
         // MATERIAL has no digit (reach it with ] from SONG).

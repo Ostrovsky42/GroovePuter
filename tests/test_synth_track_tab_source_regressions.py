@@ -142,10 +142,10 @@ def test_hub_hides_legacy_sound_pages_but_keeps_ids_compatible() -> None:
             "legacy Synth A sound sessions must normalize to SYNTH A")
     require("if (page == kSynthBParameters) return kSynthB;" in workflow,
             "legacy Synth B sound sessions must normalize to SYNTH B")
-    require("case WorkflowMode::Hub: return 4;" in workflow,
-            "HUB must expose four top-level pages after sound-page collapse")
-    require("kPattern, kSynthA, kSynthB, kDrums" in workflow,
-            "HUB page ring must be OVERVIEW, SYNTH A, SYNTH B, DRUMS")
+    require("case WorkflowMode::Hub: return 5;" in workflow,
+            "HUB must expose five top-level pages after sound-page collapse")
+    require("kPattern, kSynthA, kSynthB, kDx, kDrums" in workflow,
+            "HUB page ring must be OVERVIEW, SYNTH A, SYNTH B, DX, DRUMS")
     require('return "SYNTH A SOUND"' not in workflow and
             'return "SYNTH B SOUND"' not in workflow,
             "standalone SOUND labels must not remain in top-level navigation")

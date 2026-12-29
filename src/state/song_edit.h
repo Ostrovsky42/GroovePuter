@@ -61,6 +61,32 @@ inline void clearPattern(Song& song, int row, SongTrack track) {
   setPattern(song, row, track, -1);
 }
 
+// The grid uses zero-based references and -1 for an empty cell. DX is a
+// project-wide bank stored separately from the four legacy pattern tracks.
+struct Lane {
+  SongTrack track;
+  bool dx;
+};
+
+inline int patternAt(const Song& song, int row, Lane lane) {
+  if (!lane.dx) return patternAt(song, row, lane.track);
+  if (row < 0 || row >= Song::kMaxPositions || row >= song.length) return -1;
+  const int ref = song.positions[row].dx;
+  return ref <= kPatternsPerPage ? ref - 1 : -1;
+}
+
+inline void setPattern(Song& song, int row, Lane lane, int pattern) {
+  if (!lane.dx) return setPattern(song, row, lane.track, pattern);
+  if (row < 0 || row >= Song::kMaxPositions) return;
+  // Map a page-specific assignment or pasted address to the same bank/slot.
+  song.positions[row].dx = pattern < 0 ? 0 : 1 + pattern % kPatternsPerPage;
+  if (pattern >= 0 && row >= song.length) song.length = row + 1;
+}
+
+inline void clearPattern(Song& song, int row, Lane lane) {
+  setPattern(song, row, lane, -1);
+}
+
 inline int flipBankReference(int pattern) {
   if (pattern < 0) return pattern;
   const int bank = songPatternBank(pattern);

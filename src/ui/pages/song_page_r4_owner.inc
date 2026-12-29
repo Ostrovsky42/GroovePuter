@@ -218,7 +218,7 @@ bool SongPage::handleEvent(UIEvent& ui_event) {
         ui_event.app_event_type == GROOVEPUTER_APP_EVENT_PASTE) {
       const bool wholeSongScope = cursorOnModeButton() || cursorOnPlayheadLabel();
       bool trackValid = false;
-      const SongTrack focusedTrack = trackForColumn(cursorTrack(), trackValid);
+      const auto focusedTrack = laneForColumn(cursorTrack(), trackValid);
 
       if (ui_event.app_event_type == GROOVEPUTER_APP_EVENT_CUT) {
         const SceneManager& manager = mini_acid_.sceneManager();
@@ -250,7 +250,7 @@ bool SongPage::handleEvent(UIEvent& ui_event) {
           for (int row = minRow; row <= maxRow; ++row) {
             for (int col = minTrack; col <= maxTrack; ++col) {
               bool valid = false;
-              const SongTrack track = trackForColumn(col, valid);
+              const auto track = laneForColumn(col, valid);
               g_song_area_clipboard.cells.push_back(
                   valid ? SongCellLink::from(source, row, track) : SongCellLink{});
             }
@@ -261,7 +261,7 @@ bool SongPage::handleEvent(UIEvent& ui_event) {
             for (int row = minRow; row <= maxRow; ++row) {
               for (int col = minTrack; col <= maxTrack; ++col) {
                 bool valid = false;
-                const SongTrack track = trackForColumn(col, valid);
+                const auto track = laneForColumn(col, valid);
                 if (valid) SongEdit::clearPattern(song, row, track);
               }
             }
@@ -321,7 +321,7 @@ bool SongPage::handleEvent(UIEvent& ui_event) {
                   sourceIndex < 0 || sourceIndex >= static_cast<int>(
                       g_song_area_clipboard.cells.size())) continue;
               bool valid = false;
-              const SongTrack track = trackForColumn(col, valid);
+              const auto track = laneForColumn(col, valid);
               if (!valid) continue;
               g_song_area_clipboard.cells[sourceIndex].paste(song, row, track);
             }
@@ -383,7 +383,7 @@ bool SongPage::handleEvent(UIEvent& ui_event) {
   if (altVerticalRoute ==
       GroovePuterSongInput::AltVerticalRoute::PatternAdjust) {
     bool valid = false;
-    const SongTrack track = trackForColumn(cursorTrack(), valid);
+    const auto track = laneForColumn(cursorTrack(), valid);
     if (!valid) return false;
     const int row = cursorRow();
     const Song& currentSong = mini_acid_.sceneManager().currentScene().songs[
@@ -392,7 +392,8 @@ bool SongPage::handleEvent(UIEvent& ui_event) {
     int next = current;
     if (nav == GROOVEPUTER_UP) next = current < 0 ? 0 : current + 1;
     else next = current < 0 ? -1 : current - 1;
-    next = std::max(-1, std::min(kMaxGlobalPatterns - 1, next));
+    const int limit = track.dx ? kPatternsPerPage : kMaxGlobalPatterns;
+    next = std::clamp(next, -1, limit - 1);
     if (next == current) return false;
     const bool committed = commitSongMutation([&](Song& song) {
       SongEdit::setPattern(song, row, track, next);
@@ -435,7 +436,7 @@ bool SongPage::handleEvent(UIEvent& ui_event) {
         for (int row = minRow; row <= maxRow; ++row) {
           for (int col = minTrack; col <= maxTrack; ++col) {
             bool valid = false;
-            const SongTrack track = trackForColumn(col, valid);
+            const auto track = laneForColumn(col, valid);
             if (!valid) continue;
             const int current = SongEdit::patternAt(song, row, track);
             const int next = SongEdit::flipBankReference(current);
@@ -455,7 +456,7 @@ bool SongPage::handleEvent(UIEvent& ui_event) {
       return committed;
     }
     bool valid = false;
-    const SongTrack track = trackForColumn(cursorTrack(), valid);
+    const auto track = laneForColumn(cursorTrack(), valid);
     if (!valid) return false;
     const int row = cursorRow();
     const bool committed = commitSongMutation([&](Song& song) {
@@ -505,7 +506,7 @@ bool SongPage::handleEvent(UIEvent& ui_event) {
         for (int row = minRow; row <= maxRow; ++row) {
           for (int col = minTrack; col <= maxTrack; ++col) {
             bool valid = false;
-            const SongTrack track = trackForColumn(col, valid);
+            const auto track = laneForColumn(col, valid);
             if (!valid) continue;
             const int old = SongEdit::patternAt(song, row, track);
             SongEdit::setPattern(song, row, track, combined);
@@ -522,7 +523,7 @@ bool SongPage::handleEvent(UIEvent& ui_event) {
       return true;
     }
     bool valid = false;
-    const SongTrack track = trackForColumn(cursorTrack(), valid);
+    const auto track = laneForColumn(cursorTrack(), valid);
     if (!valid) return false;
     const int row = cursorRow();
     commitSongMutation([&](Song& song) {
@@ -567,7 +568,7 @@ bool SongPage::handleEvent(UIEvent& ui_event) {
         for (int row = minRow; row <= maxRow; ++row) {
           for (int col = minTrack; col <= maxTrack; ++col) {
             bool valid = false;
-            const SongTrack track = trackForColumn(col, valid);
+            const auto track = laneForColumn(col, valid);
             if (!valid) continue;
             if (SongEdit::patternAt(song, row, track) >= 0) ++cleared;
             SongEdit::clearPattern(song, row, track);
@@ -581,7 +582,7 @@ bool SongPage::handleEvent(UIEvent& ui_event) {
       return true;
     }
     bool valid = false;
-    const SongTrack track = trackForColumn(cursorTrack(), valid);
+    const auto track = laneForColumn(cursorTrack(), valid);
     if (!valid) return false;
     commitSongMutation([&](Song& song) {
       SongEdit::clearPattern(song, cursorRow(), track);

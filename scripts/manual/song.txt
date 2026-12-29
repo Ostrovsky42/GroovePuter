@@ -2,7 +2,7 @@
 G|On MATERIAL choose 4B, P3 and APPEND. Press G once to place the first four bars.|На MATERIAL выбери 4B, P3 и APPEND. Нажми G один раз, чтобы добавить первые четыре такта.
 D|Before editing, press D on MATERIAL. Here GROW 8B adds eight bars in rows 5–12.|До первой правки нажми D на MATERIAL. Здесь GROW 8B добавляет восемь тактов в строки 5–12.
 Space|Listen through the new section, then stop. A take can grow only once.|Послушай продолжение и останови музыку. Развить одну фразу можно только один раз.
-Alt+5|Open SONG. With playback stopped, select row 5 and press K to loop the join from row 4.|Открой SONG. Останови музыку, выбери строку 5 и нажми K, чтобы повторять переход с 4 на 5.
+Alt+6|Open SONG. With playback stopped, select row 5 and press K to loop the join from row 4.|Открой SONG. Останови музыку, выбери строку 5 и нажми K, чтобы повторять переход с 4 на 5.
 !|Press K again to leave the preview. Some takes give you only a break or only a development section.|Нажми K ещё раз, чтобы выйти из прослушивания. Иногда к фразе добавляется только брейк или только развитие.
 
 @20|SONG|room|NO ROOM on this page|Когда появляется NO ROOM
@@ -20,11 +20,11 @@ Esc|Cancel the offer if you want to keep the patterns. Use Alt+] to try another 
 !|The offer covers unused, unedited takes from this session. After replacement, Undo restores Song rows but cannot recover the old patterns.|Предлагаются только созданные в этом сеансе фразы без правок, которые нигде не используются. После замены Undo вернёт строки песни, но не паттерны.
 
 @22|SONG|song|Edit and copy Song rows|Правка и копирование строк
-Alt+5|Open SONG. Move up or down to choose a row and left or right to choose a part.|Открой SONG. Стрелками вверх и вниз выбери строку, а влево и вправо — партию.
+Alt+6|Open SONG. Move up or down to choose a row and left or right to choose a part.|Открой SONG. Стрелками вверх и вниз выбери строку, а влево и вправо — партию.
 D|Repeat the row with linked patterns. An edit to a shared pattern changes both repeats.|Повтори строку со ссылками на те же паттерны. Правка общего паттерна изменит оба повтора.
-Ctrl+D|Stop and copy the row to new slots when you want to vary both synths and drums.|Останови музыку и скопируй строку в новые слоты, чтобы менять оба синтезатора и ударные.
+Ctrl+D|At stop, copy a row without DX to free slots. For a row with DX use D to keep the link.|После остановки скопируй строку без DX в свободные слоты. Для строки с DX нажми D, чтобы сохранить связь.
 Ctrl+U|For a fill, select the repeated drum cell. Give it a separate slot, then press Enter to edit.|Для сбивки выбери ячейку ударных в повторе. Выдели ей отдельный слот и нажми Enter для правки.
-!|Ctrl+C and Ctrl+V keep links. Before making independent copies, check that each part has a free slot on the loaded page.|Ctrl+C и Ctrl+V сохраняют связи. Для независимой копии каждой партии нужен свободный слот на загруженной странице.
+!|In ALL, look for the new DX column after DR. B and Q..I assign a slot. Enter opens it. Backspace unlinks it.|В режиме ALL справа от DR появился столбец DX. Выбери банк и слот через B и Q..I. Enter откроет слот, Backspace уберёт связь.
 
 @23|SONG|form|Shape the arrangement|Форма композиции
 F|Open FORM in SONG. Check the source rows and where the new sections will start.|Открой FORM в SONG. Проверь исходные строки и место, с которого начнутся новые части.
@@ -48,7 +48,7 @@ Q/W/E/R|Hold for Tension, Energy, Space or Mutation. Release to restore the unde
 !|Esc closes the panel and releases temporary controls. Space controls playback. For emergency note release, use Alt+Space.|Esc закрывает панель и снимает временные изменения. Space управляет воспроизведением. Для аварийного снятия нот нажми Alt+Space.
 
 @26|LIVE|perform|Play the Cardputer keys|Игра на клавишах Cardputer
-Alt+6|Open PERFORM. Check the target and output above the keyboard before you start playing.|Открой PERFORM. Перед игрой проверь название инструмента и выход над клавиатурой.
+Alt+7|Open PERFORM. Check the target and output above the keyboard before you start playing.|Открой PERFORM. Перед игрой проверь название инструмента и выход над клавиатурой.
 Q..P / A..L|Play the upper and lower rows. Use minus and equals to move down or up an octave.|Играй на верхнем и нижнем рядах. Клавиши минус и равно переносят игру на октаву вниз и вверх.
 Tab|Open KEY in the tools. Choose ROOT, SCALE and TARGET with the arrows. Esc returns to playing.|В KEY выбери стрелками тонику, лад и инструмент в строках ROOT, SCALE и TARGET. Esc вернёт к игре.
 Alt+O|Cycle the output for the selected part. Use internal sound, MIDI or both. DX uses MIDI only.|Выбери звук устройства, MIDI или оба выхода сразу. Для DX доступен только выход MIDI.

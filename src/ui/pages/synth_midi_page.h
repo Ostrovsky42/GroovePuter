@@ -22,6 +22,8 @@ class SynthMidiPage : public IPage {
   bool popupOpen() const { return popup_.isOpen(); }
 
  private:
+  void drawDxOutput(IGfx& gfx);
+  bool memory_open_ = false;
   void adjust(int direction, bool fine);
   void toggleSweep();
   void toggleShape();

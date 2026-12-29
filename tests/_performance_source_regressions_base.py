@@ -258,8 +258,8 @@ def test_smf_player_is_additive_and_keeps_single_usb_owner() -> None:
     )
     project = (ROOT / "src/ui/pages/project_page.cpp").read_text(encoding="utf-8")
 
-    require("kPageCount = 17" in ui_config,
-            "MIDI Player and standalone Sampler must remain real lazy-loaded UI pages")
+    require("kPageCount = 18" in ui_config,
+            "MIDI Player, legacy Sampler and DX must fit in the UI page table")
     require("case kSmfPlayerPage:" in display and
             "std::make_unique<SmfPlayerPage>" in display,
             "MiniAcidDisplay must construct the MIDI Player page")

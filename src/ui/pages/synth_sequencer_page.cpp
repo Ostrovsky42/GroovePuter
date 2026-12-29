@@ -5,6 +5,7 @@
 #include "../components/melody_roll_canvas.h"
 #include "../components/seqtrak_compact_roll.h"
 #include "../external_device_studio.h"
+#include "../editor_pattern_routes.h"
 #include "../player_hub_navigation.h"
 
 #if defined(ARDUINO)
@@ -39,6 +40,7 @@
 #include "src/state/generation_shape_state.h"
 #include "src/state/phrase_generation_request_state.h"
 #include "src/state/scene_revision.h"
+#include "src/state/dx_melody_edit.h"
 #include "../phrase_notes_selection.h"
 #include "../phrase_notes_delete_edit.h"
 #include "../phrase_notes_duration_edit.h"
@@ -63,6 +65,7 @@
 #include "../material_development_ux.h"
 #include "src/output/output_mode_runtime.h"
 #include "src/state/scene_revision.h"
+#include "src/state/dx_melody_edit.h"
 #include "src/state/step_setting_marks.h"
 #include "src/state/synth_pattern_edit.h"
 #include "src/state/undo_owner.h"
@@ -136,6 +139,9 @@ bool commitRuntimePhraseEditWithUndo(
     int voiceIndex,
     const PhraseRuntime::RuntimeSynthEventBuffer& beforeBuffer,
     const PhraseRuntime::RuntimeSynthEventBuffer& afterBuffer) {
+  if (voiceIndex == 2)
+    return GroovePuterUndo::commitDxMelody(miniAcid.sceneManager().currentScene(),
+                                           beforeBuffer, afterBuffer, audioGuard);
   if (voiceIndex < 0 || voiceIndex >= 2 ||
       !RuntimePhraseEdit::validate(beforeBuffer) ||
       !RuntimePhraseEdit::validate(afterBuffer)) {
@@ -177,9 +183,14 @@ SynthSequencerPage::SynthSequencerPage(IGfx& gfx,
       : "SYNTH B MELODY";
 
   pattern_page_ = std::make_shared<PatternEditPage>(gfx, mini_acid, audio_guard, voice_index_);
-  params_page_ = std::make_shared<TB303ParamsPage>(gfx, mini_acid, audio_guard, voice_index_);
   addPage(pattern_page_);
-  addPage(params_page_);
+  if (isDx()) {
+    fallback_title_ = "DX";
+    phrase_title_ = "DX MELODY";
+  } else {
+    params_page_ = std::make_shared<TB303ParamsPage>(gfx, mini_acid, audio_guard, voice_index_);
+    addPage(params_page_);
+  }
   midi_page_ = std::make_shared<SynthMidiPage>(gfx, mini_acid, audio_guard, voice_index_);
   addPage(midi_page_);
   setSynthTab(SynthTab::Notes);
@@ -201,13 +212,14 @@ void SynthSequencerPage::setSynthTab(SynthTab tab) {
       if (params_page_) params_page_->showMoreTab(true);
       break;
     case SynthTab::Midi:
-      setActivePageIndex(2);
+      setActivePageIndex(isDx() ? 1 : 2);
       if (params_page_) params_page_->showMoreTab(false);
       break;
   }
 }
 
 const char* SynthSequencerPage::activeTabName() const {
+  if (isDx()) return synth_tab_ == SynthTab::Notes ? "[N]I" : "N[I]";
   switch (synth_tab_) {
     case SynthTab::Notes: return "[N]KMI";
     case SynthTab::Knobs: return "N[K]MI";
@@ -219,6 +231,24 @@ const char* SynthSequencerPage::activeTabName() const {
 
 void SynthSequencerPage::drawTabIndicator(IGfx& gfx) const {
   const bool notesTab = synth_tab_ == SynthTab::Notes;
+  if (isDx() && notesTab && !note_settings_open_ && !pattern_page_->stepSettingsOpen() &&
+      !pattern_page_->noteEntryActive()) {
+    const auto& manager = mini_acid_.sceneManager();
+    const auto& song = manager.currentScene().songs[mini_acid_.songPlaybackSlot()];
+    const int row = manager.getSongPosition();
+    const int playing = mini_acid_.isPlaying() ? mini_acid_.dxPlayingPattern()
+        : row >= 0 && row < song.length ? song.positions[row].dx : 0;
+    if (mini_acid_.songModeEnabled() && playing != editorSlot() + 1) {
+      char address[24];
+      if (playing) std::snprintf(address, sizeof address, "EDIT %c%d  SONG %c%d",
+          'A' + editorSlot()/8, editorSlot()%8 + 1, 'A' + (playing-1)/8, (playing-1)%8 + 1);
+      else std::snprintf(address, sizeof address, "EDIT %c%d  SONG --",
+                         'A' + editorSlot()/8, editorSlot()%8 + 1);
+      UI::publishShellInfo(address, "FN+6 ASSIGN");
+    } else if (GroovePuterUi::editorPatternRoutes().dxChannel < 0) {
+      UI::publishShellInfo("MIDI ONLY  NO ROUTE", "TAB MIDI");
+    }
+  }
   const bool paramsTab = synth_tab_ == SynthTab::Knobs || synth_tab_ == SynthTab::More;
   if (synth_tab_ == SynthTab::Knobs) UI::publishPanel(UI::Panel::Knobs);
   if (paramsTab && params_page_ && params_page_->chooserOpen()) return;
@@ -231,7 +261,8 @@ void SynthSequencerPage::drawTabIndicator(IGfx& gfx) const {
     }
     constexpr char tabs[] = "NKMI";
     for (int i = 0; i < 4; ++i) {
-      const int cx = 193 + 13 * i;
+      if (isDx() && (i == 1 || i == 2)) continue;
+      const int cx = isDx() && i == 0 ? 219 : 193 + 13 * i;
       const bool active = i == static_cast<int>(synth_tab_);
       const bool cyber = UI::currentStyle == VisualStyle::RETRO_CLASSIC;
       if (active) gfx.fillRect(cx - 6, 19, 11, 11, cyber ? p.track(voice_index_) : p.chip);
@@ -304,12 +335,12 @@ void SynthSequencerPage::drawPhraseNotes(IGfx& gfx) {
 
 bool SynthSequencerPage::melodyRollVisible() const {
   if (synth_tab_ != SynthTab::Notes || phrase_view_ != PhraseView::Roll ||
-      mini_acid_.currentSequencedSource(voice_index_) != MiniAcid::SequencedSource::Phrase)
+      !usesMelody())
     return false;
-  const auto state = mini_acid_.songVoiceDisplayState(voice_index_);
+  const auto state = isDx() ? MiniAcid::SongVoiceDisplayState::Pattern : mini_acid_.songVoiceDisplayState(voice_index_);
   if (state == MiniAcid::SongVoiceDisplayState::Awaiting ||
       state == MiniAcid::SongVoiceDisplayState::LoadFailed) return false;
-  const auto* phrase = mini_acid_.readableWorkingMelody(voice_index_);
+  const auto* phrase = readableMelody();
   return phrase && phrase->count && phrase->lengthTicks;
 }
 
@@ -322,7 +353,7 @@ void SynthSequencerPage::drawPhraseRoll(IGfx& gfx) {
   UI::publishPanel(UI::Panel::Steps);
   UI::publishShellFeelOverlay(false);
 
-  const auto* melody = mini_acid_.readableWorkingMelody(voice_index_);
+  const auto* melody = readableMelody();
   if (!melody) {
     const bool isMelodyMaterial =
         mini_acid_.activeMaterial(voice_index_).kind ==
@@ -347,19 +378,20 @@ void SynthSequencerPage::drawPhraseRoll(IGfx& gfx) {
   const auto palette = UI::themePalette();
   const auto& key = mini_acid_.sceneManager().currentScene().generatorParams;
   const auto root = ProjectKey::pitchClass(key.scaleRoot);
-  const bool pending = mini_acid_.hasPendingMaterial(voice_index_);
-  const bool queued = mini_acid_.isGoQueued(voice_index_);
+  const bool pending = (!isDx() && mini_acid_.hasPendingMaterial(voice_index_));
+  const bool queued = (!isDx() && mini_acid_.isGoQueued(voice_index_));
   const bool group = melodyBarSelected();
-  const int bank = mini_acid_.current303BankIndex(voice_index_);
-  const int slot = mini_acid_.display303LocalPatternIndex(voice_index_);
+  const int bank = isDx() ? editorSlot() / 8 : mini_acid_.current303BankIndex(voice_index_);
+  const int slot = isDx() ? editorSlot() % 8 : mini_acid_.display303LocalPatternIndex(voice_index_);
   char address[28], snap[18], keyLabel[18], where[24];
-  std::snprintf(address, sizeof(address), "GP S-%c MEL %c%d%s", 'A' + voice_index_,
-                'A' + bank, slot + 1, mini_acid_.hasUnsavedWorkingMelody(voice_index_) ? "*" : "");
+  if (isDx()) std::snprintf(address, sizeof(address), "GP DX MEL %c%d", 'A' + bank, slot + 1);
+  else std::snprintf(address, sizeof(address), "GP S-%c MEL %c%d%s", 'A' + voice_index_,
+                'A' + bank, slot + 1, (!isDx() && mini_acid_.hasUnsavedWorkingMelody(voice_index_)) ? "*" : "");
   std::snprintf(snap, sizeof(snap), "SNAP %s", PhraseNotesCursor::gridLabel(phrase_cursor_.grid));
   std::snprintf(where, sizeof(where), "BAR %u/%u%s", unsigned(viewport.focusBar) + 1,
                 unsigned(viewport.totalBars), group ? " ALL" : "");
   ProjectKey::format(root, static_cast<ProjectKey::ScaleTypeValue>(key.scale), keyLabel, sizeof(keyLabel));
-  const bool hearingSaved = mini_acid_.acceptedMelodyAuditionActive(voice_index_);
+  const bool hearingSaved = (!isDx() && mini_acid_.acceptedMelodyAuditionActive(voice_index_));
   const char* state = hearingSaved ? "SAVED" : queued ? "GO QUEUED" : pending ? "NEXT READY" :
                       !hold_active_ && mini_acid_.isPlaying() ? "PLAY" : "";
   if (!phrase.count || !phrase.lengthTicks) {
@@ -387,7 +419,7 @@ void SynthSequencerPage::drawPhraseRoll(IGfx& gfx) {
   const MelodyRollGeometry::Window window{
       geometry.firstStep * PhraseNotesView::cell, zoom * PhraseNotesView::bar,
       phrase.lengthTicks * 80, PhraseNotesCursor::quantumTicks(phrase_cursor_.grid) * 80,
-      cursorTick * 80, mini_acid_.isPlaying() ? int(mini_acid_.currentPhrasePlayTick(voice_index_)) * 80 : -1};
+      cursorTick * 80, mini_acid_.isPlaying() ? int(isDx() ? mini_acid_.dxMelodyTick(phrase.lengthTicks) : mini_acid_.currentPhrasePlayTick(voice_index_)) * 80 : -1};
   const MelodyRollCanvas::Frame frame{window, geometry.map, selected, int(root),
       {palette.text, palette.grid, palette.gridDim, palette.secondary, palette.panel},
       synthTabColor(voice_index_), skin.background, skin.cursor, skin.divider, area, skin.live};
@@ -408,7 +440,8 @@ void SynthSequencerPage::drawPhraseRoll(IGfx& gfx) {
   std::snprintf(zoomText, sizeof(zoomText), "Z%d", zoom);
   gfx.drawText(148, infoY, zoomText);
   for (int i = 0; i < Bank<SynthPattern>::kPatterns; ++i) {
-    const bool present = mini_acid_.isMelodySlot(voice_index_, bank, i);
+    const bool present = isDx() ? mini_acid_.sceneManager().currentScene().dxMelodies.active(bank * 8 + i) != nullptr
+                                : mini_acid_.isMelodySlot(voice_index_, bank, i);
     const char digit[2] = {present || i == slot ? char('1' + i) : '.', 0};
     const int x = 184 + i * 6;
     if (i == slot) gfx.fillRect(x - 1, infoY, 7, 8, cyber ? skin.track(voice_index_) : skin.chip);
@@ -428,7 +461,7 @@ void SynthSequencerPage::drawPhraseRoll(IGfx& gfx) {
     if (i == selected && end < n.start + n.length) truncated = true;
     const auto& e = phrase.events[i];
     return MelodyRollCanvas::Marks{end - n.start, bool(e.flags & PhraseRuntime::kEventAccent),
-        bool(e.flags & PhraseRuntime::kEventSlide),
+        !isDx() && bool(e.flags & PhraseRuntime::kEventSlide),
         GroovePuterUndo::StepSettingMarks::melodyNoteHasCustomSettings(e),
         group && n.start / PhraseNotesView::bar == focusBar};
   };
@@ -454,7 +487,7 @@ void SynthSequencerPage::drawPhraseRoll(IGfx& gfx) {
     formatPhraseLength(e.durationSubticks / PhraseRuntime::kSubticksPerTick, length, sizeof(length));
     std::snprintf(status, sizeof(status), "SELECTED %s  %s V%u%s%s", name, length,
                   unsigned(e.velocity), e.flags & PhraseRuntime::kEventAccent ? " ACC" : "",
-                  e.flags & PhraseRuntime::kEventSlide ? " SLD" : "");
+                  !isDx() && (e.flags & PhraseRuntime::kEventSlide) ? " SLD" : "");
     if (truncated || gfx.textWidth(status) > 232)
       std::snprintf(status, sizeof(status), "%s %s V%u%s", name, length, unsigned(e.velocity),
                     truncated ? " STOPPED BY NEXT" : "");
@@ -471,12 +504,12 @@ void SynthSequencerPage::drawPhraseRoll(IGfx& gfx) {
                        selected >= 0 ? "D VARY  ALT+L/R LEN  BS DEL  V LIST" :
                                        "ENTER ADD  D VARY  V LIST  ^Z UNDO";
   if (*action) gfx.drawText(4, area.bottom() + 13, action);
-  UI::publishShellInfo(mini_acid_.hasUnsavedWorkingMelody(voice_index_)
+  UI::publishShellInfo((!isDx() && mini_acid_.hasUnsavedWorkingMelody(voice_index_))
                        ? "ALT+ENT SAVE  ALT+BS DISCARD" : "SHIFT+J ZOOM  ALT+H HELP",
                        "OPT STEPS");
   const bool canCompare = !mini_acid_.isPlaying() && !mini_acid_.songModeEnabled() &&
       !pending && !queued && !GroovePuterMidi::externalClockOwnsTransport() &&
-      mini_acid_.hasUnsavedWorkingMelody(voice_index_) && mini_acid_.isMelodySlot(voice_index_, bank, slot);
+      (!isDx() && mini_acid_.hasUnsavedWorkingMelody(voice_index_)) && mini_acid_.isMelodySlot(voice_index_, bank, slot);
   UI::drawStandardFooter(gfx, "L/R PICK  U/D PITCH", canCompare ? "ALT+I COMPARE" : "SHIFT+J ZOOM");
 }
 
@@ -487,7 +520,7 @@ void SynthSequencerPage::drawPhraseList(IGfx& gfx) {
   gfx.fillRect(bounds.x, bounds.y, bounds.w, bounds.h, skin.background);
   UI::publishShellFeelOverlay(false);
 
-  const auto* melody = mini_acid_.readableWorkingMelody(voice_index_);
+  const auto* melody = readableMelody();
   if (!melody) {
     const bool isMelodyMaterial =
         mini_acid_.activeMaterial(voice_index_).kind ==
@@ -506,13 +539,14 @@ void SynthSequencerPage::drawPhraseList(IGfx& gfx) {
   }
   gfx.setTextColor(skin.track(voice_index_));
   char address[32];
-  std::snprintf(address, sizeof(address), "GP %c %c%d%s", 'A' + voice_index_,
+  if (isDx()) std::snprintf(address, sizeof(address), "GP DX %c%d", 'A' + editorSlot()/8, editorSlot()%8 + 1);
+  else std::snprintf(address, sizeof(address), "GP %c %c%d%s", 'A' + voice_index_,
                 'A' + mini_acid_.current303BankIndex(voice_index_),
                 mini_acid_.display303LocalPatternIndex(voice_index_) + 1,
-                mini_acid_.hasUnsavedWorkingMelody(voice_index_) ? "*" : "");
+                (!isDx() && mini_acid_.hasUnsavedWorkingMelody(voice_index_)) ? "*" : "");
   gfx.drawText(bounds.x + 4, bounds.y, address);
   gfx.setTextColor(skin.secondary);
-  gfx.drawText(bounds.x + 60, bounds.y, mini_acid_.acceptedMelodyAuditionActive(voice_index_)
+  gfx.drawText(bounds.x + 60, bounds.y, (!isDx() && mini_acid_.acceptedMelodyAuditionActive(voice_index_))
                ? "SAVED AUDIO / WORKING SHOWN" : "NOTES");
 
   uint16_t order[PhraseRuntime::kMaxSynthEvents];
@@ -528,7 +562,7 @@ void SynthSequencerPage::drawPhraseList(IGfx& gfx) {
   const auto layout = MelodyListView::layout(bounds);
   phrase_list_top_ = PhraseNotesView::scroll(phrase_list_top_, selectedRow, phrase.count);
   const int play = mini_acid_.isPlaying() && phrase.lengthTicks
-                       ? int(mini_acid_.currentPhrasePlayTick(voice_index_)) * 80 : -1;
+                       ? int(isDx() ? mini_acid_.dxMelodyTick(phrase.lengthTicks) : mini_acid_.currentPhrasePlayTick(voice_index_)) * 80 : -1;
   MelodyListView::draw(gfx, layout, order, phrase_list_top_, phrase_selection_.eventIndex,
                  phrase.count, phrase.lengthTicks*80, skin.track(voice_index_), true, melodyBarSelected(),
                  PhraseNotesCursor::focusBar(phrase_cursor_)*PhraseNotesView::bar,
@@ -598,7 +632,7 @@ bool SynthSequencerPage::handleMelodyBarKey(UIEvent& ui_event) {
   if (ui_event.meta && !isWholeCopy) return false;
   if (!isSelectAll && !isCopy && !isPaste && !isDup && !isWholeCopy) return false;
 
-  const auto& phrase = mini_acid_.currentPhraseBuffer(voice_index_);
+  const auto& phrase = editorPhrase();
   const int bar = PhraseNotesCursor::focusBar(phrase_cursor_);
   const int bars = PhraseInstrumentControls::lengthBars(phrase.lengthTicks);
   char msg[32];
@@ -778,7 +812,7 @@ bool SynthSequencerPage::handleMelodyBarKey(UIEvent& ui_event) {
 // phrase outside the bar live, even if edits there changed the event indices.
 bool SynthSequencerPage::varyMelodyBar() {
   using Buffer = PhraseRuntime::RuntimeSynthEventBuffer;
-  const auto& phrase = mini_acid_.currentPhraseBuffer(voice_index_);
+  const auto& phrase = editorPhrase();
   const uint8_t bar = PhraseNotesCursor::focusBar(phrase_cursor_);
   char msg[32];
   if (!MelodyBarVary::barHasEvents(phrase, bar)) {
@@ -798,10 +832,10 @@ bool SynthSequencerPage::varyMelodyBar() {
   const auto scale = static_cast<ProjectKey::ScaleTypeValue>(key.scale);
   const bool guardDownbeat = mini_acid_.genreManager().generativeMode() == GenerativeMode::FunkSoul;
   const auto sameOwner = [&]() {
-    return vary_slot_ == mini_acid_.display303PatternIndex(voice_index_) &&
+    return vary_slot_ == editorSlot() &&
            vary_project_ == PatternPagingService::currentProjectName() &&
            vary_generation_ == SceneManager::replaceGeneration() &&
-           mini_acid_.currentSequencedSource(voice_index_) == MiniAcid::SequencedSource::Phrase;
+           usesMelody();
   };
   const uint32_t lo = static_cast<uint32_t>(bar) * PhraseRuntime::kTicksPerBar;
   const uint32_t hi = lo + PhraseRuntime::kTicksPerBar;
@@ -852,7 +886,7 @@ bool SynthSequencerPage::varyMelodyBar() {
   }
   vary_original_.swap(variant);
   vary_bar_ = bar;
-  vary_slot_ = mini_acid_.display303PatternIndex(voice_index_);
+  vary_slot_ = editorSlot();
   vary_project_ = PatternPagingService::currentProjectName();
   vary_generation_ = SceneManager::replaceGeneration();
 
@@ -896,11 +930,20 @@ bool SynthSequencerPage::handleMelodySlotKey(UIEvent& ui_event) {
       ui_event.ctrl || ui_event.meta) {
     return false;
   }
-  if (mini_acid_.songModeEnabled()) return false;
+  if (!isDx() && mini_acid_.songModeEnabled()) return false;
 
   const char lower = ui_event.key
       ? static_cast<char>(std::tolower(static_cast<unsigned char>(ui_event.key)))
       : 0;
+  if (isDx()) {
+    if (lower != 'b' && ui_event.scancode != GROOVEPUTER_B &&
+        qwertyToPatternIndex(lower) < 0 && scancodeToPatternIndex(ui_event.scancode) < 0) return false;
+    const int previous = editorSlot();
+    pattern_page_->syncSongPatternContext();
+    const bool handled = MultiPage::handleEvent(ui_event);
+    if (previous != editorSlot()) resetDxSelection();
+    return handled;
+  }
   int bank = mini_acid_.current303BankIndex(voice_index_);
   int pattern = mini_acid_.display303LocalPatternIndex(voice_index_);
   if (lower == 'b' || ui_event.scancode == GROOVEPUTER_B) {
@@ -926,7 +969,7 @@ bool SynthSequencerPage::handleMelodySlotKey(UIEvent& ui_event) {
 // Ctrl+Left/Right on MELODY: the cursor jumps to the previous/next bar.
 bool SynthSequencerPage::jumpPhraseBar(int direction) {
   melody_bar_selected_ = false;
-  const auto& phrase = mini_acid_.currentPhraseBuffer(voice_index_);
+  const auto& phrase = editorPhrase();
   phrase_cursor_ = PhraseInstrumentControls::jumpBar(
       phrase_cursor_, direction, phrase.lengthTicks);
   char toast[32];
@@ -975,7 +1018,7 @@ bool SynthSequencerPage::switchToMelodySlot(int bank, int pattern) {
   melody_bar_selected_ = false;
   note_settings_open_ = false;
   phrase_cursor_ = PhraseNotesCursor::clamp(
-      phrase_cursor_, mini_acid_.currentPhraseBuffer(voice_index_).lengthTicks);
+      phrase_cursor_, editorPhrase().lengthTicks);
 
   char toast[20];
   std::snprintf(toast, sizeof(toast), "MELODY %c%d",
@@ -987,7 +1030,7 @@ bool SynthSequencerPage::switchToMelodySlot(int bank, int pattern) {
 // Adds one sound at the cursor (or the next free cell after a selected sound) and moves the cursor
 // on. pitch < 0 continues the melody; an external keyboard passes the played pitch and velocity.
 bool SynthSequencerPage::insertAtCursor(int pitch, uint8_t velocity) {
-  const auto& phrase = mini_acid_.currentPhraseBuffer(voice_index_);
+  const auto& phrase = editorPhrase();
   phrase_cursor_ = PhraseNotesCursor::clamp(
       phrase_cursor_, phrase.lengthTicks);
 
@@ -1050,8 +1093,7 @@ bool SynthSequencerPage::insertAtCursor(int pitch, uint8_t velocity) {
 
 bool SynthSequencerPage::repeatsAltVertical() const {
   return synth_tab_ == SynthTab::Notes &&
-         mini_acid_.currentSequencedSource(voice_index_) ==
-             MiniAcid::SequencedSource::Phrase;
+         usesMelody();
 }
 
 const char* SynthSequencerPage::helpAnchor() const {
@@ -1064,7 +1106,7 @@ SynthSequencerPage::~SynthSequencerPage() {
 
 bool SynthSequencerPage::handleExternalNote(uint8_t note, uint8_t velocity) {
   if (velocity && (synth_tab_ != SynthTab::Notes ||
-      mini_acid_.currentSequencedSource(voice_index_) != MiniAcid::SequencedSource::Phrase)) {
+      !usesMelody())) {
     return false;
   }
   const auto guarded = [&](auto&& body) {
@@ -1073,7 +1115,7 @@ bool SynthSequencerPage::handleExternalNote(uint8_t note, uint8_t velocity) {
   };
   if (velocity == 0) {
     if (external_audition_note_ != static_cast<int16_t>(note)) return false;
-    guarded([&]() { mini_acid_.liveNoteOff(voice_index_, note); });
+    if (!isDx()) guarded([&]() { mini_acid_.liveNoteOff(voice_index_, note); });
     external_audition_note_ = -1;
     StepCapture::forget(this);
     hold_active_ = false;
@@ -1083,7 +1125,7 @@ bool SynthSequencerPage::handleExternalNote(uint8_t note, uint8_t velocity) {
   const bool previousHeld = external_audition_note_ >= 0;
   if (external_audition_note_ >= 0) {
     const uint8_t previous = static_cast<uint8_t>(external_audition_note_);
-    guarded([&]() { mini_acid_.liveNoteOff(voice_index_, previous); });
+    if (!isDx()) guarded([&]() { mini_acid_.liveNoteOff(voice_index_, previous); });
     external_audition_note_ = -1;
   }
   // Keys pressed together arrive as NoteOns a few ms apart: they become one
@@ -1093,10 +1135,10 @@ bool SynthSequencerPage::handleExternalNote(uint8_t note, uint8_t velocity) {
   if (!(previousHeld && last_recorded_note_ >= 0 &&
         PhraseChordFocus::sameChordOnset(last_recorded_ms_, now) &&
         joinRecordedChord(note, velocity))) {
-    const uint16_t countBefore = mini_acid_.currentPhraseBuffer(voice_index_).count;
+    const uint16_t countBefore = editorPhrase().count;
     insertAtCursor(note, velocity);
     const bool inserted =
-        mini_acid_.currentPhraseBuffer(voice_index_).count > countBefore;
+        editorPhrase().count > countBefore;
     rememberRecordedNote(note);
     // A chord joined above keeps the first key's hold; a new note starts one.
     // Only a note this key just added may grow: its Undo receipt is the one
@@ -1106,10 +1148,10 @@ bool SynthSequencerPage::handleExternalNote(uint8_t note, uint8_t velocity) {
     hold_grown_cells_ = 0;
   }
   last_recorded_ms_ = now;
-  guarded([&]() { mini_acid_.liveNoteOn(voice_index_, note, velocity); });
+  if (!isDx()) guarded([&]() { mini_acid_.liveNoteOn(voice_index_, note, velocity); });
   external_audition_note_ = static_cast<int16_t>(note);
   StepCapture::forget(this);
-  if (StepCapture::offered && static_cast<unsigned>(voice_index_) < 2) {
+  if (StepCapture::offered && static_cast<unsigned>(voice_index_) < std::size(StepCapture::slots)) {
     StepCapture::slots[voice_index_] = {this, [](void* page, uint8_t pitch) {
       static_cast<SynthSequencerPage*>(page)->handleExternalNote(pitch, 0);
     }, *StepCapture::offered};
@@ -1118,7 +1160,7 @@ bool SynthSequencerPage::handleExternalNote(uint8_t note, uint8_t velocity) {
 }
 
 void SynthSequencerPage::rememberRecordedNote(uint8_t note) {
-  const auto& phrase = mini_acid_.currentPhraseBuffer(voice_index_);
+  const auto& phrase = editorPhrase();
   const uint16_t cell = PhraseNotesCursor::tick(phrase_cursor_);
   const uint16_t cellTicks = PhraseNotesCursor::quantumTicks(phrase_cursor_.grid);
   last_recorded_note_ = -1;
@@ -1134,7 +1176,7 @@ void SynthSequencerPage::rememberRecordedNote(uint8_t note) {
 }
 
 bool SynthSequencerPage::joinRecordedChord(uint8_t note, uint8_t velocity) {
-  const auto& phrase = mini_acid_.currentPhraseBuffer(voice_index_);
+  const auto& phrase = editorPhrase();
   int base = -1;
   for (uint16_t i = 0; i < phrase.count; ++i) {
     if (phrase.events[i].startTick == last_recorded_start_ &&
@@ -1169,7 +1211,7 @@ bool SynthSequencerPage::joinRecordedChord(uint8_t note, uint8_t velocity) {
 // through the same path as the arrow keys.
 bool SynthSequencerPage::handleExternalNudge(int direction) {
   if (synth_tab_ != SynthTab::Notes ||
-      mini_acid_.currentSequencedSource(voice_index_) != MiniAcid::SequencedSource::Phrase) {
+      !usesMelody()) {
     return false;
   }
   UIEvent arrow{};
@@ -1182,7 +1224,7 @@ bool SynthSequencerPage::handleExternalNudge(int direction) {
 // through the Backspace path (the same edit, toast and Undo).
 bool SynthSequencerPage::handleExternalMod() {
   if (synth_tab_ != SynthTab::Notes ||
-      mini_acid_.currentSequencedSource(voice_index_) != MiniAcid::SequencedSource::Phrase) {
+      !usesMelody()) {
     return false;
   }
   UIEvent backspace{};
@@ -1198,7 +1240,7 @@ bool SynthSequencerPage::selectStepsSlot(int bank, int pattern) {
   const auto apply = [&]() {
     moved = mini_acid_.tryManual303TargetSwitch(voice_index_, bank, pattern);
     if (moved) {
-      mini_acid_.publishActiveMaterial(voice_index_, mini_acid_.display303PatternIndex(voice_index_),
+      mini_acid_.publishActiveMaterial(voice_index_, editorSlot(),
                                        GroovePuterMaterial::MaterialKind::Pattern);
     }
   };
@@ -1221,8 +1263,8 @@ bool SynthSequencerPage::selectStepsSlot(int bank, int pattern) {
 }
 
 bool SynthSequencerPage::newEmptyMelody() {
-  const bool onMelody = mini_acid_.currentSequencedSource(voice_index_) ==
-                        MiniAcid::SequencedSource::Phrase;
+  if (isDx()) return selectDxSource(true);
+  const bool onMelody = usesMelody();
   if (mini_acid_.hasUnsavedWorkingMelody(voice_index_)) {
     UI::showToast(onMelody ? "ALT+ENTER SAVE OR ALT+BKSP FIRST"
                             : "ALT+R RETURN TO DRAFT", 1400);
@@ -1241,15 +1283,14 @@ bool SynthSequencerPage::newEmptyMelody() {
               PhraseSourceToggle::Result::Rejected
         : !PhraseSourceToggle::newEmptyMelody(mini_acid_, audio_guard_, voice_index_);
     if (failed ||
-        mini_acid_.currentSequencedSource(voice_index_) !=
-            MiniAcid::SequencedSource::Phrase) {
+        !usesMelody()) {
       UI::showToast("MELODY FAILED", 1500);
       return true;
     }
   }
   if (mini_acid_.currentPhraseBuffer(voice_index_).count > 0) {
     PhraseNotesClearEdit::Prepared prepared{};
-    if (PhraseNotesClearEdit::prepare(mini_acid_.currentPhraseBuffer(voice_index_),
+    if (PhraseNotesClearEdit::prepare(editorPhrase(),
                                       prepared) !=
             PhraseNotesClearEdit::Result::Ready ||
         !commitRuntimePhraseEditWithUndo(mini_acid_, audio_guard_, voice_index_,
@@ -1261,7 +1302,7 @@ bool SynthSequencerPage::newEmptyMelody() {
   melody_bar_selected_ = false;
   note_settings_open_ = false;
   phrase_cursor_ = PhraseNotesCursor::clamp(
-      phrase_cursor_, mini_acid_.currentPhraseBuffer(voice_index_).lengthTicks);
+      phrase_cursor_, editorPhrase().lengthTicks);
   vary_original_.reset();
   char toast[40];
   std::snprintf(toast, sizeof(toast), "NEW MELODY %c%d  ALT+ENTER SAVE",
@@ -1272,7 +1313,7 @@ bool SynthSequencerPage::newEmptyMelody() {
 }
 
 int SynthSequencerPage::chordFocusInCell() const {
-  const auto& phrase = mini_acid_.currentPhraseBuffer(voice_index_);
+  const auto& phrase = editorPhrase();
   // List view: the selected row is the authority. A cell cannot tell apart
   // two notes starting on the same tick, a row can; every edit (Backspace,
   // Alt+Left/Right, pitch, Alt+A, C, H) then acts on exactly the chosen note.
@@ -1290,7 +1331,7 @@ int SynthSequencerPage::chordFocusInCell() const {
 
 // C on MELODY: the next note of the chord in the cursor cell, low to high.
 bool SynthSequencerPage::cycleChordFocus() {
-  const auto& phrase = mini_acid_.currentPhraseBuffer(voice_index_);
+  const auto& phrase = editorPhrase();
   phrase_cursor_ = PhraseNotesCursor::clamp(phrase_cursor_, phrase.lengthTicks);
   uint8_t position = 0;
   uint8_t total = 0;
@@ -1318,7 +1359,7 @@ bool SynthSequencerPage::cycleChordFocus() {
 // A on MELODY: a chord tone a third above the chord at the cursor, focused so
 // Up/Down set its pitch straight away.
 bool SynthSequencerPage::addChordTone() {
-  const auto& phrase = mini_acid_.currentPhraseBuffer(voice_index_);
+  const auto& phrase = editorPhrase();
   phrase_cursor_ = PhraseNotesCursor::clamp(phrase_cursor_, phrase.lengthTicks);
   int base = chordFocusInCell();
   if (base < 0) {
@@ -1367,7 +1408,7 @@ bool SynthSequencerPage::addChordTone() {
     return true;
   }
   chord_focus_event_ = static_cast<int16_t>(added);
-  const auto& now = mini_acid_.currentPhraseBuffer(voice_index_);
+  const auto& now = editorPhrase();
   phrase_selection_ = PhraseSelectionState::at(now, static_cast<uint16_t>(added));
   char name[8];
   formatNoteName(now.events[added].note, name, sizeof(name));
@@ -1395,7 +1436,7 @@ bool SynthSequencerPage::addChordTone() {
 }
 
 bool SynthSequencerPage::arpeggiateChord() {
-  const auto& phrase = mini_acid_.currentPhraseBuffer(voice_index_);
+  const auto& phrase = editorPhrase();
   phrase_cursor_ = PhraseNotesCursor::clamp(phrase_cursor_, phrase.lengthTicks);
   std::unique_ptr<PhraseRuntime::RuntimeSynthEventBuffer> after(
       new (std::nothrow) PhraseRuntime::RuntimeSynthEventBuffer());
@@ -1436,14 +1477,14 @@ bool SynthSequencerPage::arpeggiateChord() {
 
 bool SynthSequencerPage::clearMelody() {
   if (synth_tab_ != SynthTab::Notes ||
-      mini_acid_.currentSequencedSource(voice_index_) != MiniAcid::SequencedSource::Phrase) {
+      !usesMelody()) {
     return false;
   }
   melody_bar_selected_ = false;
   note_settings_open_ = false;
   PhraseNotesClearEdit::Prepared prepared{};
   const auto result =
-      PhraseNotesClearEdit::prepare(mini_acid_.currentPhraseBuffer(voice_index_), prepared);
+      PhraseNotesClearEdit::prepare(editorPhrase(), prepared);
   if (result != PhraseNotesClearEdit::Result::Ready) {
     UI::showToast(result == PhraseNotesClearEdit::Result::NothingToClear ? "MELODY IS EMPTY"
                                                                            : "CLEAR FAILED",
@@ -1462,7 +1503,7 @@ bool SynthSequencerPage::handlePhraseNotesEvent(UIEvent& ui_event) {
   }
 
   const int nav = UIInput::navCode(ui_event);
-  const auto& phrase = mini_acid_.currentPhraseBuffer(voice_index_);
+  const auto& phrase = editorPhrase();
   const char lower = ui_event.key
       ? static_cast<char>(std::tolower(static_cast<unsigned char>(ui_event.key)))
       : 0;
@@ -1478,6 +1519,12 @@ bool SynthSequencerPage::handlePhraseNotesEvent(UIEvent& ui_event) {
     const int direction = ui_event.alt ? -1 : +1;
     const auto outcome = PhraseInstrumentControls::applyLengthChangeDetailed(
         phrase, direction, [&](uint8_t bars) {
+          if (isDx()) {
+            auto after = std::unique_ptr<DxMelodyBank::Buffer>(new (std::nothrow) DxMelodyBank::Buffer(phrase));
+            if (!after) return false;
+            after->lengthTicks = bars * PhraseRuntime::kTicksPerBar;
+            return commitRuntimePhraseEditWithUndo(mini_acid_, audio_guard_, voice_index_, phrase, *after);
+          }
           bool committed = false;
           const auto apply = [&]() {
             committed = mini_acid_.setPhraseLength(voice_index_, bars);
@@ -1486,7 +1533,7 @@ bool SynthSequencerPage::handlePhraseNotesEvent(UIEvent& ui_event) {
           else apply();
           return committed;
         });
-    const auto& after = mini_acid_.currentPhraseBuffer(voice_index_);
+    const auto& after = editorPhrase();
     phrase_cursor_ = PhraseNotesCursor::clamp(phrase_cursor_, after.lengthTicks);
     char toast[32];
     if (outcome.result == PhraseInstrumentControls::LengthChangeResult::Changed) {
@@ -1653,7 +1700,7 @@ bool SynthSequencerPage::handlePhraseNotesEvent(UIEvent& ui_event) {
       return true;
     }
 
-    const auto& after = mini_acid_.currentPhraseBuffer(voice_index_);
+    const auto& after = editorPhrase();
     const PhraseNotesSelection::Selection nowSelected =
         PhraseNotesSelection::deriveInCell(
             after, PhraseNotesCursor::tick(phrase_cursor_),
@@ -1753,7 +1800,7 @@ bool SynthSequencerPage::handlePhraseNotesEvent(UIEvent& ui_event) {
       UI::showToast("CHANGED MEANWHILE, TRY AGAIN", 1000);
       return true;
     }
-    const auto& joined = mini_acid_.currentPhraseBuffer(voice_index_);
+    const auto& joined = editorPhrase();
     const PhraseNotesSelection::Selection stillSelected =
         PhraseNotesSelection::deriveInCell(
             joined, PhraseNotesCursor::tick(phrase_cursor_),
@@ -1802,7 +1849,7 @@ bool SynthSequencerPage::handlePhraseNotesEvent(UIEvent& ui_event) {
 // Up/Down move the note to the next note of the project key, so a melody
 // stays in tune; Ctrl+Up/Down (chromatic) moves it by one semitone.
 int SynthSequencerPage::editTargetNote() const {
-  const auto& phrase = mini_acid_.currentPhraseBuffer(voice_index_);
+  const auto& phrase = editorPhrase();
   const int focus = chordFocusInCell();
   if (focus >= 0) return focus;
   const PhraseNotesCursor::State cursor =
@@ -1815,7 +1862,7 @@ int SynthSequencerPage::editTargetNote() const {
 }
 
 int SynthSequencerPage::countEventsInFocusBar() const {
-  const auto* melody = mini_acid_.readableWorkingMelody(voice_index_);
+  const auto* melody = readableMelody();
   if (!melody) return 0;
   const auto& phrase = *melody;
   const uint8_t bar = PhraseNotesCursor::focusBar(phrase_cursor_);
@@ -1831,7 +1878,7 @@ int SynthSequencerPage::countEventsInFocusBar() const {
 }
 
 int SynthSequencerPage::firstEventInFocusBar() const {
-  const auto* melody = mini_acid_.readableWorkingMelody(voice_index_);
+  const auto* melody = readableMelody();
   if (!melody) return -1;
   const auto& phrase = *melody;
   const uint8_t bar = PhraseNotesCursor::focusBar(phrase_cursor_);
@@ -1850,7 +1897,7 @@ bool SynthSequencerPage::melodyBarSelected() const {
 }
 
 bool SynthSequencerPage::shiftPitch(int direction, PitchStep stepKind) {
-  const auto& phrase = mini_acid_.currentPhraseBuffer(voice_index_);
+  const auto& phrase = editorPhrase();
   phrase_cursor_ = PhraseNotesCursor::clamp(phrase_cursor_, phrase.lengthTicks);
   const auto& key = mini_acid_.sceneManager().currentScene().generatorParams;
   const auto mapNote = [&](uint8_t n) -> int {
@@ -1924,7 +1971,7 @@ bool SynthSequencerPage::shiftPitch(int direction, PitchStep stepKind) {
 // Aa on the Cardputer, Ctrl+G: the Melody grid step 1/16 -> 1/8 -> ...
 bool SynthSequencerPage::cycleMelodyGrid() {
   phrase_cursor_ = PhraseNotesCursor::changeGrid(
-      phrase_cursor_, 1, mini_acid_.currentPhraseBuffer(voice_index_).lengthTicks);
+      phrase_cursor_, 1, editorPhrase().lengthTicks);
   char toast[24];
   std::snprintf(toast, sizeof(toast), "STEP %s",
                 PhraseNotesCursor::gridLabel(phrase_cursor_.grid));
@@ -1937,14 +1984,13 @@ void SynthSequencerPage::draw(IGfx& gfx) {
     GroovePuterUi::ExternalDeviceStudio::draw(gfx);
     return;
   }
-  const auto displayState = mini_acid_.songVoiceDisplayState(voice_index_);
+  const auto displayState = isDx() ? MiniAcid::SongVoiceDisplayState::Pattern : mini_acid_.songVoiceDisplayState(voice_index_);
   // Awaiting Song material is silent even while the previous Melody remains
   // retained. Let the Pattern child render its WAIT/FAIL view, never that buffer.
   const bool awaiting = displayState == MiniAcid::SongVoiceDisplayState::Awaiting ||
                         displayState == MiniAcid::SongVoiceDisplayState::LoadFailed;
   if (synth_tab_ == SynthTab::Notes && !awaiting &&
-      mini_acid_.currentSequencedSource(voice_index_) ==
-          MiniAcid::SequencedSource::Phrase) {
+      usesMelody()) {
     if (hold_active_) UI::publishShellRecording();
     drawPhraseNotes(gfx);
     drawTabIndicator(gfx);
@@ -2108,8 +2154,11 @@ SynthSequencerPage::GrabSlotResult SynthSequencerPage::grabIntoFreeSlot(
 bool SynthSequencerPage::generateMelodyFor(MiniAcid& mini_acid,
                                            const AudioGuard& audio_guard,
                                            int voice) {
-  if (voice < 0 || voice > 1) return false;
-  if (mini_acid.currentSequencedSource(voice) != MiniAcid::SequencedSource::Phrase) {
+  if (voice < 0 || voice > 2) return false;
+  const auto& scene = mini_acid.sceneManager().currentScene();
+  const auto* dx = voice == 2 ? scene.dxMelodies.active(scene.dx.selected) : nullptr;
+  if (voice == 2 && !dx) return false;
+  if (!dx && mini_acid.currentSequencedSource(voice) != MiniAcid::SequencedSource::Phrase) {
     const auto result = PhraseSourceToggle::toggle(mini_acid, audio_guard, voice);
     if (result == PhraseSourceToggle::Result::Rejected ||
         mini_acid.currentSequencedSource(voice) != MiniAcid::SequencedSource::Phrase) {
@@ -2124,28 +2173,29 @@ bool SynthSequencerPage::generateMelodyFor(MiniAcid& mini_acid,
     return true;
   }
   // Each press is a new phrase; the same count on the same settings repeats.
-  static uint32_t presses[2] = {0, 0};
+  static uint32_t presses[3]{};
   // G uses the melody's own length (set with L) once the melody has content or
   // was resized; an untouched empty melody keeps the GENRE length.
-  const auto& current = mini_acid.currentPhraseBuffer(voice);
+  const auto& current = dx ? *dx : mini_acid.currentPhraseBuffer(voice);
   const bool sized = current.count > 0 ||
                      PhraseInstrumentControls::lengthBars(current.lengthTicks) > 1;
   const uint8_t bars = sized ? PhraseInstrumentControls::lengthBars(current.lengthTicks)
                              : GroovePuterState::requestedPhraseBars();
-  const auto status = GeneratedMelody::generate(mini_acid, voice, bars,
+  const auto status = GeneratedMelody::generate(mini_acid, dx ? 1 : voice, bars,
                                                 ++presses[voice], *after);
   if (status != GeneratedMelody::Status::Ready) {
     UI::showToast(GeneratedMelody::statusText(status), 1400);
     return true;
   }
   if (!commitRuntimePhraseEditWithUndo(mini_acid, audio_guard, voice,
-                                       mini_acid.currentPhraseBuffer(voice),
+                                       current,
                                        *after)) {
     UI::showToast("CHANGED MEANWHILE, TRY AGAIN", 1000);
     return true;
   }
   char toast[40];
-  std::snprintf(toast, sizeof(toast), "MELODY %c %uB  G AGAIN  CTRL+Z",
+  if (dx) std::snprintf(toast, sizeof(toast), "DX MELODY %uB  G AGAIN  CTRL+Z", unsigned(bars));
+  else std::snprintf(toast, sizeof(toast), "MELODY %c %uB  G AGAIN  CTRL+Z",
                 static_cast<char>('A' + voice), static_cast<unsigned>(bars));
   UI::showToast(toast, 1600);
   return true;
@@ -2159,14 +2209,14 @@ bool SynthSequencerPage::generateMelodyPhrase() {
   melody_bar_selected_ = false;
   note_settings_open_ = false;
   phrase_cursor_ = PhraseNotesCursor::clamp(
-      phrase_cursor_, mini_acid_.currentPhraseBuffer(voice_index_).lengthTicks);
+      phrase_cursor_, editorPhrase().lengthTicks);
   return handled;
 }
 
 // Alt+A, as on STEPS: accent on the note being edited (or all notes in the
 // focused bar when Ctrl+A bar selection is active).
 bool SynthSequencerPage::toggleAccent() {
-  const auto& phrase = mini_acid_.currentPhraseBuffer(voice_index_);
+  const auto& phrase = editorPhrase();
   const bool barSel = melodyBarSelected();
   const int target = barSel ? firstEventInFocusBar() : editTargetNote();
   if (target < 0) {
@@ -2215,7 +2265,8 @@ bool SynthSequencerPage::toggleAccent() {
 // Alt+S, as on STEPS: slide/glide on the note being edited (or all notes in
 // the focused bar when Ctrl+A bar selection is active).
 bool SynthSequencerPage::toggleSlide() {
-  const auto& phrase = mini_acid_.currentPhraseBuffer(voice_index_);
+  if (isDx()) { UI::showToast("DX: NO SLIDE", 800); return true; }
+  const auto& phrase = editorPhrase();
   const bool barSel = melodyBarSelected();
   const int target = barSel ? firstEventInFocusBar() : editTargetNote();
   if (target < 0) {
@@ -2288,7 +2339,7 @@ void SynthSequencerPage::openNoteSettings() {
 
 void SynthSequencerPage::adjustNoteSetting(int field, int direction) {
   if (field < 0 || field >= kNoteSettingsStepFields) return;
-  const auto& phrase = mini_acid_.currentPhraseBuffer(voice_index_);
+  const auto& phrase = editorPhrase();
   const bool barSel = melodyBarSelected();
   const int first = barSel ? firstEventInFocusBar() : editTargetNote();
   if (first < 0 || first >= static_cast<int>(phrase.count)) {
@@ -2360,7 +2411,7 @@ void SynthSequencerPage::adjustNoteSetting(int field, int direction) {
 
 void SynthSequencerPage::resetNoteSetting(int field) {
   if (field < -1 || field >= kNoteSettingsStepFields) return;
-  const auto& phrase = mini_acid_.currentPhraseBuffer(voice_index_);
+  const auto& phrase = editorPhrase();
   const bool barSel = melodyBarSelected();
   const int first = barSel ? firstEventInFocusBar() : editTargetNote();
   if (first < 0 || first >= static_cast<int>(phrase.count)) {
@@ -2415,7 +2466,7 @@ void SynthSequencerPage::resetNoteSetting(int field) {
 
 // True when the target note shares its 1/16 cell with another note (a real chord).
 bool SynthSequencerPage::timingTargetInChord(int target) const {
-  const auto& phrase = mini_acid_.currentPhraseBuffer(voice_index_);
+  const auto& phrase = editorPhrase();
   if (target < 0 || target >= static_cast<int>(phrase.count)) return false;
   const uint16_t quantum = PhraseNotesCursor::quantumTicks(phrase_cursor_.grid);
   if (quantum == 0) return false;
@@ -2438,7 +2489,7 @@ void SynthSequencerPage::adjustNoteTiming(int field, int direction, int ticks) {
     UI::showToast("SELECT ONE NOTE FOR TIME/LENGTH", 1000);
     return;
   }
-  const auto& phrase = mini_acid_.currentPhraseBuffer(voice_index_);
+  const auto& phrase = editorPhrase();
   const int target = editTargetNote();
   if (target < 0 || target >= static_cast<int>(phrase.count)) {
     note_settings_open_ = false;
@@ -2471,7 +2522,7 @@ void SynthSequencerPage::resetNoteTiming(int field) {
     UI::showToast("SELECT ONE NOTE FOR TIME/LENGTH", 1000);
     return;
   }
-  const auto& phrase = mini_acid_.currentPhraseBuffer(voice_index_);
+  const auto& phrase = editorPhrase();
   const int target = editTargetNote();
   if (target < 0 || target >= static_cast<int>(phrase.count)) {
     note_settings_open_ = false;
@@ -2566,12 +2617,11 @@ bool SynthSequencerPage::handleNoteSettingsKey(const UIEvent& ui_event) {
     return true;
   }
   const int nav = UIInput::navCode(ui_event);
-  if (nav == GROOVEPUTER_UP) {
-    note_settings_field_ = static_cast<uint8_t>(
-        (note_settings_field_ + kNoteSettingsFields - 1) % kNoteSettingsFields);
-  } else if (nav == GROOVEPUTER_DOWN) {
-    note_settings_field_ = static_cast<uint8_t>(
-        (note_settings_field_ + 1) % kNoteSettingsFields);
+  if (nav == GROOVEPUTER_UP || nav == GROOVEPUTER_DOWN) {
+    const int delta = nav == GROOVEPUTER_UP ? kNoteSettingsFields - 1 : 1;
+    do {
+      note_settings_field_ = (note_settings_field_ + delta) % kNoteSettingsFields;
+    } while (isDx() && note_settings_field_ == 2);
   } else if (nav == GROOVEPUTER_LEFT || nav == GROOVEPUTER_RIGHT ||
              ui_event.key == '-' || ui_event.key == '=' || ui_event.key == '+') {
     const int direction =
@@ -2589,7 +2639,7 @@ bool SynthSequencerPage::handleNoteSettingsKey(const UIEvent& ui_event) {
 
 void SynthSequencerPage::drawNoteSettings(IGfx& gfx, int top) const {
   if (!note_settings_open_) return;
-  const auto* melody = mini_acid_.readableWorkingMelody(voice_index_);
+  const auto* melody = readableMelody();
   if (!melody) return;
   const auto& phrase = *melody;
   const bool barSel = melodyBarSelected();
@@ -2680,6 +2730,7 @@ void SynthSequencerPage::drawNoteSettings(IGfx& gfx, int top) const {
   static const char* const kLabels[kNoteSettingsFields] = {
       "VEL", "PROB", "SLIDE", "CHANCE", "TIME", "LENGTH"};
   for (int i = 0; i < kNoteSettingsFields; ++i) {
+    if (isDx() && i == 2) continue;  // No local slide or receiver-mode controls.
     const int col = i % TimingWindow::kLocalCols;
     const int row = i / TimingWindow::kLocalCols;
     const int cx = x0 + col * TimingWindow::kLocalCellW;
@@ -2738,6 +2789,7 @@ bool SynthSequencerPage::toggleSource() {
   melody_bar_selected_ = false;
   note_settings_open_ = false;
   if (synth_tab_ != SynthTab::Notes) setSynthTab(SynthTab::Notes);
+  if (isDx()) return selectDxSource(false);
   const auto result = PhraseSourceToggle::switchSource(mini_acid_, audio_guard_, voice_index_);
   if (result == PhraseSourceToggle::Result::MadePhrase) {
     vary_original_.reset();
@@ -2745,8 +2797,7 @@ bool SynthSequencerPage::toggleSource() {
   } else if (result == PhraseSourceToggle::Result::Rejected) {
     UI::showToast("MELODY FAILED", 1500);
   } else {
-    UI::showToast(mini_acid_.currentSequencedSource(voice_index_) ==
-                          MiniAcid::SequencedSource::Phrase
+    UI::showToast(usesMelody()
                       ? "SOURCE: MELODY"
                       : "SOURCE: STEPS",
                   1000);
@@ -2754,7 +2805,162 @@ bool SynthSequencerPage::toggleSource() {
   return true;
 }
 
+bool SynthSequencerPage::usesMelody() const {
+  return isDx() ? mini_acid_.sceneManager().currentScene().dxMelodyActive()
+                : mini_acid_.currentSequencedSource(voice_index_) == MiniAcid::SequencedSource::Phrase;
+}
+
+int SynthSequencerPage::editorSlot() const {
+  return isDx() ? mini_acid_.sceneManager().currentScene().dx.selected
+                : mini_acid_.display303PatternIndex(voice_index_);
+}
+
+const DxMelodyBank::Buffer* SynthSequencerPage::readableMelody() const {
+  return isDx() ? mini_acid_.sceneManager().currentScene().dxMelodies.active(editorSlot())
+                : mini_acid_.readableWorkingMelody(voice_index_);
+}
+
+// Called by note tools only after the source has been resolved.
+const DxMelodyBank::Buffer& SynthSequencerPage::editorPhrase() const {
+  return isDx() ? *readableMelody() : mini_acid_.currentPhraseBuffer(voice_index_);
+}
+
+bool SynthSequencerPage::selectDxSource(bool empty) {
+  auto& scene = mini_acid_.sceneManager().currentScene();
+  const int slot = scene.dx.selected;
+  if (slot >= 16) return false;
+  auto& bank = scene.dxMelodies;
+  auto& held = bank.slots[slot];
+  const bool enable = empty || !scene.dxMelodyActive();
+  if (!held) {
+    // Opt projects STEPS only once. Returning to either source preserves edits.
+    std::shared_ptr<DxMelodyBank::Buffer> fresh(new (std::nothrow) DxMelodyBank::Buffer());
+    if (!fresh) { UI::showToast("NO MEMORY FOR MELODY", 1200); return true; }
+    if (!empty) {
+      for (unsigned i = 0; i < 16; ++i) {
+        const auto& step = scene.dx.patterns[slot].steps[i];
+        if (!step.note) continue;
+        fresh->events[fresh->count++] = {static_cast<uint16_t>(24 * i),
+            static_cast<uint16_t>(step.gate * PhraseRuntime::kSubticksPerTick),
+            step.note, step.velocity};
+      }
+    }
+    audio_guard_([&] { held.swap(fresh); });
+  }
+  if (scene.dxMelodyActive() != enable) {
+    audio_guard_([&] { mini_acid_.setDxMelodyActive(enable); });
+    GroovePuterState::markSceneMutated();
+  }
+  resetDxSelection();
+  if (empty && held->count) return clearMelody();
+  UI::showToast(enable ? "SOURCE: MELODY" : "SOURCE: STEPS", 900);
+  return true;
+}
+
+void SynthSequencerPage::resetDxSelection() {
+  hold_active_ = false;
+  last_recorded_note_ = external_audition_note_ = -1;
+  StepCapture::forget(this);
+  pattern_page_->resetInputModes();
+  phrase_cursor_ = {};
+  phrase_selection_ = {};
+  roll_view_.invalidate();
+  note_settings_open_ = melody_bar_selected_ = false;
+  chord_focus_event_ = -1;
+  pattern_page_->clearSelection();
+  phrase_list_top_ = 0;
+  vary_original_.reset();
+}
+
+bool SynthSequencerPage::handleDxEvent(UIEvent& event) {
+  const bool key = event.event_type == GROOVEPUTER_KEY_DOWN;
+  const bool app = event.event_type == GROOVEPUTER_APPLICATION_EVENT;
+  if (mini_acid_.isPageLoading()) return false;
+  if (pattern_page_->stepSettingsOpen()) return MultiPage::handleEvent(event);
+  if (note_settings_open_) return !key || handleNoteSettingsKey(event);
+  if (app && event.app_event_type == GROOVEPUTER_APP_EVENT_TOGGLE_SOURCE) return toggleSource();
+  if (key && !event.meta && (UIInput::isTab(event) ||
+      (synth_tab_ == SynthTab::Midi && (event.key == '\b' || event.key == 27 ||
+                                       event.scancode == GROOVEPUTER_ESCAPE)))) {
+    if (!event.repeat && !event.ctrl)
+      setSynthTab(synth_tab_ == SynthTab::Notes ? SynthTab::Midi : SynthTab::Notes);
+    return true;
+  }
+  if (synth_tab_ == SynthTab::Midi) return midi_page_->handleEvent(event);
+  const bool melody = usesMelody();
+  if (melody && GroovePuterUndoUx::isUndoEvent(event)) {
+    const bool redo = GroovePuterUndo::undoOwner().nextIsRedo();
+    const auto result = GroovePuterUndo::toggleDxMelodyUndo(
+        mini_acid_.sceneManager().currentScene(), audio_guard_);
+    UI::showToast(result == GroovePuterUndo::UndoResult::Restored
+        ? (redo ? "REDO: MELODY" : "UNDO: MELODY") : "NO DX MELODY UNDO", 900);
+    return true;
+  }
+  if (melody && app) {
+    switch (event.app_event_type) {
+      case GROOVEPUTER_APP_EVENT_CYCLE_GRID: return cycleMelodyGrid();
+      case GROOVEPUTER_APP_EVENT_EXTERNAL_NOTE: return handleExternalNote(event.x, event.y);
+      case GROOVEPUTER_APP_EVENT_EXTERNAL_NUDGE: return handleExternalNudge(event.x);
+      case GROOVEPUTER_APP_EVENT_EXTERNAL_MOD: return handleExternalMod();
+      case GROOVEPUTER_APP_EVENT_EXTERNAL_CLEAR: return clearMelody();
+      default: break;
+    }
+  }
+  if (melody && GroovePuterMaterialDevelopmentUx::isDevelopEvent(event)) return varyMelodyBar();
+  if (GroovePuterMaterialAcceptUx::isAcceptEvent(event)) {
+    UI::showToast("DX IN PROJECT  SAVE PROJECT", 1100);
+    return true;
+  }
+  if (GroovePuterMaterialDevelopmentUx::isDiscardEvent(event)) {
+    UI::showToast("DX: CTRL+Z UNDO", 900);
+    return true;
+  }
+  if (handleNotesKey(event, melody)) return true;
+  return !melody && MultiPage::handleEvent(event);
+}
+
+bool SynthSequencerPage::handleNotesKey(UIEvent& ui_event, bool phraseNotes) {
+  if (synth_tab_ == SynthTab::Notes && isSourceToggleKey(ui_event)) {
+    return toggleSource();
+  }
+
+  if (synth_tab_ == SynthTab::Notes && isNewMelodyKey(ui_event)) {
+    return newEmptyMelody();
+  }
+
+  // Ctrl+Backspace: clear the whole melody (undoable), before the plain Backspace delete below.
+  if (phraseNotes && ui_event.event_type == GROOVEPUTER_KEY_DOWN && ui_event.ctrl &&
+      !ui_event.alt && !ui_event.meta && (ui_event.key == '\b' || ui_event.key == 0x7F)) {
+    return clearMelody();
+  }
+
+  if (phraseNotes && ui_event.event_type == GROOVEPUTER_KEY_DOWN &&
+      ui_event.ctrl && !ui_event.alt && !ui_event.meta) {
+    const int nav = UIInput::navCode(ui_event);
+    if (nav == GROOVEPUTER_LEFT || nav == GROOVEPUTER_RIGHT) {
+      return jumpPhraseBar(nav == GROOVEPUTER_RIGHT ? +1 : -1);
+    }
+    if (nav == GROOVEPUTER_UP || nav == GROOVEPUTER_DOWN) {
+      return shiftPitch(nav == GROOVEPUTER_UP ? +1 : -1, PitchStep::Semitone);
+    }
+  }
+
+  // The shared rotate chord belongs only to the fixed 16-step editor.
+  // Consume it on a Melody so the sketch's letter fallback cannot change BPM.
+  if (phraseNotes && GroovePuterLiveControl::rotateChord(ui_event)) {
+    UI::showToast("ROTATE: STEPS ONLY", 900);
+    return true;
+  }
+  if (phraseNotes && handleMelodyBarKey(ui_event)) return true;
+  if (synth_tab_ == SynthTab::Notes && (phraseNotes || pattern_page_->slotKeysNavigate()) &&
+      handleMelodySlotKey(ui_event)) return true;
+  if (phraseNotes && handlePhraseNotesEvent(ui_event)) return true;
+
+  return false;
+}
+
 bool SynthSequencerPage::handleEvent(UIEvent& ui_event) {
+  if (isDx()) return handleDxEvent(ui_event);
   if (GroovePuterUi::ExternalDeviceStudio::anyOpen()) {
     namespace Studio = GroovePuterUi::ExternalDeviceStudio;
     return Studio::handleTransition(ui_event, mini_acid_, audio_guard_, voice_index_) ||
@@ -2775,10 +2981,10 @@ bool SynthSequencerPage::handleEvent(UIEvent& ui_event) {
         (pattern_page_ && pattern_page_->stepSettingsOpen())) return true;
     auto origin = EditorOrigin::atStep(voice_index_, -1, EditorView::Steps);
     if (synth_tab_ == SynthTab::Notes) {
-      if (mini_acid_.currentSequencedSource(voice_index_) == MiniAcid::SequencedSource::Phrase) {
+      if (usesMelody()) {
         origin.view = phrase_view_ == PhraseView::List ? EditorView::List : EditorView::Roll;
         origin.position = PhraseNotesCursor::tick(phrase_cursor_) * 80;
-        const auto& phrase = mini_acid_.currentPhraseBuffer(voice_index_);
+        const auto& phrase = editorPhrase();
         const int selected = editTargetNote();
         if (selected >= 0 && selected < phrase.count) {
           const auto note = PhraseNotesView::event(phrase, selected);
@@ -2793,7 +2999,7 @@ bool SynthSequencerPage::handleEvent(UIEvent& ui_event) {
     return ExternalDeviceStudio::openLinked(mini_acid_, audio_guard_, origin);
   }
   const bool localMelody = synth_tab_ == SynthTab::Notes &&
-      mini_acid_.currentSequencedSource(voice_index_) == MiniAcid::SequencedSource::Phrase;
+      usesMelody();
   if (localMelody && !note_settings_open_ &&
       ui_event.event_type == GROOVEPUTER_KEY_DOWN && ui_event.alt &&
       !ui_event.ctrl && !ui_event.meta && !ui_event.shift &&
@@ -2852,16 +3058,14 @@ bool SynthSequencerPage::handleEvent(UIEvent& ui_event) {
     return toggleSource();
   }
   if (synth_tab_ == SynthTab::Notes &&
-      mini_acid_.currentSequencedSource(voice_index_) ==
-          MiniAcid::SequencedSource::Phrase &&
+      usesMelody() &&
       note_settings_open_ && ui_event.event_type == GROOVEPUTER_KEY_DOWN) {
     return handleNoteSettingsKey(ui_event);
   }
   if (ui_event.event_type == GROOVEPUTER_APPLICATION_EVENT &&
       ui_event.app_event_type == GROOVEPUTER_APP_EVENT_CYCLE_GRID) {
     if (synth_tab_ != SynthTab::Notes ||
-        mini_acid_.currentSequencedSource(voice_index_) !=
-            MiniAcid::SequencedSource::Phrase) {
+        !usesMelody()) {
       return false;
     }
     return cycleMelodyGrid();
@@ -2897,7 +3101,7 @@ bool SynthSequencerPage::handleEvent(UIEvent& ui_event) {
     return GroovePuterMaterialDevelopmentUx::handleCancel(mini_acid_, voice_index_);
   }
   if (synth_tab_ == SynthTab::Notes && pattern_page_ &&
-      mini_acid_.currentSequencedSource(voice_index_) != MiniAcid::SequencedSource::Phrase &&
+      !usesMelody() &&
       pattern_page_->blockOtherSlotDevelopment(ui_event)) return true;
   if (!midiTab && GroovePuterMaterialDevelopmentUx::isGoEvent(ui_event, mini_acid_, voice_index_)) {
     return GroovePuterMaterialDevelopmentUx::handleGo(mini_acid_, voice_index_);
@@ -2908,14 +3112,12 @@ bool SynthSequencerPage::handleEvent(UIEvent& ui_event) {
   const bool noteEntryOnSteps =
       synth_tab_ == SynthTab::Notes && pattern_page_ &&
       pattern_page_->noteEntryActive() &&
-      mini_acid_.currentSequencedSource(voice_index_) !=
-          MiniAcid::SequencedSource::Phrase;
+      !usesMelody();
   const bool developOwnsPlainD =
       synth_tab_ == SynthTab::Notes && !noteEntryOnSteps;
   // MELODY edits one bar in place. STEPS prepares a variation in NEXT.
   if (developOwnsPlainD &&
-      mini_acid_.currentSequencedSource(voice_index_) ==
-          MiniAcid::SequencedSource::Phrase &&
+      usesMelody() &&
       GroovePuterMaterialDevelopmentUx::isDevelopEvent(ui_event)) {
     return varyMelodyBar();
   }
@@ -2931,8 +3133,7 @@ bool SynthSequencerPage::handleEvent(UIEvent& ui_event) {
 
   const bool phraseNotes =
       synth_tab_ == SynthTab::Notes &&
-      mini_acid_.currentSequencedSource(voice_index_) ==
-          MiniAcid::SequencedSource::Phrase;
+      usesMelody();
 
   if (phraseNotes && GroovePuterUndoUx::isUndoEvent(ui_event)) {
     auto& owner = GroovePuterUndo::undoOwner();
@@ -2971,41 +3172,7 @@ bool SynthSequencerPage::handleEvent(UIEvent& ui_event) {
     }
   }
 
-  if (synth_tab_ == SynthTab::Notes && isSourceToggleKey(ui_event)) {
-    return toggleSource();
-  }
-
-  if (synth_tab_ == SynthTab::Notes && isNewMelodyKey(ui_event)) {
-    return newEmptyMelody();
-  }
-
-  // Ctrl+Backspace: clear the whole melody (undoable), before the plain Backspace delete below.
-  if (phraseNotes && ui_event.event_type == GROOVEPUTER_KEY_DOWN && ui_event.ctrl &&
-      !ui_event.alt && !ui_event.meta && (ui_event.key == '\b' || ui_event.key == 0x7F)) {
-    return clearMelody();
-  }
-
-  if (phraseNotes && ui_event.event_type == GROOVEPUTER_KEY_DOWN &&
-      ui_event.ctrl && !ui_event.alt && !ui_event.meta) {
-    const int nav = UIInput::navCode(ui_event);
-    if (nav == GROOVEPUTER_LEFT || nav == GROOVEPUTER_RIGHT) {
-      return jumpPhraseBar(nav == GROOVEPUTER_RIGHT ? +1 : -1);
-    }
-    if (nav == GROOVEPUTER_UP || nav == GROOVEPUTER_DOWN) {
-      return shiftPitch(nav == GROOVEPUTER_UP ? +1 : -1, PitchStep::Semitone);
-    }
-  }
-
-  // The shared rotate chord belongs only to the fixed 16-step editor.
-  // Consume it on a Melody so the sketch's letter fallback cannot change BPM.
-  if (phraseNotes && GroovePuterLiveControl::rotateChord(ui_event)) {
-    UI::showToast("ROTATE: STEPS ONLY", 900);
-    return true;
-  }
-  if (phraseNotes && handleMelodyBarKey(ui_event)) return true;
-  if (synth_tab_ == SynthTab::Notes && (phraseNotes || pattern_page_->slotKeysNavigate()) &&
-      handleMelodySlotKey(ui_event)) return true;
-  if (phraseNotes && handlePhraseNotesEvent(ui_event)) return true;
+  if (handleNotesKey(ui_event, phraseNotes)) return true;
 
   // B switches the sound bank from the KNOBS and MORE tabs too; NOTES does it in the pattern page.
   if (synth_tab_ != SynthTab::Notes && ui_event.event_type == GROOVEPUTER_KEY_DOWN &&
@@ -3134,7 +3301,7 @@ bool SynthSequencerPage::handleEvent(UIEvent& ui_event) {
 
 const std::string& SynthSequencerPage::getTitle() const {
   if (synth_tab_ == SynthTab::Notes &&
-      mini_acid_.currentSequencedSource(voice_index_) == MiniAcid::SequencedSource::Phrase) {
+      usesMelody()) {
     return phrase_title_;
   }
   if (synth_tab_ == SynthTab::Notes && pattern_page_) {
@@ -3146,6 +3313,7 @@ const std::string& SynthSequencerPage::getTitle() const {
 }
 
 void SynthSequencerPage::setContext(int context) {
+  if (isDx()) { onEnter(context); return; }
   setSynthTab(SynthTab::Notes);
   if (pattern_page_) pattern_page_->setContext(context);
 }
@@ -3167,8 +3335,7 @@ void SynthSequencerPage::extendHeldNote() {
   if (!hold_active_) return;
   if (external_audition_note_ < 0 || last_recorded_note_ < 0 ||
       synth_tab_ != SynthTab::Notes ||
-      mini_acid_.currentSequencedSource(voice_index_) !=
-          MiniAcid::SequencedSource::Phrase) {
+      !usesMelody()) {
     hold_active_ = false;
     return;
   }
@@ -3188,7 +3355,7 @@ void SynthSequencerPage::extendHeldNote() {
       static_cast<float>(elapsed - kHoldThresholdMs) / cellMs);
   if (hold_grown_cells_ >= due) return;
 
-  const auto& live = mini_acid_.currentPhraseBuffer(voice_index_);
+  const auto& live = editorPhrase();
   std::unique_ptr<PhraseRuntime::RuntimeSynthEventBuffer> after(
       new (std::nothrow) PhraseRuntime::RuntimeSynthEventBuffer());
   if (!after) return;
@@ -3239,8 +3406,16 @@ void SynthSequencerPage::extendHeldNote() {
   if (result != RuntimePhraseEdit::PrepareResult::Ready || grown == 0) return;
 
   const auto apply = [&]() {
-    (void)RuntimePhraseEdit::commit(mini_acid_.currentPhraseBuffer(voice_index_),
-                                    *after);
+    if (isDx()) {
+      auto& scene = mini_acid_.sceneManager().currentScene();
+      if (auto* dx = GroovePuterUndo::writableDxMelody(scene)) {
+        GroovePuterUndo::undoOwner().amendPrepared<GroovePuterUndo::DxMelodyUndoPayload>(
+            GroovePuterUndo::UndoKind::DxMelody,
+            [&] { *dx = *after; });
+      }
+    } else {
+      (void)RuntimePhraseEdit::commit(mini_acid_.currentPhraseBuffer(voice_index_), *after);
+    }
   };
   if (audio_guard_) audio_guard_(apply);
   else apply();
@@ -3250,6 +3425,10 @@ void SynthSequencerPage::extendHeldNote() {
 }
 
 void SynthSequencerPage::onExit() {
+  if (isDx()) {
+    resetDxSelection();
+    return;
+  }
   const auto end = [&]() { mini_acid_.endAcceptedMelodyAudition(voice_index_); };
   if (audio_guard_) audio_guard_(end);
   else end();
@@ -3260,6 +3439,16 @@ void SynthSequencerPage::onExit() {
 }
 
 void SynthSequencerPage::onEnter(int context) {
+  if (isDx()) {
+    setSynthTab(SynthTab::Notes);
+    if (context > 0 && context <= 16 && editorSlot() != context - 1) {
+      audio_guard_([&] { mini_acid_.sceneManager().currentScene().dx.selected = context - 1; });
+      GroovePuterState::markSceneMutated();
+    }
+    resetDxSelection();
+    pattern_page_->syncSongPatternContext();
+    return;
+  }
   MultiPage::onEnter(context);
   // The pair view follows the engine: on when this synth's pair plays.
   if (pattern_page_) pattern_page_->syncPairViewFromEngine();
@@ -3277,7 +3466,7 @@ void SynthSequencerPage::onEnter(int context) {
 
   // Focus the first onset even when the captured window starts with rests.
   // Only the cursor is on the edit grid. Leave the note's timing untouched.
-  const auto& phrase = mini_acid_.currentPhraseBuffer(voice_index_);
+  const auto& phrase = editorPhrase();
   phrase_selection_ = PhraseSelectionState::first(phrase);
   chord_focus_event_ = phrase_selection_.active ? int16_t(phrase_selection_.eventIndex) : -1;
   const uint16_t quantum = PhraseNotesCursor::quantumTicks(phrase_cursor_.grid);
@@ -3287,6 +3476,11 @@ void SynthSequencerPage::onEnter(int context) {
 }
 
 void SynthSequencerPage::tick() {
+  if (isDx()) {
+    extendHeldNote();
+    if (synth_tab_ == SynthTab::Notes && !usesMelody()) pattern_page_->tick();
+    return;
+  }
   if (mini_acid_.acceptedMelodyAuditionCleanupDue(voice_index_)) {
     const auto end = [&]() { mini_acid_.endAcceptedMelodyAudition(voice_index_); };
     if (audio_guard_) audio_guard_(end);

@@ -2,7 +2,7 @@
 Alt+0|Stop playback. Open PROJECT and press Tab until you reach the MIDI tab.|Останови воспроизведение. Открой PROJECT и нажимай Tab до вкладки MIDI.
 USB Role|Choose COMPUTER for a computer or SEQTRAK. Choose KEYBOARD to host a USB keyboard.|Для компьютера или SEQTRAK выбери COMPUTER. Для USB-клавиатуры выбери KEYBOARD.
 Enter|Save the USB role, restart the Cardputer and connect the keyboard with a data cable.|Сохрани режим USB, перезапусти Cardputer и подключи клавиатуру кабелем для передачи данных.
-Alt+6|In PERFORM, open INPUT. Enable MIDI IN, match LISTEN CH and set SEND TO to SYN A.|В PERFORM открой INPUT. Включи MIDI IN, задай канал клавиатуры в LISTEN CH и выбери SYN A в SEND TO.
+Alt+7|In PERFORM, open INPUT. Enable MIDI IN, match LISTEN CH and set SEND TO to SYN A.|В PERFORM открой INPUT. Включи MIDI IN, задай канал клавиатуры в LISTEN CH и выбери SYN A в SEND TO.
 !|Play one key and release it. While USB hosts the keyboard, you can send notes to an external synth over DIN.|Нажми и отпусти одну клавишу. Пока USB занят клавиатурой, можно отправлять ноты на внешний синтезатор через DIN.
 
 @30|MIDI|device-profile|Choose a MIDI profile|Выбор MIDI-профиля
@@ -86,7 +86,7 @@ Esc|Inspect the missing hit. Press Ctrl+V for a fresh preview. If you left the g
 Alt+0|On the MIDI tab set COMPUTER, REAPER, INT + MIDI and USB. Save settings and project. Restart.|В MIDI задай COMPUTER, REAPER, INT + MIDI и USB. Сохрани настройки и проект. Перезапусти Cardputer.
 USB READY|Use a USB data cable. Check REAPER and USB READY in MIDI Health. Match both tempos using INTERNAL.|Подключи USB. В MIDI Health проверь REAPER и USB READY. Выбери INTERNAL и задай одинаковый темп.
 Record input|Enable the Cardputer MIDI input in REAPER. Arm three tracks for drums on CH1, A on CH2 and B on CH4.|Включи MIDI-вход Cardputer в REAPER. Подготовь к записи три дорожки для ударных CH1, A CH2 и B CH4.
-Alt+5|Start recording in REAPER. Open SONG, check Song mode and press Space. Stop both after two bars.|Включи запись в REAPER. В режиме Song нажми Space. Через два такта останови игру и запись.
+Alt+6|Start recording in REAPER. Open SONG, check Song mode and press Space. Stop both after two bars.|Включи запись в REAPER. В режиме Song нажми Space. Через два такта останови игру и запись.
 !|Disable MIDI output back to the Cardputer to avoid echoes. Record audio separately if you want the built-in sounds and effects.|Отключи возврат MIDI на Cardputer, чтобы избежать эха. Для сохранения звучания встроенных инструментов и эффектов запиши звук отдельно.
 
 @42|DAW|reaper-import|Check the recorded take|Проверка записи в REAPER

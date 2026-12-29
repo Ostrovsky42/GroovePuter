@@ -12,7 +12,7 @@
 
 **`PROJECT SAVED; WORKING UNSAVED`.** The saved project still contains the accepted version of a synth part. Return to the synth before loading another project. To keep the working edit, press `Alt+Enter` to accept it, then save the project again. Save As is available with `A` on the Save row.
 
-**A take succeeded but the screen says `NO SLOTS`.** Read `LAST` for the range already placed. `TO` refers to the next insertion. Use `R` in MATERIAL to review reuse options or `Esc` to leave them unchanged. When `D` reports `CAN'T GROW: SONG F FORM`, open SONG with `Alt+5` and use `F` for FORM. See the [four-bar example](QUICKSTART.md#4-develop-the-take).
+**A take succeeded but the screen says `NO SLOTS`.** Read `LAST` for the range already placed. `TO` refers to the next insertion. Use `R` in MATERIAL to review reuse options or `Esc` to leave them unchanged. When `D` reports `CAN'T GROW: SONG F FORM`, open SONG with `Alt+6` and use `F` for FORM. See the [four-bar example](QUICKSTART.md#4-develop-the-take).
 
 ## MIDI export
 
@@ -40,7 +40,7 @@ Stop both transports. For a direct SEQTRAK connection check **PROJECT → MIDI**
 | What you see | What to do |
 | --- | --- |
 | `NO ROUTE` in DX | DX patterns have no live destination. Editing and export still work. For playback, use INT + MIDI with SEQTRAK or REAPER. |
-| `USB OFFLINE` in DX | Check the running USB role, host and data cable. [DX output status](MIDI_SETUP.md#dx-output-status) explains the second row. |
+| `USB OFFLINE` in DX | Check the running USB role, host and data cable. Press `Fn+3`, then `Tab` to check [DX output status](MIDI_SETUP.md#dx-output-status). |
 | `DIN OPEN` | The local port is open. Check the adapter, cable and receiver channel if the instrument is silent. |
 | `NO ROUTE` in SEQTRAK Studio | The current pattern has no matching destination. Choose the channel in `Fn+M → SEQTRAK → HUB`. |
 | `STOP SEQTRAK` | Stop the Yamaha transport and wait for the new read. |

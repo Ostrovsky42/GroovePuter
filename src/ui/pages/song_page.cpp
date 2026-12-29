@@ -34,6 +34,8 @@ using UI::showToast;
 #include "src/state/phrase_generation_request_state.h"
 
 namespace {
+using SongLane = GroovePuterUndo::SongEdit::Lane;
+
 inline IGfxColor song303Color(int synthIndex) {
   // Keep 303A/303B colors consistent with other pages (bass/lead split).
   return UI::arrangementStyle().track(synthIndex);
@@ -77,6 +79,18 @@ inline void formatSongPatternLabel(const MiniAcid& engine,
                 static_cast<char>('A' + bank), slot);
 }
 
+inline int gridPatternAt(const MiniAcid& engine, int slot, int row, SongLane lane) {
+  if (!lane.dx) return engine.songPatternAtSlot(slot, row, lane.track);
+  const auto& song = engine.sceneManager().currentScene().songs[slot];
+  return GroovePuterUndo::SongEdit::patternAt(song, row, lane);
+}
+
+inline void formatSongPatternLabel(const MiniAcid& engine, SongLane lane, int pattern,
+                                   char* out, int outSize, int row) {
+  if (lane.dx) std::snprintf(out, outSize, "%02d", pattern + 1);
+  else formatSongPatternLabel(engine, lane.track, pattern, out, outSize, row);
+}
+
 inline const char* songVoiceStateLabel(MiniAcid::SongVoiceDisplayState state) {
   switch (state) {
     case MiniAcid::SongVoiceDisplayState::Pattern: return "PAT";
@@ -113,8 +127,9 @@ constexpr uint32_t kCtrlRLongPressMs = 650;
 constexpr bool kVoiceLaneInSongEditor = false;
 constexpr int kSongSlotCount = 2;
 
-inline IGfxColor colorForSongTrack(SongTrack track) {
-  switch (track) {
+inline IGfxColor colorForSongTrack(SongLane lane) {
+  if (lane.dx) return COLOR_WHITE;
+  switch (lane.track) {
     case SongTrack::SynthA: return song303Color(0);
     case SongTrack::SynthB: return song303Color(1);
     case SongTrack::Drums: return COLOR_WHITE;
@@ -127,11 +142,15 @@ struct SongCellLink {
   int16_t pattern = -1;
   bool steps = false;
 
-  static SongCellLink from(const Song& song, int row, SongTrack track) {
+  static SongCellLink from(const Song& song, int row, SongLane lane) {
     using namespace GroovePuterUndo::SongEdit;
+    if (lane.dx) return {static_cast<int16_t>(patternAt(song, row, lane)), false};
+    const SongTrack track = lane.track;
     return {static_cast<int16_t>(patternAt(song, row, track)), stepsOverrideAt(song, row, track)};
   }
-  void paste(Song& song, int row, SongTrack track) const {
+  void paste(Song& song, int row, SongLane lane) const {
+    if (lane.dx) return GroovePuterUndo::SongEdit::setPattern(song, row, lane, pattern);
+    const SongTrack track = lane.track;
     GroovePuterUndo::SongEdit::setPattern(song, row, track, pattern);
     GroovePuterUndo::SongEdit::setStepsOverride(song, row, track, pattern >= 0 && steps);
   }
@@ -222,7 +241,7 @@ int SongPage::cursorTrack() const {
 }
 
 bool SongPage::cursorOnModeButton() const {
-  // MODE remains clickable, but it is no longer a hidden fourth keyboard column.
+  // MODE remains clickable outside the musical columns.
   return false;
 }
 bool SongPage::cursorOnPlayheadLabel() const { 
@@ -230,7 +249,7 @@ bool SongPage::cursorOnPlayheadLabel() const {
 }
 
 int SongPage::logicalTrackCount() const {
-  return kVoiceLaneInSongEditor ? 4 : 3;
+  return kVoiceLaneInSongEditor ? 5 : 4;
 }
 
 int SongPage::visibleTrackCount() const {
@@ -272,6 +291,7 @@ const char* SongPage::laneShortLabel() const {
 }
 
 const char* SongPage::trackHeaderLabel(int col) const {
+  if (isDxColumn(col)) return "DX";
   bool valid = false;
   SongTrack track = trackForColumn(col, valid);
   if (!valid) return "--";
@@ -316,74 +336,9 @@ int SongPage::visibleColumnForTrack(SongTrack track) const {
   }
 }
 
-void SongPage::normalizeCursorTrackAfterFocusChange(LaneFocusMode previous_mode) {
-  const int oldVisibleTracks = [previous_mode]() -> int {
-    switch (previous_mode) {
-      case LaneFocusMode::AllTracks: return kVoiceLaneInSongEditor ? 4 : 3;
-      case LaneFocusMode::SynthPair: return 2;
-      case LaneFocusMode::RhythmPair: return kVoiceLaneInSongEditor ? 2 : 1;
-      default: return kVoiceLaneInSongEditor ? 4 : 3; //return kVoiceLaneInSongEditor ? 4 : 3;
-    }
-  }();
-  const bool wasModeButton = cursor_track_ == oldVisibleTracks;
-  if (wasModeButton) {
-    cursor_track_ = maxPatternTrackColumn();
-    return;
-  }
-
-  SongTrack oldTrack = SongTrack::SynthA;
-  bool oldValid = true;
-  auto trackForPrevMode = [&](int col, bool& valid) -> SongTrack {
-    valid = true;
-    switch (previous_mode) {
-      case LaneFocusMode::AllTracks:
-        switch (col) {
-          case 0: return SongTrack::SynthA;
-          case 1: return SongTrack::SynthB;
-          case 2: return SongTrack::Drums;
-          case 3:
-            if (kVoiceLaneInSongEditor) return SongTrack::Voice;
-            valid = false;
-            return SongTrack::SynthA;
-          default: valid = false; return SongTrack::SynthA;
-        }
-      case LaneFocusMode::SynthPair:
-        switch (col) {
-          case 0: return SongTrack::SynthA;
-          case 1: return SongTrack::SynthB;
-          default: valid = false; return SongTrack::SynthA;
-        }
-      case LaneFocusMode::RhythmPair:
-        switch (col) {
-          case 0: return SongTrack::Drums;
-          case 1:
-            if (kVoiceLaneInSongEditor) return SongTrack::Voice;
-            valid = false;
-            return SongTrack::SynthA;
-          default: valid = false; return SongTrack::SynthA;
-        }
-      default:
-        valid = false;
-        return SongTrack::SynthA;
-    }
-  };
-
-  oldTrack = trackForPrevMode(cursor_track_, oldValid);
-  if (!oldValid) {
-    cursor_track_ = 0;
-    return;
-  }
-
-  int nextCol = visibleColumnForTrack(oldTrack);
-  if (nextCol < 0) {
-    cursor_track_ = 0;
-  } else {
-    cursor_track_ = nextCol;
-  }
-}
-
 void SongPage::cycleLaneFocusMode() {
-  LaneFocusMode previous = lane_focus_mode_;
+  bool valid = false;
+  const auto previous = trackForColumn(cursorTrack(), valid);
   switch (lane_focus_mode_) {
     case LaneFocusMode::AllTracks:
       lane_focus_mode_ = LaneFocusMode::SynthPair;
@@ -396,7 +351,9 @@ void SongPage::cycleLaneFocusMode() {
       lane_focus_mode_ = LaneFocusMode::AllTracks;
       break;
   }
-  normalizeCursorTrackAfterFocusChange(previous);
+  // DX is visible only in ALL. When a lane disappears, focus the first
+  // remaining instrument instead of interpreting its old column as a track.
+  cursor_track_ = valid ? std::max(0, visibleColumnForTrack(previous)) : 0;
   if (has_selection_) {
     clearSelection();
   }
@@ -650,10 +607,22 @@ void SongPage::moveCursorVertical(int delta, bool extend_selection) {
 
 void SongPage::syncSongPositionToCursor() {
   if (mini_acid_.songModeEnabled() && !mini_acid_.isPlaying()) {
-    audio_guard_([&]() { mini_acid_.setSongPosition(cursorRow()); });
+    withAudioGuard([&]() { mini_acid_.setSongPosition(cursorRow()); });
   }
 }
 
+bool SongPage::isDxColumn(int col) const {
+  return lane_focus_mode_ == LaneFocusMode::AllTracks && col == logicalTrackCount() - 1;
+}
+
+SongLane SongPage::laneForColumn(int col, bool& valid) const {
+  const auto track = trackForColumn(col, valid);
+  const bool dx = isDxColumn(col);
+  valid = valid || dx;
+  return {track, dx};
+}
+
+// Legacy pattern-only operations must never index patterns[] with the DX column.
 SongTrack SongPage::trackForColumn(int col, bool& valid) const {
   valid = true;
   switch (lane_focus_mode_) {
@@ -1096,7 +1065,7 @@ bool SongPage::handleEventLegacyUnowned(UIEvent& ui_event) {
   if (ui_event.event_type == GROOVEPUTER_APPLICATION_EVENT) {
     bool wholeSongScope = cursorOnModeButton() || cursorOnPlayheadLabel();
     bool trackValid = false;
-    SongTrack track = trackForColumn(cursorTrack(), trackValid);
+    const auto track = laneForColumn(cursorTrack(), trackValid);
 
     switch (ui_event.app_event_type) {
       case GROOVEPUTER_APP_EVENT_COPY: {
@@ -1129,7 +1098,7 @@ bool SongPage::handleEventLegacyUnowned(UIEvent& ui_event) {
           for (int r = min_row; r <= max_row; ++r) {
             for (int t = min_track; t <= max_track; ++t) {
               bool valid = false;
-              SongTrack song_track = trackForColumn(t, valid);
+              const auto song_track = laneForColumn(t, valid);
               g_song_area_clipboard.cells.push_back(
                   valid ? SongCellLink::from(mini_acid_.song(), r, song_track) : SongCellLink{});
             }
@@ -1464,9 +1433,19 @@ bool SongPage::handleEventLegacyUnowned(UIEvent& ui_event) {
       return true;
     }
 
-    // Quick jump to pattern editor
+    // DX keeps its project-wide slot across page changes. Context zero
+    // opens the current DX pattern when this row has no assignment yet.
     bool validTrk = false;
-    SongTrack trk = trackForColumn(cursorTrack(), validTrk);
+    const auto lane = laneForColumn(cursorTrack(), validTrk);
+    if (lane.dx) {
+      pending_open_.active = false;
+      const int slot = GroovePuterUndo::SongEdit::patternAt(mini_acid_.song(), cursorRow(), lane);
+      requestPageTransition(WorkflowPages::kDx, slot + 1);
+      return true;
+    }
+
+    // Quick jump to pattern editor
+    const SongTrack trk = lane.track;
     if (validTrk) {
         int patIndex = mini_acid_.songPatternAt(cursorRow(), trk);
         int targetPage = -1;
@@ -1727,6 +1706,7 @@ void SongPage::draw(IGfx& gfx) {
   {
     bool trackValid = false;
     const SongTrack cellTrack = trackForColumn(cursorTrack(), trackValid);
+    const bool dxFocused = isDxColumn(cursorTrack());
     const auto& song = mini_acid_.song();
     const bool dxLinked = cursorRow() >= 0 && cursorRow() < song.length &&
                           song.positions[cursorRow()].dx != 0;
@@ -1734,6 +1714,8 @@ void SongPage::draw(IGfx& gfx) {
     if (GroovePuterRhythm::LiveSongArrangementDetail::pendingPlaybackSwitchTarget(
             mini_acid_) >= 0) {
       songHint = "CTRL+B AGAIN: CANCEL SWITCH";
+    } else if (dxFocused) {
+      songHint = dxLinked ? "ENT OPEN  Q-I PAT  B BANK  D LINK" : "ENT OPEN  Q-I PAT  B BANK";
     } else if (trackValid &&
                (cellTrack == SongTrack::SynthA || cellTrack == SongTrack::SynthB)) {
       songHint = "ENT OPEN  OPT SRC  CTRL+B PLAY  F FORM";
@@ -1750,7 +1732,7 @@ void SongPage::draw(IGfx& gfx) {
         std::snprintf(shared, sizeof(shared), "LINK x%d CTRL+U SPLIT ENT OPEN F FORM", refs);
         songHint = shared;
       } else if (dxLinked) {
-        songHint = "D LINK  FN+- DX  L LOOP  F FORM";
+        songHint = "D LINK  ENT OPEN  L LOOP  F FORM";
       } else if (refs == 1) {
         songHint = "D LINK CTRL+D UNIQUE ENT OPEN F FORM";
       }
@@ -1869,8 +1851,9 @@ void SongPage::drawMinimalStyle(IGfx &gfx) {
     getSelectionBounds(minSelRow, maxSelRow, minSelTrack, maxSelTrack);
   }
 
-  auto trackColor = [&](SongTrack track) -> IGfxColor {
-    switch (track) {
+  auto trackColor = [&](SongLane lane) -> IGfxColor {
+    if (lane.dx) return palette.text;
+    switch (lane.track) {
     case SongTrack::SynthA:
       return palette.accent;
     case SongTrack::SynthB:
@@ -1906,11 +1889,11 @@ void SongPage::drawMinimalStyle(IGfx &gfx) {
 
     for (int t = 0; t < trackCount; ++t) {
       bool valid = false;
-      const SongTrack track = trackForColumn(t, valid);
+      const auto lane = laneForColumn(t, valid);
       if (!valid)
         continue;
       const int tx = paneX + barW + t * cellW;
-      const IGfxColor color = editable ? trackColor(track) : palette.dim;
+      const IGfxColor color = editable ? trackColor(lane) : palette.dim;
       gfx.fillRect(tx, gridTop, cellW - 1, 1, color);
       gfx.setTextColor(color);
       gfx.drawText(tx + 2, gridTop + 1, trackHeaderLabel(t));
@@ -1959,9 +1942,9 @@ void SongPage::drawMinimalStyle(IGfx &gfx) {
 
       for (int t = 0; t < trackCount; ++t) {
         bool valid = false;
-        const SongTrack track = trackForColumn(t, valid);
+        const auto lane = laneForColumn(t, valid);
         const int pattern =
-            valid ? mini_acid_.songPatternAtSlot(paneSlot, row, track) : -1;
+            valid ? gridPatternAt(mini_acid_, paneSlot, row, lane) : -1;
         const int tx = paneX + barW + t * cellW;
         const bool selected =
             editable &&
@@ -1980,11 +1963,11 @@ void SongPage::drawMinimalStyle(IGfx &gfx) {
           gfx.drawText(tx + 2, rowY + 1, "WAIT");
         } else if (pattern >= 0) {
           char patternBuf[10];
-          formatSongPatternLabel(mini_acid_, track, pattern, patternBuf,
+          formatSongPatternLabel(mini_acid_, lane, pattern, patternBuf,
                                  sizeof(patternBuf), row);
           gfx.setTextColor(selected && has_selection_
                                ? palette.invert
-                               : (editable ? trackColor(track) : palette.dim));
+                               : (editable ? trackColor(lane) : palette.dim));
           gfx.drawText(tx + 2, rowY + 1, patternBuf);
         } else if (!selected) {
           gfx.setTextColor(palette.dim);
@@ -2186,7 +2169,7 @@ void SongPage::drawTEGridStyle(IGfx &gfx) {
     if (!split_compare_ || cell_w > 18) {
       for (int t = 0; t < tracks; ++t) {
         bool valid = false;
-        SongTrack headerTrack = trackForColumn(t, valid);
+        const auto headerTrack = laneForColumn(t, valid);
         if (!valid)
           continue;
         gfx.setTextColor(editable ? colorForSongTrack(headerTrack).color16()
@@ -2252,11 +2235,11 @@ void SongPage::drawTEGridStyle(IGfx &gfx) {
       for (int t = 0; t < tracks; ++t) {
         int tx = paneX + pos_w + t * (cell_w + col_gap);
         bool valid = false;
-        SongTrack track = trackForColumn(t, valid);
+        const auto lane = laneForColumn(t, valid);
         int pattern = -1;
         if (valid) {
           pattern =
-              this->mini_acid_.songPatternAtSlot(paneSlot, row_idx, track);
+              gridPatternAt(mini_acid_, paneSlot, row_idx, lane);
         }
 
         bool isSelected = false;
@@ -2290,9 +2273,9 @@ void SongPage::drawTEGridStyle(IGfx &gfx) {
 
         if (pattern >= 0) {
           char patBuf[10];
-          formatSongPatternLabel(mini_acid_, track, pattern, patBuf,
+          formatSongPatternLabel(mini_acid_, lane, pattern, patBuf,
                                  sizeof(patBuf), row_idx);
-          IGfxColor patColor = colorForSongTrack(track);
+          IGfxColor patColor = colorForSongTrack(lane);
           gfx.setTextColor(patColor.color16());
           gfx.drawText(tx + 1, ry + 1, patBuf);
         } else {
@@ -2460,15 +2443,17 @@ void SongPage::drawRetroClassicStyle(IGfx &gfx) {
     getSelectionBounds(minSelRow, maxSelRow, minSelTrack, maxSelTrack);
   }
 
-  // DX is a read-only row reference. Fn+- opens its editor without adding
-  // another cursor stop to the existing grid or changing selection bounds.
   auto drawPane = [&](int paneX, int paneW, int paneSlot, bool editable) {
     const int barW = 24;
     const int usableW = paneW - 2;
-    const int dxWidth = split_compare_ ? 16 : 42;
-    const int cellW = (usableW - barW - dxWidth) / trackCount;
-    const int dxX = paneX + usableW - (dxWidth + gfx.textWidth("DX")) / 2;
-    const auto& song = mini_acid_.sceneManager().currentScene().songs[paneSlot];
+    // A page address needs four glyphs in split view. The two-digit DX
+    // reference can use a narrower cell without truncating the other lanes.
+    const bool compactDx = split_compare_ && isDxColumn(trackCount - 1);
+    const int fullW = compactDx ? (usableW - barW - 16) / (trackCount - 1)
+                                : (usableW - barW) / trackCount;
+    auto cellWidth = [&](int col) {
+      return isDxColumn(col) ? usableW - barW - col * fullW : fullW;
+    };
     const char paneLabel[] = {static_cast<char>('A' + paneSlot), '\0'};
     gfx.fillRect(paneX + 6, gridTop, 13, 9, editable ? p.chip : p.cellOff);
     gfx.setTextColor(editable ? p.chipText : p.secondary);
@@ -2476,16 +2461,14 @@ void SongPage::drawRetroClassicStyle(IGfx &gfx) {
 
     for (int t = 0; t < trackCount; ++t) {
       const char* label = trackHeaderLabel(t);
-      const int tx = paneX + barW + t * cellW;
+      const int tx = paneX + barW + t * fullW;
+      const int cellW = cellWidth(t);
       bool valid = false;
-      const auto track = trackForColumn(t, valid);
-      gfx.setTextColor(editable && valid && track != SongTrack::Voice
-                           ? p.track(static_cast<int>(track)) : p.secondary);
+      const auto lane = laneForColumn(t, valid);
+      gfx.setTextColor(!editable || !valid ? p.secondary :
+                       lane.dx ? p.text : p.track(static_cast<int>(lane.track)));
       gfx.drawText(tx + (cellW - gfx.textWidth(label)) / 2, gridTop + 1, label);
     }
-
-    gfx.setTextColor(editable ? p.text : p.secondary);
-    gfx.drawText(dxX, gridTop + 1, "DX");
 
     for (int i = 0; i < visibleRows; ++i) {
       const int row = scroll_row_ + i;
@@ -2513,10 +2496,11 @@ void SongPage::drawRetroClassicStyle(IGfx &gfx) {
 
       for (int t = 0; t < trackCount; ++t) {
         bool valid = false;
-        const SongTrack track = trackForColumn(t, valid);
+        const auto lane = laneForColumn(t, valid);
         const int pattern =
-            valid ? mini_acid_.songPatternAtSlot(paneSlot, row, track) : -1;
-        const int tx = paneX + barW + t * cellW;
+            valid ? gridPatternAt(mini_acid_, paneSlot, row, lane) : -1;
+        const int tx = paneX + barW + t * fullW;
+        const int cellW = cellWidth(t);
         const bool selected =
             editable &&
             (has_selection_ ? (row >= minSelRow && row <= maxSelRow &&
@@ -2526,26 +2510,21 @@ void SongPage::drawRetroClassicStyle(IGfx &gfx) {
         char patBuf[10];
         const char* value = pattern == -2 ? "WAIT" : "--";
         if (pattern >= 0) {
-          formatSongPatternLabel(mini_acid_, track, pattern, patBuf,
+          formatSongPatternLabel(mini_acid_, lane, pattern, patBuf,
                                  sizeof(patBuf), row);
           value = patBuf;
           // In split view the largest address (e.g. P16B8) fits without
           // its kind prefix. Keep the full page, bank and pattern number.
           if (split_compare_ && gfx.textWidth(value) > cellW &&
-              (track == SongTrack::SynthA || track == SongTrack::SynthB)) ++value;
+              !lane.dx && (lane.track == SongTrack::SynthA || lane.track == SongTrack::SynthB)) ++value;
         }
         if (selected) gfx.fillRect(tx, ry, cellW - 1, rowH, p.cursor);
         const auto ink = editable && (!loop || inLoop)
-            ? (track == SongTrack::Voice ? p.text : p.track(static_cast<int>(track))) : p.secondary;
+            ? (lane.dx ? p.text : p.track(static_cast<int>(lane.track))) : p.secondary;
         gfx.setTextColor(selected ? p.background : pattern == -2 ? p.warning :
                          pattern < 0 ? p.rule : ink);
         gfx.drawText(tx + (cellW - gfx.textWidth(value)) / 2, ry + 1, value);
       }
-      const unsigned dx = row < song.length ? song.positions[row].dx : 0;
-      char label[4] = "--";
-      if (dx > 0 && dx <= 16) std::snprintf(label, sizeof(label), "%02u", dx);
-      gfx.setTextColor(!dx ? p.rule : playingRow ? p.live : editable ? p.text : p.secondary);
-      gfx.drawText(dxX, ry + 1, label);
       // Final playhead overlay remains visible even on the focused cell.
       if (playingRow)
         gfx.fillRect(paneX, ry, 1, rowH, p.live);
@@ -2666,7 +2645,9 @@ void SongPage::drawAmberStyle(IGfx &gfx) {
     getSelectionBounds(minSelRow, maxSelRow, minSelTrack, maxSelTrack);
   }
 
-  auto themedTrackColor = [](SongTrack track) -> IGfxColor {
+  auto themedTrackColor = [](SongLane lane) -> IGfxColor {
+    if (lane.dx) return IGfxColor(AmberTheme::TEXT_PRIMARY);
+    const auto track = lane.track;
     if (track == SongTrack::SynthA)
       return IGfxColor(AmberTheme::NEON_CYAN);
     if (track == SongTrack::SynthB)
@@ -2699,12 +2680,12 @@ void SongPage::drawAmberStyle(IGfx &gfx) {
 
     for (int t = 0; t < trackCount; ++t) {
       bool valid = false;
-      const SongTrack track = trackForColumn(t, valid);
+      const auto lane = laneForColumn(t, valid);
       if (!valid)
         continue;
       const int tx = paneX + barW + t * cellW;
       const IGfxColor color =
-          editable ? themedTrackColor(track) : IGfxColor(AmberTheme::TEXT_DIM);
+          editable ? themedTrackColor(lane) : IGfxColor(AmberTheme::TEXT_DIM);
       gfx.fillRect(tx, gridTop, cellW - 1, 1, color);
       gfx.setTextColor(color);
       gfx.drawText(tx + 2, gridTop + 1, trackHeaderLabel(t));
@@ -2754,14 +2735,14 @@ void SongPage::drawAmberStyle(IGfx &gfx) {
       if (mini_acid_.loopModeEnabled() && (row == mini_acid_.loopStartRow() ||
                                            row == mini_acid_.loopEndRow())) {
         gfx.fillRect(paneX + 1, ry, 2, rowH,
-                     themedTrackColor(SongTrack::Drums));
+                     themedTrackColor({SongTrack::Drums, false}));
       }
 
       for (int t = 0; t < trackCount; ++t) {
         bool valid = false;
-        const SongTrack track = trackForColumn(t, valid);
+        const auto lane = laneForColumn(t, valid);
         const int pattern =
-            valid ? mini_acid_.songPatternAtSlot(paneSlot, row, track) : -1;
+            valid ? gridPatternAt(mini_acid_, paneSlot, row, lane) : -1;
         const int tx = paneX + barW + t * cellW;
         const bool selected =
             editable &&
@@ -2773,8 +2754,8 @@ void SongPage::drawAmberStyle(IGfx &gfx) {
           gfx.fillRect(tx, ry, cellW - 1, rowH,
                        IGfxColor(AmberTheme::SELECT_BRIGHT));
         } else if (pattern >= 0 || pattern == -2) {
-          const uint32_t bg = track == SongTrack::SynthA   ? 0x071510
-                              : track == SongTrack::SynthB ? 0x100718
+          const uint32_t bg = !lane.dx && lane.track == SongTrack::SynthA   ? 0x071510
+                              : !lane.dx && lane.track == SongTrack::SynthB ? 0x100718
                                                            : 0x171008;
           gfx.fillRect(tx, ry, cellW - 1, rowH, IGfxColor(bg));
         }
@@ -2784,11 +2765,11 @@ void SongPage::drawAmberStyle(IGfx &gfx) {
           gfx.drawText(tx + 2, ry + 1, "WAIT");
         } else if (pattern >= 0) {
           char patBuf[10];
-          formatSongPatternLabel(mini_acid_, track, pattern, patBuf,
+          formatSongPatternLabel(mini_acid_, lane, pattern, patBuf,
                                  sizeof(patBuf), row);
           gfx.setTextColor(selected && has_selection_
                                ? IGfxColor(AmberTheme::BG_DEEP_BLACK)
-                               : (editable ? themedTrackColor(track)
+                               : (editable ? themedTrackColor(lane)
                                            : IGfxColor(AmberTheme::TEXT_DIM)));
           gfx.drawText(tx + 2, ry + 1, patBuf);
         } else if (!selected) {
@@ -2797,7 +2778,7 @@ void SongPage::drawAmberStyle(IGfx &gfx) {
         }
 
         if (selected && !has_selection_) {
-          gfx.drawRect(tx, ry, cellW - 1, rowH, themedTrackColor(track));
+          gfx.drawRect(tx, ry, cellW - 1, rowH, themedTrackColor(lane));
         }
       }
 

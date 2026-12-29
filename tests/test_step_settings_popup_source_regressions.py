@@ -90,12 +90,12 @@ require("stepSettingsOpen()) return true" in SYNTH[opt:opt + 300] and
 require("AltE:STEP" in LEGACY, "footer must name the combination")
 require("drawStepSettings(gfx)" in LEGACY, "draw() must paint the window")
 
-# Help: both synth sections, 38 characters at most; keys.md documents it.
-# DRUMS has its own Alt+E line (tests/test_drum_step_settings_source_regressions.py).
-lines = re.findall(r'"(Alt\+E[^"]*)"', HELP[:HELP.index("kDrumLines")])
-require(len(lines) == 2, "Alt+E needs one help line in Synth A and one in Synth B")
-for line in lines:
-    require(len(line) <= 38, "help line too long: %r" % line)
+# Check each STEPS section independently. MELODY has its own Alt+E action.
+for section in ("kSynthALines", "kSynthBLines", "kDxLines"):
+    steps = HELP.split(section + "[] = {", 1)[1].split("--- MELODY", 1)[0]
+    lines = re.findall(r'"(Alt\+E[^"]*)"', steps)
+    require(len(lines) == 1, f"Alt+E needs one STEPS help line in {section}")
+    require(len(lines[0]) <= 38, "help line too long: %r" % lines[0])
 require("`Alt+E` on STEPS" in KEYS, "keys.md must document Alt+E")
 
 print("step settings popup source regressions: OK")

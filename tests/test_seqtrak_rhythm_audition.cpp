@@ -549,7 +549,7 @@ int main() {
     assert(display.handleEvent(key('3')));
     assert(engine.isTrackActive(2) != kick);
     assert(display.handleEvent(key('3')));
-    UIEvent jump = key('1');  // Fn+1 = SYNTH A (Fn+4 is now HUB OVERVIEW)
+    UIEvent jump = key('1');  // Fn+1 = SYNTH A (Fn+5 is HUB OVERVIEW)
     jump.meta = true;
     const int page = display.currentPageIndex();
     assert(display.handleEvent(jump));

@@ -36,9 +36,9 @@ In MIDI Player, `C` cycles the same sources while preserving FOLLOW. `G` toggles
 
 ## DX output status
 
-Open DX with `Fn+-` in HUB or SONG. The top row identifies the pattern route. `NO ROUTE` means the part has no live destination. You can still edit, save and [export it](#export-the-committed-song). To hear DX patterns, enable `INT + MIDI` with SEQTRAK (CH10) or REAPER (CH3). DX has no internal sound.
+Press `Fn+3` for DX, then `Tab` or `Alt+Tab` to open MIDI. Check the pattern route. `NO ROUTE` means the part has no live destination. You can still edit, save and [export it](#export-the-committed-song). To hear DX, enable `INT + MIDI` with SEQTRAK (CH10) or REAPER (CH3). DX has no internal sound.
 
-The second row shows the current ports. `USB+DIN` sends the same notes and channels to both. `NEXT` shows a pending MIDI OUT change.
+The MIDI tab shows the active ports. `USB+DIN` sends the same notes and channels to both. `NEXT` shows a pending MIDI OUT change. Press `M` here to check device memory.
 
 | Display | Meaning |
 | --- | --- |
@@ -50,7 +50,7 @@ The second row shows the current ports. `USB+DIN` sends the same notes and chann
 
 ## Record live MIDI in REAPER
 
-**To include DX**, add a fourth armed instrument track on **CH3**. In HUB press `Fn+-`, then `Enter` to add a note on an empty step. For Song playback press `S`, select a row with up/down and press `Enter` to link the pattern. See the [DX test guide](../testing/DX_MIDI_11.ru.md).
+**To include DX**, add a fourth armed instrument track on **CH3**. Press `Fn+3` and on STEPS use `Enter` to add a note or `G` to fill an empty slot. Press `Fn+6` for SONG. In the ALL view, select a row and move right to DX. Use `B` and `Q..I` to assign the matching bank and slot. See the [DX test guide](../testing/DX_MIDI_11.ru.md).
 
 | REAPER profile with USB output | REAPER selected, waiting for USB |
 | --- | --- |

@@ -348,6 +348,10 @@ private:
                 line1 = "pattern editor";
                 line2 = "TAB local section";
                 return;
+            case WorkflowPages::kDx:
+                line1 = "steps / melody";
+                line2 = "TAB MIDI output";
+                return;
             case WorkflowPages::kDrums:
                 line1 = "pattern / sound / auto";
                 line2 = "TAB local section";

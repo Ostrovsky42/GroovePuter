@@ -20,6 +20,7 @@ enum class UiTarget : uint8_t {
     Phrase,
     PhraseCore,
     Project,
+    Dx,
 };
 
 enum class UiSurface : uint8_t {
@@ -68,6 +69,9 @@ inline bool tryUiLocationForPage(int canonicalPage, UiLocation& out) {
             return true;
         case WorkflowPages::kSynthB:
             out = {WorkflowMode::Hub, UiTarget::SynthB, UiSurface::Local};
+            return true;
+        case WorkflowPages::kDx:
+            out = {WorkflowMode::Hub, UiTarget::Dx, UiSurface::Local};
             return true;
         case WorkflowPages::kDrums:
             out = {WorkflowMode::Hub, UiTarget::Drums, UiSurface::Drums};

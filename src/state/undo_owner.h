@@ -197,7 +197,10 @@ class UndoOwner {
 
     const GroovePuterState::SceneRevisionState current =
         GroovePuterState::sceneRevisionSnapshot();
-    if (committed_revision_ == 0 || current.currentRevision != committed_revision_) {
+    // Undo of the first edit restores the initial revision (zero). The
+    // retained inverse is still valid until another persistent edit occurs.
+    if ((!slot_.nextIsRedo() && committed_revision_ == 0) ||
+        current.currentRevision != committed_revision_) {
       clear();
       return UndoResult::Expired;
     }

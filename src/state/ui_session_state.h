@@ -17,7 +17,7 @@ enum class SessionWorkflow : uint8_t {
 };
 
 constexpr int kWorkflowSessionCount = 5;
-constexpr int kUiPageCount = 17;
+constexpr int kUiPageCount = 18;
 constexpr uint16_t kDefaultMasterVolumePermille = 600;
 constexpr uint16_t kMaxMasterVolumePermille = 1800;
 
@@ -39,6 +39,7 @@ constexpr int kPlayer = 13;
 constexpr int kPhrase = 14;
 constexpr int kSampler = 15;
 constexpr int kPhraseCore = 16;
+constexpr int kDx = 17;
 }  // namespace SessionPages
 
 inline int normalizeLegacyUiPage(int page) {
@@ -91,7 +92,8 @@ inline SessionWorkflow sessionWorkflowForPage(int page) {
         return SessionWorkflow::Generate;
     }
     if (page == SessionPages::kPattern || page == SessionPages::kSynthA ||
-        page == SessionPages::kSynthB || page == SessionPages::kDrums) {
+        page == SessionPages::kSynthB || page == SessionPages::kDx ||
+        page == SessionPages::kDrums) {
         return SessionWorkflow::Hub;
     }
     if (page == SessionPages::kArrange || page == SessionPages::kPhrase ||
@@ -186,7 +188,7 @@ inline int pageCountForWorkflow(SessionWorkflow workflow) {
     switch (workflow) {
         case SessionWorkflow::Perform: return 2;
         case SessionWorkflow::Generate: return 2;
-        case SessionWorkflow::Hub: return 4;
+        case SessionWorkflow::Hub: return 5;
         case SessionWorkflow::Song: return 3;
         case SessionWorkflow::Settings: return 1;
     }
@@ -203,7 +205,7 @@ inline int pageAt(SessionWorkflow workflow, int index) {
     };
     static constexpr int kHubPages[] = {
         SessionPages::kPattern, SessionPages::kSynthA,
-        SessionPages::kSynthB, SessionPages::kDrums,
+        SessionPages::kSynthB, SessionPages::kDx, SessionPages::kDrums,
     };
     static constexpr int kSongPages[] = {
         SessionPages::kArrange, SessionPages::kPhrase,

@@ -99,6 +99,9 @@ namespace UI {
                 case UiStatusContext::SynthB:
                     return uiSequencedSourceForEngine(
                         miniAcid.currentSequencedSource(1));
+                case UiStatusContext::Dx:
+                    return miniAcid.sceneManager().currentScene().dxMelodyActive()
+                        ? UiSequencedSource::Phrase : UiSequencedSource::Pattern;
                 case UiStatusContext::Drums:
                     return UiSequencedSource::Pattern;
                 default:
@@ -124,6 +127,12 @@ namespace UI {
                     bank = miniAcid.current303BankIndex(1);
                     slot = miniAcid.display303LocalPatternIndex(1);
                     break;
+                case UiStatusContext::Dx: {
+                    const auto selected = miniAcid.sceneManager().currentScene().dx.selected;
+                    status.patternBank = selected / 8;
+                    status.patternSlot = selected % 8;
+                    return;
+                }
                 case UiStatusContext::Drums:
                     bank = miniAcid.currentDrumBankIndex();
                     slot = miniAcid.displayDrumLocalPatternIndex();
@@ -232,6 +241,7 @@ namespace UI {
         // The probe and tilt builds reserve the PERFORM header for live readings.
         if (context == UiStatusContext::Perform) return nullptr;
 #endif
+        if (context == UiStatusContext::Dx) return "DX";
         switch (gPanel) {
             case Panel::Steps:
                 if (context == UiStatusContext::Drums) return "DRUMS";
@@ -366,12 +376,8 @@ namespace UI {
                     status.hasPatternAddress()) {
                     std::snprintf(source, sizeof(source), "GP DR %c%u PG%u",
                                   'A' + status.patternBank, status.patternSlot + 1u, status.patternPage + 1u);
-                } else if (status.hasPatternAddress()) {
-                    formatPatternAddressParts(source, sizeof(source),
-                                              status.patternPage, status.patternBank, status.patternSlot);
                 } else {
-                    std::snprintf(source, sizeof(source), "%s",
-                                  uiSequencedSourceToken(status.routing.sequencedSource()));
+                    formatSequencedSource(status, source, sizeof(source));
                 }
                 auto format = [&](const char* units) {
                     std::snprintf(gStatusLine, sizeof(gStatusLine), "%s%s%u/%u %s %u%s %s%s%s",
@@ -886,7 +892,8 @@ namespace UI {
             int tw = gfx.textWidth(gToastMsg);
             int x = (w - tw) / 2;
             const bool synth = gStatusSnapshot.context == UiStatusContext::SynthA ||
-                               gStatusSnapshot.context == UiStatusContext::SynthB;
+                               gStatusSnapshot.context == UiStatusContext::SynthB ||
+                               gStatusSnapshot.context == UiStatusContext::Dx;
             // Reserve the mute strip and all 16 steps even while a source
             // change or a note edit is being confirmed.
             const int y = synth ? Layout::FOOTER.y + 4 : gfx.height() - 25;

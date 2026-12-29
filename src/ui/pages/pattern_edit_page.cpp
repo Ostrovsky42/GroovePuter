@@ -30,6 +30,8 @@
 #include "../material_accept_ux.h"
 #include "../material_development_ux.h"
 #include "../key_normalize.h"
+#include "../undo_ux.h"
+#include "src/dsp/generated_melody.h"
 #include "../live_control_editor_keys.h"
 
 namespace UI {
@@ -129,7 +131,85 @@ void preparePatternEditorGeneration(MiniAcid& engine,
 #undef handleEvent
 #undef drawStandardFooter
 
+void PatternEditPage::syncDxSlot() {
+  const int slot = dxTrack().selected;
+  bank_cursor_ = bank_index_ = songPatternBank(slot);
+  setPatternCursor(songPatternIndexInBank(slot));
+}
+
+void PatternEditPage::selectDxSlot(int bank, int index) {
+  auto& track = dxTrack();
+  const int slot = songPatternFromBank(bank, index);
+  if (slot < 0 || slot >= 16) return;
+  if (slot != track.selected) {
+    withAudioGuard([&] { track.selected = static_cast<uint8_t>(slot); });
+    GroovePuterState::markSceneMutated();
+    resetNoteHoldTracking();
+  }
+  syncDxSlot();
+  focus_ = Focus::Steps;
+}
+
+bool PatternEditPage::undoDxSteps() {
+  using namespace GroovePuterUndo;
+  const bool redo = undoOwner().nextIsRedo();
+  const auto result = toggleDxPatternUndo(dxTrack(), dxTrack().selected, audio_guard_);
+  UI::showToast(result == UndoResult::Restored ? (redo ? "REDO: DX" : "UNDO: DX")
+                : GroovePuterUndoUx::fallbackToast(undoOwner().hasUndo()), 800);
+  return true;
+}
+
+// Generate the lead role into scratch. Only the compact DX grid is committed.
+bool PatternEditPage::generateDxSteps() {
+  const auto& scene = mini_acid_.sceneManager().currentScene();
+  const auto slot = scene.dx.selected;
+  if (slot >= 16) return true;
+  for (const auto& step : scene.dx.patterns[slot].steps) {
+    if (step.note) {
+      UI::showToast("DX: PICK EMPTY SLOT", 900);
+      return true;
+    }
+  }
+  std::unique_ptr<PhraseRuntime::RuntimeSynthEventBuffer> scratch(
+      new (std::nothrow) PhraseRuntime::RuntimeSynthEventBuffer());
+  if (!scratch) {
+    UI::showToast(GeneratedMelody::statusText(GeneratedMelody::Status::OutOfMemory), 1400);
+    return true;
+  }
+  static uint32_t salt = 0;
+  const auto status = GeneratedMelody::generate(mini_acid_, 1, 1, ++salt, *scratch);
+  if (status != GeneratedMelody::Status::Ready) {
+    UI::showToast(GeneratedMelody::statusText(status), 1400);
+    return true;
+  }
+  constexpr int ticks = PhraseRuntime::kTicksPerBar / SEQ_STEPS;
+  constexpr int subticks = PhraseRuntime::kSubticksPerTick;
+  DxPattern generated{};
+  bool hasNotes = false;
+  for (uint16_t i = 0; i < scratch->count; ++i) {
+    const auto& event = scratch->events[i];
+    if (!event.note || event.note > 127 || event.startTick >= PhraseRuntime::kTicksPerBar) continue;
+    // Snap to the nearest sixteenth, keeping a half-step swing on its beat.
+    // The first onset wins if several events land in one monophonic cell.
+    const int cell = ((event.startTick + (ticks - 1) / 2) / ticks) % SEQ_STEPS;
+    auto& step = generated.steps[cell];
+    if (step.note) continue;
+    step.note = event.note;
+    step.velocity = std::clamp<int>(event.velocity, 1, 127);
+    step.gate = std::clamp<int>((event.durationSubticks + subticks / 2) / subticks, 1, 24);
+    hasNotes = true;
+  }
+  if (!hasNotes) {
+    UI::showToast("NO NOTES, TRY AGAIN", 1100);
+    return true;
+  }
+  if (GroovePuterUndo::commitDxPattern(dxTrack(), slot, generated, audio_guard_))
+    UI::showToast("DX GENERATED", 800);
+  return true;
+}
+
 bool PatternEditPage::nextSlotAvailable() const {
+  if (isDx()) return false;
   return mini_acid_.current303PatternIndex(voice_index_) + 1 <
          Bank<SynthPattern>::kPatterns;
 }
@@ -140,6 +220,15 @@ int PatternEditPage::playheadPair() const {
 }
 
 const SynthPattern& PatternEditPage::slotNPattern() const {
+  if (isDx()) {
+    const auto& track = dxTrack();
+    for (int i = 0; i < SEQ_STEPS; ++i) {
+      const DxStep step = track.selected < 16 ? track.patterns[track.selected].steps[i] : DxStep{};
+      dx_view_->steps[i].note = step.note ? static_cast<int8_t>(step.note) : -1;
+      dx_view_->steps[i].velocity = step.velocity;
+    }
+    return *dx_view_;
+  }
   if (pair_view_ && mini_acid_.pairPlayActive(voice_index_)) {
     return mini_acid_.sceneManager().getSynthPattern(
         voice_index_,
@@ -152,6 +241,7 @@ const SynthPattern& PatternEditPage::slotNPattern() const {
 // The pattern slot that edits, copy and the cursor act on: N, or N+1 while the
 // cursor is on rows 3-4 of the pair view.
 int PatternEditPage::editPatternIndex() const {
+  if (isDx()) return dxTrack().selected;
   const int current = mini_acid_.current303PatternIndex(voice_index_);
   return cursorOnNextSlot() ? current + 1 : current;
 }
@@ -170,6 +260,7 @@ bool PatternEditPage::blockOtherSlotDevelopment(const UIEvent& event) const {
 }
 
 bool PatternEditPage::togglePairView() {
+  if (isDx()) return false;
   pair_view_ = !pair_view_;
   cursor_next_ = false;
   focus_ = Focus::Steps;
@@ -180,6 +271,7 @@ bool PatternEditPage::togglePairView() {
 }
 
 bool PatternEditPage::togglePairPlay() {
+  if (isDx()) return false;
   MiniAcid::PairPlayResult result = MiniAcid::PairPlayResult::Stopped;
   const auto toggle = [&]() { result = mini_acid_.togglePairPlay(voice_index_); };
   if (audio_guard_) audio_guard_(toggle);
@@ -220,6 +312,7 @@ bool PatternEditPage::togglePairPlay() {
 // Plain L: off -> view on, then play (a refusal keeps the view and its toast
 // is the last one shown). On -> view off, then stop play if it runs.
 bool PatternEditPage::togglePairViewAndPlay() {
+  if (isDx()) return false;
   if (pair_view_) {
     togglePairView();
     if (mini_acid_.pairPlayActive(voice_index_)) togglePairPlay();
@@ -259,6 +352,7 @@ bool PatternEditPage::handleEventLegacy(UIEvent& ui_event) {
   // not misread as a Pattern Editor receipt.
   if (ui_event.event_type == GROOVEPUTER_APPLICATION_EVENT &&
       ui_event.app_event_type == GROOVEPUTER_APP_EVENT_UNDO) {
+    if (isDx()) return undoDxSteps();
     using GroovePuterUndo::SynthPatternUndoPayload;
     using GroovePuterUndo::UndoKind;
     using GroovePuterUndo::UndoResult;
@@ -365,7 +459,16 @@ bool PatternEditPage::handleEventLegacy(UIEvent& ui_event) {
       return handleEventLegacyUnowned(ui_event);
     }
 
-    commitPatternMutation([&](SynthPattern& dst) {
+    commitPatternMutation([&](auto& dst) {
+      auto put = [&](int index, const SynthStep& source, uint8_t gate) {
+        if constexpr (std::is_same_v<std::decay_t<decltype(dst)>, DxPattern>) {
+          dst.steps[index] = {static_cast<uint8_t>(std::max<int>(0, source.note)),
+                              static_cast<uint8_t>(std::clamp<int>(source.velocity, 1, 127)),
+                              gate};
+        } else {
+          dst.steps[index] = source;
+        }
+      };
       if (g_pattern_step_clipboard.has_data) {
         int start_row = activePatternStep() / kPatternStepColumns;
         int start_col = activePatternStep() % kPatternStepColumns;
@@ -395,13 +498,14 @@ bool PatternEditPage::handleEventLegacy(UIEvent& ui_event) {
               ++idx;
               continue;
             }
-            dst.steps[tr * kPatternStepColumns + tc] =
-                g_pattern_step_clipboard.steps[idx++];
+            put(tr * kPatternStepColumns + tc, g_pattern_step_clipboard.steps[idx],
+                g_pattern_step_clipboard.gates[idx]);
+            ++idx;
           }
         }
       } else {
         const SynthPattern& src = g_pattern_clipboard.pattern;
-        for (int i = 0; i < SEQ_STEPS; ++i) dst.steps[i] = src.steps[i];
+        for (int i = 0; i < SEQ_STEPS; ++i) put(i, src.steps[i], DxStep{}.gate);
       }
     });
     UI::showToast("PASTED", 800);
@@ -429,6 +533,12 @@ bool PatternEditPage::handleEventLegacy(UIEvent& ui_event) {
   // selection is considered. Alt+Backspace is DISCARD and is consumed in
   // handleEvent() before this point.
   if (ui_event.ctrl && isBackspace) {
+    if (isDx()) {
+      commitDxMutation([](DxPattern& pattern) { pattern = {}; });
+      clearSelection();
+      UI::showToast("PATTERN CLEARED  CTRL+Z UNDO", 900);
+      return true;
+    }
     if (cursorOnNextSlot()) {
       UI::showToast("CLEAR: ROWS 1-2 ONLY", 900);
       return true;
@@ -443,7 +553,7 @@ bool PatternEditPage::handleEventLegacy(UIEvent& ui_event) {
     if (has_selection_) {
       int min_row, max_row, min_col, max_col;
       getSelectionBounds(min_row, max_row, min_col, max_col);
-      return commitPatternMutation([&](SynthPattern& pattern) {
+      return commitPatternMutation([&](auto& pattern) {
         for (int r = min_row; r <= max_row; ++r) {
           for (int c = min_col; c <= max_col; ++c) {
             // A selection changes notes only: rests and ties keep their content, and
@@ -457,7 +567,7 @@ bool PatternEditPage::handleEventLegacy(UIEvent& ui_event) {
 
     const int step = activePatternStep();
     return commitPatternMutation(
-        [&](SynthPattern& pattern) { edit(pattern, step); });
+        [&](auto& pattern) { edit(pattern, step); });
   };
 
   // Alt+L/R is the existing rotate command. Ctrl+J/K gives the same
@@ -473,28 +583,28 @@ bool PatternEditPage::handleEventLegacy(UIEvent& ui_event) {
       UI::showToast("ROTATE: SONG OFF FIRST", 1000);
       return true;
     }
-    if (mini_acid_.isPageLoading() ||
+    if (!isDx() && (mini_acid_.isPageLoading() ||
         GroovePuterRhythm::hasPendingQuantizedGeneration(mini_acid_) ||
         mini_acid_.hasPendingMaterial(voice_index_) ||
-        mini_acid_.isGoQueued(voice_index_)) {
+        mini_acid_.isGoQueued(voice_index_))) {
       UI::showToast("ROTATE: NEXT/GEN BUSY", 1000);
       return true;
     }
     // Even a clean but retained Working Pattern would shadow the newly
     // rotated accepted slot in the grid; accept/discard it first.
-    if (mini_acid_.currentWorking303Pattern(voice_index_) ||
-        mini_acid_.hasUnsavedWorkingMelody(voice_index_)) {
+    if (!isDx() && (mini_acid_.currentWorking303Pattern(voice_index_) ||
+        mini_acid_.hasUnsavedWorkingMelody(voice_index_))) {
       UI::showToast("ROTATE: SAVE FIRST", 1000);
       return true;
     }
-    if (mini_acid_.isMelodySlot(voice_index_,
+    if (!isDx() && mini_acid_.isMelodySlot(voice_index_,
                                mini_acid_.current303BankIndex(voice_index_),
                                editPatternIndex())) {
       UI::showToast("ROTATE: STEPS ONLY", 1000);
       return true;
     }
     const PatternMutationResult result = commitPatternMutation(
-        [&](SynthPattern& pattern) { rotate(pattern, rotation); });
+        [&](auto& pattern) { rotate(pattern, rotation); });
     if (result == PatternMutationResult::Committed) {
       if (has_selection_) clearSelection();
       resetNoteHoldTracking();
@@ -512,19 +622,19 @@ bool PatternEditPage::handleEventLegacy(UIEvent& ui_event) {
     switch (nav) {
       case GROOVEPUTER_UP:
         prepareSelectionOrCursor(
-            [&](SynthPattern& pattern, int step) { adjustNote(pattern, step, 1); });
+            [&](auto& pattern, int step) { adjustNote(pattern, step, 1); });
         return true;
       case GROOVEPUTER_DOWN:
         prepareSelectionOrCursor(
-            [&](SynthPattern& pattern, int step) { adjustNote(pattern, step, -1); });
+            [&](auto& pattern, int step) { adjustNote(pattern, step, -1); });
         return true;
       case GROOVEPUTER_LEFT:
         prepareSelectionOrCursor(
-            [&](SynthPattern& pattern, int step) { adjustOctave(pattern, step, -1); });
+            [&](auto& pattern, int step) { adjustOctave(pattern, step, -1); });
         return true;
       case GROOVEPUTER_RIGHT:
         prepareSelectionOrCursor(
-            [&](SynthPattern& pattern, int step) { adjustOctave(pattern, step, 1); });
+            [&](auto& pattern, int step) { adjustOctave(pattern, step, 1); });
         return true;
       default:
         break;
@@ -546,6 +656,12 @@ bool PatternEditPage::handleEventLegacy(UIEvent& ui_event) {
     appEvent.event_type = GROOVEPUTER_APPLICATION_EVENT;
     appEvent.app_event_type = GROOVEPUTER_APP_EVENT_PASTE;
     return handleEventLegacy(appEvent);
+  }
+
+  if (isDx() && ((keyS && (ui_event.alt || ui_event.ctrl)) ||
+                 (keyA && ui_event.alt) || keyF || keyG)) {
+    // There is no 303 slide, accent, retrigger or alternate generator on DX.
+    return true;
   }
 
   if (keyS) {
@@ -571,7 +687,7 @@ bool PatternEditPage::handleEventLegacy(UIEvent& ui_event) {
       }
     } else {
       prepareSelectionOrCursor(
-          [&](SynthPattern& pattern, int step) { adjustOctave(pattern, step, 1); });
+          [&](auto& pattern, int step) { adjustOctave(pattern, step, 1); });
     }
     return true;
   }
@@ -610,21 +726,21 @@ bool PatternEditPage::handleEventLegacy(UIEvent& ui_event) {
       }
     } else {
       prepareSelectionOrCursor(
-          [&](SynthPattern& pattern, int step) { adjustNote(pattern, step, 1); });
+          [&](auto& pattern, int step) { adjustNote(pattern, step, 1); });
     }
     return true;
   }
 
   if (keyZ) {
     prepareSelectionOrCursor(
-        [&](SynthPattern& pattern, int step) { adjustNote(pattern, step, -1); });
+        [&](auto& pattern, int step) { adjustNote(pattern, step, -1); });
     return true;
   }
 
   // X and F are plain keys here: Ctrl+X/Ctrl+F must not run the octave/retrig edit.
   if (keyX && !ui_event.ctrl) {
     prepareSelectionOrCursor(
-        [&](SynthPattern& pattern, int step) { adjustOctave(pattern, step, -1); });
+        [&](auto& pattern, int step) { adjustOctave(pattern, step, -1); });
     return true;
   }
 
@@ -724,7 +840,7 @@ bool PatternEditPage::handleEventLegacy(UIEvent& ui_event) {
   if (isBackspace && has_selection_) {
     int min_row, max_row, min_col, max_col;
     getSelectionBounds(min_row, max_row, min_col, max_col);
-    commitPatternMutation([&](SynthPattern& pattern) {
+    commitPatternMutation([&](auto& pattern) {
       for (int r = min_row; r <= max_row; ++r) {
         for (int c = min_col; c <= max_col; ++c) {
           clearStep(pattern, r * kPatternStepColumns + c);
@@ -741,7 +857,7 @@ bool PatternEditPage::handleEventLegacy(UIEvent& ui_event) {
     else ensureStepFocus();
     const int step = activePatternStep();
     commitPatternMutation(
-        [&](SynthPattern& pattern) { clearStep(pattern, step); });
+        [&](auto& pattern) { clearStep(pattern, step); });
     return true;
   }
 
@@ -749,8 +865,7 @@ bool PatternEditPage::handleEventLegacy(UIEvent& ui_event) {
 }
 
 int PatternEditPage::entryBaseNote() const {
-  const int voice = voice_index_ == 0 ? 0 : 1;
-  return kEntryBaseNote + kEntryOctaveSpan * entry_octave_shift_[voice];
+  return kEntryBaseNote + kEntryOctaveSpan * entry_octave_shift_;
 }
 
 int PatternEditPage::noteForEntryKey(char key) const {
@@ -764,14 +879,13 @@ int PatternEditPage::noteForEntryKey(char key) const {
 }
 
 void PatternEditPage::shiftEntryOctave(int delta) {
-  const int voice = voice_index_ == 0 ? 0 : 1;
-  const int shift = entry_octave_shift_[voice] + delta;
+  const int shift = entry_octave_shift_ + delta;
   if (shift < kEntryOctaveShiftMin || shift > kEntryOctaveShiftMax) {
     UI::showToast(delta < 0 ? "ENTRY: LOWEST OCTAVE" : "ENTRY: HIGHEST OCTAVE",
                   700);
     return;
   }
-  entry_octave_shift_[voice] = shift;
+  entry_octave_shift_ = shift;
   // The lower row's octave and the upper row's (one octave higher).
   const int low = entryBaseNote() / 12 - 1;
   char msg[24];
@@ -793,13 +907,15 @@ void PatternEditPage::advanceNoteEntryCursor() {
 
 void PatternEditPage::writeNoteEntryStep(int step, int note, bool continuation) {
   if (step < 0 || step >= SEQ_STEPS || note < 0 || note > 127) return;
-  commitPatternMutation([&](SynthPattern& pattern) {
-    if (continuation && last_entered_step_ >= 0 &&
-        last_entered_step_ < SEQ_STEPS && last_entered_step_ != step) {
-      pattern.steps[last_entered_step_].slide = true;
-    }
+  commitPatternMutation([&](auto& pattern) {
     pattern.steps[step].note = static_cast<int8_t>(note);
-    if (continuation) pattern.steps[step].slide = false;
+    if constexpr (std::is_same_v<std::decay_t<decltype(pattern)>, SynthPattern>) {
+      if (continuation && last_entered_step_ >= 0 &&
+          last_entered_step_ < SEQ_STEPS && last_entered_step_ != step) {
+        pattern.steps[last_entered_step_].slide = true;
+      }
+      if (continuation) pattern.steps[step].slide = false;
+    }
   });
 }
 
@@ -817,12 +933,13 @@ bool PatternEditPage::handleNoteEntryKey(char key) {
     // One undoable edit; the selection stays so another note can follow.
     int min_row, max_row, min_col, max_col;
     getSelectionBounds(min_row, max_row, min_col, max_col);
-    commitPatternMutation([&](SynthPattern& pattern) {
+    commitPatternMutation([&](auto& pattern) {
       for (int r = min_row; r <= max_row; ++r) {
         for (int c = min_col; c <= max_col; ++c) {
-          SynthStep& step = pattern.steps[r * kPatternStepColumns + c];
+          auto& step = pattern.steps[r * kPatternStepColumns + c];
           step.note = static_cast<int8_t>(note);
-          step.slide = false;
+          if constexpr (std::is_same_v<std::decay_t<decltype(step)>, SynthStep>)
+            step.slide = false;
         }
       }
     });
@@ -872,8 +989,12 @@ bool PatternEditPage::handleNoteEntryKey(char key) {
   return true;
 }
 
+int PatternEditPage::stepSettingsFields() const {
+  return isDx() ? 2 : kStepSettingsFields;
+}
+
 void PatternEditPage::openStepSettings() {
-  if (mini_acid_.songVoiceDisplayState(voice_index_) !=
+  if (!isDx() && mini_acid_.songVoiceDisplayState(voice_index_) !=
       MiniAcid::SongVoiceDisplayState::Pattern) {
     UI::showToast("STEP SETTINGS: STEPS ONLY", 1000);
     return;
@@ -886,13 +1007,28 @@ void PatternEditPage::openStepSettings() {
 }
 
 void PatternEditPage::adjustStepSetting(int field, int direction) {
-  if (field < 0 || field >= kStepSettingsFields) return;
+  if (field < 0 || field >= stepSettingsFields()) return;
   int first = activePatternStep();
   int min_row = 0, max_row = 0, min_col = 0, max_col = 0;
   const bool area = has_selection_;
   if (area) {
     getSelectionBounds(min_row, max_row, min_col, max_col);
     first = min_row * kPatternStepColumns + min_col;
+  }
+  if (isDx()) {
+    commitDxMutation([&](DxPattern& pattern) {
+      const DxStep anchor = pattern.steps[first];
+      for (int i = 0; i < SEQ_STEPS; ++i) {
+        if (area ? !isStepSelected(i) : i != first) continue;
+        if (field == 0) {
+          pattern.steps[i].velocity = GroovePuterUndo::StepSettingMarks::stepOnGrid(
+              anchor.velocity, direction, kStepVelocityStep, kStepVelocityMin, kStepVelocityMax);
+        } else {
+          pattern.steps[i].gate = clampInt(anchor.gate + direction, 1, 24);
+        }
+      }
+    });
+    return;
   }
   const PatternMutationResult result = commitPatternMutation(
       [&](SynthPattern& pattern) {
@@ -935,7 +1071,17 @@ void PatternEditPage::adjustStepSetting(int field, int direction) {
 }
 
 void PatternEditPage::resetStepSetting(int field) {
-  if (field < -1 || field >= kStepSettingsFields) return;
+  if (field < -1 || field >= stepSettingsFields()) return;
+  if (isDx()) {
+    commitDxMutation([&](DxPattern& pattern) {
+      for (int i = 0; i < SEQ_STEPS; ++i) {
+        if (has_selection_ ? !isStepSelected(i) : i != activePatternStep()) continue;
+        if (field == 0 || field < 0) pattern.steps[i].velocity = DxStep{}.velocity;
+        if (field == 1 || field < 0) pattern.steps[i].gate = DxStep{}.gate;
+      }
+    });
+    return;
+  }
   int first = activePatternStep();
   int min_row = first / kPatternStepColumns, max_row = min_row;
   int min_col = first % kPatternStepColumns, max_col = min_col;
@@ -976,10 +1122,10 @@ bool PatternEditPage::handleStepSettingsKey(const UIEvent& ui_event) {
   const int nav = UIInput::navCode(ui_event);
   if (nav == GROOVEPUTER_UP) {
     step_settings_field_ = static_cast<uint8_t>(
-        (step_settings_field_ + kStepSettingsFields - 1) % kStepSettingsFields);
+        (step_settings_field_ + stepSettingsFields() - 1) % stepSettingsFields());
   } else if (nav == GROOVEPUTER_DOWN) {
     step_settings_field_ = static_cast<uint8_t>(
-        (step_settings_field_ + 1) % kStepSettingsFields);
+        (step_settings_field_ + 1) % stepSettingsFields());
   } else if (nav == GROOVEPUTER_LEFT || ui_event.key == '-') {
     adjustStepSetting(step_settings_field_, -1);
   } else if (nav == GROOVEPUTER_RIGHT || ui_event.key == '=' ||
@@ -991,6 +1137,11 @@ bool PatternEditPage::handleStepSettingsKey(const UIEvent& ui_event) {
 }
 
 bool PatternEditPage::handleEvent(UIEvent& ui_event) {
+  if (isDx()) {
+    if (dxTrack().selected >= 16 || mini_acid_.isPageLoading()) return false;
+    syncDxSlot();
+    if (GroovePuterUndoUx::isUndoShortcut(ui_event)) return undoDxSteps();
+  }
   // STEP SETTINGS is modal for keys. Application events (Ctrl+Z Undo, Paste)
   // are not keys and still reach their handlers below.
   if (ui_event.event_type == GROOVEPUTER_KEY_DOWN) {
@@ -1000,34 +1151,38 @@ bool PatternEditPage::handleEvent(UIEvent& ui_event) {
       return true;
     }
   }
-  // Resolve modified commands before their unmodified base key. This keeps
-  // Alt/Ctrl/Meta+Enter from falling through to GO while NEXT is available.
-  if (GroovePuterMaterialAcceptUx::isAcceptEvent(ui_event)) {
-    return GroovePuterMaterialAcceptUx::handleAccept(mini_acid_, voice_index_);
+  if (isDx() && GroovePuterMaterialDevelopmentUx::isDiscardEvent(ui_event)) {
+    // DX edits go straight to the project. Discard must not become Delete.
+    UI::showToast("DX: CTRL+Z UNDO", 900);
+    return true;
   }
-  if (GroovePuterMaterialDevelopmentUx::isDiscardEvent(ui_event)) {
-    return GroovePuterMaterialDevelopmentUx::handleDiscard(mini_acid_, voice_index_);
-  }
-  if (GroovePuterMaterialDevelopmentUx::isCancelEvent(ui_event, mini_acid_, voice_index_)) {
-    return GroovePuterMaterialDevelopmentUx::handleCancel(mini_acid_, voice_index_);
-  }
-  if (blockOtherSlotDevelopment(ui_event)) return true;
-  if (GroovePuterMaterialDevelopmentUx::isGoEvent(ui_event, mini_acid_, voice_index_)) {
-    return GroovePuterMaterialDevelopmentUx::handleGo(mini_acid_, voice_index_);
-  }
+  if (!isDx()) {
+    // Resolve modified commands before their unmodified base key. This keeps
+    // Alt/Ctrl/Meta+Enter from falling through to GO while NEXT is available.
+    if (GroovePuterMaterialAcceptUx::isAcceptEvent(ui_event)) {
+      return GroovePuterMaterialAcceptUx::handleAccept(mini_acid_, voice_index_);
+    }
+    if (GroovePuterMaterialDevelopmentUx::isDiscardEvent(ui_event)) {
+      return GroovePuterMaterialDevelopmentUx::handleDiscard(mini_acid_, voice_index_);
+    }
+    if (GroovePuterMaterialDevelopmentUx::isCancelEvent(ui_event, mini_acid_, voice_index_)) {
+      return GroovePuterMaterialDevelopmentUx::handleCancel(mini_acid_, voice_index_);
+    }
+    if (blockOtherSlotDevelopment(ui_event)) return true;
+    if (GroovePuterMaterialDevelopmentUx::isGoEvent(ui_event, mini_acid_, voice_index_)) {
+      return GroovePuterMaterialDevelopmentUx::handleGo(mini_acid_, voice_index_);
+    }
 
-  if (ui_event.event_type != GROOVEPUTER_KEY_DOWN) {
-    return handleEventLegacy(ui_event);
+    if (GroovePuterMaterialDevelopmentUx::isDevelopEvent(ui_event) && !note_entry_mode_) {
+      return GroovePuterMaterialDevelopmentUx::handleDevelop(
+          mini_acid_, voice_index_, GroovePuterDevelopment::TransformationKind::Revoice);
+    }
+    if (GroovePuterMaterialDevelopmentUx::isVaryEvent(ui_event)) {
+      return GroovePuterMaterialDevelopmentUx::handleDevelop(
+          mini_acid_, voice_index_, GroovePuterDevelopment::TransformationKind::Connect);
+    }
   }
-
-  if (GroovePuterMaterialDevelopmentUx::isDevelopEvent(ui_event) && !note_entry_mode_) {
-    return GroovePuterMaterialDevelopmentUx::handleDevelop(
-        mini_acid_, voice_index_, GroovePuterDevelopment::TransformationKind::Revoice);
-  }
-  if (GroovePuterMaterialDevelopmentUx::isVaryEvent(ui_event)) {
-    return GroovePuterMaterialDevelopmentUx::handleDevelop(
-        mini_acid_, voice_index_, GroovePuterDevelopment::TransformationKind::Connect);
-  }
+  if (ui_event.event_type != GROOVEPUTER_KEY_DOWN) return handleEventLegacy(ui_event);
 
   char key = ui_event.key;
   if (key == 0 && ui_event.scancode >= GROOVEPUTER_F1 &&
@@ -1090,7 +1245,7 @@ bool PatternEditPage::handleEvent(UIEvent& ui_event) {
       // A selection is cleared as a whole, matching Backspace outside NOTE ENTRY.
       int min_row, max_row, min_col, max_col;
       getSelectionBounds(min_row, max_row, min_col, max_col);
-      commitPatternMutation([&](SynthPattern& pattern) {
+      commitPatternMutation([&](auto& pattern) {
         for (int r = min_row; r <= max_row; ++r) {
           for (int c = min_col; c <= max_col; ++c) {
             GroovePuterUndo::PatternEdit::clearStep(pattern, r * kPatternStepColumns + c);
@@ -1104,7 +1259,7 @@ bool PatternEditPage::handleEvent(UIEvent& ui_event) {
     }
     if (isBackspace) {
       const int step = activePatternStep();
-      commitPatternMutation([&](SynthPattern& pattern) {
+      commitPatternMutation([&](auto& pattern) {
         GroovePuterUndo::PatternEdit::clearStep(pattern, step);
       });
       resetNoteHoldTracking();
@@ -1149,6 +1304,31 @@ bool PatternEditPage::handleEvent(UIEvent& ui_event) {
     // mistaken for a held-key repeat. The last entered pitch is intentionally
     // retained so C can still recall it after navigation.
     resetNoteHoldTracking();
+  }
+
+  if (isDx()) {
+    if (ui_event.ctrl && !ui_event.alt && !ui_event.meta &&
+        (lowerKey == 'c' || ui_event.scancode == GROOVEPUTER_C)) {
+      UIEvent copy = ui_event;
+      copy.event_type = GROOVEPUTER_APPLICATION_EVENT;
+      copy.app_event_type = GROOVEPUTER_APP_EVENT_COPY;
+      return handleEventLegacyUnowned(copy);
+    }
+    if (!ui_event.ctrl && !ui_event.alt && !ui_event.meta) {
+      if (keyG) return generateDxSteps();
+      if (lowerKey == 'b' || ui_event.scancode == GROOVEPUTER_B) {
+        setBankIndex((activeBankCursor() + 1) % kBankCount);
+        return true;
+      }
+      if (lowerKey == 'l') return true;
+      if (UIInput::isConfirm(ui_event)) {
+        commitDxMutation([&](DxPattern& pattern) {
+          auto& step = pattern.steps[activePatternStep()];
+          step.note = step.note ? 0 : 60;
+        });
+        return true;
+      }
+    }
   }
 
   // L: pair view AND pair play as one toggle (outside NOTE ENTRY, where L is
@@ -1230,6 +1410,7 @@ bool PatternEditPage::handleEvent(UIEvent& ui_event) {
   // uses this same owner as well, leaving one authoritative Retrig-count path.
   if (!note_entry_mode_ && ui_event.alt &&
       (nav == GROOVEPUTER_UP || nav == GROOVEPUTER_DOWN)) {
+    if (isDx()) return true;
     ensureStepFocus();
     const int step = activePatternStep();
     const int delta = nav == GROOVEPUTER_UP ? 1 : -1;
@@ -1306,6 +1487,7 @@ bool PatternEditPage::handleEvent(UIEvent& ui_event) {
       patternIdx = scancodeToPatternIndex(ui_event.scancode);
     }
     if (patternIdx >= 0) {
+      if (isDx()) { selectDxSlot(bank_index_, patternIdx); return true; }
       if (mini_acid_.songModeEnabled()) return true;
       if (mini_acid_.hasUnsavedWorkingMelody(voice_index_) &&
           patternIdx != mini_acid_.display303LocalPatternIndex(voice_index_)) {

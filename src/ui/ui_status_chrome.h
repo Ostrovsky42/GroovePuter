@@ -27,6 +27,7 @@ enum class UiStatusContext : uint8_t {
     Generator,
     Phrase,
     PhraseCore,
+    Dx,
     Unknown,
 };
 
@@ -119,6 +120,8 @@ inline UiStatusContext uiStatusContextForLocation(const UiLocation& location) {
             return UiStatusContext::SynthA;
         case UiTarget::SynthB:
             return UiStatusContext::SynthB;
+        case UiTarget::Dx:
+            return UiStatusContext::Dx;
         case UiTarget::Drums:
             return UiStatusContext::Drums;
         case UiTarget::Song:
@@ -248,6 +251,7 @@ inline const char* uiStatusContextToken(UiStatusContext context) {
         case UiStatusContext::Overview: return "OVR";
         case UiStatusContext::SynthA: return "S-A";
         case UiStatusContext::SynthB: return "S-B";
+        case UiStatusContext::Dx: return "DX";
         case UiStatusContext::Drums: return "DRM";
         case UiStatusContext::SoundA: return "SAFX";
         case UiStatusContext::SoundB: return "SBFX";
@@ -334,6 +338,8 @@ inline UiStatusOutput uiStatusCanonicalTrackOutput(
         case UiStatusContext::SoundB:
             track = GroovePuterOutput::Track::SynthB;
             break;
+        case UiStatusContext::Dx:
+            return UiStatusOutput::TrackMidi;
         case UiStatusContext::Drums:
             track = GroovePuterOutput::Track::Drums;
             break;
@@ -356,6 +362,19 @@ inline UiStatusOutput uiStatusCanonicalTrackOutput(
     return UiStatusOutput::Unknown;
 }
 
+inline void formatSequencedSource(const UiStatusSnapshot& status, char* out, std::size_t size) {
+    const auto source = status.routing.sequencedSource();
+    if (source == UiSequencedSource::Pattern && status.context == UiStatusContext::Dx &&
+        status.patternBank < 2 && status.patternSlot < 8) {
+        // DX slots are shared across all project pages.
+        std::snprintf(out, size, "%c%u", 'A' + status.patternBank, status.patternSlot + 1u);
+    } else if (source == UiSequencedSource::Pattern && status.hasPatternAddress()) {
+        formatPatternAddressParts(out, size, status.patternPage, status.patternBank, status.patternSlot);
+    } else {
+        std::snprintf(out, size, "%s", uiSequencedSourceToken(source));
+    }
+}
+
 inline void formatUiStatusLine(const UiStatusSnapshot& status,
                                char* destination,
                                std::size_t capacity) {
@@ -367,16 +386,7 @@ inline void formatUiStatusLine(const UiStatusSnapshot& status,
 
     char route[20]{};
     char source[12]{};
-    const UiSequencedSource sequencedSource = status.routing.sequencedSource();
-    if (sequencedSource == UiSequencedSource::Pattern && status.hasPatternAddress()) {
-        formatPatternAddressParts(source, sizeof(source),
-                                  status.patternPage,
-                                  status.patternBank,
-                                  status.patternSlot);
-    } else {
-        std::snprintf(source, sizeof(source), "%s",
-                      uiSequencedSourceToken(sequencedSource));
-    }
+    formatSequencedSource(status, source, sizeof(source));
 
     const char* transport = uiTransportOwnerToken(status.routing.transportOwner());
     if (source[0] != '\0' && transport[0] != '\0') {

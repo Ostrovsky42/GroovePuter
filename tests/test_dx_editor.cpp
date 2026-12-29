@@ -31,17 +31,29 @@ int main() {
   auto& scene=e.sceneManager().currentScene();
   auto& dx=scene.dx;
   GroovePuterMidi::PatternRouteView routes{};
-  auto press=[&](char key,bool fn=false,bool ctrl=false,KeyScanCode code=KeyScanCode{}){
+  auto press=[&](char key,bool fn=false,bool ctrl=false,KeyScanCode code=KeyScanCode{},bool alt=false){
     UIEvent ev{};
     ev.event_type=GROOVEPUTER_KEY_DOWN;
-    ev.key=key; ev.meta=fn; ev.ctrl=ctrl; ev.scancode=code;
-    assert(ui.handleEvent(ev));
+    ev.key=key; ev.meta=fn; ev.ctrl=ctrl; ev.scancode=code; ev.alt=alt;
+    if (!ui.handleEvent(ev)) {
+      std::fprintf(stderr,"DX key %d fn %d ctrl %d alt %d was not handled\n",key,fn,ctrl,alt);
+      std::abort();
+    }
+  };
+  auto alt = [&](char key) { press(key,false,false,KeyScanCode{},true); };
+  auto openMidi = [&]() {
+    press('3',true);
+    assert(ui.dxEditorVisible());
+    press('\t');
   };
   auto capture=[&](const char* name,const char* label){
     UI::showToast("",0);
     screen.text.clear();
     ui.update();
-    assert(screen.text.find(label)!=std::string::npos);
+    if (screen.text.find(label) == std::string::npos) {
+      std::fprintf(stderr,"Missing %s in %s\n%s\n",label,name,screen.text.c_str());
+      std::abort();
+    }
     if(auto* path=std::getenv("GP_DX_SCREEN")) screen.capture(std::string(path)+"/"+name+".bmp");
   };
   auto output=[&](const char* name,const char* route,const char* usb,const char* din,
@@ -66,24 +78,14 @@ int main() {
     auto settings = makeDefaultMidiOutputSettings(profile);
     settings.enabled = profile == MidiDeviceProfile::GeneralMidi;
     midiDeviceProfileRuntime().initialize(settings);
-    press('-',true);
-    assert(ui.dxEditorVisible());
+    openMidi();
     capture("offline","NO ROUTE");
-    press(27);
+    press('5',true);
   }
-  // An explicitly unassigned binding wins over a nominally routable profile.
   midiDeviceProfileRuntime().initialize(makeDefaultMidiOutputSettings(MidiDeviceProfile::SeqtrakNative));
   publishPatternRouteView(routes);
-  e.setDraftPreview(0,1);
-  press('-',true);
-  assert(!ui.dxEditorVisible());
-  e.setDraftPreview(0,0);
-  e.setPageLoading(true);
-  press('-',true);
-  assert(!ui.dxEditorVisible());
-  e.setPageLoading(false);
   UI::currentStyle=VisualStyle::MINIMAL;
-  capture("hub","FN+- DX");
+  capture("hub","FN+3 DX");
   const auto drums=scene.drumBanks[0];
   const auto active=e.liveControlActiveMask();
   const auto volume=e.getTrackVolume(VoiceId::SynthA);
@@ -97,63 +99,86 @@ int main() {
   assert(screen.text=="1\n2\n3\n4\n5\n6\n7\n8\n9\n0\n-\n");
   assert(!screen.fills.empty() && screen.fills.back().w==6 && screen.fills.back().h==1);
   press('-'); assert(!dx.muted);
-  press('-',true);
+  const auto a = scene.synthABanks[0];
+  const auto b = scene.synthBBanks[0];
+  press('3',true);
   assert(ui.dxEditorVisible());
-  output("steps-offline","NO ROUTE","USB OFFLINE","DIN OPEN");
-  press('\n'); assert(dx.patterns[0].steps[0].note==60);
-  press(0,false,false,GROOVEPUTER_UP);
-  assert(dx.patterns[0].steps[0].note==61);
-  press('z',false,true); assert(dx.patterns[0].steps[0].note==60);
-  press('z',false,true); assert(dx.patterns[0].steps[0].note==61);
-  press('g'); assert(dx.patterns[0].steps[0].note==61);
-  press(']'); assert(dx.selected==1);
+  capture("steps","MIDI ONLY  NO ROUTE");
+  e.setSongMode(true);
+  e.setSongPosition(0);
+  e.sceneManager().editSong().positions[0].dx = 0;
+  capture("unassigned","FN+6 ASSIGN");
+  e.sceneManager().editSong().positions[0].dx = 9;
+  capture("other-slot","SONG B1");
+  e.sceneManager().editSong().positions[0].dx = 1;
+  capture("assigned","MIDI ONLY  NO ROUTE");
+  e.sceneManager().editSong().positions[0].dx = 0;
+  e.setSongMode(false);
   press('g');
-  int count=0;
-  for(auto step:dx.patterns[1].steps) if(step.note) ++count;
-  assert(count>1);
+  capture("generated","DX");
+  const auto generated = dx.patterns[0];
+  int notes = 0;
+  for (const auto& step : generated.steps) if (step.note) ++notes;
+  assert(notes > 1);
   press(' '); assert(e.isPlaying());
   press(' '); assert(!e.isPlaying());
-  const auto rowBefore=e.sceneManager().song().positions[0];
-  press('s'); press('\n');
-  assert(e.sceneManager().song().positions[0].dx==2);
-  assert(!std::memcmp(rowBefore.patterns,e.sceneManager().song().positions[0].patterns,
-                      sizeof rowBefore.patterns));
-  capture("song","DX SONG");
-  assert(screen.text.find("NO ROUTE")!=std::string::npos);
-  press('\b'); assert(e.sceneManager().song().positions[0].dx==0);
-  press('z',false,true); assert(e.sceneManager().song().positions[0].dx==2);
-  const int previous=e.sceneManager().songLength();
-  for(int i=0;i<previous;++i) press(0,false,false,GROOVEPUTER_DOWN);
-  press('\n'); assert(e.sceneManager().songLength()==previous+1);
-  press('z',false,true); assert(e.sceneManager().songLength()==previous);
-  press('z',false,true); assert(e.sceneManager().songLength()==previous+1);
-  press('m'); capture("memory","DX MEMORY");
-  press('m'); press(27); assert(!ui.dxEditorVisible());
+  alt('r');
+  assert(scene.dxMelodyActive());
+  auto melody = [&]() -> const auto& { return *scene.dxMelodies.active(dx.selected); };
+  assert(melody().count == notes);
+  capture("roll","BAR");
+  press('v'); capture("list","DX"); press('v');
+  alt('r');
+  assert(!scene.dxMelodyActive());
+  assert(!std::memcmp(&generated, &dx.patterns[0], sizeof generated));
+  press('w'); assert(dx.selected==1);
+  alt('n');
+  assert(scene.dxMelodyActive() && melody().count==0);
+  press('\n');
+  assert(melody().count==1);
+  press('z',false,true); assert(melody().count==0);
+  press('z',false,true); assert(melody().count==1);
+  alt('e'); capture("note-settings","VEL");
+  assert(screen.text.find("SLIDE") == std::string::npos);
+  press(27);
+  alt('s');
+  assert(!(melody().events[0].flags & PhraseRuntime::kEventSlide));
+  UIEvent external{};
+  external.event_type = GROOVEPUTER_APPLICATION_EVENT;
+  external.app_event_type = GROOVEPUTER_APP_EVENT_EXTERNAL_NOTE;
+  external.x = 67;
+  external.y = 92;
+  assert(ui.handleEvent(external));
+  assert(melody().count == 2 && melody().events[1].note == 67);
+  assert(e.liveNote(0) < 0 && e.liveNote(1) < 0);
+  external.y = 0;
+  assert(ui.handleEvent(external));
+  press('l'); assert(melody().lengthTicks==768);
+  press('g'); assert(melody().count>1 && melody().lengthTicks==768);
+  const int generatedCount = melody().count;
+  alt('l'); assert(melody().count == generatedCount && melody().lengthTicks == 768);
+  press('q'); assert(!scene.dxMelodyActive() && dx.selected==0);
+  alt('r'); assert(melody().count == notes);
+  press('a',false,true);
+  press('w'); assert(dx.selected == 1);
+  press('\b');
+  assert(melody().count + 1 >= generatedCount);
+  press('q'); alt('r');
+  press('w'); assert(scene.dxMelodyActive() && dx.selected==1);
+  press('\t');
+  output("midi-offline","NO ROUTE","USB OFFLINE","DIN OPEN");
+  press('m'); capture("memory","DX MEMORY"); press('m');
+  press('5',true); assert(!ui.dxEditorVisible());
+  assert(!std::memcmp(&a,&scene.synthABanks[0],sizeof a));
+  assert(!std::memcmp(&b,&scene.synthBBanks[0],sizeof b));
   press('-'); assert(dx.muted);
   std::string saved;
   assert(e.sceneManager().writeSceneJson(saved));
   dx=DxTrack{};
-  e.sceneManager().editSong().positions[0].dx=0;
+  scene.dxMelodies = {};
   assert(e.sceneManager().loadScene(saved));
-  assert(dx.muted && dx.selected==1 && dx.patterns[0].steps[0].note==61);
-  assert(e.sceneManager().song().positions[0].dx==2);
-  assert(!std::memcmp(rowBefore.patterns,e.sceneManager().song().positions[0].patterns,
-                      sizeof rowBefore.patterns));
-  // The ordinary SONG grid uses the global mute fallback. Fn+- starts at
-  // the selected row even when the song is stopped and there is no route.
-  ui.goToPage(WorkflowPages::kArrange);
-  press('-'); assert(!dx.muted);
-  press('-'); assert(dx.muted);
-  press(0,false,false,GROOVEPUTER_DOWN);
-  const auto rowTwo=e.sceneManager().song().positions[1].dx;
-  press('-',true);
-  capture("song-cursor","DX SONG");
-  press(']'); press('\n');
-  assert(e.sceneManager().song().positions[0].dx==2);
-  assert(e.sceneManager().song().positions[1].dx==3);
-  press('z',false,true);
-  assert(e.sceneManager().song().positions[1].dx==rowTwo);
-  press(27);
+  assert(dx.muted && dx.selected==1 && scene.dxMelodyActive() && melody().count>1);
+  assert(!std::memcmp(&generated, &dx.patterns[0], sizeof generated));
 
   // PERFORM, text entry and MIDI PLAYER keep ownership of their keys.
   ui.goToPage(WorkflowPages::kPerform);
@@ -177,8 +202,8 @@ int main() {
   ui.goToPage(WorkflowPages::kPattern);
   routes.dxChannel=9;
   publishPatternRouteView(routes);
-  press('-',true);
-  output("steps","SEQTRAK CH10","USB OFFLINE","DIN OPEN");
+  openMidi();
+  output("midi","SEQTRAK CH10","USB OFFLINE","DIN OPEN");
   assert(screen.text.find("MUTED")!=std::string::npos);
   // The assignment survives USB failure. Host input or an unregistered
   // dispatcher cannot make a device output ready, even with a stale mount.
@@ -217,21 +242,21 @@ int main() {
   output("next-both","SEQTRAK CH10","USB OFFLINE","DIN OFF","NEXT USB+DIN");
   ports.dinOutputEnabled=true;
   press('-'); assert(!dx.muted);
-  press(27);
+  press('5',true);
   UI::currentStyle=VisualStyle::RETRO_CLASSIC;
   routes.dxChannel=2;
   GroovePuterMidi::publishPatternRouteView(routes);
   ui.goToPage(WorkflowPages::kArrange);
-  press('-',true);
+  openMidi();
   output("reaper","REAPER CH3","USB OFFLINE","DIN OPEN");
-  press('s');
   press('-'); assert(dx.muted);
   capture("muted","MUTED");
-  press('-',true); assert(!ui.dxEditorVisible());
+  press('5',true); assert(!ui.dxEditorVisible());
   assert(!std::memcmp(&drums,&scene.drumBanks[0],sizeof drums));
   UI::currentStyle = VisualStyle::MINIMAL;
   e.setSongMode(false);
   dx.selected = 0;
+  dx.patterns[0].steps[0] = {60, 93, 17};
   ui.goToPage(WorkflowPages::kPattern);
   assert(dx.muted);
   for (auto stage : {"rest", "pulse", "audible"}) {
@@ -243,7 +268,7 @@ int main() {
       assert(e.trackPulseMask() & (1<<10));
     }
     screen.fills.clear();
-    capture(stage, "FN+- DX");
+    capture(stage, "FN+3 DX");
     assert(screen.text.find("-/+ VOL")==std::string::npos);
     bool cell=false, line=false;
     for(const auto& r : screen.fills) {

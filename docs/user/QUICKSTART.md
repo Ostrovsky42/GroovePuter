@@ -40,7 +40,7 @@ While still on **MATERIAL**, press `D` before changing the take or its settings.
 
 ![GROW adds eight bars to Song A, starting at row 5 and ending at row 12.](../screenshots/0.9.78-dev/grow.png)
 
-To hear the transition, open SONG with `Alt+5`, select row 5 while stopped and press `K`. Listen to rows 4 and 5 repeating, then press `K` again to leave the preview. If asked to enable Song mode, press `Alt+M` for `Song: ON`. On SONG, `D` makes a linked repeat. `Alt+H` shows the controls for the current page.
+To hear the transition, open SONG with `Alt+6`, select row 5 while stopped and press `K`. Listen to rows 4 and 5 repeating, then press `K` again to leave the preview. If asked to enable Song mode, press `Alt+M` for `Song: ON`. On SONG, `D` makes a linked repeat. `Alt+H` shows the controls for the current page.
 
 ## 5. Save, reopen and export
 
@@ -48,11 +48,11 @@ To hear the transition, open SONG with `Alt+5`, select row 5 while stopped and p
 
    ![PROJECT, SCENES, with Save selected. Enter saves and A opens Save As.](../screenshots/0.9.78-dev/save.png)
 
-2. Choose **Load Scene**, select your project name and press `Enter`. Open SONG with `Alt+5` and check the rows.
+2. Choose **Load Scene**, select your project name and press `Enter`. Open SONG with `Alt+6` and check the rows.
 3. Stop and return to **PROJECT → SCENES**. Choose **Export MIDI** and press `Enter`. On the first export, **MIDI EXPORT MAP** suggests channels for the file. For this take, keep the suggested free DX channel and press `Enter` again. `Esc` cancels.
 4. Wait for `MIDI EXPORTED` and the filename. Find the new `.mid` file in `/grooveputer/midi/`. Save the project again to keep the map. Later, `Enter` exports directly and left/right reopens the [map](MIDI_SETUP.md#export-the-committed-song).
 
-**Optional DX part** · Before exporting, open HUB, press `Fn+-` and use `Enter` on an empty step. Press `S`, choose a Song row and press `Enter` to link the pattern. You can export it even with `NO ROUTE` or `USB OFFLINE`. `DIN OPEN` confirms only that the local port is open.
+**Optional DX part** · Press `Fn+3` for DX. On STEPS, choose an empty slot with `Q..I` and press `Enter` to add a note. Press `Fn+6` for SONG. In ALL view select the DX cell on a row and use the same bank and slot key to link it. `B` switches banks. You can export even with `NO ROUTE` or `USB OFFLINE`. On the DX MIDI tab, `DIN OPEN` confirms only that the local port is open.
 
 ![Export MIDI selected in SCENES.](../screenshots/0.9.78-dev/export.png)
 
@@ -62,7 +62,7 @@ To hear the transition, open SONG with `Alt+5`, select row 5 while stopped and p
 | --- | --- |
 | `NO SLOTS` or `ALT+] NEXT PAGE` | Check `LAST` first. The existing take is still there. Use `Alt+]` for a new page and `G` for a fresh take. `R` shows [reuse options](../../MANUAL.md#make-room). |
 | `SET 4B, PRESS G` or `P: SET P3, THEN G` | Select 4B and P3 before generating a fresh take. |
-| `CAN'T GROW: SONG F FORM` | Press `Alt+5`, then `F` to arrange existing material with FORM. |
+| `CAN'T GROW: SONG F FORM` | Press `Alt+6`, then `F` to arrange existing material with FORM. |
 | `EDITED TAKE: PRESS G` | Leave the edited take in place. Check the append destination and generate a new take for `D`. |
 
 [Song and JAM](../SONG_PAGE_QUICKSTART.md) · [Record in REAPER](MIDI_SETUP.md#record-live-midi-in-reaper) · [SEQTRAK](MIDI_SETUP.md#first-seqtrak-read) · [Troubleshooting](TROUBLESHOOTING.md) · [Key map](../../src/ui/docs/keys.md)

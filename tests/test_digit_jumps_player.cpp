@@ -1,10 +1,6 @@
-// Alt/Fn+digit through MiniAcidDisplay::handleEvent. Final table: 1 SYNTH A,
-// 2 SYNTH B, 3 DRUMS, 4 HUB OVERVIEW, 5 SONG, 6 PERFORM, 7 TEMPO (the Alt+Y MIDI
-// sync overlay, not a page), 8 MIDI PLAYER, 9 GENRE, 0 PROJECT.
-// On MIDI PLAYER, plain 1..9 mute tracks outside the file browser (inside it
-// they do nothing); Fn/Alt+digit jumps like everywhere else. With the TEMPO
-// overlay open, Alt/Fn+digit closes it and jumps (7 only closes). A rename
-// typed in the browser owns the digits.
+// Modified digits jump to pages even from MIDI PLAYER or the Alt+Y panel.
+// Plain digits still mute MIDI tracks outside the browser. A rename owns
+// keyboard input until the user leaves the text field.
 #include <cassert>
 #include <cstdio>
 #include <cstring>
@@ -80,17 +76,19 @@ class DigitGfx : public IGfx {
     }                                                                        \
   } while (0)
 
-UIEvent alt(char k) {
+UIEvent keyDown(char k) {
   UIEvent e{};
   e.event_type = GROOVEPUTER_KEY_DOWN;
   e.key = k;
+  return e;
+}
+UIEvent alt(char k) {
+  UIEvent e = keyDown(k);
   e.alt = true;
   return e;
 }
 UIEvent fn(char k) {
-  UIEvent e{};
-  e.event_type = GROOVEPUTER_KEY_DOWN;
-  e.key = k;
+  UIEvent e = keyDown(k);
   e.meta = true;
   return e;
 }
@@ -152,84 +150,116 @@ int main() {
     if (overlayOpen()) ui.global_midi_sync_overlay_.close();
   };
 
-  // 1. From SYNTH A: every Alt+digit goes where the table says.
-  const char* digits = "1234567890";
-  for (const char* d = digits; *d; ++d) {
-    const char k = *d;
-    ui.goToPage(WorkflowPages::kSynthA);
-    closeOverlay();
-    CHECK(ui.handleEvent(alt(k)));
-    const int want = WorkflowPages::directJumpPage(k);
-    if (want == WorkflowPages::kTempoOverlayJump) {
-      CHECK(overlayOpen());
-      CHECK(ui.currentPageIndex() == WorkflowPages::kSynthA);  // TEMPO is not a page
-    } else {
-      CHECK(!overlayOpen());
-      CHECK(ui.currentPageIndex() == want);
+  // Check actual page identities independently of the jump-table implementation.
+  const int pages[] = {
+    WorkflowPages::kProject, WorkflowPages::kSynthA, WorkflowPages::kSynthB,
+    WorkflowPages::kDx, WorkflowPages::kDrums, WorkflowPages::kPattern, WorkflowPages::kArrange,
+    WorkflowPages::kPerform, WorkflowPages::kPlayer, WorkflowPages::kGenre,
+  };
+  for (const int from : {WorkflowPages::kSynthA, WorkflowPages::kPlayer, WorkflowPages::kDx}) {
+    for (char digit = '0'; digit <= '9'; ++digit) {
+      for (auto shortcut : {alt, fn}) {
+        ui.goToPage(from);
+        CHECK(ui.currentPageIndex() == from);
+        CHECK(ui.handleEvent(shortcut(digit)));
+        CHECK(!overlayOpen());
+        CHECK(ui.currentPageIndex() == pages[digit - '0']);
+      }
     }
   }
 
-  // 2. Fn+7 is TEMPO too, from a page with digit jumps.
-  ui.goToPage(WorkflowPages::kSynthA);
-  closeOverlay();
-  CHECK(ui.handleEvent(fn('7')));
-  CHECK(overlayOpen());
-  CHECK(ui.currentPageIndex() == WorkflowPages::kSynthA);
-  closeOverlay();
+  // The HUB launcher and the bracket cycle agree on B -> DX -> DRUMS.
+  ui.goToPage(WorkflowPages::kSynthB);
+  CHECK(ui.handleEvent(keyDown(']')));
+  CHECK(ui.currentPageIndex() == WorkflowPages::kDx);
+  CHECK(ui.handleEvent(keyDown(']')));
+  CHECK(ui.currentPageIndex() == WorkflowPages::kDrums);
+  CHECK(ui.handleEvent(keyDown('[')));
+  CHECK(ui.currentPageIndex() == WorkflowPages::kDx);
+  CHECK(ui.handleEvent(keyDown('[')));
+  CHECK(ui.currentPageIndex() == WorkflowPages::kSynthB);
+  CHECK(ui.handleEvent(fn('m')));
+  UIEvent nav{};
+  nav.event_type = GROOVEPUTER_KEY_DOWN;
+  nav.scancode = GROOVEPUTER_RIGHT;
+  CHECK(ui.handleEvent(nav));
+  nav.scancode = GROOVEPUTER_NO_SCANCODE;
+  nav.key = '\n';
+  CHECK(ui.handleEvent(nav));
+  CHECK(ui.currentPageIndex() == WorkflowPages::kDx);
+  CHECK(ui.handleEvent(fn(']')) && ui.currentPageIndex() == WorkflowPages::kArrange);
+  CHECK(ui.handleEvent(fn('[')) && ui.currentPageIndex() == WorkflowPages::kDx);
 
-  // 3. On MIDI PLAYER, Alt+digit leaves (except 8, which is the player itself,
-  //    and 7, which opens TEMPO over the player).
-  for (const char* d = digits; *d; ++d) {
-    const char k = *d;
-    ui.goToPage(WorkflowPages::kPlayer);
-    closeOverlay();
-    CHECK(ui.currentPageIndex() == WorkflowPages::kPlayer);
-    CHECK(ui.handleEvent(alt(k)));
-    const int want = WorkflowPages::directJumpPage(k);
-    if (want == WorkflowPages::kTempoOverlayJump) {
-      CHECK(overlayOpen());
-      CHECK(ui.currentPageIndex() == WorkflowPages::kPlayer);
-    } else if (want == WorkflowPages::kPlayer) {
-      CHECK(ui.currentPageIndex() == WorkflowPages::kPlayer);
-    } else {
-      CHECK(ui.currentPageIndex() == want);
-    }
-    closeOverlay();
+  CHECK(ui.handleEvent(alt('y')) && overlayOpen());
+  CHECK(ui.handleEvent(alt('3')) && !overlayOpen());
+  CHECK(ui.currentPageIndex() == WorkflowPages::kDx);
+  CHECK(ui.handleEvent(alt('h')) && ui.global_help_overlay_.isVisible());
+  gfx.frameText.clear();
+  ui.update();
+  CHECK(gfx.frameText.find("HELP: DX") != std::string::npos);
+  CHECK(ui.handleEvent(alt('h')) && !ui.global_help_overlay_.isVisible());
+
+  // The DX slot address is project-wide. An internal voice's page or slot
+  // must never appear in the DX header, even when its route is disconnected.
+  auto& dx = engine.sceneManager().currentScene().dx;
+  const auto originalSlot = dx.selected;
+  dx.selected = 15;
+  gfx.frameText.clear();
+  ui.update();
+  CHECK(gfx.frameText.find("DX\n") != std::string::npos);
+  CHECK(gfx.frameText.find("B8  ") != std::string::npos);
+  CHECK(gfx.frameText.find("MIDI\n") != std::string::npos);
+  dx.selected = originalSlot;
+
+  // The DX MIDI tab must leave the global shortcuts available.
+  for (auto shortcut : {alt, fn}) {
+    CHECK(ui.handleEvent(shortcut('3')) && ui.dxEditorVisible());
+    CHECK(ui.handleEvent(keyDown('\t')));
+    gfx.frameText.clear();
+    ui.update();
+    CHECK(gfx.frameText.find("DX MIDI OUT") != std::string::npos);
+    CHECK(ui.handleEvent(alt('y')) && overlayOpen());
+    CHECK(ui.handleEvent(alt('y')) && !overlayOpen());
+    CHECK(ui.handleEvent(shortcut('4')) && ui.currentPageIndex() == WorkflowPages::kDrums);
   }
 
-  // 4. On MIDI PLAYER, Fn+digit jumps like every other page (Fn+8 stays).
-  //    Fn+7 opens TEMPO over the player, as on any page.
-  for (const char* d = digits; *d; ++d) {
-    const char k = *d;
-    ui.goToPage(WorkflowPages::kPlayer);
-    closeOverlay();
-    CHECK(ui.handleEvent(fn(k)));
-    const int want = WorkflowPages::directJumpPage(k);
-    if (want == WorkflowPages::kTempoOverlayJump) {
-      CHECK(overlayOpen());
-      CHECK(ui.currentPageIndex() == WorkflowPages::kPlayer);
-    } else {
-      CHECK(!overlayOpen());
-      CHECK(ui.currentPageIndex() == want);
-    }
-    closeOverlay();
-  }
-  // Fn+1 on the player is the table entry (SYNTH A), checked explicitly.
-  ui.goToPage(WorkflowPages::kPlayer);
-  closeOverlay();
-  CHECK(ui.handleEvent(fn('1')));
-  CHECK(ui.currentPageIndex() == WorkflowPages::kSynthA);
+  // Retired Fn+minus must neither toggle DX nor fall through to HUB volume.
+  ui.goToPage(WorkflowPages::kPattern);
+  const bool dxBefore = engine.isTrackActive(10);
+  const float volumeBefore = engine.getTrackVolume(VoiceId::SynthA);
+  CHECK(ui.handleEvent(fn('-')));
+  CHECK(ui.handleEvent(fn('_')));  // Shift glyph for the same Cardputer key
+  CHECK(ui.currentPageIndex() == WorkflowPages::kPattern && !ui.dxEditorVisible());
+  CHECK(engine.isTrackActive(10) == dxBefore);
+  CHECK(engine.getTrackVolume(VoiceId::SynthA) == volumeBefore);
+  UIEvent minus = keyDown('-');
+  CHECK(ui.handleEvent(minus) && engine.isTrackActive(10) != dxBefore);
+  minus.repeat = true;
+  CHECK(ui.handleEvent(minus) && engine.isTrackActive(10) != dxBefore);
+  CHECK(engine.getTrackVolume(VoiceId::SynthA) == volumeBefore);
+  minus.repeat = false;
+  minus.ctrl = true;
+  CHECK(ui.handleEvent(minus) && engine.isTrackActive(10) != dxBefore);
+  CHECK(engine.getTrackVolume(VoiceId::SynthA) < volumeBefore);
+  engine.setTrackVolume(VoiceId::SynthA, volumeBefore);
+  minus.ctrl = false;
+  CHECK(ui.handleEvent(minus) && engine.isTrackActive(10) == dxBefore);
 
-  // 5. Plain digits on MIDI PLAYER. Inside the file browser they are swallowed:
+  // Plain digits on MIDI PLAYER. Inside the file browser they are swallowed:
   //    no mute, no jump. Outside it they are track mutes and never jump.
   //    (Without a loaded file no MIDI track exists to toggle, so this checks
   //    only that the page keeps the digit: no page change and no overlay.)
-  auto* player = dynamic_cast<SmfPlayerPageBase*>(ui.getPage_(WorkflowPages::kPlayer));
-  CHECK(player != nullptr);
+  // The page cache may evict PLAYER when navigating through other pages.
+  auto currentPlayer = [&]() {
+    CHECK(ui.currentPageIndex() == WorkflowPages::kPlayer);
+    auto* page = dynamic_cast<SmfPlayerPageBase*>(ui.getPage_(WorkflowPages::kPlayer));
+    CHECK(page != nullptr);
+    return page;
+  };
   for (const char* d = "1234567890"; *d; ++d) {
     ui.goToPage(WorkflowPages::kPlayer);
     closeOverlay();
-    CHECK(player->browserVisible_);
+    CHECK(currentPlayer()->browserVisible_);
     bool activeBefore[10];
     for (int t = 0; t < 10; ++t) activeBefore[t] = engine.isTrackActive(t);
     UIEvent plain{};
@@ -244,7 +274,7 @@ int main() {
   }
   for (const char* d = "1234567890"; *d; ++d) {
     ui.goToPage(WorkflowPages::kPlayer);
-    player->browserVisible_ = false;  // set after onEnter, which shows the browser when no file is loaded
+    currentPlayer()->browserVisible_ = false;  // set after onEnter, which shows the browser when no file is loaded
     closeOverlay();
     UIEvent plain{};
     plain.event_type = GROOVEPUTER_KEY_DOWN;
@@ -254,7 +284,7 @@ int main() {
     CHECK(!overlayOpen());
   }
   ui.goToPage(WorkflowPages::kPlayer);
-  player->browserVisible_ = true;
+  currentPlayer()->browserVisible_ = true;
 
   // 5b. A rename typed in the browser is text entry: Fn+digit does not jump
   //     (on the page or from over TEMPO) and the name stays as it is.
@@ -275,7 +305,7 @@ int main() {
   files.mode_ = GroovePuterUi::MidiFileManager::Mode::Browse;
   CHECK(!ui.getPage_(WorkflowPages::kPlayer)->capturesTextEntry());
 
-  // 6. TEMPO open: Fn/Alt+digit closes it and jumps; Fn/Alt+7 only closes.
+  // TEMPO open: Fn/Alt+digit closes it and jumps, including 7.
   //    The digit must not reach the overlay, so the tempo does not move.
   const float bpmBefore = engine.projectBpm();
   ui.goToPage(WorkflowPages::kSynthA);
@@ -286,20 +316,20 @@ int main() {
   ui.global_midi_sync_overlay_.open();
   CHECK(ui.handleEvent(fn('3')));
   CHECK(!overlayOpen());
-  CHECK(ui.currentPageIndex() == WorkflowPages::kDrums);
+  CHECK(ui.currentPageIndex() == WorkflowPages::kDx);
   CHECK(engine.projectBpm() == bpmBefore);
 
   ui.goToPage(WorkflowPages::kSynthA);
   ui.global_midi_sync_overlay_.open();
   CHECK(ui.handleEvent(alt('7')));
   CHECK(!overlayOpen());
-  CHECK(ui.currentPageIndex() == WorkflowPages::kSynthA);
+  CHECK(ui.currentPageIndex() == WorkflowPages::kPerform);
   CHECK(engine.projectBpm() == bpmBefore);
 
   ui.global_midi_sync_overlay_.open();
   CHECK(ui.handleEvent(fn('7')));
   CHECK(!overlayOpen());
-  CHECK(ui.currentPageIndex() == WorkflowPages::kSynthA);
+  CHECK(ui.currentPageIndex() == WorkflowPages::kPerform);
 
   ui.goToPage(WorkflowPages::kSynthA);
   ui.global_midi_sync_overlay_.open();
@@ -328,7 +358,7 @@ int main() {
   smfTrackInspectorState().observe(1, on);
   CHECK(smfCompleteSessionOpen(generation));
   ui.goToPage(WorkflowPages::kPlayer);
-  CHECK(!player->browserVisible_);
+  CHECK(!currentPlayer()->browserVisible_);
   auto key = [&](char ch) {
     UIEvent e{};
     e.event_type = GROOVEPUTER_KEY_DOWN;
@@ -364,7 +394,7 @@ int main() {
         CHECK(nextY <= Layout::PERFORMANCE_HUD.y);
       }
     } health;
-    player->drawPerformance(health);
+    currentPlayer()->drawPerformance(health);
     CHECK(!health.clipped);
   };
   auto& smf = service.transport;
@@ -497,7 +527,7 @@ int main() {
     CHECK(files.mode() == Manager::Mode::Rename);
   };
   key('b');
-  CHECK(player->browserVisible_);
+  CHECK(currentPlayer()->browserVisible_);
   for (auto state : {SmfPlayerState::Loading, SmfPlayerState::Error}) {
     smf.state = state;
     frame();
@@ -552,7 +582,7 @@ int main() {
   // 10. M/T can be the first command, before the playback task exists.
   service.loaded = false;
   ui.goToPage(WorkflowPages::kPlayer);
-  CHECK(player->browserVisible_);
+  CHECK(currentPlayer()->browserVisible_);
   for (char command : {'m', 't'}) {
     service.failure = "SMF memory unavailable";
     key(command);

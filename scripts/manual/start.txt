@@ -27,14 +27,14 @@ Space|Listen through all four bars and stop. To develop this take before editing
 !|Check FREE before pressing G again. A four-bar take needs four consecutive pattern slots on one page.|Перед следующим G проверь FREE. Для четырёх тактов нужны четыре соседних слота на одной странице паттернов.
 
 @07|START|project-working|Save and reopen|Сохрани и открой снова
-Space|Stop playback. Press Alt+5 and check the rows you want to keep in SONG.|Останови воспроизведение. Нажми Alt+5 и проверь нужные строки в SONG.
+Space|Stop playback. Press Alt+6 and check the rows you want to keep in SONG.|Останови воспроизведение. Нажми Alt+6 и проверь нужные строки в SONG.
 Alt+0|In SCENES select Save and press Enter. SAVED covers the accepted parts and Song.|В SCENES выбери Save и нажми Enter. SAVED означает, что принятые партии и Song сохранены.
 Alt+Enter|WORKING A+B* means both edits are temporary. Accept on each local synth. Save again.|WORKING A+B* означает, что обе правки временные. Прими их на каждом синтезаторе и повтори Save.
 Load Scene|Select the name you just saved. Return to SONG and listen from the first row.|Выбери только что сохранённый проект. Вернись в SONG и послушай с первой строки.
 !|New, Load and Clear can discard edits. Cancel with Esc. A USB role restart waits until you deal with the remaining edits.|New, Load и Clear могут сбросить правки. Для отмены нажми Esc. Перезапуск через USB подождёт, пока ты решишь, что сохранить.
 
 @08|START|export|Export a MIDI file|Экспорт MIDI
-Alt+5 / Alt+0|Check SONG and stop. Open PROJECT with Alt+0. In SCENES choose Export MIDI.|Проверь SONG и останови музыку. Через Alt+0 открой PROJECT. В SCENES выбери Export MIDI.
+Alt+6 / Alt+0|Check SONG and stop. Open PROJECT with Alt+0. In SCENES choose Export MIDI.|Проверь SONG и останови музыку. Через Alt+0 открой PROJECT. В SCENES выбери Export MIDI.
 Enter|On first export, use the arrows to give DX a free channel. Tab switches to drum notes. Esc cancels.|При первом экспорте стрелками выбери свободный канал DX. Для ударных Tab переключает на ноту. Esc отменяет экспорт.
 Enter|Confirm the map. Wait for MIDI EXPORTED. Find the file in /grooveputer/midi/.|Подтверди карту. Дождись MIDI EXPORTED. Файл лежит в /grooveputer/midi/.
 Save|Save the project to keep the map. Next time Enter exports directly. Left or Right reopens the map.|Сохрани проект вместе с картой. В следующий раз Enter сразу запишет файл, а стрелка влево или вправо откроет карту.
@@ -42,8 +42,8 @@ Save|Save the project to keep the map. Next time Enter exports directly. Left or
 
 @09|PLAY|launcher|Find any page|Как найти нужный экран
 Fn+M|Open the workspace list. Choose a group vertically and a page horizontally. Press Enter.|Открой список разделов. По вертикали выбери раздел, по горизонтали экран. Нажми Enter.
-Alt+1 / 2 / 3|Jump to SYNTH A, SYNTH B or DRUMS. Alt+4 brings all the parts together in OVERVIEW.|Переходи к SYNTH A, SYNTH B или DRUMS. Нажми Alt+4, чтобы увидеть все партии в OVERVIEW.
-Alt+5 / 6 / 7|Open SONG, PERFORM or the TEMPO panel. In SONG, use the launcher to reach MATERIAL.|Открой SONG, PERFORM или панель TEMPO. Из SONG на страницу MATERIAL ведёт меню Fn+M.
+Alt+1 / 2 / 3|Open SYNTH A, SYNTH B or DX. DX plays over MIDI only. Alt+4 opens DRUMS.|Открой SYNTH A, SYNTH B или DX. Дорожка DX звучит только по MIDI. Alt+4 открывает DRUMS.
+Alt+5 / 6 / 7|Open OVERVIEW, SONG or PERFORM. Use Alt+Y for tempo and MIDI clock.|Открой OVERVIEW, SONG или PERFORM. Через Alt+Y настрой темп и источник MIDI Clock.
 Alt+8 / 9 / 0|Open MIDI PLAYER, GENRE or PROJECT. Use Alt+H to see the keys for your current task.|Открой MIDI PLAYER, GENRE или PROJECT. Клавиши текущего экрана подскажет Alt+H.
 !|The keys have changed since v0.9.24. Alt+8 now opens MIDI PLAYER. Use Alt+\ (backslash) to switch between CLEAN and CYBER.|После v0.9.24 раскладка изменилась. Alt+8 открывает MIDI PLAYER. Для смены темы CLEAN или CYBER нажми Alt+\ (обратная косая черта).
 
@@ -90,7 +90,7 @@ RESO|Add a little resonance and move CUTOFF again. Keep the level low for this c
 !|Internal sounds and outgoing MIDI are separate paths. A change to the internal filter may leave the external synth unchanged.|Встроенный звук и MIDI идут разными путями. Изменение фильтра внутри устройства может не затронуть внешний синтезатор.
 
 @16|PLAY|drums|Program the drums|Партия ударных
-Alt+3|Open DRUMS. Return to GRID with Tab if the sound controls are showing.|Открой DRUMS. Если видишь настройки звука, вернись к GRID клавишей Tab.
+Alt+4|Open DRUMS. Return to GRID with Tab if the sound controls are showing.|Открой DRUMS. Если видишь настройки звука, вернись к GRID клавишей Tab.
 Arrows|Move along a row to choose a step. Move up or down to select another drum voice.|Двигайся по строке для выбора шага. Стрелками вверх и вниз переходи между барабанами.
 Enter|Toggle the selected hit. Press A to accent a hit. Try adding one quiet offbeat first.|Включи или убери удар. Нажми A для акцента. Сначала попробуй добавить один удар на слабой доле.
 Alt+E|Open the step settings on a hit. Adjust TIMING or probability and listen to the loop.|Открой параметры удара. Измени TIMING или вероятность срабатывания и послушай повтор.

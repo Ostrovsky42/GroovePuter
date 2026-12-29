@@ -57,6 +57,9 @@ struct PatternStepAreaClipboard {
   int rows = 0;
   int cols = 0;
   std::vector<SynthStep> steps;
+  // A/B have no gate field. Keep it alongside the shared rectangle so a
+  // DX-to-DX paste preserves articulation, while A/B notes use the default.
+  uint8_t gates[SEQ_STEPS]{};
 };
 
 PatternStepAreaClipboard g_pattern_step_clipboard;
@@ -116,16 +119,23 @@ PatternEditPage::PatternEditPage(IGfx& gfx, MiniAcid& mini_acid, AudioGuard audi
     bank_index_(0),
     bank_cursor_(0),
     focus_(Focus::Steps) {
-  int idx = mini_acid_.current303PatternIndex(voice_index_);
-  if (idx < 0 || idx >= Bank<SynthPattern>::kPatterns) idx = 0;
-  pattern_row_cursor_ = idx;
-  bank_index_ = mini_acid_.current303BankIndex(voice_index_);
-  bank_cursor_ = bank_index_;
-  title_ = makePatternPageTitle(mini_acid_, voice_index_, mini_acid_.currentPageIndex());
+  if (isDx()) {
+    dx_view_ = std::make_unique<SynthPattern>();
+    syncDxSlot();
+    title_ = "SYNTH DX";
+  } else {
+    int idx = mini_acid_.current303PatternIndex(voice_index_);
+    if (idx < 0 || idx >= Bank<SynthPattern>::kPatterns) idx = 0;
+    pattern_row_cursor_ = idx;
+    bank_index_ = mini_acid_.current303BankIndex(voice_index_);
+    bank_cursor_ = bank_index_;
+    title_ = makePatternPageTitle(mini_acid_, voice_index_, mini_acid_.currentPageIndex());
+  }
   pattern_bar_ = std::make_shared<PatternSelectionBarComponent>("PATTERNS");
   bank_bar_ = std::make_shared<BankSelectionBarComponent>("BANK", "AB");
   PatternSelectionBarComponent::Callbacks pattern_callbacks;
   pattern_callbacks.onSelect = [this](int index) {
+    if (isDx()) { selectDxSlot(bank_index_, index); return; }
     if (mini_acid_.songModeEnabled()) return;
     focusPatternRow();
     setPatternCursor(index);
@@ -171,6 +181,7 @@ int PatternEditPage::bankIndexFromKey(char key) const {
 void PatternEditPage::setBankIndex(int bankIndex) {
   if (bankIndex < 0) bankIndex = 0;
   if (bankIndex >= kBankCount) bankIndex = kBankCount - 1;
+  if (isDx()) { selectDxSlot(bankIndex, activePatternCursor()); return; }
   if (mini_acid_.songModeEnabled()) {
     setSongPositionBank(bankIndex);
     return;
@@ -361,6 +372,7 @@ void PatternEditPage::setContext(int context) {
     if (step >= SEQ_STEPS) step = SEQ_STEPS - 1;
     pattern_edit_cursor_ = step;
     focus_ = Focus::Steps;
+    if (isDx()) { syncDxSlot(); return; }
     pattern_row_cursor_ = mini_acid_.current303PatternIndex(voice_index_);
     bank_index_ = mini_acid_.current303BankIndex(voice_index_);
     bank_cursor_ = bank_index_;
@@ -376,11 +388,24 @@ bool PatternEditPage::handleEvent(UIEvent& ui_event) {
 
   if (pattern_bar_ && pattern_bar_->handleEvent(ui_event)) return true;
   if (bank_bar_ && bank_bar_->handleEvent(ui_event)) return true;
+  // DX shares COPY and selection dismissal. Other legacy fallbacks directly
+  // mutate the internal voices and must never receive this track.
+  if (isDx() && !(ui_event.event_type == GROOVEPUTER_APPLICATION_EVENT &&
+                  ui_event.app_event_type == GROOVEPUTER_APP_EVENT_COPY)) {
+    if (ui_event.event_type != GROOVEPUTER_KEY_DOWN) return false;
+    if (has_selection_ && (ui_event.key == 0x1B || ui_event.key == '`' ||
+        ui_event.key == '~' || ui_event.scancode == GROOVEPUTER_ESCAPE)) {
+      clearSelection();
+      return true;
+    }
+    return false;
+  }
   if (ui_event.event_type == GROOVEPUTER_APPLICATION_EVENT) {
     switch (ui_event.app_event_type) {
       case GROOVEPUTER_APP_EVENT_COPY: {
         int patIdx = activePatternCursor() + (cursorOnNextSlot() ? 1 : 0);
-        const SynthPattern& source = mini_acid_.sceneManager().getSynthPattern(voice_index_, patIdx);
+        const SynthPattern& source = isDx() ? slotNPattern()
+            : mini_acid_.sceneManager().getSynthPattern(voice_index_, patIdx);
         g_pattern_step_clipboard.has_data = true;
         g_pattern_step_clipboard.steps.clear();
         // Copy follows the selection: no selection copies the cursor step,
@@ -397,7 +422,10 @@ bool PatternEditPage::handleEvent(UIEvent& ui_event) {
         g_pattern_step_clipboard.steps.reserve(g_pattern_step_clipboard.rows * g_pattern_step_clipboard.cols);
         for (int r = min_row; r <= max_row; ++r) {
           for (int c = min_col; c <= max_col; ++c) {
-            g_pattern_step_clipboard.steps.push_back(source.steps[r * kPatternStepColumns + c]);
+            const int i = r * kPatternStepColumns + c;
+            g_pattern_step_clipboard.gates[g_pattern_step_clipboard.steps.size()] =
+                isDx() ? dxTrack().patterns[dxTrack().selected].steps[i].gate : DxStep{}.gate;
+            g_pattern_step_clipboard.steps.push_back(source.steps[i]);
           }
         }
         const bool wholePattern = g_pattern_step_clipboard.rows == kPatternStepRows &&
@@ -934,6 +962,7 @@ bool PatternEditPage::handleEvent(UIEvent& ui_event) {
 }
 
 void PatternEditPage::tick() {
+    if (isDx()) { syncDxSlot(); return; }
     if (mini_acid_.consumePairNoNextNotice(voice_index_))
         UI::showToast("PAIR PLAY: NO NEXT SLOT", 1200);
     int actualPage = mini_acid_.currentPageIndex();
@@ -1071,6 +1100,7 @@ bool drawActiveMaterialRollIfNeeded(IGfx& gfx, MiniAcid& engine,
 }  // namespace
 
 void PatternEditPage::draw(IGfx& gfx) {
+  if (isDx() && dxTrack().selected >= 16) return;
   switch (UI::currentStyle) {
     case VisualStyle::RETRO_CLASSIC:
     case VisualStyle::MINIMAL:
@@ -1082,7 +1112,10 @@ void PatternEditPage::draw(IGfx& gfx) {
       drawAmberStyle(gfx);
       break;
   }
-  if (mini_acid_.songVoiceDisplayState(voice_index_) ==
+  if (isDx()) {
+    UI::drawStandardFooter(gfx, note_entry_mode_ ? "N:EXIT  -/=:OCT" : "N:ENTRY P:STYLE G:GEN",
+                           note_entry_mode_ ? "A-L Q-P:NOTES" : "Q-I:PAT B:BANK");
+  } else if (mini_acid_.songVoiceDisplayState(voice_index_) ==
       MiniAcid::SongVoiceDisplayState::Pattern) {
     char pairPlayBuf[32];
     const bool pairPlaying = mini_acid_.pairPlayActive(voice_index_);
@@ -1119,7 +1152,8 @@ void PatternEditPage::drawStepSettings(IGfx& gfx) const {
   const int lineH = gfx.fontHeight() + 3;
   const int w = std::min(
       b.w - 8, std::max(150, textWidth(gfx, GroovePuterUndo::StepSettingMarks::kStepSettingsHint) + 8));
-  const int h = lineH * (kStepSettingsFields + 2) + 6;
+  const int fields = stepSettingsFields();
+  const int h = lineH * (fields + 2) + 6;
   const int x = b.x + (b.w - w) / 2;
   const int y = b.y + std::max(0, (b.h - h) / 2);
 
@@ -1137,6 +1171,7 @@ void PatternEditPage::drawStepSettings(IGfx& gfx) const {
                                                       editPatternIndex())
           : slotNPattern();
   const SynthStep& st = pattern.steps[first < 0 ? 0 : first % SEQ_STEPS];
+  const DxPattern* dxPattern = isDx() ? &dxTrack().patterns[dxTrack().selected] : nullptr;
   bool mixed[kStepSettingsFields] = {false, false, false, false};
   if (count > 1) {
     int min_row, max_row, min_col, max_col;
@@ -1145,9 +1180,13 @@ void PatternEditPage::drawStepSettings(IGfx& gfx) const {
       for (int c = min_col; c <= max_col; ++c) {
         const SynthStep& other =
             pattern.steps[(r * kPatternStepColumns + c) % SEQ_STEPS];
-        for (int f = 0; f < kStepSettingsFields; ++f) {
-          if (GroovePuterUndo::StepSettingMarks::synthFieldDiffers(st, other, f))
-            mixed[f] = true;
+        if (dxPattern) {
+          mixed[0] |= st.velocity != other.velocity;
+          mixed[1] |= dxPattern->steps[first].gate !=
+                      dxPattern->steps[r * kPatternStepColumns + c].gate;
+        } else {
+          for (int f = 0; f < fields; ++f)
+            mixed[f] |= GroovePuterUndo::StepSettingMarks::synthFieldDiffers(st, other, f);
         }
       }
     }
@@ -1162,39 +1201,47 @@ void PatternEditPage::drawStepSettings(IGfx& gfx) const {
   gfx.drawText(x + 4, y + 3, line);
 
   char values[kStepSettingsFields][12];
-  std::snprintf(values[0], sizeof(values[0]), "%d%%", static_cast<int>(st.probability));
-  std::snprintf(values[1], sizeof(values[1]), "%+d t", static_cast<int>(st.timing));
-  std::snprintf(values[2], sizeof(values[2]), "%d", static_cast<int>(st.velocity));
-  // The engine multiplies CHANCE (80%) with PROB: show the product next to it.
-  if (st.ghost && st.probability < GroovePuterUndo::StepSettingMarks::kDefaultProbability) {
-    std::snprintf(values[3], sizeof(values[3]), "80%% =%d%%",
-                  GroovePuterUndo::StepSettingMarks::effectiveChancePercent(
-                      st.probability, true));
+  if (dxPattern) {
+    std::snprintf(values[0], sizeof(values[0]), "%d", st.velocity);
+    std::snprintf(values[1], sizeof(values[1]), "%d t", dxPattern->steps[first].gate);
   } else {
-    std::snprintf(values[3], sizeof(values[3]), "%s", st.ghost ? "80%" : "100%");
+    std::snprintf(values[0], sizeof(values[0]), "%d%%", static_cast<int>(st.probability));
+    std::snprintf(values[1], sizeof(values[1]), "%+d t", static_cast<int>(st.timing));
+    std::snprintf(values[2], sizeof(values[2]), "%d", static_cast<int>(st.velocity));
+    // The engine multiplies CHANCE (80%) with PROB: show the product next to it.
+    if (st.ghost && st.probability < GroovePuterUndo::StepSettingMarks::kDefaultProbability) {
+      std::snprintf(values[3], sizeof(values[3]), "80%% =%d%%",
+                    GroovePuterUndo::StepSettingMarks::effectiveChancePercent(
+                        st.probability, true));
+    } else {
+      std::snprintf(values[3], sizeof(values[3]), "%s", st.ghost ? "80%" : "100%");
+    }
   }
-  for (int i = 0; i < kStepSettingsFields; ++i) {
+  for (int i = 0; i < fields; ++i) {
     if (mixed[i]) std::snprintf(values[i], sizeof(values[i]), "MIXED");
   }
   static const char* const kLabels[kStepSettingsFields] = {"PROB", "TIMING", "VEL", "CHANCE"};
-  for (int i = 0; i < kStepSettingsFields; ++i) {
+  static const char* const kDxLabels[] = {"VEL", "GATE"};
+  for (int i = 0; i < fields; ++i) {
     const int ry = y + 3 + lineH * (i + 1);
     const bool sel = i == step_settings_field_;
     if (sel) gfx.fillRect(x + 2, ry - 1, w - 4, lineH - 1, p.focus);
     // A value that differs from a plain step gets a 2x2 square left of the
     // label and an accent-coloured value; the default shows neither.
-    const bool custom = GroovePuterUndo::StepSettingMarks::synthFieldCustom(st, i) || mixed[i];
+    const bool custom = mixed[i] || (dxPattern
+        ? (i == 0 ? st.velocity != DxStep{}.velocity : dxPattern->steps[first].gate != DxStep{}.gate)
+        : GroovePuterUndo::StepSettingMarks::synthFieldCustom(st, i));
     if (custom) {
       gfx.fillRect(x + 3, ry + gfx.fontHeight() / 2 - 1, 2, 2,
                    sel ? p.invert : p.accent);
     }
     gfx.setTextColor(sel ? p.invert : p.text);
-    gfx.drawText(x + 6, ry, kLabels[i]);
+    gfx.drawText(x + 6, ry, dxPattern ? kDxLabels[i] : kLabels[i]);
     if (custom && !sel) gfx.setTextColor(p.accent);
     gfx.drawText(x + w - 6 - textWidth(gfx, values[i]), ry, values[i]);
   }
   gfx.setTextColor(p.dim);
-  gfx.drawText(x + 4, y + 3 + lineH * (kStepSettingsFields + 1),
+  gfx.drawText(x + 4, y + 3 + lineH * (fields + 1),
                GroovePuterUndo::StepSettingMarks::kStepSettingsHint);
 }
 
@@ -1202,7 +1249,8 @@ namespace {
 
 void drawSynthStepCell(IGfx& gfx, const UI::ArrangementStyle& p,
                        const Rect& cell, const SynthStep* step,
-                       bool focused, bool selected, bool playing, IGfxColor voice) {
+                       bool focused, bool selected, bool playing, IGfxColor voice,
+                       bool customGate) {
   const int x = cell.x;
   const int y = cell.y;
   const bool compact = cell.h <= 16;
@@ -1253,7 +1301,7 @@ void drawSynthStepCell(IGfx& gfx, const UI::ArrangementStyle& p,
   if (step->note >= 0) {
     const IGfxColor mark = focused ? p.background : p.cursor;
     StepTimingMark::draw(gfx, x, y, cell.w, 2, step->timing, mark);
-    if (GroovePuterUndo::StepSettingMarks::synthStepHasNonTimingSettings(*step))
+    if (customGate || GroovePuterUndo::StepSettingMarks::synthStepHasNonTimingSettings(*step))
       gfx.fillRect(x + cell.w - 4, y + cell.h - 4, 2, 2, mark);
   }
   const uint8_t retrig = GroovePuterUndo::PatternEdit::effectiveRetrigCount(*step);
@@ -1276,14 +1324,16 @@ void drawSynthStepCell(IGfx& gfx, const UI::ArrangementStyle& p,
 }  // namespace
 
 void PatternEditPage::drawMinimalStyle(IGfx& gfx) {
-  bank_index_ = mini_acid_.current303BankIndex(voice_index_);
+  if (isDx()) syncDxSlot();
+  else bank_index_ = mini_acid_.current303BankIndex(voice_index_);
   const Rect& bounds = getBoundaries();
-  if (drawActiveMaterialRollIfNeeded(gfx, mini_acid_, voice_index_, bounds)) return;
+  if (!isDx() && drawActiveMaterialRollIfNeeded(gfx, mini_acid_, voice_index_, bounds)) return;
 
   const UI::ArrangementStyle p = UI::arrangementStyle();
   const SynthPattern& pattern = slotNPattern();
-  const int selectedPattern = mini_acid_.display303LocalPatternIndex(voice_index_);
-  const bool songMode = mini_acid_.songModeEnabled();
+  const int selectedPattern = isDx() ? activePatternCursor()
+                                      : mini_acid_.display303LocalPatternIndex(voice_index_);
+  const bool songMode = !isDx() && mini_acid_.songModeEnabled();
   const bool patternFocus = !songMode && patternRowFocused();
   const bool bankFocus = !songMode && focus_ == Focus::BankRow;
   const bool stepFocus = !patternFocus && !bankFocus;
@@ -1306,7 +1356,9 @@ void PatternEditPage::drawMinimalStyle(IGfx& gfx) {
   const int cellH = (slotH - row_spacing * (kPatternStepRows - 1)) / kPatternStepRows;
   const int cursorSlot = cursorOnNextSlot() ? 1 : 0;
   const int playSlot = playheadPair();
-  const int playing = mini_acid_.isPlaying() && selectedPattern >= 0
+  const auto* dx = isDx() ? &dxTrack().patterns[dxTrack().selected] : nullptr;
+  const bool playingSlot = !isDx() || mini_acid_.dxPlayingPattern() == dxTrack().selected + 1;
+  const int playing = mini_acid_.isPlaying() && selectedPattern >= 0 && playingSlot
                           ? mini_acid_.currentStep() : -1;
   if (pair_view_) {
     const int dividerY = gridTop + slotH + 1;
@@ -1322,12 +1374,19 @@ void PatternEditPage::drawMinimalStyle(IGfx& gfx) {
       const int y = gridTop + slot * (slotH + 4) + row * (cellH + row_spacing);
       drawSynthStepCell(gfx, p, Rect{x, y, 27, cellH}, shown ? &shown->steps[i] : nullptr,
                         editing && i == pattern_edit_cursor_, editing && isStepSelected(i),
-                        slot == playSlot && i == playing, p.track(voice_index_));
+                        slot == playSlot && i == playing, p.track(voice_index_),
+                        dx && dx->steps[i].gate != DxStep{}.gate);
     }
   }
 
   char left[40], right[24];
-  if (pair_view_) {
+  if (dx) {
+    const auto& step = dx->steps[activePatternStep()];
+    std::snprintf(left, sizeof(left), "DX %02d  V%03d G%02d",
+                  dxTrack().selected + 1, step.velocity, step.gate);
+    std::snprintf(right, sizeof(right), note_entry_mode_ ? "ENTRY  STEP %02d" : "STEP %02d  AltE:EDIT",
+                  activePatternStep() + 1);
+  } else if (pair_view_) {
     const int base = mini_acid_.current303PatternIndex(voice_index_);
     char first[8], second[8];
     formatPatternAddressParts(first, sizeof(first), mini_acid_.currentPageIndex(), bank_index_, base);
@@ -1360,6 +1419,7 @@ void PatternEditPage::drawMinimalStyle(IGfx& gfx) {
 }
 
 void PatternEditPage::drawAmberStyle(IGfx& gfx) {
+  if (isDx()) { drawMinimalStyle(gfx); return; }
 #ifdef USE_AMBER_THEME
   bank_index_ = mini_acid_.current303BankIndex(voice_index_);
   const Rect& bounds = getBoundaries();

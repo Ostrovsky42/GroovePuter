@@ -156,8 +156,8 @@ forbid(hub_list, ("kSynthAParameters", "kSynthBParameters"),
 
 require(SESSION, "case SessionWorkflow::Generate: return 2;",
         "persisted GENERATE count must be two")
-require(SESSION, "case SessionWorkflow::Hub: return 4;",
-        "persisted HUB count must be four")
+require(SESSION, "case SessionWorkflow::Hub: return 5;",
+        "persisted HUB count must be five")
 require(SESSION, "SessionPages::kGenre,",
         "persisted GENERATE list must contain GENRE")
 require(SESSION, "SessionPages::kFeel,",

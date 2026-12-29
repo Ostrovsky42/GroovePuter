@@ -67,6 +67,15 @@ int main() {
 
     GroovePuterOutput::restoreLegacyCompatibility(synthBTrack);
 
+    // A DX address never inherits the internal pattern page number.
+    UiStatusSnapshot dx = synth;
+    dx.context = UiStatusContext::Dx;
+    formatUiStatusLine(dx, line, sizeof(line));
+    assert(std::strcmp(line, "DX B7 STOP 120 BPM B1/1 INT MIDI") == 0);
+    dx.routing = UiStatusRouting{UiSequencedSource::Phrase, UiTransportOwner::Song};
+    formatUiStatusLine(dx, line, sizeof(line));
+    assert(std::strcmp(line, "DX MEL SONG STOP 120 BPM B1/1 INT MIDI") == 0);
+
     UiStatusSnapshot invalidAddress = synth;
     invalidAddress.patternBank = 0xFF;
     formatUiStatusLine(invalidAddress, line, sizeof(line));

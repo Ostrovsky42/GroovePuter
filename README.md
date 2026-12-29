@@ -1,8 +1,8 @@
 # GroovePuter
 
-**A pocket groovebox for the M5Stack Cardputer ADV.** Jam with two synths and eight drum lanes, lift a melody from a MIDI file and export your song to a DAW.
+**A pocket groovebox for the M5Stack Cardputer ADV.** Jam with two built-in synths, eight drum lanes and a MIDI-only DX part. Lift a melody from a MIDI file and export your song to a DAW.
 
-**Experimental MIDI branch** · With MIDI output disabled you can still edit DX with `Fn+-` and [export the Song](MANUAL.md#12-export-midi) from PROJECT. To hear DX patterns, choose SEQTRAK (CH10) or REAPER (CH3) and enable INT + MIDI. In `Alt+Y` choose INTERNAL, USB or DIN for clock. Older external-clock settings load as USB. DIN users need to select DIN once.
+**Experimental MIDI branch** · Open [DX](MANUAL.md#dx-midi-track) with `Fn+3` or `Alt+3`. Edit STEPS or MELODY and [export the Song](MANUAL.md#12-export-midi) even with MIDI output disabled. To hear DX, choose SEQTRAK (CH10) or REAPER (CH3) and enable INT + MIDI. In `Alt+Y` choose INTERNAL, USB or DIN for clock. Older external-clock settings load as USB. DIN users need to select DIN once.
 
 [DX hardware checklist](docs/testing/DX_MIDI_11.ru.md) · [Целевая архитектура MIDI в C4](docs/architecture/GROOVEPUTER_MIDI_C4.ru.md) · [План и статус P0–P3](docs/superpowers/plans/2026-12-29-midi-routing.md)
 
@@ -10,7 +10,7 @@
 
 **[v0.9.38](https://github.com/Ostrovsky42/GroovePuter/releases/tag/v0.9.38)** is the latest published and packaged release. For that version, use the [v0.9.38 quick start](https://github.com/Ostrovsky42/GroovePuter/blob/v0.9.38/docs/user/QUICKSTART.md).
 
-The walkthroughs and screenshots below cover **[Instrument Polish · 0.9.78-dev](docs/releases/INSTRUMENT_POLISH.md)**, a local preview for Cardputer ADV. Hardware acceptance is pending. Use a spare microSD card and a copy of your Yamaha project.
+The walkthroughs and screenshots below cover **[Instrument Polish · 0.9.78-dev](docs/releases/INSTRUMENT_POLISH.md)**, a local preview for Cardputer ADV. The screenshots predate the DX column in SONG. Hardware acceptance is pending. Use a spare microSD card and a copy of your Yamaha project.
 
 The preview bundle includes two printable manuals, `GroovePuter_0.9.78-dev_Manual_EN.pdf` in English and `GroovePuter_0.9.78-dev_Manual_RU.pdf` in Russian.
 
@@ -29,7 +29,7 @@ The preview bundle includes two printable manuals, `GroovePuter_0.9.78-dev_Manua
 Use a writable microSD card, the internal clock and the built-in instruments. Start with playback stopped.
 
 1. Press `Alt+0` and use `Tab` to reach **SCENES**. To keep the open project, select **Save**. Press `Enter` to update it or `A` to save a copy under an unused name. Wait for confirmation before choosing **New** and confirming the new name.
-2. Press `Alt+5` for **SONG**. On the first row, press `J`. Four bars start playing. JAM needs four consecutive free pattern slots. If the Song uses all 16, move to the next pattern page with `Alt+]`. Check [MAKE ROOM](MANUAL.md#make-room) before reusing any occupied slots.
+2. Press `Alt+6` for **SONG**. On the first row, press `J`. Four bars start playing. JAM needs four consecutive free pattern slots. If the Song uses all 16, move to the next pattern page with `Alt+]`. Check [MAKE ROOM](MANUAL.md#make-room) before reusing any occupied slots.
 3. Use the arrows to select **BASS** in bar 1. Press `Enter` to lock it. Do the same for **DRUM** in bar 2. The display now reads `KEEP 2/12`. Press `G` to hear a new take around those parts. Playback restarts at the first enabled bar.
 4. Press `J` to review the take, then `Enter` to see the destination. Check that rows 001–004 are empty and press `Enter` to place the music. Use `Esc` to go back.
 
@@ -53,7 +53,7 @@ HUB MIDI shows up to nine layers. [GRAB](MANUAL.md#hub-midi) accepts up to eight
 
 ## Try a beat and move the snare
 
-Open **DRUMS** with `Alt+3`. Press `Alt+R` and use ↑/↓ to pick a rhythm and ←/→ to try its variations. Press `Tab` to hear it with your track. Wait for **WITH SONG** before judging the groove. Press `Esc` to keep your original beat or `Enter` to replace **all eight drum lanes** in the displayed slot.
+Open **DRUMS** with `Alt+4`. Press `Alt+R` and use ↑/↓ to pick a rhythm and ←/→ to try its variations. Press `Tab` to hear it with your track. Wait for **WITH SONG** before judging the groove. Press `Esc` to keep your original beat or `Enter` to replace **all eight drum lanes** in the displayed slot.
 
 | DRUMS · edit hits | SOUND · set the groove |
 | --- | --- |
@@ -105,11 +105,12 @@ Alt+M     switch between Song and Pattern playback
 Fn+M      workspace launcher
 Alt+H     help for the current screen
 Alt+1/2   Synth A or B
-Alt+3     drums
-Alt+4     track overview
-Alt+5     song
-Alt+6     perform
-Alt+7     tempo and sync
+Alt+3     DX (external MIDI)
+Alt+4     drums
+Alt+5     track overview
+Alt+6     song
+Alt+7     perform
+Alt+Y     tempo and sync
 Alt+8     MIDI player
 Alt+9     genre
 Alt+0     project, settings and export

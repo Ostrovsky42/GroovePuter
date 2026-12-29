@@ -1,6 +1,7 @@
 #pragma once
 
 #include <utility>
+#include <type_traits>
 
 #include "../ui_core.h"
 #include "../pages/help_dialog.h"
@@ -9,6 +10,7 @@
 #include "../../dsp/miniacid_engine.h"
 #include "../../state/scene_revision.h"
 #include "src/state/synth_pattern_edit.h"
+#include "src/state/dx_pattern_edit.h"
 #include "../../state/song_edit.h"
 #include "../../state/undo_owner.h"
 #include "../../state/undo_receipts.h"
@@ -32,7 +34,7 @@ class PatternEditPage : public IPage, public IMultiHelpFramesProvider {
   // The pair view is not an input mode: it outlives the page while the pair
   // plays. Page entry sets it from the engine.
   void syncPairViewFromEngine() {
-    pair_view_ = mini_acid_.pairPlayActive(voice_index_);
+    pair_view_ = !isDx() && mini_acid_.pairPlayActive(voice_index_);
     if (!pair_view_) cursor_next_ = false;
   }
   // PAIR VIEW (L): rows 3-4 show slot N+1 of the same synth. The cursor and
@@ -99,6 +101,7 @@ class PatternEditPage : public IPage, public IMultiHelpFramesProvider {
   // not rewind Song selection, so this also preserves the last played pattern
   // as the immediate edit target.
   void syncSongPatternContext() {
+    if (isDx()) { syncDxSlot(); return; }
     if (!mini_acid_.songModeEnabled()) return;
     pattern_row_cursor_ = mini_acid_.current303PatternIndex(voice_index_);
     bank_index_ = mini_acid_.current303BankIndex(voice_index_);
@@ -115,6 +118,13 @@ class PatternEditPage : public IPage, public IMultiHelpFramesProvider {
   bool handleEventLegacy(UIEvent& ui_event);
   bool handleEventLegacyUnowned(UIEvent& ui_event);
 
+  bool isDx() const { return voice_index_ == 2; }
+  DxTrack& dxTrack() const { return mini_acid_.sceneManager().currentScene().dx; }
+  void syncDxSlot();
+  void selectDxSlot(int bank, int index);
+  bool generateDxSteps();
+  bool undoDxSteps();
+  int stepSettingsFields() const;
   void drawMinimalStyle(IGfx& gfx);
   void drawAmberStyle(IGfx& gfx);
 
@@ -142,7 +152,25 @@ class PatternEditPage : public IPage, public IMultiHelpFramesProvider {
   void drawStepSettings(IGfx& gfx) const;
 
   template <typename PrepareFn>
+  PatternMutationResult commitDxMutation(PrepareFn&& prepare) {
+    auto& track = dxTrack();
+    const uint8_t slot = track.selected;
+    if (slot >= 16) return PatternMutationResult::Invalid;
+    DxPattern after = track.patterns[slot];
+    std::forward<PrepareFn>(prepare)(after);
+    return GroovePuterUndo::commitDxPattern(track, slot, after, audio_guard_)
+        ? PatternMutationResult::Committed : PatternMutationResult::NoChange;
+  }
+
+  template <typename PrepareFn>
   PatternMutationResult commitPatternMutation(PrepareFn&& prepare) {
+    // Only generic step operations may cross into the compact MIDI bank.
+    // Synth-only mutations can never reach a 303 capture with a DX index.
+    if (isDx()) {
+      if constexpr (std::is_invocable_v<PrepareFn, DxPattern&>)
+        return commitDxMutation(std::forward<PrepareFn>(prepare));
+      return PatternMutationResult::Invalid;
+    }
     using GroovePuterUndo::SynthPatternUndoPayload;
     using GroovePuterUndo::UndoKind;
 
@@ -240,9 +268,11 @@ class PatternEditPage : public IPage, public IMultiHelpFramesProvider {
   int last_entered_step_ = -1;
   unsigned long last_note_key_ms_ = 0;
   bool note_hold_active_ = false;
-  // NOTE ENTRY octave shift per voice (Synth A, Synth B), in octaves from the
-  // default. Session-only: leaving the page does not persist it.
-  int entry_octave_shift_[2] = {0, 0};
+  // Each track has its own editor instance.
+  int entry_octave_shift_ = 0;
+  // Only the DX page needs a view for the shared note grid and copy buffer.
+  // It is rebuilt from the selected slot on read and never owns edits.
+  std::unique_ptr<SynthPattern> dx_view_;
   bool step_settings_open_ = false;
   uint8_t step_settings_field_ = 0;
 

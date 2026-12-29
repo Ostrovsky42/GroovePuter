@@ -1,4 +1,5 @@
 #include <cassert>
+#include <cstring>
 
 #include "../src/ui/ui_location.h"
 #include "../src/ui/ui_status_chrome.h"
@@ -47,6 +48,16 @@ int main() {
   assert(location.target == UI::UiTarget::SynthB);
   assert(location.surface == UI::UiSurface::Local);
   assert(UI::uiStatusContextForLocation(location) == UI::UiStatusContext::SynthB);
+
+  assert(UI::tryUiLocationForPage(WorkflowPages::kDx, location));
+  assert(location.workflow == WorkflowMode::Hub);
+  assert(location.surface == UI::UiSurface::Local);
+  assert(location.target == UI::UiTarget::Dx);
+  assert(UI::uiStatusContextForLocation(location) == UI::UiStatusContext::Dx);
+  assert(std::strcmp(UI::uiStatusContextToken(UI::UiStatusContext::Dx), "DX") == 0);
+  UI::UiStatusSnapshot dx{};
+  dx.context = UI::UiStatusContext::Dx;
+  assert(UI::uiStatusCanonicalTrackOutput(dx) == UI::UiStatusOutput::TrackMidi);
 
   assert(UI::tryUiLocationForPage(WorkflowPages::kDrums, location));
   assert(location.workflow == WorkflowMode::Hub);

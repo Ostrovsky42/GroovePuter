@@ -107,6 +107,15 @@ class SynthSequencerPage : public MultiPage, public IMultiHelpFramesProvider {
     phrase_cursor_.grid = static_cast<RuntimePhraseEdit::Grid>(grid);
   }
 
+  bool isDx() const { return voice_index_ == 2; }
+  bool usesMelody() const;
+  const PhraseRuntime::RuntimeSynthEventBuffer* readableMelody() const;
+  const PhraseRuntime::RuntimeSynthEventBuffer& editorPhrase() const;
+  int editorSlot() const;
+  bool handleNotesKey(UIEvent& event, bool phraseNotes);
+  bool handleDxEvent(UIEvent& event);
+  bool selectDxSource(bool empty);
+  void resetDxSelection();
   void setSynthTab(SynthTab tab);
   void drawTabIndicator(IGfx& gfx) const;
   const char* activeTabName() const;

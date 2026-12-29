@@ -4,18 +4,28 @@ This key map covers the Instrument Polish pre-release. Press `Alt+H` for help on
 
 ### DX track
 
-Edit and save DX even with no MIDI route. For playback, enable INT + MIDI with SEQTRAK or REAPER and restart if prompted. On HUB, `-` now toggles DX mute, `Ctrl+-` lowers the selected local volume and `Fn+-` opens DX. Pages that use minus for their own input, such as PERFORM octave, keep that action. On SONG, `Fn+-` opens the selected row.
-
-The first row shows the DX pattern destination or `NO ROUTE`. The [port status](../../../docs/user/MIDI_SETUP.md#dx-output-status) below it shows the applied outputs. `USB OFFLINE` means USB output is unavailable. `DIN OPEN` confirms only that the local port is open. `NEXT` marks a pending MIDI OUT change. You can export in any of these states.
+Open DX with `Fn+3` or `Alt+3`. You can edit, save and export without a MIDI route. For live playback, enable INT + MIDI with SEQTRAK (CH10) or REAPER (CH3). DX has no local audio. Its 16 slots are shared across all pattern pages.
 
 | In DX | Action |
 | --- | --- |
-| `[` / `]`, `S` | Select a project-wide slot, switch between STEPS and SONG |
-| Arrows, `Tab` | Move and edit note, velocity or gate in STEPS |
-| `Enter`, Backspace, `G` | Toggle step, clear step, generate into an empty slot |
-| Up/down, left/right, `Enter`, Backspace in SONG | Choose row, change assignment, link selected slot, unlink |
-| `Ctrl+Z`, `-`, `M` | Undo or redo the last DX edit, toggle mute, inspect device memory |
-| `Alt+M`, `Space`, Esc | Toggle PATTERN/SONG playback, transport or external follow mute, exit |
+| `Q..I`, `B` | Select a slot outside NOTE ENTRY. Toggle bank A (01–08) or B (09–16) |
+| `Ctrl+1` / `Ctrl+2` | Select bank A / B |
+| Arrows, `Enter`, Backspace | Move through the 16 steps, toggle a note, clear a step |
+| `A/Z`, `S/X` | Raise/lower a semitone or an octave |
+| `N` | Toggle NOTE ENTRY. `A..L` and `Q..P` enter pitches, `-/=` shift octave and `Enter` advances |
+| `Alt+E` on STEPS | Edit VEL (1–127) or GATE (1–24 ticks). Backspace resets a field, Ctrl+Backspace resets both |
+| `Ctrl+arrows`, `Ctrl+A` | Select an area or all steps |
+| `Ctrl+C/V`, `Ctrl+Z` | Copy/paste or undo/redo the last edit |
+| `P` in STEPS | Cycle generation styles outside NOTE ENTRY |
+| `G` | Fill an empty STEPS slot with one bar in the project’s genre and key, or generate a Melody in MELODY |
+| `Opt` / `Alt+R`, `Alt+N` | Switch STEPS ↔ MELODY or start a fresh Melody |
+| `Enter`, `Alt+E`, `Alt+Left/Right` in MELODY | Insert a note, edit its settings or change its length |
+| `Tab` / `Alt+Tab` | Switch NOTES ↔ MIDI. On MIDI, `M` shows memory use |
+| `-`, `Alt+M` | Mute DX outside local value or octave entry, switch PATTERN/SONG playback |
+
+Press `Fn+6` for [SONG](#song). In ALL view, select the DX column and use `B` and `Q..I` to link a slot. Backspace unlinks it. `Enter` opens the assigned slot or, on a blank cell, the current DX slot.
+
+The MIDI tab shows the destination or `NO ROUTE`. Check the [port status](../../../docs/user/MIDI_SETUP.md#dx-output-status) there. `USB OFFLINE` means USB output is unavailable. `DIN OPEN` confirms only that the local port is open. `NEXT` marks a pending MIDI OUT change.
 
 ## First Five Minutes
 
@@ -43,14 +53,14 @@ For the complete first-session walkthrough see [`../../../docs/user/QUICKSTART.m
 ```text
 PERFORM:  MIDI KEYBOARD -> MIDI PLAYER
 GENERATE: GENRE -> FEEL
-HUB:      OVERVIEW -> SYNTH A -> SYNTH B -> DRUMS
+HUB:      OVERVIEW -> SYNTH A -> SYNTH B -> DX -> DRUMS
 SONG:     SONG -> MATERIAL -> MATERIAL BANK
 SETTINGS: PROJECT / SETUP
 ```
 
 GEN is a local panel inside GENRE, not a third WorkflowPages destination. `Tab` opens it; `Tab` again moves to FEEL.
 
-There are **12 active pages**. Persisted `GENERATION` and `TEXTURE` IDs resolve to
+There are **13 active pages**. Persisted `GENERATION` and `TEXTURE` IDs resolve to
 FEEL. Persisted standalone Synth SOUND IDs resolve to their owning Synth A/B page;
 sound editing lives in local `NOTES -> KNOBS -> MORE` tabs.
 
@@ -84,15 +94,15 @@ Hard-global Alt shortcuts are handled before page-local input. Outside those res
 
 | Digit | Page | Digit | Page |
 |---|---|---|---|
-| `1` | SYNTH A | `6` | PERFORM (MIDI KEYBOARD) |
-| `2` | SYNTH B | `7` | TEMPO: opens the MIDI sync overlay, the same as `Alt+Y` (not a page) |
-| `3` | DRUMS | `8` | MIDI PLAYER |
-| `4` | HUB OVERVIEW | `9` | GENRE |
-| `5` | SONG | `0` | PROJECT |
+| `1` | SYNTH A | `6` | SONG |
+| `2` | SYNTH B | `7` | PERFORM (MIDI KEYBOARD) |
+| `3` | DX | `8` | MIDI PLAYER |
+| `4` | DRUMS | `9` | GENRE |
+| `5` | HUB OVERVIEW | `0` | PROJECT |
 
 PROJECT also opens from `Fn+M`. To open MATERIAL, press `Fn+M`, select SONG with up/down and MATERIAL with left/right, then press `Enter`. MATERIAL BANK is in the same group. Use the GENERATE group for FEEL.
 
-On MIDI PLAYER, plain `1..9` mute audible MIDI tracks and `0` does nothing. Browsing files never mutes tracks. `Fn+digit` and `Alt+digit` jump between pages. For example, `Fn+1` opens SYNTH A, `Fn+0` opens PROJECT, `Fn+7` opens TEMPO and `Fn+8` stays on the player.
+On MIDI PLAYER, plain `1..9` mute audible MIDI tracks and `0` does nothing. Browsing files never mutes tracks. `Fn+digit` and `Alt+digit` jump between pages. For example, `Fn+1` opens SYNTH A, `Fn+0` opens PROJECT, `Fn+7` opens PERFORM and `Fn+8` stays on the player.
 
 When renaming a MIDI file in PLAYER or PROJECT → IMPORT MIDI, plain digits, `C`, `G`, `H` and Space type characters. `Fn+digit` and `Alt+digit` leave the name and page unchanged.
 
@@ -534,7 +544,7 @@ Lane labels include their direct mute keys. Default mapping is `3KIK 4SNR 5HH1 6
 
 | Key | Action |
 |---|---|
-| `Left/Right` | Move `Synth A -> Synth B -> Drums`; crossing the outer edge changes edit Song slot A/B |
+| `Left/Right` | In ALL view, move across `Synth A -> Synth B -> Drums -> DX`, where crossing the outer edge changes edit Song slot A/B |
 | `Up/Down` | Move Song row |
 | `Enter` | Open the cell's pattern in its synth editor. On another page one Enter switches the page (`PAGE n  Bk`) and then opens the pattern automatically once the page has loaded. Refused while the working melody or steps are unsaved (`SAVE MELODY FIRST` / `SAVE STEPS FIRST`) |
 | `Q..I` | Assign existing slot from visible `PAT:A/B` context |
@@ -550,8 +560,8 @@ Lane labels include their direct mute keys. Default mapping is `3KIK 4SNR 5HH1 6
 | `Ctrl+B` | Play Song slot A/B from the next row. Pressed again on the same row before the boundary it cancels the switch (`PLAY SWITCH CANCELLED`); a reverse on the same row can share the boundary |
 | `Alt+[` / `Alt+]` | Previous / next pattern page when the resident 16-slot page is full |
 | `D` | Insert a linked repeat after this row. Changes to the patterns affect every linked cell |
-| `Ctrl+D` | At STOP insert an independent copy of the row in free A/B/Drums slots on the current page |
-| `Ctrl+U` | At STOP separate the focused linked cell in place. Other tracks stay linked |
+| `Ctrl+D` | At STOP insert an independent copy in free A/B/Drums slots. Unavailable on rows with a DX assignment |
+| `Ctrl+U` | At STOP separate a linked A/B/Drums cell in place. Other tracks stay linked |
 | `Ctrl+Z` | Undo or redo the last copy in SONG, including the loop range. Undo frees copied slots and preserves Melody files on SD |
 | `Ctrl+N` / `Ctrl+M` | Insert / remove row |
 | `V` | Cycle lanes ALL -> AB -> DR |
@@ -615,7 +625,7 @@ generated material is no longer structurally present in the Song.
 
 In GENRE choose House → Original or Club Groove, or Electro → Electro Funk. Set RHYTHM to AUTO. To keep your current steps, select `Profile only` on APPLY and press `Enter` there. On MATERIAL set `LENGTH 4B`, `STYLE P3` and `TO APPEND`. Press `G` for a fresh TAKE, then `D` before editing it or changing its settings. Depending on the rhythm you can get `DEVELOP + BREAK 8B`, `BREAK ONLY 4B` or `DEVELOP ONLY 4B`. Playback changes at the next bar boundary. `Ctrl+Z` removes the added cycle in one step.
 
-If you see `HOUSE 8B: SET 4B P3, G THEN D`, start with four bars as above. For `P: SET P3, THEN G` or `SET 4B, PRESS G`, choose those settings before making a new take. For `ACID CAN'T GROW: SONG F FORM` or the same message in another genre, open SONG with `Alt+5` and press `F` to use the genre’s form. On MATERIAL BANK, `D` still means derive.
+If you see `HOUSE 8B: SET 4B P3, G THEN D`, start with four bars as above. For `P: SET P3, THEN G` or `SET 4B, PRESS G`, choose those settings before making a new take. For `ACID CAN'T GROW: SONG F FORM` or the same message in another genre, open SONG with `Alt+6` and press `F` to use the genre’s form. On MATERIAL BANK, `D` still means derive.
 
 ### Make room (MATERIAL, `R`)
 
@@ -822,7 +832,7 @@ Outside the panel `Ctrl+=` / `Ctrl+-` do the same by 1 (`Alt+=` / `Alt+-` by 5).
 
 Holding Left/Right speeds up (1 -> 4 BPM per repeat).
 
-With the panel open, `Alt/Fn+digit` closes it and jumps to that page (`Alt+7` or `Fn+7` only closes it, like `Alt+Y`).
+With the panel open, `Alt/Fn+digit` closes it and jumps to that page. Press `Alt+Y` to close it and stay on the current page.
 
 `Y` cycles INTERNAL → USB → DIN from either row. On the CLOCK row
 (`Down`), use `Left/Right` to select a source or `Enter` to cycle.

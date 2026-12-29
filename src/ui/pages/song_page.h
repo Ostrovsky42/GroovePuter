@@ -46,7 +46,6 @@ class SongPage : public IPage, public IMultiHelpFramesProvider {
   int getHelpFrameCount() const override;
   void drawHelpFrame(IGfx& gfx, int frameIndex, Rect bounds) const override;
 
-  int dxCursorRow() const { return cursorRow(); }
   void setScrollToPlayhead(int playhead);
   void setVisualStyle(::VisualStyle style) override { visual_style_ = style; }
   ::VisualStyle getVisualStyle() const { return visual_style_; }
@@ -172,12 +171,13 @@ class SongPage : public IPage, public IMultiHelpFramesProvider {
   const char* trackHeaderLabel(int col) const;
   int visibleColumnForTrack(SongTrack track) const;
   void cycleLaneFocusMode();
-  void normalizeCursorTrackAfterFocusChange(LaneFocusMode previous_mode);
   void moveCursorToRow(int row);
   void saveMarker(int marker_index);
   bool jumpToMarker(int marker_index);
   bool hasVoiceDataInSlot(int slot) const;
   bool hasVoiceDataInActiveSlot() const;
+  bool isDxColumn(int col) const;
+  GroovePuterUndo::SongEdit::Lane laneForColumn(int col, bool& valid) const;
   SongTrack trackForColumn(int col, bool& valid) const;
   int bankIndexForTrack(SongTrack track) const;
   int patternIndexFromKey(char key) const;

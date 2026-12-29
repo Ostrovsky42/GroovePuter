@@ -1,6 +1,6 @@
 # SEQTRAK Studio keys · 0.9.75-polish.1
 
-**Project keys in the DX experiment** · From HUB, even with external MIDI disabled, `-` mutes DX and `Fn+-` opens the editor. HUB volume down remains on `Ctrl+-`. In DX use `S` for row assignments, `Alt+M` to change playback mode and `M` for memory. [DX test guide](docs/testing/DX_MIDI_11.ru.md).
+**Project DX** · `Fn+3` or `Alt+3` opens the [MIDI-only DX track](MANUAL.md#dx-midi-track). `Opt` or `Alt+R` switches between STEPS and MELODY. Press `Tab` for MIDI, then `M` for memory. Press `Fn+6` for SONG and assign a slot in the DX column with `B` and `Q..I`. In HUB, `-` mutes DX and `Ctrl+-` lowers the selected local volume. [DX test guide](docs/testing/DX_MIDI_11.ru.md).
 
 **DX output** · `NO ROUTE` means no pattern destination. `USB OFFLINE` and `DIN OPEN` describe the local ports. You can [export the Song](docs/user/MIDI_SETUP.md#export-the-committed-song) in any of these states. On **Export MIDI**, press `Enter` to review the first map and again to write the file.
 

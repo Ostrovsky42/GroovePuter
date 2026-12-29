@@ -9,7 +9,8 @@ struct Slot {
     void (*stop)(void*, uint8_t){};
     PerformanceInputIdentity key{};
 };
-inline Slot slots[2]{};
+// A/B audition locally. DX captures the release for held-note editing only.
+inline Slot slots[3]{};
 inline const PerformanceInputIdentity* offered{};
 inline void forget(void* page) {
     for (auto& slot : slots) if (slot.page == page) slot = {};

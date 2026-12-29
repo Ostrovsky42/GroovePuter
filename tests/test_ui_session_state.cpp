@@ -1,4 +1,5 @@
 #include <cassert>
+#include <initializer_list>
 
 #include "src/state/ui_session_state.h"
 
@@ -44,12 +45,13 @@ int main() {
     assert(pageAt(SessionWorkflow::Generate, 0) == SessionPages::kGenre);
     assert(pageAt(SessionWorkflow::Generate, 1) == SessionPages::kFeel);
     assert(pageAt(SessionWorkflow::Generate, 2) == SessionPages::kGenre);
-    assert(pageCountForWorkflow(SessionWorkflow::Hub) == 4);
+    assert(pageCountForWorkflow(SessionWorkflow::Hub) == 5);
     assert(pageAt(SessionWorkflow::Hub, 0) == SessionPages::kPattern);
     assert(pageAt(SessionWorkflow::Hub, 1) == SessionPages::kSynthA);
     assert(pageAt(SessionWorkflow::Hub, 2) == SessionPages::kSynthB);
-    assert(pageAt(SessionWorkflow::Hub, 3) == SessionPages::kDrums);
-    assert(pageAt(SessionWorkflow::Hub, 4) == SessionPages::kPattern);
+    assert(pageAt(SessionWorkflow::Hub, 3) == SessionPages::kDx);
+    assert(pageAt(SessionWorkflow::Hub, 4) == SessionPages::kDrums);
+    assert(pageAt(SessionWorkflow::Hub, 5) == SessionPages::kPattern);
     assert(pageCountForWorkflow(SessionWorkflow::Song) == 3);
     assert(pageAt(SessionWorkflow::Song, 0) == SessionPages::kArrange);
     assert(pageAt(SessionWorkflow::Song, 1) == SessionPages::kPhrase);
@@ -111,9 +113,27 @@ int main() {
            SessionPages::kSynthA);
     assert(normalizeLegacyUiPage(SessionPages::kSynthBParameters) ==
            SessionPages::kSynthB);
-    const int synthBParamToDrums = workflowNavigationTarget(
+    const int synthBParamToDx = workflowNavigationTarget(
         state, SessionPages::kSynthBParameters, 1, false);
-    assert(synthBParamToDrums == SessionPages::kDrums);
+    assert(synthBParamToDx == SessionPages::kDx);
+    assert(workflowNavigationTarget(state, SessionPages::kDx, 1, false) == SessionPages::kDrums);
+    assert(workflowNavigationTarget(state, SessionPages::kDrums, -1, false) == SessionPages::kDx);
+    assert(workflowNavigationTarget(state, SessionPages::kDx, -1, false) == SessionPages::kSynthB);
+
+    // Page ids, not digit shortcuts, are stored in the session. The old
+    // DRUMS and MATERIAL BANK ids and the appended DX id must all survive.
+    for (int id : {5, 16, 17}) {
+        UiSessionState saved = defaultUiSessionState();
+        rememberWorkflowPage(saved, id);
+        sanitizeUiSessionState(saved);
+        assert(saved.activePage == id);
+        const auto workflow = id == 16 ? SessionWorkflow::Song : SessionWorkflow::Hub;
+        assert(rememberedWorkflowPage(saved, workflow) == id);
+        if (id == 17) {
+            assert(rememberedAdjacentWorkflowPage(saved, SessionPages::kGenre, 1) == id);
+            assert(rememberedAdjacentWorkflowPage(saved, SessionPages::kArrange, -1) == id);
+        }
+    }
 
     // Song workflow now cycles Arrange -> Phrase -> Phrase Core -> Arrange
     // (PHW-P1 split PHRASE CORE out as its own normally-reachable page).

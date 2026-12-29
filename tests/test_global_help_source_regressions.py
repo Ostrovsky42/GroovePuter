@@ -49,7 +49,7 @@ assert "helpAnchor()" in open_page_help.group(0)
 
 for page_constant in (
     "kGenre", "kSynthA", "kSynthB", "kSynthAParameters",
-    "kSynthBParameters", "kDrums", "kArrange", "kPhrase", "kPattern",
+    "kSynthBParameters", "kDx", "kDrums", "kArrange", "kPhrase", "kPattern",
     "kTexture", "kFeel", "kProject", "kGeneration", "kPerform", "kPlayer",
 ):
     assert f"WorkflowPages::{page_constant}" in help_content
@@ -63,20 +63,20 @@ assert '"G:GEN Alt+G:ALL Q-I:PAT B:Bank"' in drum_legacy
 assert '"DRUM Alt[]:PG"' in drum_legacy
 assert '"REF         Mutable pattern references"' in help_content
 
-# Runtime workflow truth: 12 active pages. GENERATE still has two top-level
+# Runtime workflow truth: 13 active pages. GENERATE still has two top-level
 # pages, GENRE and FEEL. The 0.9.18 GEN 2/3 surface is a local panel inside
 # GenrePage, not a third WorkflowPages page. Generation/Texture and standalone
 # SOUND ids remain persisted compatibility aliases, not live pages.
 assert "case WorkflowMode::Perform: return 2;" in workflow
 assert "case WorkflowMode::Generate: return 2;" in workflow
-assert "case WorkflowMode::Hub: return 4;" in workflow
+assert "case WorkflowMode::Hub: return 5;" in workflow
 assert "case WorkflowMode::Song: return 3;" in workflow
 assert "case WorkflowMode::Settings: return 1;" in workflow
 assert "if (page == kTexture || page == kGeneration) return kFeel;" in workflow
 assert "if (page == kSynthAParameters) return kSynthA;" in workflow
 assert "if (page == kSynthBParameters) return kSynthB;" in workflow
 assert "kGenre, kFeel" in workflow
-assert "kPattern, kSynthA, kSynthB, kDrums" in workflow
+assert "kPattern, kSynthA, kSynthB, kDx, kDrums" in workflow
 assert "panel_ = Panel::Gen;" in genre_page
 assert "requestPageTransition(WorkflowPages::kFeel);" in genre_page
 assert '"GEN 2/3"' in genre_page

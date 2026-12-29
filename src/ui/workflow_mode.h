@@ -47,6 +47,7 @@ enum class Workspace : uint8_t {
     // persisted UI-session compatibility, so new entries never renumber
     // the ones above).
     PhraseCore,
+    Dx,
 };
 
 namespace WorkflowPages {
@@ -73,6 +74,7 @@ constexpr int kSampler = 15;
 // PhraseCore musical/edit semantics are unchanged; only placement is
 // separated from the generated-Phrase product workflow.
 constexpr int kPhraseCore = 16;
+constexpr int kDx = 17;
 
 inline int normalizeLegacyPage(int page) {
     if (page == kTexture || page == kGeneration) return kFeel;
@@ -82,26 +84,17 @@ inline int normalizeLegacyPage(int page) {
     return page;
 }
 
-// Not a page: Alt/Fn+7 opens the global MIDI sync (TEMPO) overlay, exactly as
-// Alt+Y does. The display dispatches it; it is never a page id.
-constexpr int kTempoOverlayJump = -2;
-
-// Alt/Fn+1..0 jump table (owner, final): 1 SYNTH A, 2 SYNTH B, 3 DRUMS,
-// 4 HUB OVERVIEW (kPattern), 5 SONG (kArrange), 6 PERFORM / MIDI KEYBOARD
-// (kPerform), 7 TEMPO (kTempoOverlayJump: the Alt+Y overlay), 8 MIDI PLAYER
-// (kPlayer), 9 GENRE, 0 PROJECT. MATERIAL (kPhrase) has no digit: reach it
-// with ] from SONG. On MIDI PLAYER, Fn+1..9 mute tracks, so there Alt+digit is
-// the jump (the display keeps that exception).
+// Alt/Fn+digits select pages. Alt+Y owns the tempo / MIDI clock panel.
 // Returns -1 for keys that are not page digits.
 inline int directJumpPage(char key) {
     switch (key) {
         case '1': return kSynthA;
         case '2': return kSynthB;
-        case '3': return kDrums;
-        case '4': return kPattern;
-        case '5': return kArrange;
-        case '6': return kPerform;
-        case '7': return kTempoOverlayJump;
+        case '3': return kDx;
+        case '4': return kDrums;
+        case '5': return kPattern;
+        case '6': return kArrange;
+        case '7': return kPerform;
         case '8': return kPlayer;
         case '9': return kGenre;
         case '0': return kProject;
@@ -124,6 +117,7 @@ inline bool isHubWorkflowPage(int page) {
     return page == kPattern ||
            page == kSynthA ||
            page == kSynthB ||
+           page == kDx ||
            page == kDrums;
 }
 
@@ -165,6 +159,7 @@ inline Workspace workspaceForPage(int page) {
         case kPattern: return Workspace::Pattern;
         case kSynthA: return Workspace::SynthA;
         case kSynthB: return Workspace::SynthB;
+        case kDx: return Workspace::Dx;
         case kDrums: return Workspace::Drums;
         case kArrange: return Workspace::Arrange;
         case kPhrase: return Workspace::Phrase;
@@ -190,6 +185,7 @@ inline int pageForWorkspace(Workspace workspace) {
         case Workspace::SynthB:
         case Workspace::SynthBParameters:
             return kSynthB;
+        case Workspace::Dx: return kDx;
         case Workspace::Drums: return kDrums;
         case Workspace::Arrange: return kArrange;
         case Workspace::Phrase: return kPhrase;
@@ -239,6 +235,7 @@ inline const char* pageName(int page) {
         case kPattern: return "OVERVIEW";
         case kSynthA: return "SYNTH A";
         case kSynthB: return "SYNTH B";
+        case kDx: return "DX";
         case kDrums: return "DRUMS";
         case kArrange: return "SONG";
         case kPhrase: return "MATERIAL";
@@ -253,7 +250,7 @@ inline int pageCountForMode(WorkflowMode mode) {
     switch (mode) {
         case WorkflowMode::Perform: return 2;
         case WorkflowMode::Generate: return 2;
-        case WorkflowMode::Hub: return 4;
+        case WorkflowMode::Hub: return 5;
         case WorkflowMode::Song: return 3;
         case WorkflowMode::Settings: return 1;
     }
@@ -268,7 +265,7 @@ inline int pageAt(WorkflowMode mode, int index) {
         kGenre, kFeel,
     };
     static constexpr int kHubPages[] = {
-        kPattern, kSynthA, kSynthB, kDrums,
+        kPattern, kSynthA, kSynthB, kDx, kDrums,
     };
     static constexpr int kSongPages[] = {
         kArrange, kPhrase, kPhraseCore,
