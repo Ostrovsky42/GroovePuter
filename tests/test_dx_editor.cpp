@@ -6,6 +6,7 @@
 #include "src/input/musical_event_router.h"
 #include "src/input/performance_keyboard.h"
 #include "src/midi/midi_device_profile_runtime.h"
+#include "src/midi/clock_diagnostics.h"
 #include "src/midi/pattern_route_view.h"
 #include "src/midi/midi_out_destination.h"
 #include "src/platform/cardputer_usb_midi_service.h"
@@ -182,10 +183,27 @@ int main() {
   press('\t');
   output("midi-offline","NO ROUTE","USB OFFLINE","DIN OPEN");
   press('m'); capture("memory","DX MEMORY"); press('m');
+  auto& clock = GroovePuterMidi::clockDiagnostics();
+  clock.begin(42);
+  for (int i = 0; i < 6720; ++i) {
+    clock.plan(true);
+    if (i < 6717) clock.complete(42, GroovePuterMidi::ClockResult::Sent, true);
+    else clock.complete(42, GroovePuterMidi::ClockResult::Stale);
+  }
+  clock.late(42, 7256);
+  press(0,false,false,GROOVEPUTER_T); capture("clock","MIDI CLOCK");
+  for (const char* item : {"6720", "6717", "7256", "USB ACCEPTED", "TOO LATE"}) {
+    assert(screen.text.find(item) != std::string::npos);
+  }
+  press('t'); capture("clock-back","DX MIDI OUT");
+  press('j'); capture("jobs-no-worker","NO WORKER");
+  assert(screen.text.find("SELECT DUAL") == std::string::npos);
+  press('j');
   auto& perf = e.perfStats;
   press('p'); capture("profile-empty","WAITING FOR AUDIO BLOCK"); press('p');
 #ifdef GROOVEPUTER_DUAL_HOST
   e.attachDrumWorker(worker);
+  press('j'); capture("jobs-empty","NO DUAL RUN"); press('j');
 #endif
   press(0,false,false,GROOVEPUTER_C); capture("cores-empty","SERIAL");
 #ifdef GROOVEPUTER_DUAL_HOST
@@ -254,11 +272,25 @@ int main() {
   perf.renderParts[DspTiming::JoinWait] = 1123;
   perf.renderParts[DspTiming::ParallelFrames] = 492;
   perf.renderParts[DspTiming::Drums] = 1290;
+  perf.jobTotals.add({100, 230, 8030, 11080}, 9960, 11130, 14);
   perf.recordPlaybackBlock(true, 16250, 0, 0);
   capture("cores","DUAL");
   for (const char* item : {"96.1%", "10.85", "1.12", "N/A"}) {
     assert(screen.text.find(item) != std::string::npos);
   }
+  press(0,false,false,GROOVEPUTER_J); capture("jobs","DRUM VOICES");
+  for (const char* item : {"0.13", "7.80", "3.05", "0.05", "PEAK 14"}) {
+    assert(screen.text.find(item) != std::string::npos);
+  }
+  perf.jobTotals.add({100, 450, 18900, 24200}, 8250, 24500, 6);
+  perf.renderParts[DspTiming::CoreDrums] = 23750;
+  perf.renderParts[DspTiming::JoinWait] = 16250;
+  perf.renderParts[DspTiming::Drums] = 16400;
+  perf.renderParts[DspTiming::ParallelFrames] = 512;
+  perf.recordPlaybackBlock(true, 27130, 25000, 0);
+  perf.recordPlaybackBlock(false, 0, 0, 0);
+  capture("jobs-late","LATE STEP 6  x1");
+  assert(screen.text.find("PEAK 6") != std::string::npos);
   press('p'); capture("profile-dual","WAIT+LOCAL");
   press('k'); capture("kit-off","KIT TIMING OFF");
   press('k');

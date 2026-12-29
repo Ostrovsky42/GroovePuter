@@ -57,8 +57,8 @@ int main(int argc, char** argv) {
   std::FILE* pcm=std::fopen("render.pcm","wb");
   std::FILE* midi=std::fopen("midi.log","w");
   assert(pcm && midi);
-  unsigned sent=0, on=0, clocks=0;
-  const size_t lengths[]={1,31,127,129,511,512,513};
+  unsigned sent=0, on=0, clocks=0, starts=0, stops=0;
+  const size_t lengths[]={1,15,16,17,31,127,129,159,160,161,511,512,513,512,512};
   const char* kits[]={"808","909","606","CR78","KPR77","SP12"};
   for (int j=0;j<900;++j) {
     if (j%150==0) e.setDrumEngine(kits[j/150]);
@@ -70,20 +70,32 @@ int main(int argc, char** argv) {
     if (j==765) e.setBpm(97);
     if (j==460) e.stop();
     if (j==493) e.start();
-    const auto n=lengths[j%7];
+    const auto n=lengths[j % (sizeof lengths / sizeof lengths[0])];
     int16_t samples[515]={};
     samples[0]=samples[n+1]=3131;
-    q.beginMidiRenderBlock(j+1,n,e.transportPhaseSteps(),e.bpm(),kSampleRate,true);
+    q.beginMidiRenderBlock(j+1,n,e.transportPhaseSteps(),e.bpm(),kSampleRate,e.isPlaying());
     e.generateAudioBuffer(samples+1,n);
     q.endMidiRenderBlock();
     assert(samples[0]==3131 && samples[n+1]==3131);
     std::fwrite(samples+1,sizeof(int16_t),n,pcm);
+    if (n < DrumSpan::kMinJob || (j >= 460 && j < 493)) {
+      assert(!e.perfStats.renderParts[DspTiming::ParallelFrames]);
+    }
     sent+=e.perfStats.renderParts[DspTiming::ParallelFrames];
     assert(e.perfStats.renderParts[DspTiming::ParallelFrames]<=n);
     std::fprintf(midi,"%d %u\n",j,unsigned(q.takePendingAllNotesOffMask()));
     ScheduledMidiTransportEvent t;
     while(q.transportQueue().tryPop(t)) {
-      ++clocks;
+      if (t.type == MidiTransportEventType::Clock) {
+        assert(j < 460 || j >= 493);
+        ++clocks;
+      } else if (t.type == MidiTransportEventType::Start) {
+        assert(j == (starts == 0 ? 0 : 493));
+        ++starts;
+      } else {
+        assert(t.type == MidiTransportEventType::Stop && j == 460);
+        ++stops;
+      }
       std::fprintf(midi,"T %u %u %u\n",t.blockSequence,t.frameOffset,unsigned(t.type));
     }
     ScheduledMusicalEvent m;
@@ -95,7 +107,8 @@ int main(int argc, char** argv) {
   }
   std::fclose(pcm);
   std::fclose(midi);
+  assert(starts==2 && stops==1);
   assert(on>100 && clocks>200 && !q.droppedCount());
   assert(mode==RenderMode::Dual ? sent>150000 : sent==0);
-  std::printf("parallel=%u attacks=%u transport=%u\n",sent,on,clocks);
+  std::printf("parallel=%u attacks=%u clocks=%u\n",sent,on,clocks);
 }

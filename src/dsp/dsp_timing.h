@@ -11,14 +11,43 @@ enum Stage {
   // Detail rows are part of Drums, never added twice to the block.
   Kick, Snare, ClosedHat, OpenHat, MidTom, HighTom, Rim, Clap,
   // CPU0 runs concurrently. JoinWait is already part of Drums on CPU1.
-  CoreDrums, JoinWait, ParallelFrames, Count
+  CoreDrums, JoinWait, ParallelFrames, Dispatch, DrumVoices, DrumBus, Resume, Count
 };
 using Times = std::array<uint32_t, Count>;
+
+// Worker and audio core use the same monotonic microsecond clock. Independent
+// CPU cycle counters are only valid within one core. Job durations are much
+// shorter than the 32-bit wrap interval.
+struct JobTimes {
+  uint32_t submitted, started, voicesDone, finished;
+};
+
+struct JobTotals {
+  uint32_t dispatch = 0, voices = 0, fx = 0, resume = 0;
+  uint32_t longest = 0;
+  uint8_t peakStep = 0;
+
+  void add(const JobTimes& job, uint32_t joinStart, uint32_t joined, uint8_t step) {
+    dispatch += job.started - job.submitted;
+    voices += job.voicesDone - job.started;
+    fx += job.finished - job.voicesDone;
+    // If the result was ready before CPU1 asked for it, CPU1 was doing
+    // useful work, not waiting to be woken by CPU0.
+    const uint32_t wake = joined - job.finished;
+    if (wake < joined - joinStart) resume += wake;
+    const uint32_t duration = job.finished - job.submitted;
+    if (duration > longest) {
+      longest = duration;
+      peakStep = step;
+    }
+  }
+};
 
 struct Snapshot {
   RenderMode mode = RenderMode::Serial;
   uint32_t idleTicks = 0;
   uint32_t totalTicks = 0;
+  uint32_t worstStep = 0, lateStep = 0, lateAtStep = 0;
   Times average{};
   Times worst{};  // All rows come from the same slowest block.
 };

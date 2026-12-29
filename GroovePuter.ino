@@ -776,7 +776,10 @@ void setup() {
   markBootStage(50, "before MiniAcid::init");
   g_miniAcidInstance.init();
   CoreIdleProbe::begin();
-  if (g_drumWorker.begin()) g_miniAcidInstance.attachDrumWorker(g_drumWorker);
+  if (g_drumWorker.begin()) {
+    g_miniAcidInstance.attachDrumWorker(g_drumWorker);
+    g_miniAcidInstance.setRenderMode(RenderMode::Dual);
+  }
   g_miniAcid = &g_miniAcidInstance;
   g_patternMusicalEventQueue.setPhaseReader(
       readPatternSequencerPhase, g_miniAcid);

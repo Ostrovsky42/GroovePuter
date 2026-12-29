@@ -1,6 +1,6 @@
 # SEQTRAK Studio keys · 0.9.75-polish.1
 
-**Project DX · 0.9.78-dx.3** · `Fn+3` or `Alt+3` opens the [MIDI-only DX track](MANUAL.md#dx-midi-track). `Opt` or `Alt+R` switches between STEPS and MELODY. Press `Tab` for MIDI, then `M` for memory. Press `Fn+6` for SONG and assign a slot in the DX column with `B` and `Q..I`. In the project’s HUB OVERVIEW, `3` mutes DX and `Ctrl+-` lowers the selected local volume. [DX test guide](docs/testing/DX_MIDI_11.ru.md).
+**Project DX · 0.9.78-dx.11** · `Fn+3` or `Alt+3` opens the [DX track](MANUAL.md#dx-midi-track). `Opt` or `Alt+R` switches between STEPS and MELODY. Use `Alt+O` on DX to toggle local sound. Press `Tab` for MIDI, then `M` for memory, `D` for timing, `P` for DSP or `C` for cores. On C, press `Enter` while stopped to change mode. Use `J` for DUAL timings, `K` for DETAIL voices and `T` for outgoing Clock. Press `Fn+6` for SONG and assign a slot in the DX column with `B` and `Q..I`. In the project’s HUB OVERVIEW, `3` mutes DX and `Ctrl+-` lowers the selected local volume. [DX test guide](docs/testing/DX_MIDI_11.ru.md).
 
 **Project vs. Studio.** Plain project mutes run from `1` A, `2` B and `3` DX through `4 5 6 7 8 9 0 -` for drums. Inside SEQTRAK Studio, `Fn+1..0` controls the ten local tracks. `Fn+3` there mutes kick.
 

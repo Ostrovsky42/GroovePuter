@@ -13,6 +13,31 @@ static void checkTap(float input) {
   assert(floatToInt16(input) == std::lrintf(bounded * 32767.0f));
 }
 
+// An impulse reaches the earliest comb after the predelay. Disabling the
+// return must freeze all seven delay cursors, even across multiple wraps.
+static void checkDrumReverb() {
+  DrumReverb paused, continuous;
+  for (auto* reverb : {&paused, &continuous}) {
+    reverb->setSampleRate(22050.f);
+    reverb->setDecay(0.73f);
+    reverb->setMix(0.6f);
+  }
+  for (int i = 0; i < 4096; ++i) {
+    if (i == 490 || i == 1240) {
+      paused.setMix(0.f);
+      for (int j = 0; j < 139; ++j) assert(paused.process(-0.2f) == -0.2f);
+      paused.setMix(0.6f);
+    }
+    const float input = i == 0 ? -0.75f : 0.f;
+    const float sample = paused.process(input);
+    assert(sample == continuous.process(input));
+    if (i > 0 && i < 176 + 326) assert(sample == 0.f);
+    if (i == 176 + 326) assert(sample != 0.f);
+  }
+  paused.reset();
+  for (int i = 0; i < 1024; ++i) assert(paused.process(0.f) == 0.f);
+}
+
 int main() {
   // Check both signs, the half-way cases and their immediate neighbours.
   // A multiply fused with the rounding bias would change some of these.
@@ -23,6 +48,7 @@ int main() {
     checkTap(std::nextafter(x, 1.0f));
   }
   for (float x : {-2.f, -1.f, -0.f, 0.f, 1.f, 2.f}) checkTap(x);
+  checkDrumReverb();
 
   // Changing the control during a release must update all coefficients
   // without disturbing the compressor's envelope.

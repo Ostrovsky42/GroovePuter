@@ -24,6 +24,8 @@
 #include "src/midi/midi_companion_settings.h"
 #include "src/midi/midi_device_profile_runtime.h"
 #include "src/midi/midi_control_event_queue.h"
+#include "src/midi/clock_diagnostics.h"
+#include "src/midi/midi_playback_anchor.h"
 #include "src/midi/midi_input_dispatcher.h"
 #include "src/midi/midi_input_parser.h"
 #include "src/midi/midi_input_queue.h"
@@ -61,6 +63,8 @@
 #endif
 
 namespace {
+using GroovePuterMidi::clockDiagnostics;
+using GroovePuterMidi::ClockResult;
 constexpr uint8_t kCinNoteOff = 0x08;
 constexpr uint8_t kCinNoteOn = 0x09;
 constexpr uint8_t kCinPitchBend = 0x0E;
@@ -302,6 +306,7 @@ ScheduledSmfMidiEventQueue* g_smfQueue = nullptr;
 ExternalMidiTransportEventQueue* g_externalTransportQueue = nullptr;
 PatternDrumGateScheduler g_patternDrumGates;
 MidiBlockAnchorClock g_anchorClock;
+GroovePuterMidi::MidiPlaybackAnchor g_playbackAnchor;
 MidiDispatchDiagnostics g_diagnostics;
 TaskHandle_t g_dispatchTaskHandle = nullptr;
 StaticTask_t g_dispatchTaskBuffer{};
@@ -735,20 +740,9 @@ bool deadlineFor(uint32_t blockSequence,
     uint32_t anchorStartMicros = 0;
     if (!g_anchorClock.snapshot(anchorSequence, anchorStartMicros)) return false;
 
-    const int32_t blockDelta = static_cast<int32_t>(
-        blockSequence - anchorSequence);
-    if (blockDelta > 0) return false;
-
-    const int64_t blockOffsetUs =
-        static_cast<int64_t>(blockDelta) *
-        static_cast<int64_t>(kBlockDurationUs);
-    const uint32_t frameOffsetUs = static_cast<uint32_t>(
-        (1000000ULL * static_cast<uint64_t>(frameOffset)) /
-        static_cast<uint64_t>(kSampleRate));
-    deadlineMicros = static_cast<uint32_t>(
-        static_cast<int64_t>(anchorStartMicros) + blockOffsetUs +
-        static_cast<int64_t>(frameOffsetUs));
-    return true;
+    return GroovePuterMidi::midiEventDeadline(
+        blockSequence, frameOffset, anchorSequence, anchorStartMicros,
+        kBlockDurationUs, kSampleRate, deadlineMicros);
 }
 
 bool transportBeforeSmf(const ScheduledMidiTransportEvent& transport,
@@ -785,22 +779,28 @@ bool dispatchTransportEvent(const ScheduledMidiTransportEvent& event) {
 #else
     bool sent = false;
     switch (event.type) {
-        case MidiTransportEventType::Clock:
+        case MidiTransportEventType::Clock: {
             // Held everywhere: nothing went out and nothing failed. Counted on
             // its own and reported as handled, so it is neither "sent" nor a
             // drop, and the owner does not retry it.
             if (g_wire.realtimeHeldOnEveryLiveWire()) {
                 ++g_diagnostics.clockHeld;
+                clockDiagnostics().complete(event.generation, ClockResult::Cancelled);
                 sent = true;
                 break;
             }
+            const auto before = g_wire.diagnostics().primaryClockAccepted;
             sent = g_wire.sendTimingClock();
+            clockDiagnostics().complete(event.generation,
+                sent ? ClockResult::Sent : ClockResult::Rejected,
+                before != g_wire.diagnostics().primaryClockAccepted);
             if (sent) {
                 ++g_diagnostics.clockSent;
             } else {
                 ++g_diagnostics.clockDropped;
             }
             break;
+        }
         case MidiTransportEventType::Start:
             sent = g_wire.sendStart();
             if (sent) {
@@ -1156,6 +1156,11 @@ void midiDispatchTask(void*) {
         lastFairnessYieldMs = millis();
     };
 
+    auto cancelClock = [&]() {
+        if (pendingTransport.type == MidiTransportEventType::Clock)
+            clockDiagnostics().complete(pendingTransport.generation, ClockResult::Cancelled);
+    };
+
     auto clearPendingSmf = [&]() {
         hasPendingSmf = false;
         smfFailedAttempts = 0;
@@ -1286,6 +1291,7 @@ void midiDispatchTask(void*) {
              !GroovePuterMidi::transportClockSourcePublishesOutboundClock(
                  GroovePuterMidi::transportClockRuntime().source()))) {
             ++g_diagnostics.outboundTransportSuppressed;
+            cancelClock();
             hasPendingTransport = false;
             continue;
         }
@@ -1294,6 +1300,7 @@ void midiDispatchTask(void*) {
             !scheduledMidiTransportEventFrameIsValid(
                 pendingTransport, kBlockFrames)) {
             ++g_diagnostics.invalidFrameDrops;
+            cancelClock();
             hasPendingTransport = false;
             continue;
         }
@@ -1304,6 +1311,7 @@ void midiDispatchTask(void*) {
                 pendingTransport,
                 g_patternQueue->transportQueue().generation())) {
             ++g_diagnostics.clockStaleGenerationDrops;
+            cancelClock();
             hasPendingTransport = false;
             continue;
         }
@@ -1495,8 +1503,10 @@ void midiDispatchTask(void*) {
             if (kind == PendingKind::Transport &&
                 pendingTransport.type == MidiTransportEventType::Clock) {
                 ++g_diagnostics.clockLate;
+                clockDiagnostics().late(pendingTransport.generation, lateness);
                 if (lateness > kClockStaleThresholdUs) {
                     ++g_diagnostics.clockDropped;
+                    clockDiagnostics().complete(pendingTransport.generation, ClockResult::Stale);
                     hasPendingTransport = false;
                     continue;
                 }
@@ -1520,11 +1530,13 @@ void midiDispatchTask(void*) {
                 !GroovePuterMidi::transportClockSourcePublishesOutboundClock(
                     GroovePuterMidi::transportClockRuntime().source())) {
                 ++g_diagnostics.outboundTransportSuppressed;
+                cancelClock();
             } else if (pendingTransport.type == MidiTransportEventType::Clock &&
                 !scheduledMidiTransportEventGenerationIsCurrent(
                     pendingTransport,
                     g_patternQueue->transportQueue().generation())) {
                 ++g_diagnostics.clockStaleGenerationDrops;
+                cancelClock();
             } else if (!dispatchTransportEvent(pendingTransport) &&
                        pendingTransport.type != MidiTransportEventType::Clock &&
                        transportSendAttempts < kTransportSendAttemptLimit) {
@@ -2250,6 +2262,9 @@ bool registerCardputerUsbMidiSink(
     if (g_registered) return true;
 
     g_patternQueue = &patternQueue;
+#ifndef GROOVEPUTER_DX_SPLIT_BENCH
+    patternQueue.transportQueue().setClockDiagnostics(&clockDiagnostics());
+#endif
     g_externalTransportQueue = &externalTransportQueue;
     // Incoming notes are for an external keyboard plugged into the Cardputer
     // (USB Host). In the COMPUTER role the other side is a sequencer or DAW:
@@ -2341,8 +2356,10 @@ void registerCardputerSmfMidiQueue(ScheduledSmfMidiEventQueue* queue) {
 
 void publishCardputerUsbMidiBlockAnchor(uint32_t blockSequence,
                                         uint32_t playbackStartMicros) {
-    g_anchorClock.publish(blockSequence,
-                          playbackStartMicros + kOutputLatencyUs);
+    const uint32_t start = g_playbackAnchor.advance(
+        blockSequence, playbackStartMicros, kBlockDurationUs,
+        g_patternQueue && g_patternQueue->publishingClock());
+    g_anchorClock.publish(blockSequence, start + kOutputLatencyUs);
     g_anchorClock.markPublished();
     notifyDispatcher();
 }

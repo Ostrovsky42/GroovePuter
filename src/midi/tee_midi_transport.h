@@ -29,6 +29,7 @@ public:
     static constexpr uint8_t kPrimaryDisablePanicAttemptLimit = 32;
 
     struct Diagnostics {
+        uint32_t primaryClockAccepted{0};
         uint32_t secondaryRejected{0};
         uint32_t secondaryOnlyDelivered{0};
         uint32_t secondarySkipped{0};
@@ -258,8 +259,11 @@ public:
     // counter, keep USB authoritative, or count as secondary-only delivery.
     // Start releases the hold on the wire it reaches.
     bool sendTimingClock() override {
-        return dispatch([](IMidiTransport& t) { return t.sendTimingClock(); },
-                        0, false, primaryRealtimeHeld_, secondaryRealtimeHeld_);
+        return dispatch([&](IMidiTransport& t) {
+            const bool accepted = t.sendTimingClock();
+            if (accepted && &t == &primary_) ++diagnostics_.primaryClockAccepted;
+            return accepted;
+        }, 0, false, primaryRealtimeHeld_, secondaryRealtimeHeld_);
     }
     bool sendStart() override {
         return dispatch([&](IMidiTransport& t) {

@@ -4,6 +4,17 @@
 
 int main() {
   using namespace DspTiming;
+  // Work and audio task can start and finish on opposite sides of a timer wrap.
+  // A job which had already returned before join cannot accrue wake latency.
+  JobTotals jobs{};
+  jobs.add({UINT32_MAX - 15, UINT32_MAX - 5, 4, 14}, 20, 22, 7);
+  assert(jobs.dispatch == 10 && jobs.voices == 10 && jobs.fx == 10);
+  assert(jobs.resume == 0 && jobs.peakStep == 7);
+  jobs.add({100, 115, 150, 165}, 125, 174, 8);
+  assert(jobs.dispatch == 25 && jobs.voices == 45 && jobs.fx == 25);
+  assert(jobs.resume == 9 && jobs.peakStep == 8);
+  jobs.add({200, 210, 216, 220}, 221, 224, 9);
+  assert(jobs.resume == 9 && jobs.peakStep == 8);
   Cycles ticks{};
   ticks.start(UINT32_MAX - 119);
   ticks.finish(SynthA, 120);
@@ -81,6 +92,25 @@ int main() {
   block(1000, 300, 200);
   assert(s.readProfile(snap) && snap.mode == RenderMode::Serial);
   assert(snap.average[ParallelFrames] == 0 && snap.average[CoreDrums] == 0);
+  s.blockMode = RenderMode::Dual;
+  s.jobTotals = jobs;
+  block(31000, 1000, 15000);
+  assert(s.readProfile(snap) && snap.worstStep == 8 && snap.lateStep == 8);
+  assert(snap.lateAtStep == 1 && snap.worst[Dispatch] == 35);
+  assert(snap.worst[DrumVoices] == 51 && snap.worst[DrumBus] == 29);
+  assert(snap.worst[Resume] == 9 && snap.worst[Other] == 15000);
+  // Most frequent step among late blocks need not be the slowest block.
+  for (int n = 0; n < 2; ++n) {
+    s.jobTotals.add({0, 5, 10, 11}, 9, 14, 16);
+    block(24000, 1000, 14000);
+  }
+  block(10000, 100, 100);
+  assert(s.readProfile(snap) && snap.worstStep == 8 && snap.lateStep == 16);
+  assert(snap.lateAtStep == 2 && snap.average[Dispatch] == 11);
+  s.recordPlaybackBlock(false, 0, 0, 0);
+  block(23000, 100, 100);
+  assert(s.readProfile(snap) && !snap.worstStep && !snap.lateStep && !snap.lateAtStep);
+  assert(!snap.average[Dispatch] && !snap.worst[DrumVoices]);
   s.recordUiLoop(true, UINT32_MAX - 199, UINT32_MAX - 119);
   s.recordUiLoop(true, 300, 220, 270);
   s.recordUiLoop(true, 400, 230, 80);

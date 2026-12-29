@@ -11,6 +11,7 @@
 #include <freertos/task.h>
 #endif
 
+#include "clock_diagnostics.h"
 #include "midi_realtime_word.h"
 #include "scheduled_midi_transport_event.h"
 
@@ -23,6 +24,11 @@ public:
     static constexpr std::size_t kCapacity = kStorageSize - 1;
     static constexpr std::size_t kCriticalReserve = 4;
 
+    // Optional, bound once before starting the producer and consumer tasks.
+    void setClockDiagnostics(GroovePuterMidi::ClockDiagnostics* diagnostics) {
+        clockDiagnostics_ = diagnostics;
+    }
+
     bool tryPushClock(uint32_t blockSequence, uint16_t frameOffset) {
         if (!isRealtimeProducerContext()) {
             suppressedNonRealtime_.incrementRelaxed();
@@ -33,6 +39,7 @@ public:
         const uint32_t tail = tail_.loadAcquire();
         if (sizeFrom(head, tail) >= (kCapacity - kCriticalReserve)) {
             droppedClock_.incrementRelaxed();
+            if (clockDiagnostics_) clockDiagnostics_->plan(false);
             return false;
         }
 
@@ -42,7 +49,9 @@ public:
         event.frameOffset = frameOffset;
         event.generation = generation_.loadAcquire();
         event.publicationSequence = publicationSequence_.incrementRelaxed();
-        return tryPushEvent(event, false);
+        const bool queued = tryPushEvent(event, false);
+        if (clockDiagnostics_) clockDiagnostics_->plan(queued);
+        return queued;
     }
 
     bool tryPushLifecycle(MidiTransportEventType type,
@@ -59,6 +68,8 @@ public:
         event.blockSequence = blockSequence;
         event.frameOffset = frameOffset;
         event.generation = generation_.incrementRelaxed();
+        if (clockDiagnostics_ && type != MidiTransportEventType::Stop)
+            clockDiagnostics_->begin(event.generation);
         event.publicationSequence = publicationSequence_.incrementRelaxed();
 
         if (tryPushEvent(event, true)) return true;
@@ -161,6 +172,7 @@ private:
         recoveryEpoch_.storeRelease(nextEpoch);
     }
 
+    GroovePuterMidi::ClockDiagnostics* clockDiagnostics_{nullptr};
     ScheduledMidiTransportEvent events_[kStorageSize]{};
     MidiRealtimeWord head_;
     MidiRealtimeWord tail_;

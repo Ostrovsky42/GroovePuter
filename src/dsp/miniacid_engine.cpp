@@ -6,6 +6,7 @@
 #include "../audio/drum_worker.h"
 #if defined(ESP32) || defined(ESP_PLATFORM)
 #include <esp_cpu.h>
+#include <esp_timer.h>
 #include <esp_rom_sys.h>
 #endif
 #include "src/midi/midi_learn.h"
@@ -3569,6 +3570,14 @@ static inline uint32_t renderCycles() {
 #endif
 }
 
+static inline uint32_t jobTimeUs() {
+#if defined(ESP32) || defined(ESP_PLATFORM)
+  return static_cast<uint32_t>(esp_timer_get_time());
+#else
+  return 0;
+#endif
+}
+
 bool MiniAcid::dualAvailable() const {
   return drumWorker_ && drumWorker_->ready();
 }
@@ -3589,7 +3598,7 @@ struct MiniAcid::DrumBatch {
   bool playbackMuteKick, playbackMuteSnare, playbackMuteHat, playbackMuteOpenHat;
   bool playbackMuteMidTom, playbackMuteHighTom, playbackMuteRim, playbackMuteClap;
   size_t count = 0;
-  uint32_t elapsed = 0;
+  DspTiming::JobTimes times{};
 
   template<bool detailed>
   inline __attribute__((always_inline)) float dry(DspTiming::Cycles& cycles) {
@@ -3650,12 +3659,15 @@ struct MiniAcid::DrumBatch {
 
   static void render(void* context) {
     auto& batch = *static_cast<DrumBatch*>(context);
-    const auto start = renderCycles();
+    batch.times.started = jobTimeUs();
     DspTiming::Cycles unused{};
-    for (size_t i = 0; i < batch.count; ++i) {
-      batch.engine.drumFrames_[i] = batch.bus(batch.dry<false>(unused));
-    }
-    batch.elapsed = renderCycles() - start;
+    float* const frames = batch.engine.drumFrames_;
+    // The bus owns only its filter/dynamics/reverb state. Run it in place
+    // before returning this event-free span. No per-sample timing probes.
+    for (size_t i = 0; i < batch.count; ++i) frames[i] = batch.dry<false>(unused);
+    batch.times.voicesDone = jobTimeUs();
+    for (size_t i = 0; i < batch.count; ++i) frames[i] = batch.bus(frames[i]);
+    batch.times.finished = jobTimeUs();
   }
 };
 
@@ -3664,6 +3676,7 @@ void MiniAcid::generateAudioBuffer(int16_t *buffer, size_t numSamples) {
 
   const RenderMode mode = renderMode();
   perfStats.blockMode = mode;
+  perfStats.jobTotals = {};
   perfStats.renderParts[DspTiming::ParallelFrames] = 0;
   // Test Tone Mode (Hardware diagnostic)
   if (testToneEnabled_) {
@@ -3931,6 +3944,7 @@ if(sampleStore) samplerTrack->triggerPad(7, accent?1.0f:0.6f, *sampleStore, step
         batch.count = count;
         // Only a rejected job is safe to render inline. Never retry or
         // reclaim an accepted job while CPU0 still owns the drum state.
+        batch.times.submitted = jobTimeUs();
         if (drumWorker_->submit(DrumBatch::render, &batch)) pending = count;
       }
     }
@@ -3964,10 +3978,12 @@ if(sampleStore) samplerTrack->triggerPad(7, accent?1.0f:0.6f, *sampleStore, step
       synthFrames_[batch.count - pending] = sample303;
       if (--pending) continue;
       const uint32_t waitStart = cycles.last;
+      const auto joinStart = jobTimeUs();
       drumWorker_->join();
+      const auto joined = jobTimeUs();
       cycles.finish(DspTiming::Drums, renderCycles());
       cycles.elapsed[DspTiming::JoinWait] += cycles.last - waitStart;
-      cycles.elapsed[DspTiming::CoreDrums] += batch.elapsed;
+      perfStats.jobTotals.add(batch.times, joinStart, joined, currentStepIndex + 1);
       parallelFrames += batch.count;
     }
 
@@ -4059,6 +4075,7 @@ if(sampleStore) samplerTrack->triggerPad(7, accent?1.0f:0.6f, *sampleStore, step
 #if defined(ESP32) || defined(ESP_PLATFORM)
   perfStats.renderParts = cycles.microseconds(esp_rom_get_cpu_ticks_per_us());
 #endif
+  perfStats.renderParts[DspTiming::CoreDrums] = perfStats.jobTotals.voices + perfStats.jobTotals.fx;
   perfStats.renderParts[DspTiming::ParallelFrames] = parallelFrames;
 
 #if GROOVEPUTER_ENABLE_TAPE

@@ -1,4 +1,4 @@
-# GroovePuter Manual — v0.9.78-dx.10
+# GroovePuter Manual — v0.9.78-dx.11
 
 **Instrument Polish · M5Stack Cardputer ADV**
 
@@ -499,9 +499,9 @@ Open **DX** with `Fn+3` or `Alt+3`. DX has 16 slots shared across all pattern pa
 4. For chords or longer notes, use `Opt` or `Alt+R` to switch to MELODY. `Alt+N` starts a fresh Melody. Use `Enter` to insert a note, `Alt+E` to edit its settings, `Alt+Left/Right` to change length and `G` to generate a Melody. `V` switches between the roll and list.
 5. Press `Fn+6` for SONG. Press `V` until ALL is visible, move right to **DX** and choose a row. Use `B` and `Q..I` to assign the slot. For example, bank B and `I` give you 16. `Backspace` unlinks the cell and leaves the slot intact. `Enter` opens the linked slot, or the current slot if the cell is blank.
 
-Use `Alt+M` to switch between the selected pattern and the Song. Press `3` to mute or restore DX. Hold `Fn` first and press `3` to open the editor. On DX, `Tab` or `Alt+Tab` switches between NOTES and MIDI. On MIDI, check the [route and ports](docs/user/MIDI_SETUP.md#dx-output-status) or press `M` to inspect memory. Press `D` for audio and interface timing, `P` for the audio breakdown or `C` for core usage. Stop keeps the readings until the next run.
+Use `Alt+M` to switch between the selected pattern and the Song. Press `3` to mute or restore DX. Hold `Fn` first and press `3` to open the editor. On DX, `Tab` or `Alt+Tab` switches between NOTES and MIDI. On MIDI, check the [route and ports](docs/user/MIDI_SETUP.md#dx-output-status) or press `M` to inspect memory. Press `D` for audio and interface timing, `P` for the audio breakdown, `C` for core usage, `J` for DUAL timings or `T` for outgoing MIDI Clock counts. Stop keeps the readings until the next run.
 
-On `C`, press `Enter` while stopped to choose the next run. SERIAL is the default after boot. DUAL runs drums and their bus effects on core 0 alongside the synths on core 1. DETAIL enables individual drum timings on `K` with one audio core. The choice lasts until you change it or restart the device. LAST RUN identifies the measurements even after you change NEXT PLAY. If the worker is unavailable, DUAL is skipped. See [DX output status](docs/user/MIDI_SETUP.md#dx-output-status) for the counters.
+On `C`, press `Enter` while stopped to choose the next run. Cardputer starts in DUAL when the second task is ready, otherwise in SERIAL. DUAL runs drums and their bus effects on core 0 alongside the synths on core 1. DETAIL enables individual drum timings on `K` with one audio core. The choice lasts until you change it or restart the device. LAST RUN identifies the measurements even after you change NEXT PLAY. If the worker is unavailable, DUAL is skipped. See [DX output status](docs/user/MIDI_SETUP.md#dx-output-status) for the counters.
 
 ## 5. DRUMS
 

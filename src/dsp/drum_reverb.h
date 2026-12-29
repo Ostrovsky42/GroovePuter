@@ -53,7 +53,12 @@ private:
     void setBuffer(int16_t* data, int size);
     void reset();
     int size() const { return size_; }
-    float read() const;
+    // The ESP32 size build otherwise calls this seven times per frame.
+    // Keep write() separate to preserve rounding in the allpass feedback.
+    __attribute__((always_inline)) float read() const {
+      if (!buffer || size_ <= 0) return 0.0f;
+      return static_cast<float>(buffer[index]) / 32768.0f;
+    }
     void write(float value);
   };
 

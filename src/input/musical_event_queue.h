@@ -156,6 +156,11 @@ public:
             static_cast<uint16_t>(frame));
     }
 
+    // AudioTask only, sampled after beginMidiRenderBlock().
+    bool publishingClock() const {
+        return transportClockPublisher_.previousTransportPlaying();
+    }
+
     ScheduledMidiTransportEventQueue& transportQueue() {
         return transportQueue_;
     }

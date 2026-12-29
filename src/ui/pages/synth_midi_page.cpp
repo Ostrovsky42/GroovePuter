@@ -1,5 +1,6 @@
 #include "../editor_pattern_routes.h"
 #include "src/midi/midi_out_destination.h"
+#include "src/midi/clock_diagnostics.h"
 #include "src/platform/cardputer_usb_midi_service.h"
 #if defined(ESP32) || defined(ESP_PLATFORM)
 #include <esp_heap_caps.h>
@@ -247,6 +248,8 @@ bool SynthMidiPage::handleEvent(UIEvent& ui_event) {
     const bool profile = ui_event.key == 'p' || ui_event.key == 'P' || ui_event.scancode == GROOVEPUTER_P;
     const bool kit = ui_event.key == 'k' || ui_event.key == 'K' || ui_event.scancode == GROOVEPUTER_K;
     const bool cores = ui_event.key == 'c' || ui_event.key == 'C' || ui_event.scancode == GROOVEPUTER_C;
+    const bool jobs = ui_event.key == 'j' || ui_event.key == 'J' || ui_event.scancode == GROOVEPUTER_J;
+    const bool clock = ui_event.key == 't' || ui_event.key == 'T' || ui_event.scancode == GROOVEPUTER_T;
     if (dxView_ == DxView::Cores && (ui_event.key == '\r' || ui_event.key == '\n')) {
       if (ui_event.repeat) return true;
       if (mini_acid_.isPlaying()) {
@@ -261,9 +264,10 @@ bool SynthMidiPage::handleEvent(UIEvent& ui_event) {
       if (audio_guard_) audio_guard_(select); else select();
       return true;
     }
-    if (!memory && !timing && !profile && !kit && !cores) return false;
+    if (!memory && !timing && !profile && !kit && !cores && !jobs && !clock) return false;
     const auto next = memory ? DxView::Memory : timing ? DxView::Timing :
-                      kit ? DxView::Kit : cores ? DxView::Cores : DxView::Profile;
+                      kit ? DxView::Kit : cores ? DxView::Cores :
+                      jobs ? DxView::Jobs : clock ? DxView::Clock : DxView::Profile;
     if (!ui_event.repeat) dxView_ = dxView_ == next ? DxView::Output : next;
     return true;
   }
@@ -425,17 +429,79 @@ void SynthMidiPage::drawDxOutput(IGfx& gfx) {
   };
   gfx.setFont(GfxFont::kFont5x7);
   char label[40];
-  if (dxView_ == DxView::Cores) {
+  if (dxView_ == DxView::Clock) {
+    const auto c = GroovePuterMidi::clockDiagnostics().snapshot();
+    text(6, 21, p.text, "MIDI CLOCK");
+    text(140, 21, p.secondary, "INTERNAL OUT");
+    auto count = [&](int y, const char* name, uint32_t n, bool warn = false) {
+      text(8, y, p.secondary, name);
+      std::snprintf(label, sizeof label, "%u", unsigned(n));
+      text(230 - gfx.textWidth(label), y, warn && n ? p.danger : p.text, label);
+    };
+    count(33, "PLANNED", c.planned);
+    count(42, "SENT", c.sent);
+    count(51, "USB ACCEPTED", c.usbSent);
+    count(60, "TOO LATE", c.stale, true);
+    count(69, "REJECTED", c.rejected, true);
+    count(78, "QUEUE FULL", c.queueFull, true);
+    count(87, "CANCELLED", c.cancelled);
+    count(96, "LATE MAX US", c.worstLateUs);
+    UI::publishShellInfo("T BACK", "J JOBS  C CORES");
+    return;
+  }
+  if (dxView_ == DxView::Cores || dxView_ == DxView::Jobs) {
     const auto name = [](RenderMode mode) {
       return mode == RenderMode::Serial ? "SERIAL" :
              mode == RenderMode::Dual ? "DUAL" : "DETAIL";
     };
+    DspTiming::Snapshot stats{};
+    const bool measured = mini_acid_.perfStats.readProfile(stats);
+    auto row = [&](int y, const char* title, DspTiming::Stage stage) {
+      text(8, y, p.secondary, title);
+      auto ms = [&](int x, uint32_t us) {
+        std::snprintf(label, sizeof label, "%u.%02u", unsigned(us / 1000), unsigned(us / 10 % 100));
+        text(x, y, p.text, label);
+      };
+      ms(108, stats.average[stage]);
+      ms(166, stats.worst[stage]);
+    };
+    if (dxView_ == DxView::Jobs) {
+      text(6, 21, p.text, "DUAL MS");
+      if (measured && stats.mode == RenderMode::Dual) {
+        text(108, 21, p.secondary, "AVG");
+        text(166, 21, p.secondary, "WORST");
+        row(33, "DISPATCH", DspTiming::Dispatch);
+        row(43, "DRUM VOICES", DspTiming::DrumVoices);
+        row(53, "DRUM FX", DspTiming::DrumBus);
+        row(63, "RESUME", DspTiming::Resume);
+        row(73, "WAIT", DspTiming::JoinWait);
+        row(83, "BLOCK", DspTiming::Total);
+        if (stats.worstStep) {
+          std::snprintf(label, sizeof label, "PEAK %u", unsigned(stats.worstStep));
+          text(8, 96, p.active, label);
+        }
+        if (stats.lateStep) {
+          std::snprintf(label, sizeof label, "LATE STEP %u  x%u",
+                        unsigned(stats.lateStep), unsigned(stats.lateAtStep));
+          text(88, 96, p.secondary, label);
+        }
+      } else if (!mini_acid_.dualAvailable()) {
+        text(8, 48, p.text, "NO WORKER");
+        text(8, 65, p.secondary, "SERIAL AND DETAIL AVAILABLE");
+        text(8, 79, p.secondary, "PRESS C FOR MODES");
+      } else {
+        text(8, 48, p.text, measured ? "LAST RUN WAS NOT DUAL" : "NO DUAL RUN");
+        text(8, 65, p.secondary, "STOP AND PRESS C");
+        text(8, 79, p.secondary, "SELECT DUAL AND PLAY");
+      }
+      UI::publishShellInfo("J BACK", "T CLOCK  C CORES");
+      return;
+    }
     const bool playing = mini_acid_.isPlaying();
     text(6, 21, p.secondary, playing ? "ACTIVE" : "NEXT PLAY");
     text(84, 21, p.active, name(mini_acid_.renderMode()));
     text(149, 21, p.secondary, mini_acid_.dualAvailable() ? "DUAL READY" : "NO WORKER");
-    DspTiming::Snapshot stats{};
-    if (mini_acid_.perfStats.readProfile(stats)) {
+    if (measured) {
       text(8, 36, p.secondary, playing ? "RUN" : "LAST RUN");
       text(84, 36, p.text, name(stats.mode));
       const auto pct = [&](int y, const char* title, uint32_t value, uint32_t total) {
@@ -450,15 +516,6 @@ void SynthMidiPage::drawDxOutput(IGfx& gfx) {
         pct(61, "FRAMES ON CORE 0", stats.average[DspTiming::ParallelFrames], kBlockFrames);
         text(108, 74, p.secondary, "AVG");
         text(166, 74, p.secondary, "WORST");
-        auto row = [&](int y, const char* title, DspTiming::Stage stage) {
-          text(8, y, p.secondary, title);
-          auto ms = [&](int x, uint32_t us) {
-            std::snprintf(label, sizeof label, "%u.%02u", unsigned(us / 1000), unsigned(us / 10 % 100));
-            text(x, y, p.text, label);
-          };
-          ms(108, stats.average[stage]);
-          ms(166, stats.worst[stage]);
-        };
         row(85, "DRUM+FX MS", DspTiming::CoreDrums);
         row(96, "WAIT MS", DspTiming::JoinWait);
       } else {
@@ -472,7 +529,7 @@ void SynthMidiPage::drawDxOutput(IGfx& gfx) {
       text(8, 76, p.secondary, "DUAL     DRUMS ON CORE 0");
       text(8, 89, p.secondary, "DETAIL   K DRUM TIMES");
     }
-    UI::publishShellInfo("C BACK", playing ? "STOP TO CHANGE" : "ENTER MODE");
+    UI::publishShellInfo("C BACK  J JOBS", playing ? "STOP TO CHANGE" : "ENTER MODE");
     return;
   }
   if (dxView_ == DxView::Profile || dxView_ == DxView::Kit) {
@@ -598,5 +655,5 @@ void SynthMidiPage::drawDxOutput(IGfx& gfx) {
     std::snprintf(label, sizeof label, "NEXT %s", midiOutDestinationName(requested));
     text(92, 85, p.active, label);
   }
-  UI::publishShellInfo("M MEM  D TIME  C CORES", "TAB NOTES");
+  UI::publishShellInfo("M MEM  D TIME  C CORES", "T CLOCK");
 }

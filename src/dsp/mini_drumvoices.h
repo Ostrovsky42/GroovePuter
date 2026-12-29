@@ -137,7 +137,8 @@ private:
     float z1;
     float z2;
 
-    float process(float input) {
+    // Keep both stages local to processClap even in size-optimised builds.
+    __attribute__((always_inline)) float process(float input) {
       float output = a0 * input + z1;
       z1 = a1 * input - b1 * output + z2;
       z2 = a2 * input - b2 * output;
@@ -150,9 +151,15 @@ private:
     }
   };
 
+  struct ClapFilters {
+    Biquad bandpass;
+    Biquad lowpass;
+    float decay;
+  };
+
   inline float frand();
   inline float applyAccentDistortion(float input, bool accent);
-  void updateClapFilters(float accentAmount);
+  void updateClapFilters(ClapFilters& filters, float accentAmount);
 
   float kickPhase;
   float kickEnvAmp;
@@ -219,7 +226,6 @@ private:
   bool rimAccentDistortion;
 
   float clapEnv;
-  float nextClapDecay;
   bool clapActive;
   float clapTime;
   
@@ -231,11 +237,9 @@ private:
   int clapWait3; // samples until 3rd burst
   float clapDecayCoef;
 
-  float clapAccentAmount = 0.0f;
   float clapAccentGain;
   bool clapAccentDistortion;
-  Biquad clapBandpass;
-  Biquad clapLowpass;
+  ClapFilters clapFilters[2];
 
   float cymbalEnv;
   float cymbalToneEnv;

@@ -63,6 +63,21 @@ private:
     MidiTransportLink link_;
 };
 
+void onlyAcceptedPrimaryClocksCountAsUsb() {
+    FakeTransport usb;
+    FakeTransport din(MidiTransportLink::Unverifiable);
+    TeeMidiTransport tee(usb, din);
+    tee.setSecondaryEnabled(true);
+    assert(tee.sendTimingClock());
+    assert(tee.diagnostics().primaryClockAccepted == 1);
+    usb.accept = false;
+    assert(!tee.sendTimingClock());
+    tee.setPrimaryEnabled(false);
+    assert(tee.sendTimingClock());
+    assert(tee.diagnostics().primaryClockAccepted == 1);
+    assert(din.sent.size() == 2);
+}
+
 void secondaryIsSilentUntilEnabled() {
     FakeTransport usb;
     FakeTransport din(MidiTransportLink::Unverifiable);
@@ -849,6 +864,7 @@ void noLiveWireIsStillAFailureNotAHold() {
 }  // namespace
 
 int main() {
+    onlyAcceptedPrimaryClocksCountAsUsb();
     secondaryIsSilentUntilEnabled();
     bothWiresReceiveIdenticalTraffic();
     pitchBendFollowsSelectedWiresAndPrimaryBackpressure();

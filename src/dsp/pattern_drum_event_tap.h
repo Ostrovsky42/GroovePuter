@@ -126,7 +126,9 @@ public:
 
     void reset() { if (voice_) voice_->reset(); }
     void setSampleRate(float sampleRate) { if (voice_) voice_->setSampleRate(sampleRate); }
-    void beginSample() { if (voice_) voice_->beginSample(); }
+    // Keep the null-safe forwarding layer out of the per-sample call stack
+    // even with the Cardputer size-optimized build. Triggers still publish MIDI.
+    inline __attribute__((always_inline)) void beginSample() { if (voice_) voice_->beginSample(); }
 
     void triggerLocal(uint8_t logicalVoice,
                       bool accent = false,
@@ -186,14 +188,14 @@ public:
         if (voice_) voice_->triggerCymbal(accent, velocity);
     }
 
-    float processKick() { return voice_ ? voice_->processKick() : 0.0f; }
-    float processSnare() { return voice_ ? voice_->processSnare() : 0.0f; }
-    float processHat() { return voice_ ? voice_->processHat() : 0.0f; }
-    float processOpenHat() { return voice_ ? voice_->processOpenHat() : 0.0f; }
-    float processMidTom() { return voice_ ? voice_->processMidTom() : 0.0f; }
-    float processHighTom() { return voice_ ? voice_->processHighTom() : 0.0f; }
-    float processRim() { return voice_ ? voice_->processRim() : 0.0f; }
-    float processClap() { return voice_ ? voice_->processClap() : 0.0f; }
+    inline __attribute__((always_inline)) float processKick() { return voice_ ? voice_->processKick() : 0.0f; }
+    inline __attribute__((always_inline)) float processSnare() { return voice_ ? voice_->processSnare() : 0.0f; }
+    inline __attribute__((always_inline)) float processHat() { return voice_ ? voice_->processHat() : 0.0f; }
+    inline __attribute__((always_inline)) float processOpenHat() { return voice_ ? voice_->processOpenHat() : 0.0f; }
+    inline __attribute__((always_inline)) float processMidTom() { return voice_ ? voice_->processMidTom() : 0.0f; }
+    inline __attribute__((always_inline)) float processHighTom() { return voice_ ? voice_->processHighTom() : 0.0f; }
+    inline __attribute__((always_inline)) float processRim() { return voice_ ? voice_->processRim() : 0.0f; }
+    inline __attribute__((always_inline)) float processClap() { return voice_ ? voice_->processClap() : 0.0f; }
     float processCymbal() { return voice_ ? voice_->processCymbal() : 0.0f; }
 
     const Parameter& parameter(DrumParamId id) const { return voice_->parameter(id); }

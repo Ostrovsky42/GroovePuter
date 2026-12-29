@@ -16,15 +16,15 @@ float clampCutoff(float cutoff, float sampleRate) {
   return clampf(cutoff, 10.0f, maxCutoff);
 }
 
-int16_t floatToInt16(float value) {
+inline __attribute__((always_inline)) int16_t floatToInt16(float value) {
   float clamped = clampf(value, -1.0f, 1.0f);
 #if defined(__GNUC__) && __GNUC__ >= 12 && __FLT_MANT_DIG__ == 24 && !defined(__FAST_MATH__)
-  // Each sample writes seven delay taps. In this bounded range we can use
-  // newlib lrintf's same signed 2^23 bias: the sum has unit spacing and
-  // rounds to nearest even. Keep the scale separate from the add on FMA CPUs.
+  // Centre both signs inside [2^23, 2^24), where floats have unit spacing.
+  // This rounds all seven taps to nearest even without selecting a sign or
+  // spilling the sample. Keep the scale separate from the add on FMA CPUs.
   if (std::isnan(clamped)) return 0;
   const float scaled = __builtin_assoc_barrier(clamped * 32767.0f);
-  const float bias = std::copysign(0x1p23f, scaled);
+  constexpr float bias = 0x1.8p23f;
   return static_cast<int16_t>((bias + scaled) - bias);
 #else
   int scaled = static_cast<int>(std::lrintf(clamped * 32767.0f));
@@ -34,9 +34,6 @@ int16_t floatToInt16(float value) {
 #endif
 }
 
-float int16ToFloat(int16_t value) {
-  return static_cast<float>(value) / 32768.0f;
-}
 } // namespace
 
 void DrumReverb::OnePoleLP::setCutoff(float cutoffHz, float sampleRate) {
@@ -61,11 +58,6 @@ void DrumReverb::DelayLine::reset() {
   if (!buffer || size_ <= 0) return;
   std::fill(buffer, buffer + size_, 0);
   index = 0;
-}
-
-float DrumReverb::DelayLine::read() const {
-  if (!buffer || size_ <= 0) return 0.0f;
-  return int16ToFloat(buffer[index]);
 }
 
 void DrumReverb::DelayLine::write(float value) {

@@ -151,7 +151,6 @@ void TR808DrumSynthVoice::reset() {
   clapEnv = 0.0f;
   clapActive = false;
   clapTime = 0.0f;
-  clapAccentAmount = 0.0f;
   clapAccentGain = 1.0f;
   clapAccentDistortion = false;
   // Initialize optimized clap state
@@ -161,19 +160,10 @@ void TR808DrumSynthVoice::reset() {
   clapWait2 = 0;
   clapWait3 = 0;
   clapDecayCoef = 0.0f;
-  clapBandpass.reset();
-
-  cymbalEnv = 0.0f;
-  cymbalToneEnv = 0.0f;
-  cymbalActive = false;
-  cymbalHp = 0.0f;
-  cymbalPrev = 0.0f;
-  cymbalPhaseA = 0.0f;
-  cymbalPhaseB = 0.0f;
-  cymbalAccentGain = 1.0f;
-  cymbalBrightness = 1.0f;
-  cymbalAccentDistortion = false;
-  clapLowpass.reset();
+  for (auto& filters : clapFilters) {
+    filters.bandpass.reset();
+    filters.lowpass.reset();
+  }
 
   cymbalEnv = 0.0f;
   cymbalToneEnv = 0.0f;
@@ -190,8 +180,6 @@ void TR808DrumSynthVoice::reset() {
   accentDistortion.setDrive(3.0f);
 
   params[static_cast<int>(DrumParamId::MainVolume)] = Parameter("vol", "", 0.0f, 1.0f, 0.8f, 1.0f / 128);
-
-  updateClapFilters(clapAccentAmount);
 }
 
 void TR808DrumSynthVoice::setSampleRate(float sampleRateHz) {
@@ -199,7 +187,10 @@ void TR808DrumSynthVoice::setSampleRate(float sampleRateHz) {
   sampleRate = sampleRateHz;
   invSampleRate = 1.0f / sampleRate;
   lofi.setSampleRate(sampleRate);
-  updateClapFilters(clapAccentAmount);
+  // Only these two settings occur. Changing accent at a step boundary must
+  // not pay for exp, sin, cos and filter divisions in the audio callback.
+  updateClapFilters(clapFilters[0], 0.0f);
+  updateClapFilters(clapFilters[1], 0.2f);
 }
 
 void TR808DrumSynthVoice::triggerKick(bool accent, uint8_t velocity) {
@@ -288,11 +279,6 @@ void TR808DrumSynthVoice::triggerClap(bool accent, uint8_t velocity) {
   clapEnv = 1.0f * vel;
   (void)frand();  // Keep the shared noise generator in phase on every attack.
   clapTime = 0.0f;
-  const float amount = accent ? 0.2f : 0.0f;
-  if (amount != clapAccentAmount) {
-    clapAccentAmount = amount;
-    updateClapFilters(amount);
-  }
   clapAccentGain = accent ? 1.45f : 1.0f;
   clapAccentDistortion = accent;
   
@@ -306,9 +292,10 @@ void TR808DrumSynthVoice::triggerClap(bool accent, uint8_t velocity) {
   clapWait3 = (int)(0.015f * sampleRate); // ~330 samples @ 22k
   
   // A rate change updates the next attack, not a ringing burst's decay.
-  clapDecayCoef = nextClapDecay;
-  clapBandpass.reset();
-  clapLowpass.reset();
+  auto& filters = clapFilters[accent];
+  clapDecayCoef = filters.decay;
+  filters.bandpass.reset();
+  filters.lowpass.reset();
 }
 
 void TR808DrumSynthVoice::triggerCymbal(bool accent, uint8_t velocity) {
@@ -337,9 +324,11 @@ inline __attribute__((always_inline)) float TR808DrumSynthVoice::applyAccentDist
   return accentDistortion.process(input);
 }
 
-void TR808DrumSynthVoice::updateClapFilters(float accentAmount) {
+void TR808DrumSynthVoice::updateClapFilters(ClapFilters& filters, float accentAmount) {
+  auto& clapBandpass = filters.bandpass;
+  auto& clapLowpass = filters.lowpass;
   const float decayTime = 0.009f * (1.0f + 0.5f * accentAmount);
-  nextClapDecay = expf(-1.0f / (decayTime * sampleRate));
+  filters.decay = expf(-1.0f / (decayTime * sampleRate));
 
   float bpFreq = 1200.0f + 700.0f * accentAmount;
   float bpQ = 0.6f;
@@ -670,8 +659,9 @@ float TR808DrumSynthVoice::processClap() {
   }
 
   float out = (body + tail) * clapAccentGain;
-  out = clapBandpass.process(out);
-  out = clapLowpass.process(out);
+  auto& filters = clapFilters[clapAccentDistortion];
+  out = filters.bandpass.process(out);
+  out = filters.lowpass.process(out);
   out *= (clapEnv * clapAccentGain) * 0.8f;
   float res = applyAccentDistortion(out, clapAccentDistortion);
   return lofiEnabled ? lofi.process(res, CLAP) : res;

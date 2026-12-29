@@ -34,6 +34,7 @@ struct PerfStats {
 
   // Audio task scratch. Never read from the UI.
   DspTiming::Times renderParts{};
+  DspTiming::JobTotals jobTotals{};
   RenderMode blockMode = RenderMode::Serial;
 
   bool readProfile(DspTiming::Snapshot& out) const {
@@ -42,6 +43,9 @@ struct PerfStats {
       if (before & 1u) continue;
       const auto blocks = playbackBlocks.load(std::memory_order_relaxed);
       if (!blocks) return false;
+      out.worstStep = worstStep_.load(std::memory_order_relaxed);
+      out.lateStep = lateStep_.load(std::memory_order_relaxed);
+      out.lateAtStep = lateAtStep_.load(std::memory_order_relaxed);
       out.mode = recordedMode_.load(std::memory_order_relaxed);
       out.idleTicks = idleTicks_.load(std::memory_order_relaxed);
       out.totalTicks = totalTicks_.load(std::memory_order_relaxed);
@@ -103,9 +107,11 @@ struct PerfStats {
         idleTicks_.store(idle - startIdle_, std::memory_order_relaxed);
         totalTicks_.store(total - startTicks_, std::memory_order_relaxed);
       }
+      recordJobs(first, slowest, render > blockBudgetUs);
       recordProfile(render, first, slowest);
     }
     renderParts = {};
+    jobTotals = {};
     previousPlaying_ = playing;
   }
 
@@ -143,6 +149,31 @@ private:
   std::atomic<RenderMode> recordedMode_{RenderMode::Serial};
   std::atomic<uint32_t> idleTicks_{0}, totalTicks_{0};
   uint32_t startIdle_ = 0, startTicks_ = 0;
+  // Single audio writer. Publish only the leading step and its count.
+  std::array<uint32_t, 16> lateByStep_{};
+  std::atomic<uint32_t> worstStep_{0}, lateStep_{0}, lateAtStep_{0};
+
+  void recordJobs(bool first, bool slowest, bool late) {
+    if (first) {
+      lateByStep_.fill(0);
+      lateStep_.store(0, std::memory_order_relaxed);
+      lateAtStep_.store(0, std::memory_order_relaxed);
+    }
+    const auto step = jobTotals.peakStep;
+    if (slowest) worstStep_.store(step, std::memory_order_relaxed);
+    if (late && step && step <= lateByStep_.size()) {
+      const auto count = ++lateByStep_[step - 1];
+      if (count > lateAtStep_.load(std::memory_order_relaxed)) {
+        lateAtStep_.store(count, std::memory_order_relaxed);
+        lateStep_.store(step, std::memory_order_relaxed);
+      }
+    }
+    renderParts[DspTiming::Dispatch] = jobTotals.dispatch;
+    renderParts[DspTiming::DrumVoices] = jobTotals.voices;
+    renderParts[DspTiming::DrumBus] = jobTotals.fx;
+    renderParts[DspTiming::Resume] = jobTotals.resume;
+  }
+
   bool haveStart_ = false;
   // Keep 64-bit division on the display task. The sequence guard covers
   // both halves of each sum, using only native 32-bit atomics on the S3.

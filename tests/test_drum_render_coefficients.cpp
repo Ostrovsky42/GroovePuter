@@ -56,6 +56,32 @@ void checkClapRetrigger() {
   }
 }
 
+// Accent changes must not leak filter history across hits. Both voices
+// advance their shared noise state equally before the common retrigger.
+void check808ClapAccent() {
+  TR808DrumSynthVoice switched(22050.f), steady(22050.f);
+  for (bool accent : {true, false, true}) {
+    switched.triggerClap(!accent, 102);
+    steady.triggerClap(accent, 102);
+    for (int i = 0; i < 700; ++i) {
+      switched.processClap();
+      steady.processClap();
+    }
+    switched.triggerClap(accent, 111);
+    steady.triggerClap(accent, 111);
+    switched.triggerKick(accent, 99);
+    steady.triggerKick(accent, 99);
+    for (int i = 0; i < 2048; ++i) {
+      if (i == 250) {
+        switched.setSampleRate(32000.f);
+        steady.setSampleRate(32000.f);
+      }
+      assert(switched.processKick() == steady.processKick());
+      assert(switched.processClap() == steady.processClap());
+    }
+  }
+}
+
 void checkTransientHistory() {
   TransientShaper neutral, active;
   active.setAttackAmount(0.5f);
@@ -79,6 +105,7 @@ int main() {
   checkHighTom<KPR77DrumSynthVoice>(150.0f, 150.0f);
   checkClapRetrigger<TR808DrumSynthVoice>();
   checkClapRetrigger<TR909DrumSynthVoice>();
+  check808ClapAccent();
   checkTransientHistory();
   std::puts("drum render coefficients: PASS");
 }

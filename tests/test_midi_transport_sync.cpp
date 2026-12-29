@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "src/midi/midi_transport_clock_publisher.h"
+#include "src/midi/midi_playback_anchor.h"
 #include "src/midi/scheduled_midi_transport_event.h"
 #include "src/midi/scheduled_midi_transport_event_queue.h"
 
@@ -113,7 +114,7 @@ void testDeferredClockSurvivesTempoChangeButNotStopOrReset() {
 void testMinuteOfClockHasNoMissingOrDuplicatePulses() {
     struct Case { float bpm; unsigned pulses; };
     // 60 seconds * BPM / 60 * 24 PPQN, independently hand-counted.
-    constexpr Case cases[] = {{48.0f, 1152}, {50.0f, 1200}, {50.5f, 1212},
+    constexpr Case cases[] = {{48.0f, 1152}, {50.0f, 1200}, {50.5f, 1212}, {97.0f, 2328},
                               {120.0f, 2880}, {128.0f, 3072}, {182.0f, 4368}};
     for (const unsigned rate : {22050u, 44100u}) {
         for (const unsigned blockFrames : {256u, 512u}) {
@@ -347,9 +348,151 @@ void testStopInvalidatesQueuedClockGeneration() {
     assert(queue.tryPop(event));
     assert(event.type == MidiTransportEventType::Stop);
 }
+
+void testAnchorDiscontinuities() {
+    constexpr uint32_t blockUs = 512000000 / 22050;
+    GroovePuterMidi::MidiPlaybackAnchor pace;
+    uint32_t deadline = 0;
+    using GroovePuterMidi::midiEventDeadline;
+    assert(!midiEventDeadline(1, 0, 0, 0, blockUs, 22050, deadline));
+    assert(midiEventDeadline(UINT32_MAX, 0, 0, 123, blockUs, 22050, deadline));
+    assert(deadline == 123u - blockUs);
+    // Both counters wrap while playback stays active. A single short
+    // callback needs a correction, which must decay at normal cadence.
+    constexpr uint32_t beforeWrap = UINT32_MAX - 8000u;
+    assert(pace.advance(UINT32_MAX, beforeWrap, blockUs, true) == beforeWrap);
+    const uint32_t early = beforeWrap + blockUs - 7000u;
+    assert(pace.advance(0, early, blockUs, true) == early + 5500u);
+    for (uint32_t i = 1; i <= 5; ++i) {
+        const uint32_t raw = early + i * blockUs;
+        const uint32_t remaining = i < 4 ? 5500u - i * 1500u : 0u;
+        assert(pace.advance(i, raw, blockUs, true) == raw + remaining);
+    }
+    // Keep the correction bounded even with unrealistically fast prefill.
+    const uint32_t start = 0xffff9000u;
+    for (unsigned i = 0; i < 80; ++i) {
+        const uint32_t raw = start + i * 1000;
+        const auto anchor = pace.advance(i, raw, blockUs, true);
+        assert(anchor - raw <= blockUs);
+        if (i == 79) assert(anchor > raw);
+    }
+    // Stop, external follow or a sequence discontinuity discard corrections.
+    assert(pace.advance(80, 123u, blockUs, false) == 123u);
+    assert(pace.advance(81, 456u, blockUs, true) == 456u);
+    assert(pace.advance(85, 789u, blockUs, true) == 789u);
+}
+
+void test70BarsOfInternalClock() {
+    using namespace GroovePuterMidi;
+    constexpr uint32_t rate = 22050, frames = 512, blockUs = 1000000 * frames / rate;
+    constexpr uint64_t step = 24ULL << 32;
+    for (const uint32_t bpm : {97u, 250u}) {
+        // Q32.32 as in MiniAcid. The 70-bar test uses real pulse positions.
+        const uint64_t inc = (bpm * 96ULL << 32) / (60 * rate);
+        const uint32_t samples = (70 * 16 * step) / inc;
+        const auto blocks = (samples + frames - 1) / frames;
+        for (bool inject : {false, true}) {
+            // Three synthetic late callbacks, each followed by DMA recovery
+            // (31.0 ms then 15.44 ms). These offsets deliberately exercise a
+            // pending Clock, not timestamps measured on the physical board.
+            auto callback = [&](uint32_t n) {
+                const bool late = bpm == 97 ? n == 38 || n == 1088 || n == 2047
+                                            : n == 36 || n == 1036 || n == 2036;
+                return n * blockUs + (inject && late ? 7781u : 0u);
+            };
+            for (bool corrected : {false, true}) {
+                MidiPlaybackAnchor pace;
+                std::vector<uint32_t> anchors(blocks + 4);
+                for (uint32_t i = 0; i < anchors.size(); ++i) {
+                    anchors[i] = pace.advance(i, callback(i), blockUs, corrected);
+                    if (!inject) assert(anchors[i] == callback(i));
+                }
+
+                MidiTransportClockPublisher publisher;
+                ScheduledMidiTransportEventQueue q;
+                ClockDiagnostics diag;
+                q.setClockDiagnostics(&diag);
+                uint32_t previous = 0;
+                for (uint32_t i = 0; i < blocks; ++i) {
+                    const uint32_t sample = i * frames;
+                    const float phase = float(double(sample * inc % (16 * step)) / step);
+                    publisher.beginBlock(q, i, std::min(frames, samples - sample),
+                                         phase, bpm, rate, true);
+                    for (const auto& pulse : drain(q)) {
+                        if (pulse.type != MidiTransportEventType::Clock) continue;
+                        // Dispatcher rechecks the latest anchor until it enters
+                        // the final 1.5 ms busy wait. A real stall >5 ms expires.
+                        uint32_t at = i, due = 0;
+                        for (;;) {
+                            assert(at+1 < anchors.size());
+                            assert(midiEventDeadline(i, pulse.frameOffset, at,
+                                anchors[at]+blockUs, blockUs, rate, due));
+                            if (callback(at+1) + 1500 >= due) break;
+                            ++at;
+                        }
+                        if (callback(at) > due + 5000) {
+                            diag.complete(pulse.generation, ClockResult::Stale);
+                            continue;
+                        }
+                        diag.complete(pulse.generation, ClockResult::Sent, true);
+                        const uint32_t sendUs = std::max(due, callback(at));
+                        if (previous && corrected) {
+                            const auto gap = sendUs - previous;
+                            const auto ideal = 2500000u / bpm;
+                            assert(gap >= ideal - (inject ? 3200 : 50));
+                            assert(gap <= ideal + (inject ? 8000 : 50));
+                        }
+                        previous = sendUs;
+                    }
+                }
+                const auto stats = diag.snapshot();
+                const auto misses = inject && !corrected ? 3u : 0u;
+                assert(stats.planned == 70 * 96 && !stats.queueFull);
+                assert(stats.sent == 6720 - misses && stats.stale == misses);
+            }
+        }
+    }
+}
+
+void testClockDiagnosticsFollowOneInternalRun() {
+    using namespace GroovePuterMidi;
+    ScheduledMidiTransportEventQueue q;
+    ClockDiagnostics diag;
+    q.setClockDiagnostics(&diag);
+    assert(q.tryPushLifecycle(MidiTransportEventType::Start, 1, 0));
+    const auto gen = q.generation();
+    for (unsigned i=0; i<5; ++i) assert(q.tryPushClock(i+1, 0));
+    diag.complete(gen, ClockResult::Sent, true);
+    diag.complete(gen, ClockResult::Sent, false);
+    diag.complete(gen, ClockResult::Rejected);
+    diag.late(gen, 6348);
+    diag.late(gen, 100);
+    diag.complete(gen, ClockResult::Stale);
+    assert(q.tryPushLifecycle(MidiTransportEventType::Stop, 9, 0));
+    diag.complete(gen, ClockResult::Cancelled);
+    const auto one = diag.snapshot();
+    assert(one.planned == 5 && one.sent == 2 && one.usbSent == 1);
+    assert(one.stale == 1 && one.worstLateUs == 6348);
+    assert(one.rejected == 1 && one.cancelled == 1 && one.queueFull == 0);
+
+    assert(q.tryPushLifecycle(MidiTransportEventType::Continue, 10, 0));
+    diag.complete(gen, ClockResult::Sent, true);
+    assert(diag.snapshot().planned == 0 && diag.snapshot().sent == 0);
+    drain(q);
+    unsigned count = 0;
+    while (q.tryPushClock(++count, 0)) {}
+    diag.complete(q.generation(), ClockResult::Sent, false);
+    const auto two = diag.snapshot();
+    assert(two.queueFull == 1 && two.planned == count);
+    assert(two.sent == 1 && two.usbSent == 0 && two.worstLateUs == 0);
+    assert(two.cancelled == 0 && two.stale == 0 && two.rejected == 0);
+}
 }  // namespace
 
 int main() {
+    testAnchorDiscontinuities();
+    test70BarsOfInternalClock();
+    testClockDiagnosticsFollowOneInternalRun();
     testClockInsideBlockSurvivesRoundingPastItsEnd();
     testClockExactlyAtBlockEndBelongsToNextBlock();
     testDeferredClockSurvivesTempoChangeButNotStopOrReset();
