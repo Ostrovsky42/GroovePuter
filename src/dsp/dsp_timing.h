@@ -3,15 +3,22 @@
 #include <array>
 #include <cstdint>
 
+enum class RenderMode : uint8_t { Serial, Dual, Detail };
+
 namespace DspTiming {
 enum Stage {
   SynthA, SynthB, Dx, Drums, Effects, Other, Total,
   // Detail rows are part of Drums, never added twice to the block.
-  Kick, Snare, ClosedHat, OpenHat, MidTom, HighTom, Rim, Clap, Count
+  Kick, Snare, ClosedHat, OpenHat, MidTom, HighTom, Rim, Clap,
+  // CPU0 runs concurrently. JoinWait is already part of Drums on CPU1.
+  CoreDrums, JoinWait, ParallelFrames, Count
 };
 using Times = std::array<uint32_t, Count>;
 
 struct Snapshot {
+  RenderMode mode = RenderMode::Serial;
+  uint32_t idleTicks = 0;
+  uint32_t totalTicks = 0;
   Times average{};
   Times worst{};  // All rows come from the same slowest block.
 };
@@ -31,12 +38,14 @@ struct Cycles {
     Times result{};
     if (!mhz) return result;
     uint32_t drumCycles = elapsed[Drums];  // shared beginSample()
-    for (int i = Kick; i < Count; ++i) {
+    for (int i = Kick; i <= Clap; ++i) {
       drumCycles += elapsed[i];
       result[i] = elapsed[i] / mhz;
     }
     for (int i = 0; i < Total; ++i) result[i] = elapsed[i] / mhz;
     result[Drums] = drumCycles / mhz;
+    result[CoreDrums] = elapsed[CoreDrums] / mhz;
+    result[JoinWait] = elapsed[JoinWait] / mhz;
     return result;
   }
 };

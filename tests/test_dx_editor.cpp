@@ -1,6 +1,7 @@
 #include <cassert>
 #include <cstdlib>
 #include <cstring>
+#include "src/audio/drum_worker.h"
 #include "tests/seqtrak_ui_screen.h"
 #include "src/input/musical_event_router.h"
 #include "src/input/performance_keyboard.h"
@@ -18,6 +19,10 @@ SerialMock Serial;
 SDMock SD;
 
 int main() {
+#ifdef GROOVEPUTER_DUAL_HOST
+  DrumWorker worker;
+  assert(worker.begin());
+#endif
   MiniAcid e(SAMPLE_RATE,nullptr);
   e.init();
   e.setSongMode(false);
@@ -179,6 +184,18 @@ int main() {
   press('m'); capture("memory","DX MEMORY"); press('m');
   auto& perf = e.perfStats;
   press('p'); capture("profile-empty","WAITING FOR AUDIO BLOCK"); press('p');
+#ifdef GROOVEPUTER_DUAL_HOST
+  e.attachDrumWorker(worker);
+#endif
+  press(0,false,false,GROOVEPUTER_C); capture("cores-empty","SERIAL");
+#ifdef GROOVEPUTER_DUAL_HOST
+  press('\r'); capture("cores-next-dual","DUAL READY");
+  assert(e.renderMode() == RenderMode::Dual);
+#endif
+  press('\r'); capture("cores-next","DETAIL");
+  assert(e.renderMode() == RenderMode::Detail);
+  press('c');
+  perf.blockMode = RenderMode::Detail;
   // Start ignores the stopped interval. Stop freezes the previous run.
   perf.recordPlaybackBlock(true, 23219, 900000, 500000);
   assert(perf.overBudgetBlocks == 0 && perf.maxBlockGapUs == 0);
@@ -225,6 +242,29 @@ int main() {
   assert(perf.overBudgetBlocks == 0 && perf.maxRenderUs == 1000);
   assert(perf.playbackBlocks == 1);
   assert(perf.maxBlockGapUs == 0 && perf.maxGateUs == 0);
+  press('c'); capture("cores-detail","DETAIL");
+  press('\r'); capture("cores-selected","SERIAL");
+  assert(e.renderMode() == RenderMode::Serial);
+#ifdef GROOVEPUTER_DUAL_HOST
+  press('\r');
+  assert(e.renderMode() == RenderMode::Dual);
+  perf.recordPlaybackBlock(false, 0, 0, 0);
+  perf.blockMode = RenderMode::Dual;
+  perf.renderParts[DspTiming::CoreDrums] = 10850;
+  perf.renderParts[DspTiming::JoinWait] = 1123;
+  perf.renderParts[DspTiming::ParallelFrames] = 492;
+  perf.renderParts[DspTiming::Drums] = 1290;
+  perf.recordPlaybackBlock(true, 16250, 0, 0);
+  capture("cores","DUAL");
+  for (const char* item : {"96.1%", "10.85", "1.12", "N/A"}) {
+    assert(screen.text.find(item) != std::string::npos);
+  }
+  press('p'); capture("profile-dual","WAIT+LOCAL");
+  press('k'); capture("kit-off","KIT TIMING OFF");
+  press('k');
+#else
+  press('c');
+#endif
   press('5',true); assert(!ui.dxEditorVisible());
   assert(!std::memcmp(&a,&scene.synthABanks[0],sizeof a));
   assert(!std::memcmp(&b,&scene.synthBBanks[0],sizeof b));

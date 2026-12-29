@@ -4,6 +4,7 @@
 #include <cstdint>
 #include "../audio/audio_config.h"
 #include "dsp_timing.h"
+#include "src/platform/core_idle_probe.h"
 
 // Cross-core telemetry published by the audio task and sampled by UI/control
 // code. Shared fields are atomic. Scratch and UI-only fields have one owner.
@@ -33,6 +34,7 @@ struct PerfStats {
 
   // Audio task scratch. Never read from the UI.
   DspTiming::Times renderParts{};
+  RenderMode blockMode = RenderMode::Serial;
 
   bool readProfile(DspTiming::Snapshot& out) const {
     for (int attempt = 0; attempt < 3; ++attempt) {
@@ -40,6 +42,9 @@ struct PerfStats {
       if (before & 1u) continue;
       const auto blocks = playbackBlocks.load(std::memory_order_relaxed);
       if (!blocks) return false;
+      out.mode = recordedMode_.load(std::memory_order_relaxed);
+      out.idleTicks = idleTicks_.load(std::memory_order_relaxed);
+      out.totalTicks = totalTicks_.load(std::memory_order_relaxed);
       for (int i = 0; i < DspTiming::Count; ++i) {
         const uint64_t high = sumHigh_[i].load(std::memory_order_relaxed);
         const uint32_t low = sumLow_[i].load(std::memory_order_relaxed);
@@ -63,7 +68,10 @@ struct PerfStats {
     dspSamplerUs.store(renderParts[DspTiming::Other], std::memory_order_relaxed);
     dspFxUs.store(renderParts[DspTiming::Effects], std::memory_order_relaxed);
     if (playing) {
-      const bool first = !previousPlaying_ || playbackBlocks.load(std::memory_order_relaxed) == UINT32_MAX;
+      // A rapid Stop / change / Play can fit between two audio callbacks.
+      const bool first = !previousPlaying_ ||
+                         blockMode != recordedMode_.load(std::memory_order_relaxed) ||
+                         playbackBlocks.load(std::memory_order_relaxed) == UINT32_MAX;
       const bool slowest = first || render > maxRenderUs.load(std::memory_order_relaxed);
       if (first) {
         maxRenderUs.store(render, std::memory_order_relaxed);
@@ -79,6 +87,22 @@ struct PerfStats {
         recordMax(maxGateUs, gate);
       }
       if (render > blockBudgetUs) overBudgetBlocks.fetch_add(1, std::memory_order_relaxed);
+      if (first) {
+        recordedMode_.store(blockMode, std::memory_order_relaxed);
+        haveStart_ = false;
+        idleTicks_.store(0, std::memory_order_relaxed);
+        totalTicks_.store(0, std::memory_order_relaxed);
+      }
+      uint32_t idle, total;
+      if (CoreIdleProbe::snapshot(idle, total)) {
+        if (!haveStart_) {
+          startIdle_ = idle;
+          startTicks_ = total;
+          haveStart_ = true;
+        }
+        idleTicks_.store(idle - startIdle_, std::memory_order_relaxed);
+        totalTicks_.store(total - startTicks_, std::memory_order_relaxed);
+      }
       recordProfile(render, first, slowest);
     }
     renderParts = {};
@@ -116,6 +140,10 @@ struct PerfStats {
     seq.fetch_add(1, std::memory_order_release);
   }
 private:
+  std::atomic<RenderMode> recordedMode_{RenderMode::Serial};
+  std::atomic<uint32_t> idleTicks_{0}, totalTicks_{0};
+  uint32_t startIdle_ = 0, startTicks_ = 0;
+  bool haveStart_ = false;
   // Keep 64-bit division on the display task. The sequence guard covers
   // both halves of each sum, using only native 32-bit atomics on the S3.
   std::atomic<uint32_t> sumLow_[DspTiming::Count]{};

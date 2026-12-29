@@ -246,9 +246,24 @@ bool SynthMidiPage::handleEvent(UIEvent& ui_event) {
     const bool timing = ui_event.key == 'd' || ui_event.key == 'D' || ui_event.scancode == GROOVEPUTER_D;
     const bool profile = ui_event.key == 'p' || ui_event.key == 'P' || ui_event.scancode == GROOVEPUTER_P;
     const bool kit = ui_event.key == 'k' || ui_event.key == 'K' || ui_event.scancode == GROOVEPUTER_K;
-    if (!memory && !timing && !profile && !kit) return false;
+    const bool cores = ui_event.key == 'c' || ui_event.key == 'C' || ui_event.scancode == GROOVEPUTER_C;
+    if (dxView_ == DxView::Cores && (ui_event.key == '\r' || ui_event.key == '\n')) {
+      if (ui_event.repeat) return true;
+      if (mini_acid_.isPlaying()) {
+        UI::showToast("STOP FIRST", 900);
+        return true;
+      }
+      const auto mode = mini_acid_.renderMode();
+      const auto next = mode == RenderMode::Detail ? RenderMode::Serial :
+                        mode == RenderMode::Serial && mini_acid_.dualAvailable() ?
+                        RenderMode::Dual : RenderMode::Detail;
+      auto select = [&] { mini_acid_.setRenderMode(next); };
+      if (audio_guard_) audio_guard_(select); else select();
+      return true;
+    }
+    if (!memory && !timing && !profile && !kit && !cores) return false;
     const auto next = memory ? DxView::Memory : timing ? DxView::Timing :
-                      kit ? DxView::Kit : DxView::Profile;
+                      kit ? DxView::Kit : cores ? DxView::Cores : DxView::Profile;
     if (!ui_event.repeat) dxView_ = dxView_ == next ? DxView::Output : next;
     return true;
   }
@@ -410,6 +425,56 @@ void SynthMidiPage::drawDxOutput(IGfx& gfx) {
   };
   gfx.setFont(GfxFont::kFont5x7);
   char label[40];
+  if (dxView_ == DxView::Cores) {
+    const auto name = [](RenderMode mode) {
+      return mode == RenderMode::Serial ? "SERIAL" :
+             mode == RenderMode::Dual ? "DUAL" : "DETAIL";
+    };
+    const bool playing = mini_acid_.isPlaying();
+    text(6, 21, p.secondary, playing ? "ACTIVE" : "NEXT PLAY");
+    text(84, 21, p.active, name(mini_acid_.renderMode()));
+    text(149, 21, p.secondary, mini_acid_.dualAvailable() ? "DUAL READY" : "NO WORKER");
+    DspTiming::Snapshot stats{};
+    if (mini_acid_.perfStats.readProfile(stats)) {
+      text(8, 36, p.secondary, playing ? "RUN" : "LAST RUN");
+      text(84, 36, p.text, name(stats.mode));
+      const auto pct = [&](int y, const char* title, uint32_t value, uint32_t total) {
+        text(8, y, p.secondary, title);
+        if (!total) { text(166, y, p.text, "N/A"); return; }
+        const unsigned tenths = (1000ULL * value + total / 2) / total;
+        std::snprintf(label, sizeof label, "%u.%u%%", tenths / 10, tenths % 10);
+        text(166, y, p.text, label);
+      };
+      pct(49, "CORE 0 IDLE", stats.idleTicks, stats.totalTicks);
+      if (stats.mode == RenderMode::Dual) {
+        pct(61, "FRAMES ON CORE 0", stats.average[DspTiming::ParallelFrames], kBlockFrames);
+        text(108, 74, p.secondary, "AVG");
+        text(166, 74, p.secondary, "WORST");
+        auto row = [&](int y, const char* title, DspTiming::Stage stage) {
+          text(8, y, p.secondary, title);
+          auto ms = [&](int x, uint32_t us) {
+            std::snprintf(label, sizeof label, "%u.%02u", unsigned(us / 1000), unsigned(us / 10 % 100));
+            text(x, y, p.text, label);
+          };
+          ms(108, stats.average[stage]);
+          ms(166, stats.worst[stage]);
+        };
+        row(85, "DRUM+FX MS", DspTiming::CoreDrums);
+        row(96, "WAIT MS", DspTiming::JoinWait);
+      } else {
+        text(8, 69, p.text, stats.mode == RenderMode::Detail ?
+             "K   SHOW DRUM TIMES" : "DRUM DETAIL OFF");
+        text(8, 87, p.secondary, "D TIMING    P DSP TIME");
+      }
+    } else {
+      text(8, 43, p.text, "PLAY TO MEASURE");
+      text(8, 63, p.secondary, "SERIAL   ONE AUDIO CORE");
+      text(8, 76, p.secondary, "DUAL     DRUMS ON CORE 0");
+      text(8, 89, p.secondary, "DETAIL   K DRUM TIMES");
+    }
+    UI::publishShellInfo("C BACK", playing ? "STOP TO CHANGE" : "ENTER MODE");
+    return;
+  }
   if (dxView_ == DxView::Profile || dxView_ == DxView::Kit) {
     const bool kit = dxView_ == DxView::Kit;
     text(6, 21, p.text, kit ? "KIT MS" : "DSP MS");
@@ -417,17 +482,25 @@ void SynthMidiPage::drawDxOutput(IGfx& gfx) {
     text(166, 21, p.secondary, "WORST");
     DspTiming::Snapshot snapshot{};
     if (mini_acid_.perfStats.readProfile(snapshot)) {
+      if (kit && snapshot.mode != RenderMode::Detail) {
+        text(8, 48, p.text, "KIT TIMING OFF");
+        text(8, 66, p.secondary, "STOP AND PRESS C");
+        text(8, 80, p.secondary, "SELECT DETAIL AND PLAY");
+        UI::publishShellInfo("K BACK", "C CORES");
+        return;
+      }
       static constexpr const char* names[] = {
         "SYNTH A", "SYNTH B", "DX", "DRUMS", "BUS FX", "OTHER", "BLOCK",
         "KICK", "SNARE", "CLOSED HAT", "OPEN HAT", "MID TOM", "HIGH TOM", "RIM", "CLAP"
       };
-      static_assert(sizeof names / sizeof names[0] == DspTiming::Count, "Missing DSP row");
+      static_assert(sizeof names / sizeof names[0] == DspTiming::CoreDrums, "Missing DSP row");
       const int first = kit ? DspTiming::Kick : DspTiming::SynthA;
-      const int last = kit ? DspTiming::Count : DspTiming::Kick;
+      const int last = kit ? DspTiming::CoreDrums : DspTiming::Kick;
       for (int row = first; row < last; ++row) {
         const int y = 33 + (row - first) * (kit ? 9 : 10);
         const bool total = row == DspTiming::Total;
-        text(8, y, total ? p.text : p.secondary, names[row]);
+        const bool wait = row == DspTiming::Drums && snapshot.mode == RenderMode::Dual;
+        text(8, y, total ? p.text : p.secondary, wait ? "WAIT+LOCAL" : names[row]);
         auto value = [&](int x, uint32_t us) {
           const unsigned fraction = (us % 1000) / (kit ? 10 : 100);
           std::snprintf(label, sizeof label, kit ? "%u.%02u" : "%u.%u", unsigned(us / 1000), fraction);
@@ -440,7 +513,7 @@ void SynthMidiPage::drawDxOutput(IGfx& gfx) {
       text(8, 55, p.secondary, "WAITING FOR AUDIO BLOCK");
     }
     if (kit) UI::publishShellInfo("K BACK", "P DSP TIME");
-    else UI::publishShellInfo("P BACK", "K DRUMS");
+    else UI::publishShellInfo("P BACK", "C CORES");
     return;
   }
   if (dxView_ == DxView::Timing) {
@@ -525,5 +598,5 @@ void SynthMidiPage::drawDxOutput(IGfx& gfx) {
     std::snprintf(label, sizeof label, "NEXT %s", midiOutDestinationName(requested));
     text(92, 85, p.active, label);
   }
-  UI::publishShellInfo("M MEMORY  D TIMING", "TAB NOTES");
+  UI::publishShellInfo("M MEM  D TIME  C CORES", "TAB NOTES");
 }

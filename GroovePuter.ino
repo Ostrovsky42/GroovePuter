@@ -16,6 +16,8 @@
 #include "esp_psram.h"
 #include "src/build_identity_generated.h"
 #include "src/dsp/miniacid_engine.h"
+#include "src/audio/drum_worker.h"
+#include "src/platform/core_idle_probe.h"
 #include "src/diag/melody_pending_census.h"
 #include "cardputer_display.h"
 #include "src/platform/cardputer_usb_role_runtime.h"
@@ -108,6 +110,7 @@ static uint32_t g_lastUiDrawUs = 0;
 static uint32_t g_peakUiDrawUs = 0;
 
 // Static engine instance to avoid heap fragmentation
+static DrumWorker g_drumWorker;
 static MiniAcid g_miniAcidInstance(kSampleRate, &g_sceneStorage);
 static MusicalEventRouter g_musicalEventRouter;
 static MusicalEventQueue g_patternMusicalEventQueue;
@@ -772,6 +775,8 @@ void setup() {
 #endif
   markBootStage(50, "before MiniAcid::init");
   g_miniAcidInstance.init();
+  CoreIdleProbe::begin();
+  if (g_drumWorker.begin()) g_miniAcidInstance.attachDrumWorker(g_drumWorker);
   g_miniAcid = &g_miniAcidInstance;
   g_patternMusicalEventQueue.setPhaseReader(
       readPatternSequencerPhase, g_miniAcid);

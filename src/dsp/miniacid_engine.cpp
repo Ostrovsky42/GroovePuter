@@ -3,6 +3,7 @@
 #include "miniacid_engine.h"
 #include "drum_timing.h"
 #include "output_dither.h"
+#include "../audio/drum_worker.h"
 #if defined(ESP32) || defined(ESP_PLATFORM)
 #include <esp_cpu.h>
 #include <esp_rom_sys.h>
@@ -3568,9 +3569,102 @@ static inline uint32_t renderCycles() {
 #endif
 }
 
+bool MiniAcid::dualAvailable() const {
+  return drumWorker_ && drumWorker_->ready();
+}
+
+bool MiniAcid::setRenderMode(RenderMode mode) {
+  if (isPlaying() || (mode == RenderMode::Dual && !dualAvailable())) return false;
+  renderMode_.store(mode, std::memory_order_relaxed);
+  return true;
+}
+
+// A job owns only the drum kit and its private effects until join. All
+// sequencer actions, triggers, MIDI timestamps and sampler starts stay on
+// AudioTask. No triggers or mix changes occur inside the submitted span.
+struct MiniAcid::DrumBatch {
+  MiniAcid& engine;
+  PatternPublishingDrumVoice& drums;
+  const float* trackVolumes;
+  bool playbackMuteKick, playbackMuteSnare, playbackMuteHat, playbackMuteOpenHat;
+  bool playbackMuteMidTom, playbackMuteHighTom, playbackMuteRim, playbackMuteClap;
+  size_t count = 0;
+  uint32_t elapsed = 0;
+
+  template<bool detailed>
+  inline __attribute__((always_inline)) float dry(DspTiming::Cycles& cycles) {
+    float drumsMix = 0.0f;
+    // Engine-wide drum state must not depend on any individual mute.
+    drums->beginSample();
+    if constexpr (detailed) cycles.finish(DspTiming::Drums, renderCycles());
+    if (!playbackMuteKick) {
+      drumsMix += drums->processKick() * trackVolumes[(int)VoiceId::DrumKick];
+      if constexpr (detailed) cycles.finish(DspTiming::Kick, renderCycles());
+    }
+    if (!playbackMuteSnare) {
+      drumsMix += drums->processSnare() * trackVolumes[(int)VoiceId::DrumSnare];
+      if constexpr (detailed) cycles.finish(DspTiming::Snare, renderCycles());
+    }
+    if (!playbackMuteHat) {
+      drumsMix += drums->processHat() * trackVolumes[(int)VoiceId::DrumHatC];
+      if constexpr (detailed) cycles.finish(DspTiming::ClosedHat, renderCycles());
+    }
+    if (!playbackMuteOpenHat) {
+      drumsMix += drums->processOpenHat() * trackVolumes[(int)VoiceId::DrumHatO];
+      if constexpr (detailed) cycles.finish(DspTiming::OpenHat, renderCycles());
+    }
+    if (!playbackMuteMidTom) {
+      drumsMix += drums->processMidTom() * trackVolumes[(int)VoiceId::DrumTomM];
+      if constexpr (detailed) cycles.finish(DspTiming::MidTom, renderCycles());
+    }
+    if (!playbackMuteHighTom) {
+      drumsMix += drums->processHighTom() * trackVolumes[(int)VoiceId::DrumTomH];
+      if constexpr (detailed) cycles.finish(DspTiming::HighTom, renderCycles());
+    }
+    if (!playbackMuteRim) {
+      drumsMix += drums->processRim() * trackVolumes[(int)VoiceId::DrumRim];
+      if constexpr (detailed) cycles.finish(DspTiming::Rim, renderCycles());
+    }
+    if (!playbackMuteClap) {
+      drumsMix += drums->processClap() * trackVolumes[(int)VoiceId::DrumClap];
+      if constexpr (detailed) cycles.finish(DspTiming::Clap, renderCycles());
+    }
+    return drumsMix;
+  }
+
+  inline float bus(float drumsMix) {
+    drumsMix *= 0.60f * engine.liveDrumLevel;
+    // DC blocker: y[n] = x[n] - x[n-1] + 0.995 * y[n-1]
+    engine.dcBlockOut_ = drumsMix - engine.dcBlockPrev_ + 0.995f * engine.dcBlockOut_;
+    engine.dcBlockPrev_ = drumsMix;
+    drumsMix = engine.dcBlockOut_;
+
+    // Drum Bus Processing
+    drumsMix = engine.drumTransientShaper.process(drumsMix);
+    drumsMix = engine.drumCompressor.process(drumsMix);
+    drumsMix = engine.drumReverb.process(drumsMix);
+
+    drumsMix = softLimit(drumsMix);
+    return drumsMix;
+  }
+
+  static void render(void* context) {
+    auto& batch = *static_cast<DrumBatch*>(context);
+    const auto start = renderCycles();
+    DspTiming::Cycles unused{};
+    for (size_t i = 0; i < batch.count; ++i) {
+      batch.engine.drumFrames_[i] = batch.bus(batch.dry<false>(unused));
+    }
+    batch.elapsed = renderCycles() - start;
+  }
+};
+
 void MiniAcid::generateAudioBuffer(int16_t *buffer, size_t numSamples) {
   if (!buffer || numSamples == 0) return;
 
+  const RenderMode mode = renderMode();
+  perfStats.blockMode = mode;
+  perfStats.renderParts[DspTiming::ParallelFrames] = 0;
   // Test Tone Mode (Hardware diagnostic)
   if (testToneEnabled_) {
     for (size_t i = 0; i < numSamples; ++i) {
@@ -3683,6 +3777,13 @@ void MiniAcid::generateAudioBuffer(int16_t *buffer, size_t numSamples) {
   if (fxSafetyMix_ > 1.0f) fxSafetyMix_ = 1.0f;
 
 #endif
+  DrumBatch batch{*this, drums, trackVolumes, playbackMuteKick, playbackMuteSnare,
+                  playbackMuteHat, playbackMuteOpenHat, playbackMuteMidTom,
+                  playbackMuteHighTom, playbackMuteRim, playbackMuteClap};
+  const bool dual = mode == RenderMode::Dual && dualAvailable();
+  size_t nextSpan = 0;
+  size_t pending = 0;
+  uint32_t parallelFrames = 0;
   DspTiming::Cycles cycles{};
   bool haveDrumRetrig = false;
   uint32_t lastSubtick = 0;
@@ -3718,10 +3819,7 @@ void MiniAcid::generateAudioBuffer(int16_t *buffer, size_t numSamples) {
       }
     }
 
-    float sample = 0.0f;
     float sample303 = 0.0f;
-    float drumsMix = 0.0f;
-    float samplerSample = 0.0f;
 
     // Retrig Logic. Legacy sample counters keep only timing authority;
     // RuntimeSynthPlaybackState owns the logical Release/Start decision and
@@ -3821,6 +3919,22 @@ if(sampleStore) samplerTrack->triggerPad(7, accent?1.0f:0.6f, *sampleStore, step
         }
     }
 
+    if (dual && playing && i == nextSpan) {
+      size_t count = DrumSpan::beforeTick(numSamples - i, tickPhaseAccum_, tickPhaseInc_);
+      if (haveDrumRetrig) {
+        for (const auto& repeat : retrigDrums_) {
+          if (repeat.active) count = DrumSpan::beforeRepeat(count, repeat.counter);
+        }
+      }
+      nextSpan = i + count;
+      if (count >= DrumSpan::kMinJob) {
+        batch.count = count;
+        // Only a rejected job is safe to render inline. Never retry or
+        // reclaim an accepted job while CPU0 still owns the drum state.
+        if (drumWorker_->submit(DrumBatch::render, &batch)) pending = count;
+      }
+    }
+
     cycles.start(renderCycles());
     // Synth voices are instruments as well as sequencer voices. Their envelopes
     // must be rendered while transport is stopped so live NoteOn/NoteOff reaches
@@ -3845,125 +3959,107 @@ if(sampleStore) samplerTrack->triggerPad(7, accent?1.0f:0.6f, *sampleStore, step
     }
     cycles.finish(DspTiming::Dx, renderCycles());
 
-    if (playing) {
-      // Engine-wide drum state must not depend on any individual mute.
-      drums->beginSample();
+    const bool parallel = pending != 0;
+    if (parallel) {
+      synthFrames_[batch.count - pending] = sample303;
+      if (--pending) continue;
+      const uint32_t waitStart = cycles.last;
+      drumWorker_->join();
       cycles.finish(DspTiming::Drums, renderCycles());
-      if (!playbackMuteKick) {
-        drumsMix += drums->processKick() * trackVolumes[(int)VoiceId::DrumKick];
-        cycles.finish(DspTiming::Kick, renderCycles());
-      }
-      if (!playbackMuteSnare) {
-        drumsMix += drums->processSnare() * trackVolumes[(int)VoiceId::DrumSnare];
-        cycles.finish(DspTiming::Snare, renderCycles());
-      }
-      if (!playbackMuteHat) {
-        drumsMix += drums->processHat() * trackVolumes[(int)VoiceId::DrumHatC];
-        cycles.finish(DspTiming::ClosedHat, renderCycles());
-      }
-      if (!playbackMuteOpenHat) {
-        drumsMix += drums->processOpenHat() * trackVolumes[(int)VoiceId::DrumHatO];
-        cycles.finish(DspTiming::OpenHat, renderCycles());
-      }
-      if (!playbackMuteMidTom) {
-        drumsMix += drums->processMidTom() * trackVolumes[(int)VoiceId::DrumTomM];
-        cycles.finish(DspTiming::MidTom, renderCycles());
-      }
-      if (!playbackMuteHighTom) {
-        drumsMix += drums->processHighTom() * trackVolumes[(int)VoiceId::DrumTomH];
-        cycles.finish(DspTiming::HighTom, renderCycles());
-      }
-      if (!playbackMuteRim) {
-        drumsMix += drums->processRim() * trackVolumes[(int)VoiceId::DrumRim];
-        cycles.finish(DspTiming::Rim, renderCycles());
-      }
-      if (!playbackMuteClap) {
-        drumsMix += drums->processClap() * trackVolumes[(int)VoiceId::DrumClap];
-        cycles.finish(DspTiming::Clap, renderCycles());
-      }
-      drumsMix *= 0.60f * liveDrumLevel;
-
-      // DC blocker: y[n] = x[n] - x[n-1] + 0.995 * y[n-1]
-      dcBlockOut_ = drumsMix - dcBlockPrev_ + 0.995f * dcBlockOut_;
-      dcBlockPrev_ = drumsMix;
-      drumsMix = dcBlockOut_;
-
-      // Drum Bus Processing
-      drumsMix = drumTransientShaper.process(drumsMix);
-      drumsMix = drumCompressor.process(drumsMix);
-      drumsMix = drumReverb.process(drumsMix);
-      
-      drumsMix = softLimit(drumsMix);
-      sample += drumsMix;
+      cycles.elapsed[DspTiming::JoinWait] += cycles.last - waitStart;
+      cycles.elapsed[DspTiming::CoreDrums] += batch.elapsed;
+      parallelFrames += batch.count;
     }
-    sample += sample303;
-    cycles.finish(DspTiming::Effects, renderCycles());
+
+    // Finish this span in sample order before the next tick or drum hit.
+    // The sampler, vocal, tape, master filter and dither have one owner.
+    const size_t frames = parallel ? batch.count : 1;
+    for (size_t j = 0; j < frames; ++j) {
+      float sample = 0.0f;
+      float drumsMix = 0.0f;
+      float samplerSample = 0.0f;
+      if (parallel) sample303 = synthFrames_[j];
+      if (playing) {
+        if (parallel) {
+          drumsMix = drumFrames_[j];
+        } else {
+          const float dry = mode == RenderMode::Detail ? batch.dry<true>(cycles)
+                                                      : batch.dry<false>(cycles);
+          if (mode != RenderMode::Detail) cycles.finish(DspTiming::Drums, renderCycles());
+          drumsMix = batch.bus(dry);
+        }
+        sample += drumsMix;
+      }
+      sample += sample303;
+      cycles.finish(DspTiming::Effects, renderCycles());
 
 #if GROOVEPUTER_ENABLE_SAMPLER
-    if (hasSampleStore) {
-      // Tick/retrig dispatch above can start a sampler voice at this exact
-      // frame. Render only after those triggers so the WAV stays aligned with
-      // the built-in drum instead of slipping by one 512-frame audio block.
-      samplerTrack->processFrame(samplerSample, *sampleStore);
-      sample += samplerSample;
-    }
-#endif
-    float vocalSample = 0.0f;
-    if (!voiceTrackMuted_ && vocalSynth_.isActive()) {
-      vocalSample = voiceCompressor_.process(vocalSynth_.process());
-    }
-    sample += vocalSample;
-    cycles.finish(DspTiming::Other, renderCycles());
-
-    if (diagEnabled) {
-#if GROOVEPUTER_ENABLE_TAPE
-      diag.trackSource(sample303, drumsMix, samplerSample, 0.0f, vocalSample, tapeLooper->getPeak(), 0.0f);
-#else
-      diag.trackSource(sample303, drumsMix, samplerSample, 0.0f, vocalSample, 0.0f, 0.0f);
-#endif
-    }
-#if GROOVEPUTER_ENABLE_TAPE
-    if (looperActive) {
-      float loopSample = 0.0f;
-      tapeLooper->process(sample, &loopSample);
-      if (tapeLooper->hasLoop() && tapeState.mode == TapeMode::Play) {
-        // Crossfade live↔loop to prevent dissonant doubling.
-        // loopSample already has looperVolume baked in.
-        float lv = std::min(tapeState.looperVolume, 1.0f);
-        sample = sample * (1.0f - lv) + loopSample;
-      } else {
-        sample += loopSample * fxSafetyMix_;
+      if (hasSampleStore) {
+        // Tick/retrig dispatch above can start a sampler voice at this exact
+        // frame. Render only after those triggers so the WAV stays aligned with
+        // the built-in drum instead of slipping by one 512-frame audio block.
+        samplerTrack->processFrame(samplerSample, *sampleStore);
+        sample += samplerSample;
       }
-    }
-    if (tapeFxEnabled) {
-      float wet = tapeFX->process(sample);
-      sample = sample + (wet - sample) * fxSafetyMix_;
-    }
+#endif
+      float vocalSample = 0.0f;
+      if (!voiceTrackMuted_ && vocalSynth_.isActive()) {
+        vocalSample = voiceCompressor_.process(vocalSynth_.process());
+      }
+      sample += vocalSample;
+      cycles.finish(DspTiming::Other, renderCycles());
+
+      if (diagEnabled) {
+#if GROOVEPUTER_ENABLE_TAPE
+        diag.trackSource(sample303, drumsMix, samplerSample, 0.0f, vocalSample, tapeLooper->getPeak(), 0.0f);
+#else
+        diag.trackSource(sample303, drumsMix, samplerSample, 0.0f, vocalSample, 0.0f, 0.0f);
+#endif
+      }
+#if GROOVEPUTER_ENABLE_TAPE
+      if (looperActive) {
+        float loopSample = 0.0f;
+        tapeLooper->process(sample, &loopSample);
+        if (tapeLooper->hasLoop() && tapeState.mode == TapeMode::Play) {
+          // Crossfade live↔loop to prevent dissonant doubling.
+          // loopSample already has looperVolume baked in.
+          float lv = std::min(tapeState.looperVolume, 1.0f);
+          sample = sample * (1.0f - lv) + loopSample;
+        } else {
+          sample += loopSample * fxSafetyMix_;
+        }
+      }
+      if (tapeFxEnabled) {
+        float wet = tapeFX->process(sample);
+        sample = sample + (wet - sample) * fxSafetyMix_;
+      }
 
 #endif
-    sample *= 0.65f;
-    masterOutputLpState_ += masterOutputLpAlpha_ * (sample - masterOutputLpState_);
-    sample = masterOutputLpState_;
-    float dcIn = sample;
-    float dcOut = dcIn - dcBlockX1_ + 0.995f * dcBlockY1_;
-    dcBlockX1_ = dcIn; dcBlockY1_ = dcOut;
-    float preLimiter = dcOut;
-    float limited = softLimit(dcOut);
-    float vol = params[static_cast<int>(MiniAcidParamId::MainVolume)].value();
-    if (vol < 0.0f) vol = 0.0f;
-    if (vol > 1.8f) vol = 1.8f;
-    float finalSample = softLimit(limited * vol);
-    finalSample += outputDither(ditherState_);
-    if (finalSample > 1.0f) finalSample = 1.0f;
-    if (finalSample < -1.0f) finalSample = -1.0f;
-    if (diagEnabled) diag.accumulate(preLimiter, limited);
-    buffer[i] = (int16_t)(finalSample * 32767.0f);
-    cycles.finish(DspTiming::Effects, renderCycles());
+      sample *= 0.65f;
+      masterOutputLpState_ += masterOutputLpAlpha_ * (sample - masterOutputLpState_);
+      sample = masterOutputLpState_;
+      float dcIn = sample;
+      float dcOut = dcIn - dcBlockX1_ + 0.995f * dcBlockY1_;
+      dcBlockX1_ = dcIn; dcBlockY1_ = dcOut;
+      float preLimiter = dcOut;
+      float limited = softLimit(dcOut);
+      float vol = params[static_cast<int>(MiniAcidParamId::MainVolume)].value();
+      if (vol < 0.0f) vol = 0.0f;
+      if (vol > 1.8f) vol = 1.8f;
+      float finalSample = softLimit(limited * vol);
+      finalSample += outputDither(ditherState_);
+      if (finalSample > 1.0f) finalSample = 1.0f;
+      if (finalSample < -1.0f) finalSample = -1.0f;
+      if (diagEnabled) diag.accumulate(preLimiter, limited);
+      buffer[i + 1 - frames + j] = (int16_t)(finalSample * 32767.0f);
+      cycles.finish(DspTiming::Effects, renderCycles());
+    }
   }
 
 #if defined(ESP32) || defined(ESP_PLATFORM)
   perfStats.renderParts = cycles.microseconds(esp_rom_get_cpu_ticks_per_us());
 #endif
+  perfStats.renderParts[DspTiming::ParallelFrames] = parallelFrames;
 
 #if GROOVEPUTER_ENABLE_TAPE
   // Tape looper can change mode internally (e.g. REC->PLAY, safety DUB->PLAY).

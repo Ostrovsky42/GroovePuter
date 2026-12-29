@@ -55,6 +55,8 @@ struct SongHarmonicParticipant;
 #include "../performance/performance_macro_engine.h"
 #include "tube_distortion.h"
 #include "perf_stats.h"
+#include "../audio/drum_span.h"
+class DrumWorker;
 #if GROOVEPUTER_ENABLE_TAPE
 #include "tape_fx.h"
 #include "tape_looper.h"
@@ -165,6 +167,11 @@ public:
 
   void init();
   void preallocateConstrainedDelayBuffers();
+  // Attach once during setup, before publishing this engine to AudioTask.
+  void attachDrumWorker(DrumWorker& worker) { drumWorker_ = &worker; }
+  bool dualAvailable() const;
+  bool setRenderMode(RenderMode mode);
+  RenderMode renderMode() const { return renderMode_.load(std::memory_order_relaxed); }
   void reset();
   void start();
   // Right after start(): begin `steps` into the bar instead of at its start.
@@ -1122,6 +1129,12 @@ private:
   std::string synthEngineNames_[NUM_303_VOICES];
 
   PatternPublishingDrumVoice drums;
+  struct DrumBatch;
+  DrumWorker* drumWorker_ = nullptr;
+  std::atomic<RenderMode> renderMode_{RenderMode::Serial};
+  // Each core writes its own array. AudioTask reads both only after join.
+  float drumFrames_[DrumSpan::kFrames];
+  float synthFrames_[DrumSpan::kFrames];
   float sampleRateValue;
   std::string drumEngineName_;
   std::atomic<int8_t> pendingDrumEngineLane_{-1};  // AudioTask -> UI

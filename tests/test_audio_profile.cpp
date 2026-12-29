@@ -29,6 +29,11 @@ int main() {
   auto block = [&](uint32_t total, uint32_t a, uint32_t drums) {
     s.beginWrite();
     s.renderParts = {};
+    if (s.blockMode == RenderMode::Dual) {
+      s.renderParts[CoreDrums] = 7500;
+      s.renderParts[JoinWait] = 500;
+      s.renderParts[ParallelFrames] = 256;
+    }
     s.renderParts[SynthA] = a;
     s.renderParts[Drums] = drums;
     s.renderParts[Kick] = a > 10000 ? 1500 : 100;
@@ -62,6 +67,20 @@ int main() {
   s.recordPlaybackBlock(false, 0, 0, 0);
   block(3000, 1100, 1300);
   assert(s.readProfile(snap) && snap.average[SynthA] == 1100 && snap.average[Total] == 3000);
+  // Time spent on CPU0 overlaps synth work. Only CPU1 waits and inline
+  // fragments in Drums are subtracted from the residual.
+  s.recordPlaybackBlock(false, 0, 0, 0);
+  s.blockMode = RenderMode::Dual;
+  block(10000, 7000, 1000);
+  assert(s.readProfile(snap) && snap.mode == RenderMode::Dual);
+  assert(snap.average[Other] == 2000 && snap.average[CoreDrums] == 7500);
+  assert(snap.worst[JoinWait] == 500 && snap.average[ParallelFrames] == 256);
+  // A quick stop and restart can change the mode between callbacks
+  // without an intervening stopped audio block.
+  s.blockMode = RenderMode::Serial;
+  block(1000, 300, 200);
+  assert(s.readProfile(snap) && snap.mode == RenderMode::Serial);
+  assert(snap.average[ParallelFrames] == 0 && snap.average[CoreDrums] == 0);
   s.recordUiLoop(true, UINT32_MAX - 199, UINT32_MAX - 119);
   s.recordUiLoop(true, 300, 220, 270);
   s.recordUiLoop(true, 400, 230, 80);
