@@ -426,9 +426,13 @@ bool validSongExportSnapshot(const MidiSongExportSnapshot& snapshot) {
     const uint8_t dxSlot = snapshot.song.positions[row].dx;
     if (dxSlot) {
       if (!snapshot.dx || dxSlot > std::size(snapshot.dx->patterns)) return false;
-      for (const DxStep& step : snapshot.dx->patterns[dxSlot - 1].steps) {
-        if (step.note && (step.note > 127 || !step.velocity || step.velocity > 127 ||
-                          !step.gate || step.gate > 24)) return false;
+      if (const auto* melody = snapshot.dxMelody(dxSlot)) {
+        if (!RuntimePhraseEdit::validate(*melody)) return false;
+      } else {
+        for (const DxStep& step : snapshot.dx->patterns[dxSlot - 1].steps) {
+          if (step.note && (step.note > 127 || !step.velocity || step.velocity > 127 ||
+                            !step.gate || step.gate > 24)) return false;
+        }
       }
     }
     for (int lane = 0; lane < SongPosition::kTrackCount; ++lane) {
@@ -477,9 +481,13 @@ bool writeSongExportTrack(const MidiSongExportSnapshot& snapshot,
     const uint32_t rowEndTick = rowStartTick + rowLengthSmf;
     if (lane == SongExportLane::Dx) {
       const uint8_t slot = snapshot.song.positions[sourceRow].dx;
-      if (slot && !emitDxRow(snapshot.dx->patterns[slot - 1],
-                             snapshot.map.dxChannel,
-                             rowStartTick, rowEndTick, writer, summary, error)) {
+      if (!slot) continue;
+      if (const auto* melody = snapshot.dxMelody(slot)) {
+        if (!emitPhraseInRow(*melody, static_cast<uint16_t>(rowLengthTicks),
+                             rowStartTick, rowEndTick, snapshot.map.dxChannel,
+                             lane, writer, summary, error)) return false;
+      } else if (!emitDxRow(snapshot.dx->patterns[slot - 1], snapshot.map.dxChannel,
+                            rowStartTick, rowEndTick, writer, summary, error)) {
         return false;
       }
       continue;

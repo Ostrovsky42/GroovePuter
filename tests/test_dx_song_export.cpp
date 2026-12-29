@@ -28,6 +28,23 @@ class ExportedFile final : public ISmfByteSource {
   File file_;
 };
 
+std::vector<SmfEvent> readDxNotes(ExportedFile& file, int channel) {
+  const auto index = SmfFileIndexer::build(file);
+  assert(index.ok() && index.index.trackCount == 5);
+  SmfTrackStream track;
+  assert(track.open(file, index.index.tracks[4], 4));
+  std::vector<SmfEvent> events;
+  SmfStreamEvent item{};
+  while (track.next(item)) {
+    const auto& e = item.event;
+    if (e.kind != SmfEventKind::NoteOn && e.kind != SmfEventKind::NoteOff) continue;
+    assert(e.channel == channel);
+    events.push_back(e);
+  }
+  assert(track.ended());
+  return events;
+}
+
 std::vector<uint8_t> verifyDx(MiniAcid& engine, MidiDeviceProfile profile, int channel,
                               bool enabled = true) {
   auto settings = makeDefaultMidiOutputSettings(profile);
@@ -36,27 +53,89 @@ std::vector<uint8_t> verifyDx(MiniAcid& engine, MidiDeviceProfile profile, int c
   MidiSongExportFileResult result{};
   assert(exportCurrentSongAsMidi(engine, result));
   ExportedFile file(result.path);
-  const auto index = SmfFileIndexer::build(file);
-  assert(index.ok() && index.index.trackCount == 5);
-  SmfTrackStream track;
-  assert(track.open(file, index.index.tracks[4], 4));
-  SmfStreamEvent item{};
-  int count = 0;
-  while (track.next(item)) {
-    const auto& e = item.event;
-    if (e.kind != SmfEventKind::NoteOn && e.kind != SmfEventKind::NoteOff) continue;
-    assert(e.channel == channel && e.data1 == 64);
-    if (count == 0) {
-      assert(e.kind == SmfEventKind::NoteOn && e.tick == 384 && e.data2 == 88);
-    } else {
-      assert(e.kind == SmfEventKind::NoteOff && e.tick == 384 + 16 * 7);
-    }
-    ++count;
-  }
-  assert(track.ended() && count == 2);
+  const auto notes = readDxNotes(file, channel);
+  assert(notes.size() == 2 && notes[0].data1 == 64 && notes[1].data1 == 64);
+  assert(notes[0].kind == SmfEventKind::NoteOn && notes[0].tick == 384 && notes[0].data2 == 88);
+  assert(notes[1].kind == SmfEventKind::NoteOff && notes[1].tick == 384 + 16 * 7);
   std::vector<uint8_t> bytes(file.size());
   assert(file.readAt(0, bytes.data(), bytes.size()));
   return bytes;
+}
+
+void verifyDxMelody(MiniAcid& engine) {
+  auto& scene = engine.sceneManager().currentScene();
+  auto& song = scene.songs[0];
+  song = Song{};
+  song.length = 2;
+  song.positions[0].dx = 1;
+  song.positions[1].dx = 2;
+  scene.feel.patternBars = 2;
+  auto& bank = scene.dxMelodies;
+  bank.slots[0] = std::make_shared<DxMelodyBank::Buffer>();
+  bank.slots[1] = std::make_shared<DxMelodyBank::Buffer>();
+  bank.enabled = 3;
+  // A one-bar chord repeats in row 1, with the shorter note ending first.
+  auto& chord = *bank.slots[0];
+  chord.count = 2;
+  chord.events[0] = {0, 768, 60, 85};
+  chord.events[1] = {12, 192, 67, 95};
+  // Row 2 restarts the clock and clips a long sustain at the SONG boundary.
+  auto& held = *bank.slots[1];
+  held.lengthTicks = 1536;
+  held.count = 1;
+  held.events[0] = {0, 14000, 71, 100};
+  MidiSongExportFileResult result{};
+  assert(exportCurrentSongAsMidi(engine, result));
+  ExportedFile file(result.path);
+  auto events = readDxNotes(file, 2);
+  assert(events.size() == 10);
+  for (int bar : {0, 1}) {
+    const auto* ev = events.data() + 4 * bar;
+    const unsigned start = 6144 * bar;
+    assert(ev[0].kind == SmfEventKind::NoteOn && ev[0].tick == start &&
+           ev[0].data1 == 60 && ev[0].data2 == 85);
+    assert(ev[1].kind == SmfEventKind::NoteOn && ev[1].tick == start + 192 &&
+           ev[1].data1 == 67 && ev[1].data2 == 95);
+    assert(ev[2].kind == SmfEventKind::NoteOff && ev[2].tick == start + 384 && ev[2].data1 == 67);
+    assert(ev[3].kind == SmfEventKind::NoteOff && ev[3].tick == start + 768 && ev[3].data1 == 60);
+  }
+  assert(events[8].kind == SmfEventKind::NoteOn && events[8].tick == 12288 && events[8].data1 == 71);
+  assert(events[9].kind == SmfEventKind::NoteOff && events[9].tick == 24576 && events[9].data1 == 71);
+
+  // A silent active Melody masks STEPS, even when its notes start beyond
+  // the SONG row. An invalid Melody must never silently fall back to STEPS.
+  scene.dx.patterns[0].steps[0] = {75, 88, 7};
+  chord.count = 0;
+  held.events[0] = {800, 256, 72, 99};
+  assert(exportCurrentSongAsMidi(engine, result));
+  ExportedFile silent(result.path);
+  assert(SmfFileIndexer::build(silent).index.trackCount == 4);
+  held.events[0].durationSubticks = 0;
+  assert(!exportCurrentSongAsMidi(engine, result));
+  assert(result.error == SongExportFileError::InvalidSnapshot);
+  bank.enabled = 0;
+  assert(exportCurrentSongAsMidi(engine, result));
+  ExportedFile steps(result.path);
+  assert(SmfFileIndexer::build(steps).index.trackCount == 5);
+
+  // Even a linked repeat restarts a two-bar Melody on each one-bar SONG
+  // row. Release the held note at the boundary and never play bar two.
+  scene.feel.patternBars = 1;
+  song.positions[0].dx = 2;
+  bank.enabled = 2;
+  held.lengthTicks = 768;
+  held.count = 2;
+  held.events[0] = {360, 640, 63, 91};
+  held.events[1] = {408, 128, 75, 97};
+  assert(exportCurrentSongAsMidi(engine, result));
+  ExportedFile linked(result.path);
+  events = readDxNotes(linked, 2);
+  assert(events.size() == 4);
+  for (const auto& note : events) assert(note.data1 == 63);
+  assert(events[0].kind == SmfEventKind::NoteOn && events[0].tick == 5760);
+  assert(events[1].kind == SmfEventKind::NoteOff && events[1].tick == 6144);
+  assert(events[2].kind == SmfEventKind::NoteOn && events[2].tick == 11904);
+  assert(events[3].kind == SmfEventKind::NoteOff && events[3].tick == 12288);
 }
 }  // namespace
 
@@ -118,4 +197,5 @@ int main() {
   ExportedFile legacy(result.path);
   const auto index = SmfFileIndexer::build(legacy);
   assert(index.ok() && index.index.trackCount == 4);
+  verifyDxMelody(engine);
 }

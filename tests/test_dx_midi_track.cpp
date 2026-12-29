@@ -106,6 +106,33 @@ int main() {
   engine.setSongMode(false);
   until(49); assert((notes==std::vector<int>{60,63}));
   engine.stop();
+  // A two-bar DX Melody has independent overlapping releases and no 303 output.
+  drain();
+  frame = 0;
+  notes.clear();
+  scene.dxMelodies.slots[0] = std::make_shared<PhraseRuntime::RuntimeSynthEventBuffer>();
+  auto& melody = *scene.dxMelodies.slots[0];
+  melody.lengthTicks = 768;
+  melody.count = 3;
+  // RuntimePhraseEdit permits events in non-chronological storage order.
+  melody.events[0] = {396, 12*16, 67, 87};
+  melody.events[1] = {12, 24*16, 60, 87};
+  melody.events[2] = {12, 12*16, 64, 87};
+  scene.dxMelodies.enabled = 1;
+  engine.start();
+  until(410);
+  assert((notes == std::vector<int>{60,64,-64,-60,67,-67}));
+  engine.stop();
+  frame=0; notes.clear();
+  melody.count = 1;
+  melody.events[0] = {0, 600*16, 71, 87};
+  engine.start();
+  until(4);
+  assert((notes == std::vector<int>{71}));
+  q.takePendingAllNotesOffMask();
+  engine.setDxMelodyActive(false);
+  assert(!scene.dxMelodyActive() && (q.takePendingAllNotesOffMask() & q.kDxMask));
+  engine.stop();
   engine.setPatternEventQueue(nullptr);
   std::puts("DX Pattern, SONG, mute pulse, gates, stop and rest PASS");
 }

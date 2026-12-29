@@ -332,7 +332,27 @@ void testOneNoteOnsetEndsTheChordFirst() {
     expectNoteOn(transport.packets[2], kSynthAChannel, 50);
 }
 
+void testDxChordReleasesStayOnDx() {
+    publishProfile(GroovePuterMidi::MidiDeviceProfile::SeqtrakNative);
+    FakeUsbMidiTransport transport;
+    UsbMidiOutput output(transport);
+    assert(output.begin());
+    output.pollConnection();
+    auto send = [&](MusicalEvent event) {
+        event.target = MusicalEventTarget::Dx;
+        output.handleMusicalEvent(event);
+    };
+    for (uint8_t pitch : {60, 64}) send(chordEvent(MusicalEventType::NoteOn, pitch));
+    assert(count(transport.packets, PacketType::NoteOn, 64) == 1);
+    assert(count(transport.packets, PacketType::NoteOff, 60) == 0);
+    send(patternAllNotesOff());
+    for (uint8_t pitch : {60, 64})
+        assert(count(transport.packets, PacketType::NoteOff, pitch) == 1);
+    for (const auto& packet : transport.packets) assert(packet.channel == 9);
+}
+
 int main() {
+    testDxChordReleasesStayOnDx();
     testChordNotesHoldTogetherAndReleaseIndividually();
     testChordAfterSlideSwitchesReceiverToPoly();
     testOneNoteOnsetEndsTheChordFirst();

@@ -960,6 +960,7 @@ void UsbMidiOutput::releaseTargetAllNotes(MusicalEventSource source,
         // controls for an idle/disabled lane or disturb a held PERFORM/LOOP key.
         if (source == MusicalEventSource::PatternPlayer && target == MusicalEventTarget::Dx) {
             releaseActiveNote(lanes_[i]);
+            releasePatternChordNotes(lanes_[i], patternChordIndex(target));
             continue;
         }
         if (source == MusicalEventSource::PatternPlayer) {
@@ -1123,20 +1124,21 @@ void UsbMidiOutput::handleAnswerLaneEvent(const MusicalEvent& event) {
 int UsbMidiOutput::patternChordIndex(MusicalEventTarget target) {
     if (target == MusicalEventTarget::SynthA) return 0;
     if (target == MusicalEventTarget::SynthB) return 1;
+    if (target == MusicalEventTarget::Dx) return 2;
     return -1;
 }
 
 bool UsbMidiOutput::patternChordNoteActive(int index, uint8_t note) const {
-    if (index < 0 || index > 1) return false;
+    if (index < 0 || index >= kChordLanes) return false;
     note = clampDataByte(note);
     return (patternChordActive_[index][note >> 3u] &
             static_cast<uint8_t>(1u << (note & 7u))) != 0u;
 }
 
 void UsbMidiOutput::setPatternChordNote(
-    uint8_t (&set)[2][kGeneratedBitsetBytes], int index, uint8_t note,
+    uint8_t (&set)[kChordLanes][kGeneratedBitsetBytes], int index, uint8_t note,
     bool value) {
-    if (index < 0 || index > 1) return;
+    if (index < 0 || index >= kChordLanes) return;
     note = clampDataByte(note);
     const uint8_t mask = static_cast<uint8_t>(1u << (note & 7u));
     if (value) {
@@ -1176,7 +1178,7 @@ void UsbMidiOutput::ensurePatternChordPoly(uint8_t channel) {
 
 bool UsbMidiOutput::acquirePatternChordNote(MidiVoiceLane& lane, int index,
                                             uint8_t note, uint8_t velocity) {
-    if (index < 0 || index > 1) return false;
+    if (index < 0 || index >= kChordLanes) return false;
     note = clampDataByte(note);
     velocity = clampDataByte(velocity);
     if (velocity < 1) velocity = 1;
@@ -1213,7 +1215,7 @@ bool UsbMidiOutput::acquirePatternChordNote(MidiVoiceLane& lane, int index,
 
 bool UsbMidiOutput::releasePatternChordNote(MidiVoiceLane& lane, int index,
                                             uint8_t note, uint8_t velocity) {
-    if (index < 0 || index > 1) return true;
+    if (index < 0 || index >= kChordLanes) return true;
     note = clampDataByte(note);
     if (!patternChordNoteActive(index, note)) {
         setPatternChordNote(patternChordPending_, index, note, false);
@@ -1242,7 +1244,7 @@ bool UsbMidiOutput::releasePatternChordNote(MidiVoiceLane& lane, int index,
 }
 
 bool UsbMidiOutput::releasePatternChordNotes(MidiVoiceLane& lane, int index) {
-    if (index < 0 || index > 1) return true;
+    if (index < 0 || index >= kChordLanes) return true;
     bool allReleased = true;
     for (std::size_t note = 0; note < kMidiNoteCount; ++note) {
         const uint8_t midiNote = static_cast<uint8_t>(note);
@@ -1421,7 +1423,7 @@ void UsbMidiOutput::clearActiveState() {
     patternSlideReady_ = 0;
     patternPolyKnown_ = 0;
     patternPortamentoOn_ = 0;
-    for (std::size_t index = 0; index < 2; ++index) {
+    for (std::size_t index = 0; index < kChordLanes; ++index) {
         for (std::size_t byte = 0; byte < kGeneratedBitsetBytes; ++byte) {
             patternChordActive_[index][byte] = 0;
             patternChordPending_[index][byte] = 0;
@@ -1659,7 +1661,7 @@ bool UsbMidiOutput::retryPendingReleasesOnce() {
     // Melody chord NoteOffs are released on the chord's own Pattern lane. A
     // pending bit with no lane to release it on cannot be retried, so it is
     // skipped rather than blocking every other release.
-    for (int index = 0; index < 2; ++index) {
+    for (int index = 0; index < kChordLanes; ++index) {
         for (std::size_t note = 0; note < kMidiNoteCount; ++note) {
             const uint8_t midiNote = static_cast<uint8_t>(note);
             if ((patternChordPending_[index][midiNote >> 3u] &

@@ -22,6 +22,12 @@ bool hasDxNotes(const MidiSongExportSnapshot& snapshot) {
   for (int row = 0; row < snapshot.song.length; ++row) {
     const uint8_t slot = snapshot.song.positions[row].dx;
     if (!slot) continue;
+    if (const auto* melody = snapshot.dxMelody(slot)) {
+      const unsigned rowTicks = snapshot.patternBars * PhraseRuntime::kTicksPerBar;
+      for (unsigned i = 0; i < melody->count; ++i)
+        if (melody->events[i].startTick < rowTicks) return true;
+      continue;
+    }
     for (const DxStep& step : snapshot.dx->patterns[slot - 1].steps) {
       if (step.note) return true;
     }

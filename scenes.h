@@ -27,6 +27,7 @@
 #include "json_evented.h"
 
 namespace scene_json_detail {
+bool encodeDxMelody(const DxMelodyBank& bank, int slot, std::string& encoded);
 // smf1 is optional. Encode A, B, DX and each drum channel/note as hex bytes.
 using EncodedSongExportMap = std::array<char, 2 * (3 + 2 * GroovePuterMidi::kMidiDrumVoiceCount) + 1>;
 EncodedSongExportMap encodeSongExportMap(const GroovePuterMidi::SongExportMap& map);
@@ -471,6 +472,8 @@ public:
 
 struct Scene {
   DxTrack dx{};
+  DxMelodyBank dxMelodies{};
+  bool dxMelodyActive() const { return dxMelodies.active(dx.selected) != nullptr; }
   Bank<DrumPatternSet> drumBanks[kBankCount];
   Bank<SynthPattern> synthABanks[kBankCount];
   Bank<SynthPattern> synthBBanks[kBankCount];
@@ -701,6 +704,7 @@ private:
     SongPositions,
     SongPosition,
     DxBank,
+    DxMelodies,
     PhraseCore,
     CustomPhrases,
     CustomPhrase,
@@ -752,6 +756,7 @@ private:
   uint8_t synthPatchValueCount_[2] = {0, 0};
   float bpm_ = 100.0f;
   int dxStep_ = -1;
+  bool dxMelodiesSeen_ = false;
   bool dxSeen_ = false;
   bool hasSong_ = false;
   bool songMode_ = false;
@@ -1197,6 +1202,16 @@ bool SceneManager::writeSceneJson(TWriter&& writer) const {
         return writeInt(value);
       })) return false;
   if (dxStarted && !writeChar(']')) return false;
+  bool hasMelody = false;
+  for (int slot = 0; slot < 16; ++slot) {
+    if (!scene_->dxMelodies.slots[slot]) continue;
+    std::string encoded;
+    if (!scene_json_detail::encodeDxMelody(scene_->dxMelodies, slot, encoded) ||
+        !(hasMelody ? writeChar(',') : writeLiteral(",\"dxm1\":[")) ||
+        !writeString(encoded.c_str())) return false;
+    hasMelody = true;
+  }
+  if (hasMelody && !writeChar(']')) return false;
   if (map.assigned && (!writeLiteral(",\"smf1\":\"") ||
       !writeLiteral(scene_json_detail::encodeSongExportMap(map).data()) ||
       !writeChar('"'))) return false;

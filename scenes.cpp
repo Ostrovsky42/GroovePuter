@@ -34,19 +34,56 @@ scene_json_detail::EncodedSongExportMap scene_json_detail::encodeSongExportMap(
   return encoded;
 }
 
+// dxm1 is a sparse array of MelodyStore records, prefixed with slot and
+// source. Encode one at a time so the streaming writer never stages a bank.
+bool scene_json_detail::encodeDxMelody(const DxMelodyBank& bank, int slot, std::string& out) {
+  std::vector<uint8_t> bytes;
+  if (!MelodyStore::encode(*bank.slots[slot], bytes)) return false;
+  constexpr char digits[] = "0123456789ABCDEF";
+  out.clear();
+  out.reserve(2 + 2 * bytes.size());
+  out += digits[slot];
+  out += bank.active(slot) ? '1' : '0';
+  for (uint8_t b : bytes) {
+    out += digits[b >> 4];
+    out += digits[b & 15];
+  }
+  return true;
+}
+
 namespace {
+int hexDigit(char c) {
+  if (c >= '0' && c <= '9') return c - '0';
+  if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+  return -1;
+}
+
+bool decodeDxMelody(const char* data, size_t size, DxMelodyBank& bank) {
+  if (!data || size < 2 || size % 2 || size > 2 + 2 * MelodyStore::kMaximumEncodedBytes)
+    return false;
+  const int slot = hexDigit(data[0]);
+  if (slot < 0 || bank.slots[slot] || (data[1] != '0' && data[1] != '1')) return false;
+  std::vector<uint8_t> bytes;
+  bytes.reserve(size / 2 - 1);
+  for (size_t i = 2; i < size; i += 2) {
+    const int high = hexDigit(data[i]), low = hexDigit(data[i+1]);
+    if (high < 0 || low < 0) return false;
+    bytes.push_back(static_cast<uint8_t>(high * 16 + low));
+  }
+  auto& melody = bank.slots[slot];
+  melody.reset(new (std::nothrow) MelodyStore::Buffer());
+  if (!melody || !MelodyStore::decode(bytes.data(), bytes.size(), *melody)) return false;
+  if (data[1] == '1') bank.enabled |= 1u << slot;
+  return true;
+}
+
 bool decodeSongExportMap(const char* data, size_t size, GroovePuterMidi::SongExportMap& map) {
   if (map.assigned || !data || size + 1 != scene_json_detail::EncodedSongExportMap{}.size())
     return false;
-  auto digit = [](char c) -> int {
-    if (c >= '0' && c <= '9') return c - '0';
-    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-    return -1;
-  };
   auto get = [&](uint8_t& value) {
-    const int high = digit(*data++);
-    const int low = digit(*data++);
+    const int high = hexDigit(*data++);
+    const int low = hexDigit(*data++);
     if (high < 0 || low < 0) return false;
     value = static_cast<uint8_t>(16 * high + low);
     return true;
@@ -177,6 +214,7 @@ void clearCustomPhrases(Scene& scene) {
 
 void clearSceneData(Scene& scene) {
   scene.dx = DxTrack{};
+  scene.dxMelodies = {};
   scene.songExportMap = {};
   for (int b = 0; b < kBankCount; ++b) {
     for (int p = 0; p < Bank<DrumPatternSet>::kPatterns; ++p) {
@@ -691,7 +729,8 @@ SceneJsonObserver::SceneJsonObserver(Scene& scene, float defaultBpm)
 bool SceneJsonObserver::dxField() const {
   if (!stackSize_) return false;
   const auto path = stack_[stackSize_ - 1].path;
-  return path == Path::DxBank || (path == Path::Root && lastKey_ == "dx1") ||
+  return path == Path::DxBank || path == Path::DxMelodies ||
+         (path == Path::Root && (lastKey_ == "dx1" || lastKey_ == "dxm1")) ||
          (path == Path::SongPosition && lastKey_ == "dx");
 }
 
@@ -876,6 +915,12 @@ void SceneJsonObserver::onArrayStart() {
   if (error_) return;
   if (songExportMapField()) { error_ = true; return; }
   if (dxField()) {
+    if (stack_[stackSize_ - 1].path == Path::Root && lastKey_ == "dxm1") {
+      if (dxMelodiesSeen_) { error_ = true; return; }
+      dxMelodiesSeen_ = true;
+      pushContext(Context::Type::Array, Path::DxMelodies);
+      return;
+    }
     if (stack_[stackSize_ - 1].path != Path::Root || dxSeen_) {
       error_ = true;
       return;
@@ -1663,6 +1708,10 @@ void SceneJsonObserver::onNull() { if (dxField() || songExportMapField()) error_
 
 void SceneJsonObserver::onString(const std::string& value) {
   if (error_ || stackSize_ == 0) return;
+  if (stack_[stackSize_ - 1].path == Path::DxMelodies) {
+    error_ = !decodeDxMelody(value.data(), value.size(), target_.dxMelodies);
+    return;
+  }
   if (dxField()) { error_ = true; return; }
   if (songExportMapField()) {
     error_ = !decodeSongExportMap(value.data(), value.size(), target_.songExportMap);
@@ -2697,6 +2746,14 @@ bool SceneManager::buildSceneDocument(ArduinoJson::JsonDocument& doc) const {
     if (dx.isNull()) dx = root["dx1"].to<ArduinoJson::JsonArray>();
     return dx.add(value);
   });
+  ArduinoJson::JsonArray melodies;
+  for (int slot = 0; slot < 16; ++slot) {
+    if (!scene_->dxMelodies.slots[slot]) continue;
+    std::string encoded;
+    if (!scene_json_detail::encodeDxMelody(scene_->dxMelodies, slot, encoded)) return false;
+    if (melodies.isNull()) melodies = root["dxm1"].to<ArduinoJson::JsonArray>();
+    if (!melodies.add(encoded)) return false;
+  }
   if (map.assigned) root["smf1"] = scene_json_detail::encodeSongExportMap(map).data();
   ArduinoJson::JsonArray songsArr = root["songs"].to<ArduinoJson::JsonArray>();
   for (int sIdx = 0; sIdx < 2; ++sIdx) {
@@ -2882,6 +2939,14 @@ bool SceneManager::applySceneDocument(const ArduinoJson::JsonDocument& doc) {
     if (!decodeSongExportMap(encoded.c_str(), encoded.size(), loaded->songExportMap)) return false;
   }
 
+  if (!obj["dxm1"].isUnbound()) {
+    const auto values = obj["dxm1"].as<ArduinoJson::JsonArrayConst>();
+    if (values.isNull()) return false;
+    for (ArduinoJson::JsonVariantConst value : values) {
+      const auto encoded = value.as<ArduinoJson::JsonString>();
+      if (!decodeDxMelody(encoded.c_str(), encoded.size(), loaded->dxMelodies)) return false;
+    }
+  }
   if (!obj["dx1"].isUnbound()) {
     const auto values = obj["dx1"].as<ArduinoJson::JsonArrayConst>();
     if (values.isNull() || !completeDxValues(values.size())) return false;

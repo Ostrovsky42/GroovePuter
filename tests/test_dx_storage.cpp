@@ -66,6 +66,30 @@ int main() {
   assert(manager.loadScene(saved));
   verify();
 
+  // Optional Melodies must round-trip through both parsers without replacing STEPS.
+  scene.dxMelodies.slots[15] = std::make_shared<PhraseRuntime::RuntimeSynthEventBuffer>();
+  auto& melody = *scene.dxMelodies.slots[15];
+  melody.lengthTicks = 768;
+  melody.count = 1;
+  melody.events[0] = {400, 192, 72, 91};
+  scene.dxMelodies.enabled = 1u << 15;
+  const auto withMelody = encode(manager);
+  assert(manager.loadScene(saved) && !scene.dxMelodyActive());
+  assert(manager.loadScene(withMelody) && scene.dxMelodyActive());
+  assert(scene.dxMelodies.slots[15]->events[0].startTick == 400);
+  assert(manager.loadSceneJson(withMelody.c_str()) && scene.dxMelodyActive());
+  assert(scene.dxMelodies.slots[15]->lengthTicks == 768);
+  const auto encodedAgain = encode(manager);
+  const auto dxRecord = [](const std::string& json) {
+    const auto start = json.find("\"dxm1\":[");
+    return json.substr(start, json.find(']', start) - start + 1);
+  };
+  assert(dxRecord(encodedAgain) == dxRecord(withMelody));
+  verify();
+  auto brokenMelody = withMelody;
+  brokenMelody[brokenMelody.find("\"dxm1\":[\"") + 12] = 'X';
+  assert(!manager.loadScene(brokenMelody) && !manager.loadSceneJson(brokenMelody.c_str()));
+  assert(manager.loadScene(saved));
   // A broken DX event must fail before publishing any part of the scene.
   const auto begin = saved.find("\"dx1\":[") + 6;
   const auto end = saved.find(']', begin) + 1;

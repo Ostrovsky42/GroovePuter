@@ -149,6 +149,7 @@ bool captureSnapshot(MiniAcid& engine,
   snapshot = GroovePuterMidi::MidiSongExportSnapshot{};
   snapshot.song = scene.songs[songSlot];
   snapshot.dx = &scene.dx;
+  snapshot.dxMelodies = &scene.dxMelodies;
   snapshot.songSlot = static_cast<uint8_t>(songSlot);
   snapshot.patternBars = scene.feel.patternBars;
   snapshot.swingPercent = scene.feel.swingPct;

@@ -213,9 +213,10 @@ private:
     void releaseAllActiveNotes();
     // Melody chords: Pattern notes flagged kMusicalEventChord, held per note
     // on the Pattern lane's channel instead of the one-note lane.
+    static constexpr int kChordLanes = 3;
     static int patternChordIndex(MusicalEventTarget target);
     bool patternChordNoteActive(int index, uint8_t note) const;
-    void setPatternChordNote(uint8_t (&set)[2][kGeneratedBitsetBytes],
+    void setPatternChordNote(uint8_t (&set)[kChordLanes][kGeneratedBitsetBytes],
                              int index, uint8_t note, bool value);
     void ensurePatternChordPoly(uint8_t channel);
     bool acquirePatternChordNote(MidiVoiceLane& lane, int index,
@@ -265,10 +266,10 @@ private:
     // Channels whose receiver GroovePuter has put into POLY on this connection.
     uint16_t patternPolyKnown_ = 0;
     uint16_t patternPortamentoOn_;
-    // Melody chord notes of Synth A / Synth B, and the ones whose NoteOff did
+    // Melody chord notes of Synth A / Synth B / DX, and the ones whose NoteOff did
     // not reach the wire yet (retried before the next event on that lane).
-    uint8_t patternChordActive_[2][kGeneratedBitsetBytes]{};
-    uint8_t patternChordPending_[2][kGeneratedBitsetBytes]{};
+    uint8_t patternChordActive_[kChordLanes][kGeneratedBitsetBytes]{};
+    uint8_t patternChordPending_[kChordLanes][kGeneratedBitsetBytes]{};
     uint16_t pendingPitchBendMask_{0};
     // Earliest monotonic time of the next servicePendingReleases() attempt.
     uint32_t nextPendingReleaseUs_{0};

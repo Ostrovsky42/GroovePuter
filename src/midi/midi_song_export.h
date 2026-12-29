@@ -72,6 +72,12 @@ struct MidiSongExportSnapshot {
   // Borrowed for this synchronous stopped export. The project bank outlives
   // scratch page loads, and the scene revision is checked before publishing.
   const DxTrack* dx{nullptr};
+  const DxMelodyBank* dxMelodies{nullptr};
+
+  const PhraseRuntime::RuntimeSynthEventBuffer* dxMelody(uint8_t reference) const {
+    return dxMelodies && reference ? dxMelodies->active(reference - 1) : nullptr;
+  }
+
   uint8_t patternBars{1};
   uint8_t swingPercent{50};
   uint16_t swingMask{0xFFFF};

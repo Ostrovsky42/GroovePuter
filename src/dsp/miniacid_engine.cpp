@@ -3137,6 +3137,15 @@ void MiniAcid::applyDrumAutomationLanesForStep_(const DrumPatternSet& patternSet
   }
 }
 
+void MiniAcid::setDxMelodyActive(bool enable) {
+  auto& scene = sceneManager_.currentScene();
+  const auto slot = scene.dx.selected;
+  if (slot >= 16 || (enable && !scene.dxMelodies.slots[slot]) ||
+      scene.dxMelodyActive() == enable) return;
+  if (slot + 1 == dxPlayingPattern()) barrierDx_();
+  scene.dxMelodies.enabled ^= 1u << slot;
+}
+
 void MiniAcid::setDxLiveMuted(bool muted) {
   dxLiveMuted_ = muted;
   if (muted) barrierDx_();
@@ -3147,16 +3156,21 @@ void MiniAcid::barrierDx_() {
   // Cancel that generation even when the gate has expired in the audio task.
   if (patternEventQueue_) patternEventQueue_->tryPush({MusicalEventType::AllNotesOff,
       MusicalEventSource::PatternPlayer, MusicalEventTarget::Dx, 0, 0, 0});
-  dxNote_ = dxGateLeft_ = 0;
+  dxPlayback_.hardBarrier();
 }
 
-void MiniAcid::releaseDx_() {
-  if (dxNote_ && patternEventQueue_) {
-    // The queue escalates a failed release to a DX-specific panic.
-    patternEventQueue_->tryPush({MusicalEventType::NoteOff,
-        MusicalEventSource::PatternPlayer, MusicalEventTarget::Dx, 0, dxNote_, 0});
+void MiniAcid::publishDx_(const PhraseRuntime::RuntimeSynthPlaybackActions& actions) {
+  if (!patternEventQueue_) return;
+  for (uint8_t i = 0; i < actions.count; ++i) {
+    const auto& action = actions.values[i];
+    const auto& event = action.event;
+    const bool off = action.type == PhraseRuntime::RuntimeSynthPlaybackActionType::Release;
+    const int boost = (event.flags & PhraseRuntime::kEventAccent) ? kPatternMidiAccentVelocityBoost : 0;
+    patternEventQueue_->tryPush({off ? MusicalEventType::NoteOff : MusicalEventType::NoteOn,
+        MusicalEventSource::PatternPlayer, MusicalEventTarget::Dx, 0, event.note,
+        static_cast<uint8_t>(off ? 0 : std::clamp(event.velocity + boost, 1, 127)),
+        static_cast<uint8_t>((event.flags & PhraseRuntime::kEventChordVoice) ? kMusicalEventChord : 0)});
   }
-  dxNote_ = dxGateLeft_ = 0;
 }
 
 void MiniAcid::latchDxPattern_() {
@@ -3171,25 +3185,47 @@ void MiniAcid::latchDxPattern_() {
 }
 
 void MiniAcid::advanceDx_(uint32_t barTick, bool auditionSolo) {
-  if (dxGateLeft_ && --dxGateLeft_ == 0) releaseDx_();
-  if (barTick % 24 != 0) return;
-  // Latch only a slot number. The bank is resident, including across SONG
-  // page changes. A pending edit cannot replace the playing row mid-bar.
-  if (barTick == 0) latchDxPattern_();
+  const uint32_t now = currentTick_ * PhraseRuntime::kSubticksPerTick;
+  if (dxPlayback_.active()) publishDx_(dxPlayback_.releaseDue(now));
+  if (!barTick) {
+    const auto previous = dxPlayingPattern();
+    latchDxPattern_();
+    if (previous != dxPlayingPattern() || !currentTick_ || (songMode_ && !songBarIndex_)) {
+      publishDx_(dxPlayback_.hardBarrier());
+      dxOriginTick_ = currentTick_;
+    }
+  }
   const uint8_t slot = dxPlayingPattern();
   if (!slot || auditionSolo || draftMask_) return;
   const Scene& scene = sceneManager_.currentScene();
+  if (const auto* melody = scene.dxMelodies.active(slot - 1)) {
+    const uint16_t tick = dxMelodyTick(melody->lengthTicks);
+    // Valid stored notes need not be sorted. Like A/B, scan at most 128.
+    // A separate stream keeps the probability sequence of A/B and drums intact.
+    const auto chance = [&](unsigned percent) {
+      dxRandom_ = dxRandom_ * 1664525u + 1013904223u;
+      return (dxRandom_ >> 16) % 100 < percent;
+    };
+    for (uint16_t i = 0; i < melody->count; ++i) {
+      const auto& event = melody->events[i];
+      if (event.startTick != tick) continue;
+      trackPulseTicks_[10] = trackPulseLength_;
+      if (!dxAudible() || !patternEventQueue_) continue;
+      if ((event.flags & PhraseRuntime::kEventGhost) && !chance(80)) continue;
+      if (event.probability < 100 && !chance(event.probability)) continue;
+      publishDx_(dxPlayback_.acceptChordOnset(event, now));
+    }
+    return;
+  }
+  if (barTick % 24) return;
   const auto& step = scene.dx.patterns[slot - 1].steps[barTick / 24];
   if (!step.note || step.note > 127 || !step.velocity || step.velocity > 127 ||
       !step.gate || step.gate > 24) return;
   trackPulseTicks_[10] = trackPulseLength_;
   if (!dxAudible() || !patternEventQueue_) return;
-  if (patternEventQueue_->tryPush({MusicalEventType::NoteOn,
-          MusicalEventSource::PatternPlayer, MusicalEventTarget::Dx,
-          0, step.note, step.velocity})) {
-    dxNote_ = step.note;
-    dxGateLeft_ = step.gate;
-  }
+  publishDx_(dxPlayback_.acceptOnset({0,
+      static_cast<uint16_t>(step.gate * PhraseRuntime::kSubticksPerTick),
+      step.note, step.velocity}, now));
 }
 
 void MiniAcid::clearTrackPulses_() {

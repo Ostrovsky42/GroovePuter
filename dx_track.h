@@ -17,3 +17,18 @@ struct DxTrack {
   bool muted = false;
 };
 static_assert(sizeof(DxTrack) == 770, "DX bank must stay compact on Cardputer");
+
+#include <memory>
+namespace PhraseRuntime { struct RuntimeSynthEventBuffer; }
+
+// Keep the original STEPS bank and its file format. A slot only allocates a
+// Melody on first use. Scene snapshots share unmodified buffers.
+struct DxMelodyBank {
+  using Buffer = PhraseRuntime::RuntimeSynthEventBuffer;
+  std::shared_ptr<Buffer> slots[16];
+  uint16_t enabled = 0;
+
+  const Buffer* active(unsigned slot) const {
+    return slot < 16 && (enabled & (1u << slot)) ? slots[slot].get() : nullptr;
+  }
+};
