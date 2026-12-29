@@ -1603,38 +1603,6 @@ void loop() {
       } else if (c == ']') {
         if (g_miniDisplay) g_miniDisplay->nextPage();
         needsDraw = true;
-      } else if (c == '1') {
-        g_miniAcid->toggleMute303(0);
-        needsDraw = true;
-      } else if (c == '2') {
-        g_miniAcid->toggleMute303(1);
-        needsDraw = true;
-      } else if (c == '3') {
-        g_miniAcid->toggleMuteKick();
-        needsDraw = true;
-      } else if (c == '4') {
-        g_miniAcid->toggleMuteSnare();
-        needsDraw = true;
-      } else if (c == '5') {
-        g_miniAcid->toggleMuteHat();
-        needsDraw = true;
-      } else if (c == '6') {
-        g_miniAcid->toggleMuteOpenHat();
-        needsDraw = true;
-      } else if (c == '7') {
-        g_miniAcid->toggleMuteMidTom();
-        needsDraw = true;
-      } else if (c == '8') {
-        g_miniAcid->toggleMuteHighTom();
-        needsDraw = true;
-      } else if (c == '9') {
-        if (g_miniAcid->currentDrumEngineName() == "SP12") g_miniAcid->toggleMuteClap();
-        else g_miniAcid->toggleMuteRim();
-        needsDraw = true;
-      } else if (c == '0') {
-        if (g_miniAcid->currentDrumEngineName() == "SP12") g_miniAcid->toggleMuteRim();
-        else g_miniAcid->toggleMuteClap();
-        needsDraw = true;
       } else if (c == 'k' || c == 'K') {
         if (!GroovePuterMidi::externalClockOwnsTransport()) {
           g_miniAcid->setBpm(g_miniAcid->projectBpm() - 2.5f);

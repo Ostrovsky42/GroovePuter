@@ -89,7 +89,7 @@ int main() {
   const auto drums=scene.drumBanks[0];
   const auto active=e.liveControlActiveMask();
   const auto volume=e.getTrackVolume(VoiceId::SynthA);
-  press('-'); assert(dx.muted && active==e.liveControlActiveMask());
+  press('3'); assert(dx.muted && active==e.liveControlActiveMask());
   assert(e.getTrackVolume(VoiceId::SynthA)==volume);
   press('-',false,true);
   assert(dx.muted && e.getTrackVolume(VoiceId::SynthA)<volume);
@@ -98,7 +98,8 @@ int main() {
   UI::drawMutesOverlay(screen,e);
   assert(screen.text=="1\n2\n3\n4\n5\n6\n7\n8\n9\n0\n-\n");
   assert(!screen.fills.empty() && screen.fills.back().w==6 && screen.fills.back().h==1);
-  press('-'); assert(!dx.muted);
+  assert(screen.fills.back().x == Layout::PERFORMANCE_MUTE_X + 18);
+  press('3'); assert(!dx.muted);
   const auto a = scene.synthABanks[0];
   const auto b = scene.synthBBanks[0];
   press('3',true);
@@ -171,7 +172,7 @@ int main() {
   press('5',true); assert(!ui.dxEditorVisible());
   assert(!std::memcmp(&a,&scene.synthABanks[0],sizeof a));
   assert(!std::memcmp(&b,&scene.synthBBanks[0],sizeof b));
-  press('-'); assert(dx.muted);
+  press('3'); assert(dx.muted);
   std::string saved;
   assert(e.sceneManager().writeSceneJson(saved));
   dx=DxTrack{};
@@ -241,7 +242,7 @@ int main() {
   ports.mounted=false;
   output("next-both","SEQTRAK CH10","USB OFFLINE","DIN OFF","NEXT USB+DIN");
   ports.dinOutputEnabled=true;
-  press('-'); assert(!dx.muted);
+  press('3'); assert(!dx.muted);
   press('5',true);
   UI::currentStyle=VisualStyle::RETRO_CLASSIC;
   routes.dxChannel=2;
@@ -249,7 +250,7 @@ int main() {
   ui.goToPage(WorkflowPages::kArrange);
   openMidi();
   output("reaper","REAPER CH3","USB OFFLINE","DIN OPEN");
-  press('-'); assert(dx.muted);
+  press('3'); assert(dx.muted);
   capture("muted","MUTED");
   press('5',true); assert(!ui.dxEditorVisible());
   assert(!std::memcmp(&drums,&scene.drumBanks[0],sizeof drums));
@@ -260,7 +261,7 @@ int main() {
   ui.goToPage(WorkflowPages::kPattern);
   assert(dx.muted);
   for (auto stage : {"rest", "pulse", "audible"}) {
-    if (!std::strcmp(stage, "audible")) { e.stop(); press('-'); assert(!dx.muted); }
+    if (!std::strcmp(stage, "audible")) { e.stop(); press('3'); assert(!dx.muted); }
     if (std::strcmp(stage, "rest")) {
       e.start();
       int16_t block[96]{};
@@ -272,13 +273,13 @@ int main() {
     assert(screen.text.find("-/+ VOL")==std::string::npos);
     bool cell=false, line=false;
     for(const auto& r : screen.fills) {
-      if (r.y == Layout::PERFORMANCE_HUD.y && r.x==Layout::PERFORMANCE_MUTE_X+89 && r.w==8 && r.h==8) cell=true;
-      if (r.y == Layout::PERFORMANCE_HUD.y+Layout::PERFORMANCE_HUD.h-1 && r.x==Layout::PERFORMANCE_MUTE_X+90 && r.w==6 && r.h==1) line=true;
+      if (r.y == Layout::PERFORMANCE_HUD.y && r.x==Layout::PERFORMANCE_MUTE_X+17 && r.w==8 && r.h==8) cell=true;
+      if (r.y == Layout::PERFORMANCE_HUD.y+Layout::PERFORMANCE_HUD.h-1 && r.x==Layout::PERFORMANCE_MUTE_X+18 && r.w==6 && r.h==1) line=true;
     }
     assert(line==dx.muted && cell==e.isPlaying());
   }
   e.stop();
   std::puts("DX binding, applied outputs, USB health and local DIN state PASS");
-  std::puts("DX eleventh HUD cell pulses while muted and after unmute PASS");
+  std::puts("DX third HUD cell pulses while muted and after unmute PASS");
   std::puts("DX offline editing, save/reload, key ownership, Undo, SONG and both routes PASS");
 }

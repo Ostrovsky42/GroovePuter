@@ -11,7 +11,7 @@ SerialMock Serial;
 SDMock SD;
 
 int main() {
-  GroovePuterMidi::publishPatternRouteView({});  // Unrouted DX still owns '-'.
+  GroovePuterMidi::publishPatternRouteView({});  // Unrouted DX still owns '3'.
   MiniAcid engine(SAMPLE_RATE, nullptr);
   engine.init();
   engine.setSongMode(false);
@@ -60,8 +60,12 @@ int main() {
         assert(fill.y == Layout::PERFORMANCE_HUD.y && fill.rgb != 0);
         flashes |= 1u << (dx / 9);
       }
-      assert(underlines == muted);
-      assert(flashes == expected);
+      // Display order is A, B, DX, then drums. Engine IDs stay stable.
+      const auto hudBits = [](unsigned mask) {
+        return (mask & 3u) | ((mask & 0x3fcu) << 1) | ((mask & 0x400u) >> 8);
+      };
+      assert(underlines == hudBits(muted));
+      assert(flashes == hudBits(expected));
     }
   };
   int frame = 0;

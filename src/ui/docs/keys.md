@@ -1,4 +1,4 @@
-# GroovePuter Key Map — Cardputer ADV · v0.9.78-dev
+# GroovePuter Key Map — Cardputer ADV · v0.9.78-dx.3
 
 This key map covers the Instrument Polish pre-release. Press `Alt+H` for help on the current page.
 
@@ -21,7 +21,8 @@ Open DX with `Fn+3` or `Alt+3`. You can edit, save and export without a MIDI rou
 | `Opt` / `Alt+R`, `Alt+N` | Switch STEPS ↔ MELODY or start a fresh Melody |
 | `Enter`, `Alt+E`, `Alt+Left/Right` in MELODY | Insert a note, edit its settings or change its length |
 | `Tab` / `Alt+Tab` | Switch NOTES ↔ MIDI. On MIDI, `M` shows memory use |
-| `-`, `Alt+M` | Mute DX outside local value or octave entry, switch PATTERN/SONG playback |
+| `3` | Mute or unmute DX |
+| `Alt+M` | Switch PATTERN/SONG playback |
 
 Press `Fn+6` for [SONG](#song). In ALL view, select the DX column and use `B` and `Q..I` to link a slot. Backspace unlinks it. `Enter` opens the assigned slot or, on a blank cell, the current DX slot.
 
@@ -99,6 +100,10 @@ Hard-global Alt shortcuts are handled before page-local input. Outside those res
 | `3` | DX | `8` | MIDI PLAYER |
 | `4` | DRUMS | `9` | GENRE |
 | `5` | HUB OVERVIEW | `0` | PROJECT |
+
+**Project mutes.** Open HUB OVERVIEW with `Fn+5`. Tap `1` for A, `2` for B or `3` for DX. Keys `4 5 6 7 8 9 0 -` follow the drum lanes. An underline marks a muted track. Press its key again to restore it. Hold `Fn` or `Alt` before a digit to change pages. `Ctrl+-` lowers the selected track’s volume in HUB.
+
+LIVE CONTROL, rhythm audition and the Studio `Fn+digit` shortcuts retain their ten local tracks, with kick on `3`. In PERFORM and NOTE ENTRY, `-` changes octave. In a value editor it can decrement the selected field.
 
 PROJECT also opens from `Fn+M`. To open MATERIAL, press `Fn+M`, select SONG with up/down and MATERIAL with left/right, then press `Enter`. MATERIAL BANK is in the same group. Use the GENERATE group for FEEL.
 
@@ -515,7 +520,7 @@ With the same SEQTRAK settings and both transports stopped, `Alt+T` on GRID open
 
 After a stopped drum bar paste, `R` reads the bar again. At `MISSING`, press `Esc` to inspect the first missing step and `Ctrl+V` for a new preview. After leaving the page, copy the source again. At `CHANGED`, inspect the old hits. At `READ INCOMPLETE` or `CHECK PATTERN`, `R` reads again and Backspace drops only the comparison. [Readback examples](../../../MANUAL.md#check-an-interrupted-drum-paste).
 
-Lane labels include their direct mute keys. Default mapping is `3KIK 4SNR 5HH1 6HH2 7PR1 8PR2 9RIM 0CLP`; SP12 follows its global swap as `0RIM 9CLP`. Accent is shown on the individual hit cell; there is no separate aggregate ACC row.
+Lane labels show the project mute keys. The default order is `4KIK 5SNR 6HH1 7HH2 8PR1 9PR2 0RIM -CLP`. SP12 ends with `-RIM 0CLP`. On the 606, `0CYM` plays cymbal and `----` marks the unused lane. Accent is shown on the individual hit cell; there is no separate aggregate ACC row.
 
 | Key | Action |
 |---|---|
@@ -532,7 +537,7 @@ Lane labels include their direct mute keys. Default mapping is `3KIK 4SNR 5HH1 6
 | `A` | Toggle accent on the selected existing hit only |
 | `Ctrl+J/K` on GRID | Rotate only the focused drum lane one step earlier/later, carrying all step attributes; one Undo. Refused in Song or during pending generation |
 | `Alt+E` on the grid | DRUMS STEP SETTINGS window for the cursor cell (all selected cells when an area is selected; the first cell of the area gives the value, `MIXED` when the values in the area differ). `Up/Down` picks PROB (0..100, step 5), TIMING (-23..23 ticks, step 1), VEL (1..127, step 5) or FLAM/ROLL (OFF -> FLAM -> ROLL; FLAM is a second, softer hit 2 ticks later, ROLL is 4 rising hits in the step); `Left/Right` or `-`/`=` changes it; `Backspace` resets the selected field, `Ctrl+Backspace` all fields of the step (or of the selection); each key press is one Undo step (`Ctrl+Z` takes back only the last press). The window hint `L/R:SET  ENT/ESC:CLOSE` is unchanged. `Enter` or `Esc` closes; `Opt` and other keys are ignored while it is open. A RETRIG/REVERSE/PITCH step FX shows by name and is replaced by FLAM or ROLL. A field that differs from a plain step (PROB 100, TIMING 0, VEL 100, FLAM/ROLL OFF) shows a small square left of its name and an accent-coloured value; the default shows neither. Values move to the next multiple of 5, so 100 is always reachable. On the grid a cell with TIMING other than 0 shows a small square in its top corner (left = earlier, right = later), only on a step that sounds. A note cell with a 2x2 dot is a step whose PROB, VEL or FLAM/ROLL differs from the default |
-| `Opt` alone, `Aa` alone, or `Alt+R`, on the grid | RHYTHM BROWSER: `Up/Down` picks a rhythm, `G` next group, `Alt+G` previous group (both wrap), `Left/Right` variant, `Tab` hear with the song (a change waits for the next bar), `M` solo, `1..0` mute while hearing (also on the SEQTRAK browser, where `Fn+1..0` does the same and a toast names the voice; without hearing: `TAB HEAR, THEN 1-0 MUTE`) (`1`/`2` SYN-A/SYN-B, `3..0` the rhythm's drum voices, same map as the lane labels; the browser does not draw mute state, the track screens do), `Enter` APPLY, `Esc`, `Opt` or `Aa` closes. The bottom hint is `UP/DN RHYTHM L/R VAR G/Alt+G GRP`; the info line shows `VAR n/m  N BPM`, then `TAB HEAR  G GROUP` before the audition and `1-0 MUTE  M SOLO` during it; the footer is `ENTER APPLY` / `ESC CLOSE`; an empty group shows `EMPTY`; there is no ATLAS/PRESET/VOCAB label. The position (rhythm, group, variant) is remembered between openings. A miniature at the right shows the selected rhythm as 16 steps x 8 drum voices (solid = hit, dim = soft hit); it is rebuilt only when the selection, variant or scene revision changes. Mutes are for listening only: they end with the audition (`Tab` again, `Enter`, `Esc`, leaving DRUMS, transport stop) and return to the mutes set before; APPLY writes all 8 voices, muted or not. APPLY writes the selected rhythm into the 8 drum voices of the current drum pattern (the slot shown as `ENTER: ALL 8 VOICES -> DRUMS A1`; toast `ALL 8 VOICES -> A1 CTRL+Z`); automation lanes and groove stay. One Undo step (`Ctrl+Z` on the grid restores the previous pattern). APPLY ends the audition, keeps the transport running and returns to the grid. Opens from the grid tab only |
+| `Opt` alone, `Aa` alone, or `Alt+R`, on the grid | RHYTHM BROWSER: `Up/Down` picks a rhythm, `G` next group, `Alt+G` previous group (both wrap), `Left/Right` variant, `Tab` hear with the song (a change waits for the next bar), `M` solo, `1..0` mute while hearing (also on the SEQTRAK browser, where `Fn+1..0` does the same and a toast names the voice; without hearing: `TAB HEAR, THEN 1-0 MUTE`) (`1`/`2` SYN-A/SYN-B, `3..0` the rhythm's drum voices with SP12 swapping `9` and `0`. Track screens show mute state during audition), `Enter` APPLY, `Esc`, `Opt` or `Aa` closes. The bottom hint is `UP/DN RHYTHM L/R VAR G/Alt+G GRP`; the info line shows `VAR n/m  N BPM`, then `TAB HEAR  G GROUP` before the audition and `1-0 MUTE  M SOLO` during it; the footer is `ENTER APPLY` / `ESC CLOSE`; an empty group shows `EMPTY`; there is no ATLAS/PRESET/VOCAB label. The position (rhythm, group, variant) is remembered between openings. A miniature at the right shows the selected rhythm as 16 steps x 8 drum voices (solid = hit, dim = soft hit); it is rebuilt only when the selection, variant or scene revision changes. Mutes are for listening only: they end with the audition (`Tab` again, `Enter`, `Esc`, leaving DRUMS, transport stop) and return to the mutes set before; APPLY writes all 8 voices, muted or not. APPLY writes the selected rhythm into the 8 drum voices of the current drum pattern (the slot shown as `ENTER: ALL 8 VOICES -> DRUMS A1`; toast `ALL 8 VOICES -> A1 CTRL+Z`); automation lanes and groove stay. One Undo step (`Ctrl+Z` on the grid restores the previous pattern). APPLY ends the audition, keeps the transport running and returns to the grid. Opens from the grid tab only |
 | `G` | Generation on DRUMS: strong regeneration of RHYTHM + FEEL as one Undo step, at the current P-level |
 | `Ctrl+G` | Randomize focused drum voice |
 | `Alt+G` | Full-pattern CHAOS (in the RHYTHM BROWSER: previous group) |

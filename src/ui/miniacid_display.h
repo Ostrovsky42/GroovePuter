@@ -65,7 +65,8 @@ public:
 
 private:
   // 1..0 / Fn+1..0 track mute (key map, SP12 swap, guard, undo or dirty mark).
-  void toggleGlobalMute_(char key, bool showToast);
+  void toggleGlobalMute_(int track, bool showToast);
+  void toggleProjectMute_(char key);
   void initMuteButtons(int x, int y, int w, int h);
   void initPageHint(int x, int y, int w);
   void drawMutesSection(int x, int y, int w, int h);
@@ -104,7 +105,6 @@ private:
   GlobalHelpOverlay global_help_overlay_;
   GlobalMidiSyncOverlay global_midi_sync_overlay_;
   WorkspaceLauncherOverlay workspace_launcher_;
-  void toggleDxMute_();
   bool liveControlVisible_{false};
   bool liveControlWasPlaying_{false};
   uint32_t liveControlStopCount_{0};

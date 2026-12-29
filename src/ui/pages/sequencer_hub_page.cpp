@@ -14,35 +14,24 @@
 #include "../ui_clipboard.h"
 #include "../../debug_log.h"
 #include "../key_normalize.h"
+#include "../project_mute_keys.h"
 
 namespace {
 constexpr int kHubTrackCount = 10;    // 303A, 303B, D1..D8
 constexpr int kHubVisibleTracks = 6;  // 303A, 303B, D1..D4 on one screen
 constexpr int kHubOverviewTopInset = 8;
 
-const char* kDrumLaneShort[8] = {"BD", "SD", "CH", "OH", "MT", "HT", "RM", "CP"};
-
-inline bool isSp12Engine(MiniAcid& mini_acid) {
-    return mini_acid.currentDrumEngineName() == "SP12";
-}
-
-inline void buildHubTrackLabel(int trackIdx, char* out, size_t outSize, bool sp12Swap90 = false) {
+inline void buildHubTrackLabel(int trackIdx, char* out, size_t outSize, const std::string& engine) {
     if (!out || outSize == 0) return;
-    int keyNum = (trackIdx + 1) % 10;
-    if (trackIdx == 0) {
-        std::snprintf(out, outSize, "%d|A", keyNum);
-    } else if (trackIdx == 1) {
-        std::snprintf(out, outSize, "%d|B", keyNum);
-    } else {
-        int drumVoice = trackIdx - 2;
-        if (drumVoice < 0) drumVoice = 0;
-        if (drumVoice > 7) drumVoice = 7;
-        if (sp12Swap90) {
-            if (drumVoice == 6) drumVoice = 7;
-            else if (drumVoice == 7) drumVoice = 6;
-        }
-        std::snprintf(out, outSize, "%d|%s", keyNum, kDrumLaneShort[drumVoice]);
+    static constexpr const char* names[] = {"A", "B", "BD", "SD", "CH", "OH", "MT", "HT", "RM", "CP"};
+    if (trackIdx < 0 || trackIdx >= kHubTrackCount) {
+        out[0] = 0;
+        return;
     }
+    const char* name = names[trackIdx];
+    if (engine == "606" && trackIdx >= 8) name = trackIdx == 8 ? "CY" : "--";
+    const char key = GroovePuterUi::projectMuteKey(trackIdx, engine == "SP12");
+    std::snprintf(out, outSize, "%c|%s", key, name);
 }
 
 inline bool hubTrackHitAt(MiniAcid& mini_acid, int trackIdx, int step) {
@@ -224,7 +213,7 @@ void SequencerHubPage::drawTEGridStyle(IGfx& gfx) {
             }
 
             char label[12];
-            buildHubTrackLabel(track_idx, label, sizeof(label), isSp12Engine(mini_acid_));
+            buildHubTrackLabel(track_idx, label, sizeof(label), mini_acid_.currentDrumEngineName());
 
             gfx.setTextColor(selected ? TE_WHITE : TE_DIM);
             gfx.drawText(x + 4, ry + 2, label);
@@ -398,7 +387,8 @@ void SequencerHubPage::drawRetroClassicStyle(IGfx& gfx) {
             const int ry = rowY + row * rowH;
             const bool selected = i == selectedTrack_;
             const bool active = mini_acid_.isTrackActive(i);
-            const char* label = i == 0 ? "1S-A" : i == 1 ? "2S-B" : drumVoiceKeyLabel(engine, i - 2);
+            const char synthLabel[] = {GroovePuterUi::projectMuteKey(i), 'S', '-', i == 0 ? 'A' : 'B', 0};
+            const char* label = i < 2 ? synthLabel : drumVoiceKeyLabel(engine, i - 2);
             if (!active) {
                 gfx.setTextColor(style.secondary);
                 gfx.drawText(32, ry, "M");
@@ -575,7 +565,7 @@ void SequencerHubPage::drawAmberStyle(IGfx& gfx) {
             gfx.drawText(x + w - volTextW - 6, ry + 1, volBuf);
 
             char name[16];
-            buildHubTrackLabel(i, name, sizeof(name), isSp12Engine(mini_acid_));
+            buildHubTrackLabel(i, name, sizeof(name), mini_acid_.currentDrumEngineName());
 
             if (selected) {
                 AmberWidgets::drawGlowText(gfx, x + 6, ry + 1, name, IGfxColor(AmberTheme::FOCUS_GLOW), IGfxColor(AmberTheme::TEXT_PRIMARY));
@@ -763,7 +753,7 @@ void SequencerHubPage::drawTrackRow(IGfx& gfx, int trackIdx, int y, int h, bool 
     gfx.drawText(rowW - volTextW, y + 1, volBuf);
 
     char name[16];
-    buildHubTrackLabel(trackIdx, name, sizeof(name), isSp12Engine(mini_acid_));
+    buildHubTrackLabel(trackIdx, name, sizeof(name), mini_acid_.currentDrumEngineName());
 
     gfx.setTextColor(selected ? COLOR_WHITE : COLOR_LABEL);
     gfx.drawText(4, y + 1, name);
@@ -1161,7 +1151,7 @@ bool SequencerHubPage::handleVolumeInput(UIEvent& e) {
             if (vol < 0.0f) vol = 0.0f;
             withAudioGuard([&]() { mini_acid_.setTrackVolume((VoiceId)selectedTrack_, vol); });
             char label[12];
-            buildHubTrackLabel(selectedTrack_, label, sizeof(label), isSp12Engine(mini_acid_));
+            buildHubTrackLabel(selectedTrack_, label, sizeof(label), mini_acid_.currentDrumEngineName());
             char toast[32];
             std::snprintf(toast, sizeof(toast), "%s VOL %d%%", label, (int)(vol * 100.0f + 0.5f));
             UI::showToast(toast, 700);
@@ -1172,7 +1162,7 @@ bool SequencerHubPage::handleVolumeInput(UIEvent& e) {
             if (vol > 1.2f) vol = 1.2f;
             withAudioGuard([&]() { mini_acid_.setTrackVolume((VoiceId)selectedTrack_, vol); });
             char label[12];
-            buildHubTrackLabel(selectedTrack_, label, sizeof(label), isSp12Engine(mini_acid_));
+            buildHubTrackLabel(selectedTrack_, label, sizeof(label), mini_acid_.currentDrumEngineName());
             char toast[32];
             std::snprintf(toast, sizeof(toast), "%s VOL %d%%", label, (int)(vol * 100.0f + 0.5f));
             UI::showToast(toast, 700);

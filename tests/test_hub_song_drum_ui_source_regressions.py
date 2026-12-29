@@ -83,8 +83,11 @@ def main() -> None:
             and "smfTrackLevelState().levelFor" in queue,
             "MIDI level scaling must happen in the queue consumer before USB ownership")
 
-    require('{"3KIK", "4SNR", "5HH1", "6HH2", "7PR1", "8PR2", "9RIM", "0CLP"}' in drum,
-            "drum lanes must show the mute digit next to the semantic label")
+    require("GroovePuterUi::projectMuteKey(" in drum
+            and "GroovePuterUi::projectMuteKey(" in hub
+            and "drumVoiceKeyLabel(engine, i - 2)" in hub
+            and "sp12Swap90" not in hub,
+            "all HUB and drum grid styles must map the physical voice to its project mute key")
     # Step headers moved to drum_grid_view.h (e5a1e416): one glyph, numbered from
     # the local grid's firstStepNumber = 1 (1..9, 0..6).
     grid_view = (ROOT / "src/ui/components/drum_grid_view.h").read_text(encoding="utf-8")

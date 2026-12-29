@@ -1,4 +1,4 @@
-# GroovePuter Manual — v0.9.78-dev
+# GroovePuter Manual — v0.9.78-dx.3
 
 **Instrument Polish · M5Stack Cardputer ADV**
 
@@ -50,6 +50,8 @@ SETTINGS: PROJECT / SETUP
 - `Alt+U` opens LIVE CONTROL on project pages. `Ctrl+1..0` toggles temporary mutes. Hold `1..0` for solo or `Q/W/E/R` for a macro punch. Release to restore the preceding mix or macro values. Closing the panel or leaving the page clears temporary overrides. Use `Space` for normal transport and `Alt+Space` for emergency Panic.
 - `Fn+digit` controls local mutes inside SEQTRAK Studio. In OVERVIEW, `Alt+T` takes the selected channel to HUB. In SONG, `Alt+T` stores marker 4.
 - Hold `Alt` or `Fn` and press a digit to jump to a page. Use `1` for SYNTH A, `2` for SYNTH B, `3` for DX, `4` for DRUMS, `5` for HUB OVERVIEW, `6` for SONG, `7` for PERFORM, `8` for MIDI PLAYER, `9` for GENRE and `0` for PROJECT.
+- **Project mutes.** In HUB OVERVIEW (`Fn+5`), press a plain key to mute or restore a track. `1` and `2` control A and B, `3` controls DX and `4 5 6 7 8 9 0 -` control the eight drum lanes. An underline marks a mute. The key may still flash when a step plays. If A or B goes silent, look under `1` or `2` before changing a MIDI setting.
+- **Local controls.** LIVE CONTROL, rhythm audition and Studio’s `Fn+digit` use the ten built-in tracks. There, `3` is kick and `0` is the last drum key. In NOTE ENTRY and PERFORM, `-` still lowers the octave.
 - `Alt+Y` opens TEMPO. A page shortcut closes the panel and opens the selected page. On MIDI PLAYER, plain `1..9` mute tracks outside the file browser.
 - `Alt+M` switches between playing the arrangement (`Song: ON`) and repeating the selected patterns (`Song: OFF`).
 - `Alt+\`: switch between the `CLEAN` and `CYBER` themes.
@@ -497,7 +499,7 @@ Open **DX** with `Fn+3` or `Alt+3`. DX has 16 slots shared across all pattern pa
 4. For chords or longer notes, use `Opt` or `Alt+R` to switch to MELODY. `Alt+N` starts a fresh Melody. Use `Enter` to insert a note, `Alt+E` to edit its settings, `Alt+Left/Right` to change length and `G` to generate a Melody. `V` switches between the roll and list.
 5. Press `Fn+6` for SONG. Press `V` until ALL is visible, move right to **DX** and choose a row. Use `B` and `Q..I` to assign the slot. For example, bank B and `I` give you 16. `Backspace` unlinks the cell and leaves the slot intact. `Enter` opens the linked slot, or the current slot if the cell is blank.
 
-Use `Alt+M` to switch between the selected pattern and the Song. `-` mutes DX outside modes that use it for editing. On DX, `Tab` or `Alt+Tab` switches between NOTES and MIDI. On MIDI, check the [route and ports](docs/user/MIDI_SETUP.md#dx-output-status) or press `M` to inspect memory.
+Use `Alt+M` to switch between the selected pattern and the Song. Press `3` to mute or restore DX. Hold `Fn` first and press `3` to open the editor. On DX, `Tab` or `Alt+Tab` switches between NOTES and MIDI. On MIDI, check the [route and ports](docs/user/MIDI_SETUP.md#dx-output-status) or press `M` to inspect memory.
 
 ## 5. DRUMS
 
@@ -518,6 +520,8 @@ Alt+G         full-pattern CHAOS (in the RHYTHM BROWSER: previous group)
 P             shared request level (P1 / P2 / P3)
 Alt+O         cycle DRUMS output mode (toast DRUMS OUT:)
 ```
+
+The first character on each lane is its project mute key. Kick starts at `4`. The last two labels are `0RIM` and `-CLP`, or `-RIM` and `0CLP` on SP12. On the 606, `0CYM` is the cymbal and `----` marks the unused lane.
 
 The grid uses `Q..I` for patterns, `B` for bank, arrows for the cursor, `Enter` for the selected hit and `A` for accent on an existing hit.
 

@@ -2,7 +2,9 @@
 
 **A pocket groovebox for the M5Stack Cardputer ADV.** Jam with two built-in synths, eight drum lanes and a MIDI-only DX part. Lift a melody from a MIDI file and export your song to a DAW.
 
-**Experimental MIDI branch** · Open [DX](MANUAL.md#dx-midi-track) with `Fn+3` or `Alt+3`. Edit STEPS or MELODY and [export the Song](MANUAL.md#12-export-midi) even with MIDI output disabled. To hear DX, choose SEQTRAK (CH10) or REAPER (CH3) and enable INT + MIDI. In `Alt+Y` choose INTERNAL, USB or DIN for clock. Older external-clock settings load as USB. DIN users need to select DIN once.
+**Experimental MIDI branch · 0.9.78-dx.3** · Open [DX](MANUAL.md#dx-midi-track) with `Fn+3` or `Alt+3`. Edit STEPS or MELODY and [export the Song](MANUAL.md#12-export-midi) even with MIDI output disabled. To hear DX, choose SEQTRAK (CH10) or REAPER (CH3) and enable INT + MIDI. In `Alt+Y` choose INTERNAL, USB or DIN for clock. Older external-clock settings load as USB. DIN users need to select DIN once.
+
+**Project mutes.** In HUB OVERVIEW (`Fn+5`), tap `1` for A, `2` for B, `3` for DX or `4 5 6 7 8 9 0 -` for the eight drum lanes. Tap again to unmute. An underline marks a muted track. To open a page, hold `Fn` or `Alt` before pressing its digit.
 
 [DX hardware checklist](docs/testing/DX_MIDI_11.ru.md) · [Целевая архитектура MIDI в C4](docs/architecture/GROOVEPUTER_MIDI_C4.ru.md) · [План и статус P0–P3](docs/superpowers/plans/2026-12-29-midi-routing.md)
 

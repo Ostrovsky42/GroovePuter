@@ -125,29 +125,14 @@ def main() -> None:
     # Drum grid must fit all eight lanes and map visible names to global mute
     # digits. Accent is an individual hit property, not an aggregate ACC row.
     require(
-        '{"3KIK", "4SNR", "5HH1", "6HH2", "7PR1", "8PR2", "9RIM", "0CLP"}'
-        in GRID,
-        "default drum lanes must expose direct 3..0 mute mapping",
+        "GroovePuterUi::projectMuteKey(" in GRID
+        and 'engine == "SP12"' in GRID
+        and "GroovePuterUi::projectMuteKey(" in HUB,
+        "the grid and HUB must share the project mute layout, including SP12",
     )
     require(
-        'engine == "SP12"' in GRID
-        and 'return "0RIM";' in GRID
-        and 'return "9CLP";' in GRID,
-        "SP12 grid labels must expose the swapped 9/0 mute bindings",
-    )
-    mute9 = between(SKETCH, "} else if (c == '9') {", "} else if (c == '0') {")
-    mute0 = between(SKETCH, "} else if (c == '0') {", "} else if (c == 'k' || c == 'K') {")
-    require(
-        'currentDrumEngineName() == "SP12"' in mute9
-        and "toggleMuteClap()" in mute9
-        and "toggleMuteRim()" in mute9,
-        "global key 9 must map SP12->Clap and non-SP12->Rim",
-    )
-    require(
-        'currentDrumEngineName() == "SP12"' in mute0
-        and "toggleMuteRim()" in mute0
-        and "toggleMuteClap()" in mute0,
-        "global key 0 must map SP12->Rim and non-SP12->Clap",
+        "toggleMuteClap()" not in SKETCH and "toggleMuteRim()" not in SKETCH,
+        "the sketch must not override the shared SP12 mute bindings",
     )
     require("drawAccentLabel" not in GRID and "onToggleAccent" not in GRID_H,
             "obsolete aggregate ACC-row UI must stay removed")

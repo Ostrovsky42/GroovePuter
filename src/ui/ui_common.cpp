@@ -8,7 +8,7 @@
 #include "src/input/tilt_axis.h"
 #endif
 #include "src/dsp/miniacid_engine.h"
-#include "src/performance/live_control_mix.h"
+#include "project_mute_keys.h"
 #include "src/midi/smf_player_service.h"
 #include "src/midi/transport_clock_runtime.h"
 #include "src/pattern/pattern_address.h"
@@ -738,14 +738,15 @@ namespace UI {
         const uint16_t pulses = mini_acid.trackPulseMask();
         const int y = Layout::PERFORMANCE_HUD.y;
 
-        for (int i = 0; i < 11; ++i) {
+        for (int i = 0; i < GroovePuterUi::kProjectMuteCount; ++i) {
             const int x = Layout::PERFORMANCE_MUTE_X + i * 9;
-            const char digit[] = {i == 10 ? '-' : static_cast<char>('0' + (i + 1) % 10), 0};
-            const auto bit = i == 10 ? 1u << 10 :
-                GroovePuterPerformance::LiveControlMix::trackBit(digit[0], sp12);
-            const bool muted = i == 10 ? !mini_acid.dxAudible() : !(active & bit);
+            const char digit[] = {GroovePuterUi::kProjectMuteKeys[i], 0};
+            const int track = GroovePuterUi::projectMuteTrack(digit[0], sp12);
+            const auto bit = 1u << track;
+            const bool muted = track == GroovePuterUi::kDxMuteTrack
+                ? !mini_acid.dxAudible() : !(active & bit);
             const bool hit = pulses & bit;
-            const auto normal = amber ? IGfxColor(AmberTheme::NEON_CYAN) : p.track(i);
+            const auto normal = amber ? IGfxColor(AmberTheme::NEON_CYAN) : p.track(track);
             const auto color = muted ? mutedColor : normal;
 
             // Keep mute legible even during a flash, without crossing the digit.

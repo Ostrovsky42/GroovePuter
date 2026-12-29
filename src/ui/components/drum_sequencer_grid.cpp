@@ -2,6 +2,7 @@
 #include "drum_grid_view.h"
 #include "drum_grid_geometry.h"
 #include "step_timing_mark.h"
+#include "../project_mute_keys.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -24,23 +25,24 @@ bool hasStepSettingsDot(const DrumStep& step) {
 }
 
 const char* drumVoiceLabel(const std::string& engine, int voice) {
-  // Keep the established eight-voice data order. These are semantic display
-  // names only; no drum routing, pattern storage, or keyboard mapping changes.
-  static const char* const kDefault[NUM_DRUM_VOICES] =
-      {"3KIK", "4SNR", "5HH1", "6HH2", "7PR1", "8PR2", "9RIM", "0CLP"};
   if (voice < 0 || voice >= NUM_DRUM_VOICES) return "----";
-  if (engine == "606") {
-    if (voice == 6) return "9CYM";
-    if (voice == 7) return "0---";
-  }
-  // The global Cardputer mute map deliberately swaps the last two digits for
-  // SP12: 9 owns Clap and 0 owns Rim. The grid label must describe the actual
-  // key binding, not the default logical voice order.
-  if (engine == "SP12") {
-    if (voice == 6) return "0RIM";
-    if (voice == 7) return "9CLP";
-  }
-  return kDefault[voice];
+
+  // Keep the physical voice order and stable label pointers for the whole grid.
+  struct Labels {
+    char text[NUM_DRUM_VOICES][5]{};
+    constexpr Labels(bool sp12, bool tr606) {
+      const char* names[] = {"KIK", "SNR", "HH1", "HH2", "PR1", "PR2",
+                             tr606 ? "CYM" : "RIM", tr606 ? "---" : "CLP"};
+      for (int v = 0; v < NUM_DRUM_VOICES; ++v) {
+        text[v][0] = GroovePuterUi::projectMuteKey(v + 2, sp12);
+        for (int i = 0; i < 3; ++i) text[v][i + 1] = names[v][i];
+      }
+    }
+  };
+  static constexpr Labels standard(false, false), sp12(true, false), tr606(false, true);
+  if (engine == "SP12") return sp12.text[voice];
+  if (engine == "606") return tr606.text[voice];
+  return standard.text[voice];
 }
 
 void drawLocalGridWithView(IGfx& gfx,

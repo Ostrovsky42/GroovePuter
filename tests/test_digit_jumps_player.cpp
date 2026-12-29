@@ -223,27 +223,48 @@ int main() {
     CHECK(ui.handleEvent(shortcut('4')) && ui.currentPageIndex() == WorkflowPages::kDrums);
   }
 
-  // Retired Fn+minus must neither toggle DX nor fall through to HUB volume.
+  // Every project mute changes one physical track. Repeat and modifier
+  // shortcuts must never leak into the project mixer.
   ui.goToPage(WorkflowPages::kPattern);
-  const bool dxBefore = engine.isTrackActive(10);
+  auto activeTracks = [&]() {
+    unsigned mask = 0;
+    for (int track = 0; track <= 10; ++track)
+      if (engine.isTrackActive(track)) mask |= 1u << track;
+    return mask;
+  };
+  const auto originalKit = engine.currentDrumEngineName();
   const float volumeBefore = engine.getTrackVolume(VoiceId::SynthA);
+  for (const char* kit : {"808", "606", "SP12"}) {
+    engine.setDrumEngine(kit);
+    const bool sp12 = engine.currentDrumEngineName() == "SP12";
+    CHECK(sp12 == (std::strcmp(kit, "SP12") == 0));
+    const int tracks[] = {0, 1, 10, 2, 3, 4, 5, 6, 7, sp12 ? 9 : 8, sp12 ? 8 : 9};
+    for (int i = 0; i < 11; ++i) {
+      auto key = keyDown("1234567890-"[i]);
+      const auto before = activeTracks();
+      const auto after = before ^ (1u << tracks[i]);
+      CHECK(ui.handleEvent(key) && activeTracks() == after);
+      key.repeat = true;
+      CHECK(ui.handleEvent(key) && activeTracks() == after);
+      key.repeat = false;
+      CHECK(ui.handleEvent(key) && activeTracks() == before);
+    }
+  }
+  engine.setDrumEngine(originalKit);
+  const auto beforeShortcuts = activeTracks();
   CHECK(ui.handleEvent(fn('-')));
-  CHECK(ui.handleEvent(fn('_')));  // Shift glyph for the same Cardputer key
+  CHECK(ui.handleEvent(fn('_')));
   CHECK(ui.currentPageIndex() == WorkflowPages::kPattern && !ui.dxEditorVisible());
-  CHECK(engine.isTrackActive(10) == dxBefore);
   CHECK(engine.getTrackVolume(VoiceId::SynthA) == volumeBefore);
   UIEvent minus = keyDown('-');
-  CHECK(ui.handleEvent(minus) && engine.isTrackActive(10) != dxBefore);
-  minus.repeat = true;
-  CHECK(ui.handleEvent(minus) && engine.isTrackActive(10) != dxBefore);
-  CHECK(engine.getTrackVolume(VoiceId::SynthA) == volumeBefore);
-  minus.repeat = false;
   minus.ctrl = true;
-  CHECK(ui.handleEvent(minus) && engine.isTrackActive(10) != dxBefore);
+  CHECK(ui.handleEvent(minus) && activeTracks() == beforeShortcuts);
   CHECK(engine.getTrackVolume(VoiceId::SynthA) < volumeBefore);
   engine.setTrackVolume(VoiceId::SynthA, volumeBefore);
-  minus.ctrl = false;
-  CHECK(ui.handleEvent(minus) && engine.isTrackActive(10) == dxBefore);
+  CHECK(ui.handleEvent(fn('3')) && ui.dxEditorVisible());
+  CHECK(ui.handleEvent(alt('3')) && activeTracks() == beforeShortcuts);
+  CHECK(ui.handleEvent(keyDown('3')) && activeTracks() == (beforeShortcuts ^ (1u << 10)));
+  CHECK(ui.handleEvent(keyDown('3')) && activeTracks() == beforeShortcuts);
 
   // Plain digits on MIDI PLAYER. Inside the file browser they are swallowed:
   //    no mute, no jump. Outside it they are track mutes and never jump.

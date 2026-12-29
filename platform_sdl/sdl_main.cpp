@@ -263,56 +263,6 @@ static void handleEvents(AppState& s) {
       } else if (sc == SDL_SCANCODE_RIGHTBRACKET) {
         if (s.ui) s.ui->nextPage((SDL_GetModState() & KMOD_GUI) != 0);
         if (s.ui) s.ui->update();
-      } else if (sc == SDL_SCANCODE_1) {
-        SDL_LockAudioDevice(s.audio.device);
-        s.audio.synth.toggleMute303(0);
-        bool muted = s.audio.synth.is303Muted(0);
-        SDL_UnlockAudioDevice(s.audio.device);
-      } else if (sc == SDL_SCANCODE_2) {
-        SDL_LockAudioDevice(s.audio.device);
-        s.audio.synth.toggleMute303(1);
-        bool muted = s.audio.synth.is303Muted(1);
-        SDL_UnlockAudioDevice(s.audio.device);
-      } else if (sc == SDL_SCANCODE_3) {
-        SDL_LockAudioDevice(s.audio.device);
-        s.audio.synth.toggleMuteKick();
-        bool muted = s.audio.synth.isKickMuted();
-        SDL_UnlockAudioDevice(s.audio.device);
-      } else if (sc == SDL_SCANCODE_4) {
-        SDL_LockAudioDevice(s.audio.device);
-        s.audio.synth.toggleMuteSnare();
-        bool muted = s.audio.synth.isSnareMuted();
-        SDL_UnlockAudioDevice(s.audio.device);
-      } else if (sc == SDL_SCANCODE_5) {
-        SDL_LockAudioDevice(s.audio.device);
-        s.audio.synth.toggleMuteHat();
-        bool muted = s.audio.synth.isHatMuted();
-        SDL_UnlockAudioDevice(s.audio.device);
-      } else if (sc == SDL_SCANCODE_6) {
-        SDL_LockAudioDevice(s.audio.device);
-        s.audio.synth.toggleMuteOpenHat();
-        bool muted = s.audio.synth.isOpenHatMuted();
-        SDL_UnlockAudioDevice(s.audio.device);
-      } else if (sc == SDL_SCANCODE_7) {
-        SDL_LockAudioDevice(s.audio.device);
-        s.audio.synth.toggleMuteMidTom();
-        bool muted = s.audio.synth.isMidTomMuted();
-        SDL_UnlockAudioDevice(s.audio.device);
-      } else if (sc == SDL_SCANCODE_8) {
-        SDL_LockAudioDevice(s.audio.device);
-        s.audio.synth.toggleMuteHighTom();
-        bool muted = s.audio.synth.isHighTomMuted();
-        SDL_UnlockAudioDevice(s.audio.device);
-      } else if (sc == SDL_SCANCODE_9) {
-        SDL_LockAudioDevice(s.audio.device);
-        s.audio.synth.toggleMuteRim();
-        bool muted = s.audio.synth.isRimMuted();
-        SDL_UnlockAudioDevice(s.audio.device);
-      } else if (sc == SDL_SCANCODE_0) {
-        SDL_LockAudioDevice(s.audio.device);
-        s.audio.synth.toggleMuteClap();
-        bool muted = s.audio.synth.isClapMuted();
-        SDL_UnlockAudioDevice(s.audio.device);
       } else if (sc == SDL_SCANCODE_K) {
         SDL_LockAudioDevice(s.audio.device);
         s.audio.synth.setBpm(s.audio.synth.bpm() - 5.0f);

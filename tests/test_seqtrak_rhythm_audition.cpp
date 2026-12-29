@@ -524,7 +524,7 @@ int main() {
     assert(!engine.isTrackActive(4) && GroovePuterUi::ExternalDeviceStudio::hubOpen());
     assert(display.handleEvent(fn('5')));
     assert(engine.isTrackActive(4) && requests() == scanRequests);
-    // SP12 swaps 9 and 0, like the global keys.
+    // Studio uses the ten local tracks, with 9 and 0 swapped on SP12.
     engine.setDrumEngine("SP12");
     assert(engine.currentDrumEngineName() == "SP12");
     assert(display.handleEvent(fn('9')));
@@ -546,9 +546,13 @@ int main() {
     GroovePuterUi::ExternalDeviceStudio::close();
     display.goToPage(WorkflowPages::kSynthA);
     const bool kick = engine.isTrackActive(2);
+    const bool dx = engine.isTrackActive(10);
     assert(display.handleEvent(key('3')));
-    assert(engine.isTrackActive(2) != kick);
+    assert(engine.isTrackActive(10) != dx && engine.isTrackActive(2) == kick);
     assert(display.handleEvent(key('3')));
+    assert(display.handleEvent(key('4')));
+    assert(engine.isTrackActive(2) != kick && engine.isTrackActive(10) == dx);
+    assert(display.handleEvent(key('4')));
     UIEvent jump = key('1');  // Fn+1 = SYNTH A (Fn+5 is HUB OVERVIEW)
     jump.meta = true;
     const int page = display.currentPageIndex();

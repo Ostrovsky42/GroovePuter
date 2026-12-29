@@ -18,6 +18,7 @@
 #include "src/state/undo_owner.h"
 #include "undo_ux.h"
 #include "rhythm_audition_session.h"
+#include "project_mute_keys.h"
 #include "src/platform/cardputer_ui_session.h"
 #include "src/platform/cardputer_smf_route_persistence.h"
 
@@ -737,22 +738,22 @@ void MiniAcidDisplay::dismissSplash() {
     splash_active_ = false;
 }
 
-void MiniAcidDisplay::toggleGlobalMute_(char key, bool showToast) {
-    const int track = RhythmAuditionSession::trackForKey(
-        key, mini_acid_.currentDrumEngineName() == "SP12");
+void MiniAcidDisplay::toggleGlobalMute_(int track, bool toast) {
     if (track < 0) return;
-    withAudioGuard([&]() { mini_acid_.setTrackMuted(track, mini_acid_.isTrackActive(track)); });
+    const bool mute = mini_acid_.isTrackActive(track);
+    withAudioGuard([&]() { mini_acid_.setTrackMuted(track, mute); });
     IPage* currentPage = getPage_(page_index_);
-    if (!currentPage || !currentPage->recordTrackMute())
+    // A local mixer recording has ten lanes. DX is stored in the project.
+    const bool dx = track == GroovePuterUi::kDxMuteTrack;
+    if (dx || !currentPage || !currentPage->recordTrackMute())
         GroovePuterState::markSceneMutated();
-    if (showToast) RhythmAuditionSession::toastMute(&mini_acid_, track);
+    if (dx) showToast(mute ? "DX MUTED" : "DX UNMUTED", 750);
+    else if (toast) RhythmAuditionSession::toastMute(&mini_acid_, track);
 }
 
-void MiniAcidDisplay::toggleDxMute_() {
-    const bool mute = mini_acid_.isTrackActive(10);
-    withAudioGuard([&] { mini_acid_.setTrackMuted(10, mute); });
-    GroovePuterState::markSceneMutated();
-    showToast(mute ? "DX MUTED" : "DX UNMUTED", 750);
+void MiniAcidDisplay::toggleProjectMute_(char key) {
+    toggleGlobalMute_(GroovePuterUi::projectMuteTrack(
+        key, mini_acid_.currentDrumEngineName() == "SP12"), false);
 }
 
 bool MiniAcidDisplay::handleEvent(UIEvent event) {
@@ -845,7 +846,8 @@ bool MiniAcidDisplay::handleEvent(UIEvent event) {
         if (event.event_type == GROOVEPUTER_KEY_DOWN && event.meta && !event.alt &&
             !event.ctrl && RhythmAuditionSession::isMuteKey(event.key)) {
             if (!event.repeat && !GroovePuterUi::ExternalDeviceStudio::toggleAuditionMute(event.key))
-                toggleGlobalMute_(event.key, true);
+                toggleGlobalMute_(RhythmAuditionSession::trackForKey(
+                    event.key, mini_acid_.currentDrumEngineName() == "SP12"), true);
             return true;
         }
         if (event.event_type == GROOVEPUTER_KEY_DOWN && event.key == ' ' &&
@@ -973,7 +975,7 @@ bool MiniAcidDisplay::handleEvent(UIEvent event) {
         if (event.key == '-' && page_index_ == WorkflowPages::kPattern) {
             IPage* page = getPage_(page_index_);
             if (!page || (!page->capturesTextEntry() && !page->ownsBracketKeys())) {
-                if (!event.repeat) toggleDxMute_();
+                if (!event.repeat) toggleProjectMute_(event.key);
                 return true;
             }
         }
@@ -1217,14 +1219,10 @@ bool MiniAcidDisplay::handleEvent(UIEvent event) {
             return true;
         }
 
-        if (event.key == '-' && !event.alt && !event.ctrl && !event.meta &&
-            page_index_ != kSmfPlayerPage && !(currentPage && currentPage->capturesTextEntry())) {
-            if (!event.repeat) toggleDxMute_();
-            return true;
-        }
         if (!event.alt && !event.ctrl && !event.meta &&
-            RhythmAuditionSession::isMuteKey(event.key)) {
-            toggleGlobalMute_(event.key, false);
+            GroovePuterUi::isProjectMuteKey(event.key) && page_index_ != kSmfPlayerPage &&
+            !(currentPage && currentPage->capturesTextEntry())) {
+            if (!event.repeat) toggleProjectMute_(event.key);
             return true;
         }
     }

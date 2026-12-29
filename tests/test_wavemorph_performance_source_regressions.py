@@ -302,9 +302,8 @@ def test_tr606_shared_clock_is_not_owned_by_kick() -> None:
     require("6200.0f" in source and "0.55f" in source and
             "fast_tanh(metalSignal * 1.6f)" in source,
             "TR-606 cymbal must retain the tamed 22.05 kHz profile")
-    # Lane labels carry their mute digit since PR #465 (9 -> voice 6, 0 -> 7).
-    require('if (voice == 6) return "9CYM";' in grid and
-            'if (voice == 7) return "0---";' in grid,
+    require('engine == "606"' in grid and '"CYM"' in grid and '"---"' in grid and
+            "GroovePuterUi::projectMuteKey(" in grid,
             "the 606 grid must label its actual cymbal and unavailable clap lane")
 
 

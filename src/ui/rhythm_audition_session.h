@@ -110,13 +110,13 @@ class RhythmAuditionSession {
   }
 
   // Audition-only mutes (1/2 SYN-A/SYN-B, 3..0 the drum voices, SP12 swaps 9/0
-  // like the global 1..0). They reuse the engine track mutes; the state before
+  // in this ten-track view). They reuse the engine track mutes; the state before
   // the first change is kept here and put back when the session ends, on every
   // way out. Not a scene edit. Returns the engine track toggled, -1 when not
   // hearing or not a mute key.
   static bool isMuteKey(char key) { return key >= '0' && key <= '9'; }
   // The engine track (0..9) a 1..0 key means: 1/2 SYN-A/SYN-B, 3..0 the drum
-  // voices, SP12 swaps 9 and 0. Shared with the global mute keys.
+  // voices, SP12 swaps 9 and 0. Also used for Studio Fn+digits.
   static int trackForKey(char key, bool sp12) {
     if (!isMuteKey(key)) return -1;
     int track = key == '0' ? 9 : key - '1';

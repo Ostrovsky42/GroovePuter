@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
 from pathlib import Path
+import os
+import subprocess
+import tempfile
 
 ROOT = Path.cwd()
 
@@ -24,21 +27,48 @@ def main() -> None:
         "drum grid must reserve numbered lane labels and the top step header",
     )
     require(
-        '{"3KIK", "4SNR", "5HH1", "6HH2", "7PR1", "8PR2", "9RIM", "0CLP"}' in grid,
-        "drum lanes must expose their matching global mute digits",
+        "GroovePuterUi::projectMuteKey(" in grid,
+        "drum lanes must take their mute key from the shared project layout",
     )
-    require(
-        'engine == "606"' in grid
-        and 'if (voice == 6) return "9CYM";' in grid
-        and 'if (voice == 7) return "0---";' in grid,
-        "TR-606-specific lane meaning must remain explicit",
+    # Exercise the real formatting code for all eight hardware voices without
+    # linking the display, MIDI subsystem or audio engine.
+    hub = (ROOT / "src/ui/pages/sequencer_hub_page.cpp").read_text(encoding="utf-8")
+    formatters = (
+        grid[grid.index("const char* drumVoiceLabel("):grid.index("void drawLocalGridWithView(")]
+        + hub[hub.index("inline void buildHubTrackLabel("):hub.index("inline bool hubTrackHitAt(")]
     )
-    require(
-        'engine == "SP12"' in grid
-        and 'if (voice == 6) return "0RIM";' in grid
-        and 'if (voice == 7) return "9CLP";' in grid,
-        "SP12 lane labels must follow the swapped global 9/0 mute bindings",
-    )
+    source = r"""
+#include <cassert>
+#include <cstdio>
+#include <string>
+#include "src/ui/project_mute_keys.h"
+constexpr int NUM_DRUM_VOICES = 8;
+constexpr int kHubTrackCount = 10;
+""" + formatters + r"""
+int main() {
+    for (const std::string engine : {"808", "SP12", "606"}) {
+        const bool sp12 = engine == "SP12", tr606 = engine == "606";
+        const char* keys = sp12 ? "456789-0" : "4567890-";
+        const char* names[] = {"KIK", "SNR", "HH1", "HH2", "PR1", "PR2",
+                               tr606 ? "CYM" : "RIM", tr606 ? "---" : "CLP"};
+        const char* compact[] = {"BD", "SD", "CH", "OH", "MT", "HT",
+                                 tr606 ? "CY" : "RM", tr606 ? "--" : "CP"};
+        for (int v = 0; v < NUM_DRUM_VOICES; ++v) {
+            const std::string key(1, keys[v]);
+            assert(drumVoiceLabel(engine, v) == key + names[v]);
+            char label[12]{};
+            buildHubTrackLabel(v + 2, label, sizeof(label), engine);
+            assert(label == key + "|" + compact[v]);
+            assert(GroovePuterUi::projectMuteTrack(keys[v], sp12) == v + 2);
+        }
+    }
+}
+"""
+    with tempfile.TemporaryDirectory() as tmp:
+        exe = Path(tmp) / "test_drum_labels"
+        subprocess.run([os.environ.get("CXX", "c++"), "-std=c++17", "-I", str(ROOT),
+                        "-x", "c++", "-", "-o", str(exe)], input=source, text=True, check=True)
+        subprocess.run([str(exe)], check=True, cwd=tmp)
     require(
         'void drawStepNumbers(' in grid
         and "label[0] = static_cast<char>('0' + ((firstStepNumber + col) % 10));" in grid

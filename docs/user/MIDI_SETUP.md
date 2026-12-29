@@ -36,9 +36,15 @@ In MIDI Player, `C` cycles the same sources while preserving FOLLOW. `G` toggles
 
 ## DX output status
 
+**Check project mutes first.** In `0.9.78-dx.3`, press `Fn+5` for HUB OVERVIEW. Underlined keys are muted. Tap `1` for A, `2` for B or `3` for DX to restore a muted part. The drum keys are `4 5 6 7 8 9 0 -`. A flashing key shows a sequencer hit even if the part is muted.
+
 Press `Fn+3` for DX, then `Tab` or `Alt+Tab` to open MIDI. Check the pattern route. `NO ROUTE` means the part has no live destination. You can still edit, save and [export it](#export-the-committed-song). To hear DX, enable `INT + MIDI` with SEQTRAK (CH10) or REAPER (CH3). DX has no internal sound.
 
 The MIDI tab shows the active ports. `USB+DIN` sends the same notes and channels to both. `NEXT` shows a pending MIDI OUT change. Press `M` here to check device memory.
+
+**If SEQTRAK drums play but Synth A or B is silent**, check the output on `Fn+1` and `Fn+2`. In the status row, `SND` keeps that synth local. Use `Alt+O` to select `LAYER` (shown as `BOTH`) or `MIDI`. The global `INT + MIDI` switch alone does not override a local track. SEQTRAK expects A on CH8, B on CH9 and DX on CH10. Check an assigned pattern with notes and the mute indicators in HUB.
+
+For a Grove MIDI adapter, stop playback and compare `DIN` with `USB+DIN` using the same pattern. Start again after each change. With mirrored outputs, dx.3 can send melodic pattern notes to DIN when USB refuses an attack. Only DIN receives the corresponding release in that case. This fallback does not give the two ports independent channels, Clock or controller settings.
 
 | Display | Meaning |
 | --- | --- |

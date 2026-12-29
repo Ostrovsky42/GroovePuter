@@ -60,6 +60,5 @@ class DrumSequencerGridComponent : public Component {
   View view_ = View::Uniform;
 };
 
-// Lane label with its direct mute key ("3KIK" ... "0CLP"; SP12 and 606 follow
-// their key/voice mapping). Shared by the grid and the rhythm browser.
+// Grid and browser lane name prefixed by its project mute key (4KIK ... -CLP).
 const char* drumVoiceKeyLabel(const std::string& engine, int voice);
