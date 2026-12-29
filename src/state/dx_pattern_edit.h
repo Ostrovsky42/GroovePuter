@@ -1,4 +1,6 @@
 #pragma once
+#ifndef GROOVEPUTER_SRC_STATE_DX_PATTERN_EDIT_H
+#define GROOVEPUTER_SRC_STATE_DX_PATTERN_EDIT_H
 
 #include <algorithm>
 #include <cstring>
@@ -64,3 +66,5 @@ inline void rotate(DxPattern& pattern, int steps) {
 
 }  // namespace PatternEdit
 }  // namespace GroovePuterUndo
+
+#endif  // GROOVEPUTER_SRC_STATE_DX_PATTERN_EDIT_H

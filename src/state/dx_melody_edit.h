@@ -1,4 +1,6 @@
 #pragma once
+#ifndef GROOVEPUTER_SRC_STATE_DX_MELODY_EDIT_H
+#define GROOVEPUTER_SRC_STATE_DX_MELODY_EDIT_H
 #include "undo_owner.h"
 #include "../phrase/runtime_phrase_edit.h"
 
@@ -50,3 +52,5 @@ UndoResult toggleDxMelodyUndo(Scene& scene, Guard guard) {
   return result;
 }
 }  // namespace GroovePuterUndo
+
+#endif  // GROOVEPUTER_SRC_STATE_DX_MELODY_EDIT_H

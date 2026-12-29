@@ -1,5 +1,8 @@
 #pragma once
+#ifndef GROOVEPUTER_DX_TRACK_H
+#define GROOVEPUTER_DX_TRACK_H
 #include <cstdint>
+#include <memory>
 
 // Project-wide DX bank. Zero is a rest, gate is measured in 96 PPQN ticks.
 // SONG stores a one-based pattern number (zero disconnects that row).
@@ -18,7 +21,6 @@ struct DxTrack {
 };
 static_assert(sizeof(DxTrack) == 770, "DX bank must stay compact on Cardputer");
 
-#include <memory>
 namespace PhraseRuntime { struct RuntimeSynthEventBuffer; }
 
 // Keep the original STEPS bank and its file format. A slot only allocates a
@@ -32,3 +34,5 @@ struct DxMelodyBank {
     return slot < 16 && (enabled & (1u << slot)) ? slots[slot].get() : nullptr;
   }
 };
+
+#endif  // GROOVEPUTER_DX_TRACK_H
