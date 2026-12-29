@@ -69,9 +69,7 @@ public:
 private:
   enum class AmpStage : uint8_t { Idle, Attack, Decay, Sustain, Release };
 
-  float oscSaw();
-  float oscSquare(float saw);
-  float oscPulse();
+  void updatePhaseSteps();
   float oscSub();
   float oscSuperSaw();
   float oscillatorSample();
@@ -86,8 +84,9 @@ private:
 
   static constexpr int kSuperSawOscCount = 6;
 
-  float phase;
-  float superPhases[kSuperSawOscCount];
+  uint32_t phaseStep_;
+  uint32_t subStep_;
+  uint32_t superSteps_[kSuperSawOscCount];
 
   uint32_t phaseAcc_;
   uint32_t subPhaseAcc_;
@@ -95,7 +94,6 @@ private:
 
   float freq;
   float targetFreq;
-  float slideSpeed;
   float glideRatio_ = 1.f;
   uint32_t glideLeft_ = 0;
   float env;

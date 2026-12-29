@@ -11,7 +11,10 @@ public:
   float process(float input);
 
 private:
-  float amount_;
+  float drive_;
+  float threshold_;
+  float ratio_;
+  float makeup_;
   float mix_;
   bool enabled_;
   float envelope_;

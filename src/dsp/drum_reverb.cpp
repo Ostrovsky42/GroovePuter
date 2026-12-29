@@ -18,10 +18,20 @@ float clampCutoff(float cutoff, float sampleRate) {
 
 int16_t floatToInt16(float value) {
   float clamped = clampf(value, -1.0f, 1.0f);
+#if defined(__GNUC__) && __GNUC__ >= 12 && __FLT_MANT_DIG__ == 24 && !defined(__FAST_MATH__)
+  // Each sample writes seven delay taps. In this bounded range we can use
+  // newlib lrintf's same signed 2^23 bias: the sum has unit spacing and
+  // rounds to nearest even. Keep the scale separate from the add on FMA CPUs.
+  if (std::isnan(clamped)) return 0;
+  const float scaled = __builtin_assoc_barrier(clamped * 32767.0f);
+  const float bias = std::copysign(0x1p23f, scaled);
+  return static_cast<int16_t>((bias + scaled) - bias);
+#else
   int scaled = static_cast<int>(std::lrintf(clamped * 32767.0f));
   if (scaled < -32768) scaled = -32768;
   if (scaled > 32767) scaled = 32767;
   return static_cast<int16_t>(scaled);
+#endif
 }
 
 float int16ToFloat(int16_t value) {

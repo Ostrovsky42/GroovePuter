@@ -3,10 +3,11 @@
 #include <math.h>
 
 OneKnobCompressor::OneKnobCompressor()
-  : amount_(0.0f),
-    mix_(1.0f),
+  : mix_(1.0f),
     enabled_(false),
-    envelope_(0.0f) {}
+    envelope_(0.0f) {
+  setAmount(0.0f);
+}
     
 void OneKnobCompressor::reset() {
   envelope_ = 0.0f;
@@ -17,7 +18,12 @@ void OneKnobCompressor::setAmount(float amount) {
     amount = 0.0f;
   if (amount > 1.0f)
     amount = 1.0f;
-  amount_ = amount;
+  // The control changes far less often than the envelope. Keep ratio as
+  // a divisor to preserve the rounding of the original gain curve.
+  drive_ = 1.0f + amount * 2.0f;
+  threshold_ = 0.45f - 0.40f * amount;
+  ratio_ = 1.0f + amount * 19.0f;
+  makeup_ = 1.0f + amount;
 }
 
 void OneKnobCompressor::setMix(float mix) {
@@ -43,8 +49,7 @@ float OneKnobCompressor::process(float input) {
   }
 
   // Drive the input harder at higher amounts so compression actually engages.
-  float drive = 1.0f + amount_ * 2.0f;
-  float driven = input * drive;
+  float driven = input * drive_;
   float level = fabsf(driven);
   if (level > envelope_) {
     envelope_ += (level - envelope_) * 0.25f;
@@ -52,15 +57,12 @@ float OneKnobCompressor::process(float input) {
     envelope_ += (level - envelope_) * 0.02f;
   }
 
-  float threshold = 0.45f - 0.40f * amount_;
-  float ratio = 1.0f + amount_ * 19.0f;
   float gain = 1.0f;
-  if (envelope_ > threshold) {
-    float compressed = threshold + (envelope_ - threshold) / ratio;
+  if (envelope_ > threshold_) {
+    float compressed = threshold_ + (envelope_ - threshold_) / ratio_;
     gain = compressed / (envelope_ + 0.000001f);
   }
 
-  float makeup = 1.0f + amount_ * 1.0f;
-  float wet = driven * gain * makeup;
+  float wet = driven * gain * makeup_;
   return input * (1.0f - mix_) + wet * mix_;
 }

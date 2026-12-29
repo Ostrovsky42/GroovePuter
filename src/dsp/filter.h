@@ -36,6 +36,8 @@ public:
 
 private:
   float _s[4];
+  // The first three outputs feed both the next stage and the next frame.
+  float _saturated[3];
   float _sampleRate;
 };
 

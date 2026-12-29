@@ -1,4 +1,4 @@
-# GroovePuter Manual — v0.9.78-dx.8
+# GroovePuter Manual — v0.9.78-dx.9
 
 **Instrument Polish · M5Stack Cardputer ADV**
 
@@ -499,7 +499,7 @@ Open **DX** with `Fn+3` or `Alt+3`. DX has 16 slots shared across all pattern pa
 4. For chords or longer notes, use `Opt` or `Alt+R` to switch to MELODY. `Alt+N` starts a fresh Melody. Use `Enter` to insert a note, `Alt+E` to edit its settings, `Alt+Left/Right` to change length and `G` to generate a Melody. `V` switches between the roll and list.
 5. Press `Fn+6` for SONG. Press `V` until ALL is visible, move right to **DX** and choose a row. Use `B` and `Q..I` to assign the slot. For example, bank B and `I` give you 16. `Backspace` unlinks the cell and leaves the slot intact. `Enter` opens the linked slot, or the current slot if the cell is blank.
 
-Use `Alt+M` to switch between the selected pattern and the Song. Press `3` to mute or restore DX. Hold `Fn` first and press `3` to open the editor. On DX, `Tab` or `Alt+Tab` switches between NOTES and MIDI. On MIDI, check the [route and ports](docs/user/MIDI_SETUP.md#dx-output-status) or press `M` to inspect memory. Press `D` for audio and interface timing or `P` for the average and slowest audio block. Stop keeps the readings until the next run.
+Use `Alt+M` to switch between the selected pattern and the Song. Press `3` to mute or restore DX. Hold `Fn` first and press `3` to open the editor. On DX, `Tab` or `Alt+Tab` switches between NOTES and MIDI. On MIDI, check the [route and ports](docs/user/MIDI_SETUP.md#dx-output-status) or press `M` to inspect memory. Press `D` for audio and interface timing, `P` for the audio breakdown or `K` for all eight drum voices. Both `P` and `K` show the average and the contribution of each part to the same slowest audio block. Stop keeps the readings until the next run.
 
 ## 5. DRUMS
 

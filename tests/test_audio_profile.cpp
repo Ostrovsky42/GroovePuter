@@ -10,9 +10,17 @@ int main() {
   ticks.finish(Effects, 600);
   ticks.finish(SynthB, 840);
   ticks.finish(Effects, 1080);
+  // Shared drum work and each voice occupy adjoining intervals. Sum the
+  // cycles before converting so fractions of a microsecond survive.
+  ticks.finish(Drums, 1200);
+  ticks.finish(Kick, 1440);
+  ticks.finish(Snare, 1800);
+  ticks.finish(Clap, 2760);
   const auto times = ticks.microseconds(240);
   assert(times[SynthA] == 1 && times[Effects] == 3 && times[SynthB] == 1);
-  assert(times[Dx] == 0 && times[Drums] == 0);
+  assert(times[Dx] == 0 && times[Drums] == 7);
+  assert(times[Kick] == 1 && times[Snare] == 1 && times[Clap] == 4);
+  assert(times[ClosedHat] == 0 && times[OpenHat] == 0 && times[Total] == 0);
   assert(ticks.microseconds(0)[Effects] == 0);
 
   PerfStats s;
@@ -23,6 +31,8 @@ int main() {
     s.renderParts = {};
     s.renderParts[SynthA] = a;
     s.renderParts[Drums] = drums;
+    s.renderParts[Kick] = a > 10000 ? 1500 : 100;
+    s.renderParts[Clap] = drums / 4;
     s.recordPlaybackBlock(true, total, 0, 0);
     s.endWrite();
   };
@@ -36,6 +46,8 @@ int main() {
   assert(s.readProfile(snap));
   assert(snap.average[Total] == 24000 && snap.average[SynthA] == 10000);
   assert(snap.average[Other] == 4000 && snap.worst[Other] == 2000);
+  assert(snap.worst[Kick] == 100 && snap.average[Kick] == 800);
+  assert(snap.worst[Clap] == 4500 && snap.average[Clap] == 2500);
   // The columns describe one block, not maxima added across different blocks.
   assert(snap.worst[Total] == 29000 && snap.worst[SynthA] == 9000);
   s.beginWrite();
@@ -44,8 +56,12 @@ int main() {
   block(2000, 500, 600);
   assert(s.readProfile(snap) && snap.worst[Total] == 2000);
   assert(snap.average[Other] == 900 && snap.average[Drums] == 600);
+  assert(snap.worst[Clap] == 150 && snap.average[Kick] == 100);
   for (unsigned i = 0; i < 200000; ++i) block(40000, 30000, 5000);
   assert(s.readProfile(snap) && snap.average[SynthA] == 29999);
+  s.recordPlaybackBlock(false, 0, 0, 0);
+  block(3000, 1100, 1300);
+  assert(s.readProfile(snap) && snap.average[SynthA] == 1100 && snap.average[Total] == 3000);
   s.recordUiLoop(true, UINT32_MAX - 199, UINT32_MAX - 119);
   s.recordUiLoop(true, 300, 220, 270);
   s.recordUiLoop(true, 400, 230, 80);

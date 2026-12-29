@@ -184,6 +184,14 @@ int main() {
   assert(perf.overBudgetBlocks == 0 && perf.maxBlockGapUs == 0);
   perf.recordPlaybackBlock(true, 23220, 24000, 3400);
   perf.renderParts = {12000, 16300, 3200, 23800, 12800};
+  perf.renderParts[DspTiming::Kick] = 5210;
+  perf.renderParts[DspTiming::Snare] = 3900;
+  perf.renderParts[DspTiming::ClosedHat] = 2310;
+  perf.renderParts[DspTiming::OpenHat] = 750;
+  perf.renderParts[DspTiming::MidTom] = 2020;
+  perf.renderParts[DspTiming::HighTom] = 1020;
+  perf.renderParts[DspTiming::Rim] = 90;
+  perf.renderParts[DspTiming::Clap] = 7840;
   perf.recordPlaybackBlock(true, 79200, 85123, 0);
   perf.recordPlaybackBlock(false, 99999, 99999, 99999);
   assert(perf.overBudgetBlocks == 2 && perf.maxRenderUs == 79200);
@@ -205,6 +213,13 @@ int main() {
                                "BUS FX","OTHER","BLOCK","12.0","23.8","79.2","41.8"}) {
     assert(screen.text.find(expected) != std::string::npos);
   }
+  press(0,false,false,GROOVEPUTER_K); capture("kit","KIT MS");
+  for (const char* expected : {"AVG","WORST","KICK","SNARE","CLOSED HAT","OPEN HAT",
+                               "MID TOM","HIGH TOM","RIM","CLAP","5.21","1.73","0.09","7.84"}) {
+    assert(screen.text.find(expected) != std::string::npos);
+  }
+  press('k'); capture("kit-back","DX MIDI OUT");
+  press('k'); press('p'); capture("kit-profile","DSP MS");
   press('d'); capture("timing-return","AUDIO TIMING"); press('d');
   perf.recordPlaybackBlock(true, 1000, 500000, 12345);
   assert(perf.overBudgetBlocks == 0 && perf.maxRenderUs == 1000);

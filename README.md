@@ -2,7 +2,7 @@
 
 **A pocket groovebox for the M5Stack Cardputer ADV.** Jam with two built-in synths, eight drum lanes and a DX MIDI part with an optional local TB-303 voice. Lift a melody from a MIDI file and export your song to a DAW.
 
-**Experimental MIDI branch · 0.9.78-dx.8** · Open [DX](MANUAL.md#dx-midi-track) with `Fn+3` or `Alt+3`. Edit STEPS or MELODY and [export the Song](MANUAL.md#12-export-midi) even with MIDI output disabled. On DX, press `Alt+O` to toggle the local TB-303. To play an external instrument, choose SEQTRAK (CH10) or REAPER (CH3) and enable INT + MIDI. In `Alt+Y` choose INTERNAL, USB or DIN for clock. Older external-clock settings load as USB. DIN users need to select DIN once.
+**Experimental MIDI branch · 0.9.78-dx.9** · Open [DX](MANUAL.md#dx-midi-track) with `Fn+3` or `Alt+3`. Edit STEPS or MELODY and [export the Song](MANUAL.md#12-export-midi) even with MIDI output disabled. On DX, press `Alt+O` to toggle the local TB-303. On the DX MIDI tab, press `D` for timing, `P` for the audio breakdown or `K` for individual drums. To play an external instrument, choose SEQTRAK (CH10) or REAPER (CH3) and enable INT + MIDI. In `Alt+Y` choose INTERNAL, USB or DIN for clock. Older external-clock settings load as USB. DIN users need to select DIN once.
 
 **Try different engines on A and B.** Open either synth, choose MORE → TYPE and press `Enter`. You can switch during playback. The two sounds overlap for 10 ms, so a switch briefly costs more CPU. All seven engines and all 49 A/B pairings were tested on desktop. Timing on Cardputer ADV still needs a hardware check.
 

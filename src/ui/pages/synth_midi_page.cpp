@@ -245,8 +245,10 @@ bool SynthMidiPage::handleEvent(UIEvent& ui_event) {
     const bool memory = ui_event.key == 'm' || ui_event.key == 'M' || ui_event.scancode == GROOVEPUTER_M;
     const bool timing = ui_event.key == 'd' || ui_event.key == 'D' || ui_event.scancode == GROOVEPUTER_D;
     const bool profile = ui_event.key == 'p' || ui_event.key == 'P' || ui_event.scancode == GROOVEPUTER_P;
-    if (!memory && !timing && !profile) return false;
-    const auto next = memory ? DxView::Memory : timing ? DxView::Timing : DxView::Profile;
+    const bool kit = ui_event.key == 'k' || ui_event.key == 'K' || ui_event.scancode == GROOVEPUTER_K;
+    if (!memory && !timing && !profile && !kit) return false;
+    const auto next = memory ? DxView::Memory : timing ? DxView::Timing :
+                      kit ? DxView::Kit : DxView::Profile;
     if (!ui_event.repeat) dxView_ = dxView_ == next ? DxView::Output : next;
     return true;
   }
@@ -408,23 +410,27 @@ void SynthMidiPage::drawDxOutput(IGfx& gfx) {
   };
   gfx.setFont(GfxFont::kFont5x7);
   char label[40];
-  if (dxView_ == DxView::Profile) {
-    text(6, 21, p.text, "DSP MS");
+  if (dxView_ == DxView::Profile || dxView_ == DxView::Kit) {
+    const bool kit = dxView_ == DxView::Kit;
+    text(6, 21, p.text, kit ? "KIT MS" : "DSP MS");
     text(108, 21, p.secondary, "AVG");
     text(166, 21, p.secondary, "WORST");
     DspTiming::Snapshot snapshot{};
     if (mini_acid_.perfStats.readProfile(snapshot)) {
       static constexpr const char* names[] = {
-        "SYNTH A", "SYNTH B", "DX", "DRUMS", "BUS FX", "OTHER", "BLOCK"
+        "SYNTH A", "SYNTH B", "DX", "DRUMS", "BUS FX", "OTHER", "BLOCK",
+        "KICK", "SNARE", "CLOSED HAT", "OPEN HAT", "MID TOM", "HIGH TOM", "RIM", "CLAP"
       };
       static_assert(sizeof names / sizeof names[0] == DspTiming::Count, "Missing DSP row");
-      for (int row = 0; row < DspTiming::Count; ++row) {
-        const int y = 33 + row * 10;
+      const int first = kit ? DspTiming::Kick : DspTiming::SynthA;
+      const int last = kit ? DspTiming::Count : DspTiming::Kick;
+      for (int row = first; row < last; ++row) {
+        const int y = 33 + (row - first) * (kit ? 9 : 10);
         const bool total = row == DspTiming::Total;
         text(8, y, total ? p.text : p.secondary, names[row]);
         auto value = [&](int x, uint32_t us) {
-          const uint32_t tenths = us / 100;
-          std::snprintf(label, sizeof label, "%u.%u", unsigned(tenths / 10), unsigned(tenths % 10));
+          const unsigned fraction = (us % 1000) / (kit ? 10 : 100);
+          std::snprintf(label, sizeof label, kit ? "%u.%02u" : "%u.%u", unsigned(us / 1000), fraction);
           text(x, y, total && us > PerfStats::blockBudgetUs ? p.danger : p.text, label);
         };
         value(108, snapshot.average[row]);
@@ -433,7 +439,8 @@ void SynthMidiPage::drawDxOutput(IGfx& gfx) {
     } else {
       text(8, 55, p.secondary, "WAITING FOR AUDIO BLOCK");
     }
-    UI::publishShellInfo("P BACK", "D TIMING");
+    if (kit) UI::publishShellInfo("K BACK", "P DSP TIME");
+    else UI::publishShellInfo("P BACK", "K DRUMS");
     return;
   }
   if (dxView_ == DxView::Timing) {

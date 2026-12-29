@@ -75,6 +75,8 @@ midi_check_case midi_transport_settings_persistence src/midi/midi_companion_sett
 midi_check_case musical_event_queue
 midi_check_case audio_ui_relief
 midi_check_case audio_profile
+midi_check_case dx_render_math src/dsp/filter.cpp
+midi_check_case dx_bus_fx src/dsp/one_knob_compressor.cpp src/dsp/tube_distortion.cpp
 midi_check_case drum_render_coefficients src/dsp/{mini_drumvoices,transient_shaper,tube_distortion,audio_wavetables}.cpp -Wno-unused-parameter -Wno-misleading-indentation
 midi_check_case midi_transport_sync
 midi_check_case smf_external_transport_policy

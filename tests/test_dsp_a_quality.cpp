@@ -139,6 +139,39 @@ void compareVoiceSamples(IMonoSynthVoice& a, IMonoSynthVoice& b) {
   assert(audible);
 }
 
+// Re-select the oscillator before every sample on the reference voice. A
+// cached increment must also follow pitch and rate changes between attacks.
+void tbPitchChanges() {
+  using Id = TB303ParamId;
+  TB303Voice live(sr), refreshed(sr);
+  for (int osc = 0; osc < 5; ++osc) {
+    for (auto* voice : {&live, &refreshed}) {
+      voice->reset();
+      voice->setSampleRate(sr);
+      voice->startNote(220.5f, true, false);
+      voice->setParameter(Id::Oscillator, osc);
+      voice->setSubOscillator(osc % 2);
+    }
+    for (int i = 0; i < 8192; ++i) {
+      for (auto* voice : {&live, &refreshed}) {
+        if (i == 512) voice->startNote(440.25f, false, true);
+        if (i == 1024) voice->setSampleRate(16000);
+        if (i == 2048) {
+          voice->startNote(123.75f, false, false);
+          voice->glideFrom(330.25f, 100);
+        }
+        if (i == 4100) voice->setSampleRate(sr);
+        if (i == 4500) voice->adjustParameter(Id::Oscillator, osc == 4 ? -1 : 1);
+        if (i == 5000) voice->release();
+      }
+      refreshed.setParameter(Id::Oscillator, refreshed.oscillatorIndex());
+      assert(live.process() == refreshed.process());
+      if (i == 512) assert(live.playingFrequency() > 220.5f && live.playingFrequency() < 221.f);
+      if (i == 3647) assert(live.playingFrequency() == 123.75f);
+    }
+  }
+}
+
 void voiceParameterChanges() {
   using Id = TB303ParamId;
   TB303Voice edited(sr), loaded(44100);
@@ -210,6 +243,6 @@ int main(int argc,char**argv) {
   else if(!std::strcmp(argv[1],"wave-retrigger")) retriggerWave();
   else if(!std::strcmp(argv[1],"presets")) explicitPresets();
   else if(!std::strcmp(argv[1],"automation")) automatedFilter();
-  else if(!std::strcmp(argv[1],"state")) { persistedTbControls(); voiceParameterChanges(); }
+  else if(!std::strcmp(argv[1],"state")) { persistedTbControls(); voiceParameterChanges(); tbPitchChanges(); }
   else return 2;
 }

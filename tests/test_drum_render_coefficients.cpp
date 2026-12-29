@@ -35,6 +35,27 @@ void checkHighTom(float hz, float decayMs) {
   voice.~Voice();
 }
 
+// Retriggering a clap restarts the bursts and filters. Both kits consume
+// the same noise sequence regardless of accent, so a reused filter must
+// match one recomputed after a sample-rate change.
+template<class Voice>
+void checkClapRetrigger() {
+  Voice cached(22050.0f), rebuilt(22050.0f);
+  for (bool accent : {false, true, true, false}) {
+    cached.triggerClap(accent, 107);
+    rebuilt.setSampleRate(44100.0f);
+    rebuilt.setSampleRate(22050.0f);
+    rebuilt.triggerClap(accent, 107);
+    bool firstBurst = false;
+    for (int i = 0; i < 1024; ++i) {
+      const float sample = cached.processClap();
+      assert(sample == rebuilt.processClap());
+      if (i < 16 && sample != 0.0f) firstBurst = true;
+    }
+    assert(firstBurst);
+  }
+}
+
 void checkTransientHistory() {
   TransientShaper neutral, active;
   active.setAttackAmount(0.5f);
@@ -56,6 +77,8 @@ void checkTransientHistory() {
 int main() {
   checkHighTom<CR78DrumSynthVoice>(220.0f, 120.0f);
   checkHighTom<KPR77DrumSynthVoice>(150.0f, 150.0f);
+  checkClapRetrigger<TR808DrumSynthVoice>();
+  checkClapRetrigger<TR909DrumSynthVoice>();
   checkTransientHistory();
   std::puts("drum render coefficients: PASS");
 }

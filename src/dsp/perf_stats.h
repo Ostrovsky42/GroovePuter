@@ -38,9 +38,12 @@ struct PerfStats {
     for (int attempt = 0; attempt < 3; ++attempt) {
       const uint32_t before = seq.load(std::memory_order_acquire);
       if (before & 1u) continue;
-      if (!playbackBlocks.load(std::memory_order_relaxed)) return false;
+      const auto blocks = playbackBlocks.load(std::memory_order_relaxed);
+      if (!blocks) return false;
       for (int i = 0; i < DspTiming::Count; ++i) {
-        out.average[i] = meanUs_[i].load(std::memory_order_relaxed);
+        const uint64_t high = sumHigh_[i].load(std::memory_order_relaxed);
+        const uint32_t low = sumLow_[i].load(std::memory_order_relaxed);
+        out.average[i] = ((high << 32) | low) / blocks;
         out.worst[i] = worstUs_[i].load(std::memory_order_relaxed);
       }
       std::atomic_thread_fence(std::memory_order_acquire);
@@ -113,11 +116,12 @@ struct PerfStats {
     seq.fetch_add(1, std::memory_order_release);
   }
 private:
-  uint64_t sums_[DspTiming::Count]{};  // Audio task only.
-  std::atomic<uint32_t> meanUs_[DspTiming::Count]{};
+  // Keep 64-bit division on the display task. The sequence guard covers
+  // both halves of each sum, using only native 32-bit atomics on the S3.
+  std::atomic<uint32_t> sumLow_[DspTiming::Count]{};
+  std::atomic<uint32_t> sumHigh_[DspTiming::Count]{};
   std::atomic<uint32_t> worstUs_[DspTiming::Count]{};
   void recordProfile(uint32_t render, bool first, bool slowest) {
-    const uint32_t blocks = playbackBlocks.load(std::memory_order_relaxed);
     // The measured audio callback includes sequencing, sampler, vocals and
     // work outside the sample loop. Keep those in the residual, without wrap.
     uint32_t remaining = render;
@@ -127,8 +131,14 @@ private:
     renderParts[DspTiming::Other] = remaining;
     renderParts[DspTiming::Total] = render;
     for (int i = 0; i < DspTiming::Count; ++i) {
-      sums_[i] = (first ? 0 : sums_[i]) + renderParts[i];
-      meanUs_[i].store(sums_[i] / blocks, std::memory_order_relaxed);
+      const uint32_t low = first ? 0 : sumLow_[i].load(std::memory_order_relaxed);
+      const uint32_t next = low + renderParts[i];
+      sumLow_[i].store(next, std::memory_order_relaxed);
+      if (first) sumHigh_[i].store(0, std::memory_order_relaxed);
+      else if (next < low) {
+        sumHigh_[i].store(sumHigh_[i].load(std::memory_order_relaxed) + 1,
+                          std::memory_order_relaxed);
+      }
       if (slowest) worstUs_[i].store(renderParts[i], std::memory_order_relaxed);
     }
   }

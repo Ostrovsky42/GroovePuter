@@ -23,7 +23,7 @@ class SynthMidiPage : public IPage {
 
  private:
   void drawDxOutput(IGfx& gfx);
-  enum class DxView { Output, Memory, Timing, Profile };
+  enum class DxView { Output, Memory, Timing, Profile, Kit };
   DxView dxView_ = DxView::Output;
   void adjust(int direction, bool fine);
   void toggleSweep();

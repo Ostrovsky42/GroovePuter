@@ -55,6 +55,7 @@ const TB303Preset kLoFiMinimalPresets[] = {
     {480.0f, 0.35f, 180.0f, 350.0f, true, false, "GRIT"},
 };
 
+constexpr float kSlideSpeed = 0.001f;
 constexpr float kAmpAttackSeconds = 0.003f;
 constexpr float kAmpDecaySeconds = 0.080f;
 constexpr float kAmpReleaseSeconds = 0.150f;
@@ -78,19 +79,16 @@ void TB303Voice::reset() {
   updateDecayCoefficient();
   if (!Wavetable::isInitialized()) Wavetable::init();
 
-  phase = 0.0f;
   phaseAcc_ = 0;
   subPhaseAcc_ = 0;
   for (int i = 0; i < kSuperSawOscCount; ++i) {
     const float seed = (static_cast<float>(i) + 1.0f) * 0.137f;
-    superPhases[i] = seed - floorf(seed);
-    superPhasesAcc_[i] = static_cast<uint32_t>(superPhases[i] * 4294967296.0f);
+    superPhasesAcc_[i] = static_cast<uint32_t>((seed - floorf(seed)) * 4294967296.0f);
   }
 
   glideLeft_ = 0;
   freq = 110.0f;
   targetFreq = 110.0f;
-  slideSpeed = 0.001f;
   env = 0.0f;
   gate = false;
   slide = false;
@@ -112,6 +110,7 @@ void TB303Voice::setSampleRate(float sampleRateHz) {
   maxCutoff_ = fminf(nyquist * 0.9f, 8000.0f);
   updateAmplitudeCoefficients();
   updateDecayCoefficient();
+  if (isVoiceActive()) updatePhaseSteps();
   if (filter) filter->setSampleRate(sampleRate);
 }
 
@@ -139,6 +138,7 @@ void TB303Voice::startNote(float freqHz, bool accent, bool slideFlag,
     return;
   }
 
+  updatePhaseSteps();
   env = accent ? 2.0f : 1.0f;
   if (velocity < 1) velocity = 1;
   if (velocity > 127) velocity = 127;
@@ -156,6 +156,7 @@ void TB303Voice::glideFrom(float startHz, uint16_t ms) {
   glideLeft_ = samples;
   glideRatio_ = powf(targetFreq / startHz, 1.f / samples);
   freq = startHz;
+  updatePhaseSteps();
 }
 
 void TB303Voice::release() {
@@ -207,68 +208,61 @@ float TB303Voice::advanceAmplitudeEnvelope() {
   return ampEnvelope_;
 }
 
-float TB303Voice::oscSaw() {
-  const float output = Wavetable::lookupSaw(phaseAcc_);
-  const uint32_t phaseInc = static_cast<uint32_t>(freq * 4294967296.0f * invSampleRate);
-  phaseAcc_ += phaseInc;
-  return output;
-}
-
-float TB303Voice::oscSquare(float saw) {
-  return saw >= 0.0f ? 1.0f : -1.0f;
-}
-
-float TB303Voice::oscPulse() {
-  const float output = Wavetable::lookupSquare(phaseAcc_);
-  const uint32_t phaseInc = static_cast<uint32_t>(freq * 4294967296.0f * invSampleRate);
-  phaseAcc_ += phaseInc;
-  return output;
+// Keep the original float operation order before truncation. During a slide
+// or glide the new pitch belongs to the NEXT sample, as in the uncached path.
+void TB303Voice::updatePhaseSteps() {
+  phaseStep_ = static_cast<uint32_t>(freq * 4294967296.0f * invSampleRate);
+  if (oscillatorIndex_ == 4) {
+    subStep_ = static_cast<uint32_t>(freq * 0.5f * 4294967296.0f * invSampleRate);
+  } else if (oscillatorIndex_ == 2) {
+    static constexpr float kDetune[kSuperSawOscCount] = {
+        -0.019f, 0.019f, -0.012f, 0.012f, -0.0065f, 0.0065f};
+    for (int i = 0; i < kSuperSawOscCount; ++i) {
+      const float detunedFreq = freq * (1.0f + kDetune[i]);
+      superSteps_[i] = static_cast<uint32_t>(detunedFreq * 4294967296.0f * invSampleRate);
+    }
+  }
 }
 
 float TB303Voice::oscSub() {
-  const uint32_t phaseInc = static_cast<uint32_t>(freq * 4294967296.0f * invSampleRate);
-  const uint32_t subInc = static_cast<uint32_t>(freq * 0.5f * 4294967296.0f * invSampleRate);
   const float saw = Wavetable::lookupSaw(phaseAcc_);
   const float sub = Wavetable::lookupSquare(subPhaseAcc_);
-  phaseAcc_ += phaseInc;
-  subPhaseAcc_ += subInc;
+  subPhaseAcc_ += subStep_;
   return saw * 0.7f + sub * 0.3f;
 }
 
 float TB303Voice::oscSuperSaw() {
-  static const float kDetune[kSuperSawOscCount] = {
-      -0.019f, 0.019f, -0.012f, 0.012f, -0.0065f, 0.0065f};
-  float sum = Wavetable::lookupSaw(phaseAcc_);
-  phaseAcc_ += static_cast<uint32_t>(freq * 4294967296.0f * invSampleRate);
+  // Each saw is exactly index * (2 / table size) - 1. Summing the
+  // seven 10-bit indices first is exact and needs only one float conversion.
+  constexpr int shift = 32 - kWavetableBits;
+  uint32_t indices = phaseAcc_ >> shift;
   for (int i = 0; i < kSuperSawOscCount; ++i) {
-    const float detunedFreq = freq * (1.0f + kDetune[i]);
-    superPhasesAcc_[i] += static_cast<uint32_t>(
-        detunedFreq * 4294967296.0f * invSampleRate);
-    sum += Wavetable::lookupSaw(superPhasesAcc_[i]);
+    superPhasesAcc_[i] += superSteps_[i];
+    indices += superPhasesAcc_[i] >> shift;
   }
+  const float sum = indices * (2.0f / kWavetableSize) - (kSuperSawOscCount + 1);
   return sum * (1.0f / static_cast<float>(kSuperSawOscCount + 1));
 }
 
 float TB303Voice::oscillatorSample() {
-  const int oscIdx = oscillatorIndex();
+  const int oscIdx = oscillatorIndex_;
   float out = 0.0f;
   switch (oscIdx) {
-    case 1: {
-      const float saw = oscSaw();
-      out = oscSquare(saw);
+    case 1:
+      // lookupSaw is non-negative exactly in the upper half of the cycle.
+      out = (phaseAcc_ & 0x80000000u) ? 1.0f : -1.0f;
       break;
-    }
     case 2:
       out = oscSuperSaw();
       break;
     case 3:
-      out = oscPulse();
+      out = Wavetable::lookupSquare(phaseAcc_);
       break;
     case 4:
       out = oscSub();
       break;
     default:
-      out = oscSaw();
+      out = Wavetable::lookupSaw(phaseAcc_);
       if (mode_ == GrooveboxMode::Minimal || mode_ == GrooveboxMode::Dub) {
         if (out > 0.5f) out = 0.5f + (out - 0.5f) * 0.2f;
         else if (out < -0.5f) out = -0.5f + (out + 0.5f) * 0.2f;
@@ -276,7 +270,9 @@ float TB303Voice::oscillatorSample() {
       break;
   }
 
+  phaseAcc_ += phaseStep_;
   if (subEnabled_ && oscIdx != 4) {
+    // Keep this multiply-add intact on targets using fused arithmetic.
     subPhase_ += freq * 0.5f * invSampleRate;
     if (subPhase_ >= 1.0f) subPhase_ -= floorf(subPhase_);
     const float rawSub = subPhase_ < 0.5f ? 1.0f : -1.0f;
@@ -290,12 +286,15 @@ float TB303Voice::svfProcess(float input) {
   // The filter model is rebuilt where FilterType changes (setters, reset), on
   // the control thread: never allocate in the per-sample path (0.9.19 S1).
 
-  if (glideLeft_) {
-    freq = --glideLeft_ ? freq * glideRatio_ : targetFreq;
-  } else {
-    freq += (targetFreq - freq) * slideSpeed;
+  if (glideLeft_ || freq != targetFreq) {
+    if (glideLeft_) {
+      freq = --glideLeft_ ? freq * glideRatio_ : targetFreq;
+    } else {
+      freq += (targetFreq - freq) * kSlideSpeed;
+    }
+    if (!isfinite(freq)) freq = targetFreq;
+    updatePhaseSteps();
   }
-  if (!isfinite(freq)) freq = targetFreq;
 
   if (gate || env > 0.0001f) {
     env *= cachedDecayCoeff_;
@@ -374,7 +373,8 @@ float TB303Voice::process() {
   }
 
   out = bassBoost_.process(out);
-  const float volume = clamp01(parameterValue(TB303ParamId::MainVolume));
+  // MainVolume is already constrained to [0, 1] by Parameter.
+  const float volume = parameterValue(TB303ParamId::MainVolume);
   const float result = out * ampVelocity_ * envelopeForSample * volume;
   advanceAmplitudeEnvelope();
   return isfinite(result) ? result : 0.0f;
@@ -496,6 +496,7 @@ void TB303Voice::initParameters() {
 void TB303Voice::parameterChanged(TB303ParamId id) {
   if (id == TB303ParamId::Oscillator) {
     oscillatorIndex_ = parameter(id).optionIndex();
+    if (isVoiceActive()) updatePhaseSteps();
   } else if (id == TB303ParamId::EnvDecay) {
     updateDecayCoefficient();
   } else if (id == TB303ParamId::FilterType || id == TB303ParamId::Resonance) {

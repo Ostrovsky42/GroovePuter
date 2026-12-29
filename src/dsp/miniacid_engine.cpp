@@ -2,6 +2,7 @@
 #include "src/platform/gp_breadcrumb.h"
 #include "miniacid_engine.h"
 #include "drum_timing.h"
+#include "output_dither.h"
 #if defined(ESP32) || defined(ESP_PLATFORM)
 #include <esp_cpu.h>
 #include <esp_rom_sys.h>
@@ -3577,11 +3578,7 @@ void MiniAcid::generateAudioBuffer(int16_t *buffer, size_t numSamples) {
       if (testTonePhase_ >= 1.0f) testTonePhase_ -= 1.0f;
       float val = sinf(2.0f * 3.14159265f * testTonePhase_) * 0.707f;
       // 1-bit triangular dither for test tone
-      ditherState_ = ditherState_ * 1664525u + 1013904223u;
-      float r1 = (float)(ditherState_ & 65535) * (1.0f / 65536.0f);
-      ditherState_ = ditherState_ * 1664525u + 1013904223u;
-      float r2 = (float)(ditherState_ & 65535) * (1.0f / 65536.0f);
-      val += (r1 - r2) * (1.0f / 32768.0f);
+      val += outputDither(ditherState_);
       if (val > 1.0f) val = 1.0f;
       if (val < -1.0f) val = -1.0f;
       buffer[i] = static_cast<int16_t>(val * 32767.0f);
@@ -3851,17 +3848,41 @@ if(sampleStore) samplerTrack->triggerPad(7, accent?1.0f:0.6f, *sampleStore, step
     if (playing) {
       // Engine-wide drum state must not depend on any individual mute.
       drums->beginSample();
-      if (!playbackMuteKick)    drumsMix += drums->processKick() * trackVolumes[(int)VoiceId::DrumKick];
-      if (!playbackMuteSnare)   drumsMix += drums->processSnare() * trackVolumes[(int)VoiceId::DrumSnare];
-      if (!playbackMuteHat)     drumsMix += drums->processHat() * trackVolumes[(int)VoiceId::DrumHatC];
-      if (!playbackMuteOpenHat) drumsMix += drums->processOpenHat() * trackVolumes[(int)VoiceId::DrumHatO];
-      if (!playbackMuteMidTom)  drumsMix += drums->processMidTom() * trackVolumes[(int)VoiceId::DrumTomM];
-      if (!playbackMuteHighTom) drumsMix += drums->processHighTom() * trackVolumes[(int)VoiceId::DrumTomH];
-      if (!playbackMuteRim)     drumsMix += drums->processRim() * trackVolumes[(int)VoiceId::DrumRim];
-      if (!playbackMuteClap)    drumsMix += drums->processClap() * trackVolumes[(int)VoiceId::DrumClap];
-      drumsMix *= 0.60f * liveDrumLevel;
       cycles.finish(DspTiming::Drums, renderCycles());
-      
+      if (!playbackMuteKick) {
+        drumsMix += drums->processKick() * trackVolumes[(int)VoiceId::DrumKick];
+        cycles.finish(DspTiming::Kick, renderCycles());
+      }
+      if (!playbackMuteSnare) {
+        drumsMix += drums->processSnare() * trackVolumes[(int)VoiceId::DrumSnare];
+        cycles.finish(DspTiming::Snare, renderCycles());
+      }
+      if (!playbackMuteHat) {
+        drumsMix += drums->processHat() * trackVolumes[(int)VoiceId::DrumHatC];
+        cycles.finish(DspTiming::ClosedHat, renderCycles());
+      }
+      if (!playbackMuteOpenHat) {
+        drumsMix += drums->processOpenHat() * trackVolumes[(int)VoiceId::DrumHatO];
+        cycles.finish(DspTiming::OpenHat, renderCycles());
+      }
+      if (!playbackMuteMidTom) {
+        drumsMix += drums->processMidTom() * trackVolumes[(int)VoiceId::DrumTomM];
+        cycles.finish(DspTiming::MidTom, renderCycles());
+      }
+      if (!playbackMuteHighTom) {
+        drumsMix += drums->processHighTom() * trackVolumes[(int)VoiceId::DrumTomH];
+        cycles.finish(DspTiming::HighTom, renderCycles());
+      }
+      if (!playbackMuteRim) {
+        drumsMix += drums->processRim() * trackVolumes[(int)VoiceId::DrumRim];
+        cycles.finish(DspTiming::Rim, renderCycles());
+      }
+      if (!playbackMuteClap) {
+        drumsMix += drums->processClap() * trackVolumes[(int)VoiceId::DrumClap];
+        cycles.finish(DspTiming::Clap, renderCycles());
+      }
+      drumsMix *= 0.60f * liveDrumLevel;
+
       // DC blocker: y[n] = x[n] - x[n-1] + 0.995 * y[n-1]
       dcBlockOut_ = drumsMix - dcBlockPrev_ + 0.995f * dcBlockOut_;
       dcBlockPrev_ = drumsMix;
@@ -3932,11 +3953,7 @@ if(sampleStore) samplerTrack->triggerPad(7, accent?1.0f:0.6f, *sampleStore, step
     if (vol < 0.0f) vol = 0.0f;
     if (vol > 1.8f) vol = 1.8f;
     float finalSample = softLimit(limited * vol);
-    ditherState_ = ditherState_ * 1664525u + 1013904223u;
-    float r1 = (float)(ditherState_ & 65535) * (1.0f / 65536.0f);
-    ditherState_ = ditherState_ * 1664525u + 1013904223u;
-    float r2 = (float)(ditherState_ & 65535) * (1.0f / 65536.0f);
-    finalSample += (r1 - r2) * (1.0f / 32768.0f); 
+    finalSample += outputDither(ditherState_);
     if (finalSample > 1.0f) finalSample = 1.0f;
     if (finalSample < -1.0f) finalSample = -1.0f;
     if (diagEnabled) diag.accumulate(preLimiter, limited);

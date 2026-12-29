@@ -41,6 +41,8 @@ float TubeDistortion::process(float input) {
   if (!enabled_) return input;
 
   const float driven = input * drive_;
+  // A rest stays silent. Preserve signed zero and skip both software divides.
+  if (input == 0.0f) return driven;
   float shaped = driven / (1.0f + fabsf(driven));
   shaped *= cachedComp_;
   const float out = input * (1.0f - mix_) + shaped * mix_;

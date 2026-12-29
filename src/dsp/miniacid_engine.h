@@ -32,6 +32,7 @@ struct SongHarmonicParticipant;
 #include <stddef.h>
 #include <stdint.h>
 #include <atomic>
+#include <cmath>
 #include <memory>
 #include <vector>
 #include <string>
@@ -1534,8 +1535,7 @@ private:
   bool lastSceneLoadRecoveredAutosave_ = false;
 
   static float softLimit(float x) {
-      float absX = (x > 0) ? x : -x;
-      return x / (1.0f + absX);
+    return x / (1.0f + std::fabs(x));
   }
 };
 

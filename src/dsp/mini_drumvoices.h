@@ -150,8 +150,8 @@ private:
     }
   };
 
-  float frand();
-  float applyAccentDistortion(float input, bool accent);
+  inline float frand();
+  inline float applyAccentDistortion(float input, bool accent);
   void updateClapFilters(float accentAmount);
 
   float kickPhase;
@@ -219,7 +219,7 @@ private:
   bool rimAccentDistortion;
 
   float clapEnv;
-  float clapNoise;
+  float nextClapDecay;
   bool clapActive;
   float clapTime;
   
@@ -231,7 +231,7 @@ private:
   int clapWait3; // samples until 3rd burst
   float clapDecayCoef;
 
-  float clapAccentAmount;
+  float clapAccentAmount = 0.0f;
   float clapAccentGain;
   bool clapAccentDistortion;
   Biquad clapBandpass;
@@ -315,8 +315,8 @@ private:
     }
   };
 
-  float frand();
-  float applyAccentDistortion(float input, bool accent);
+  inline float frand();
+  inline float applyAccentDistortion(float input, bool accent);
   void updateClapFilter();
 
   uint32_t noiseState_ = 54321;
@@ -384,8 +384,9 @@ private:
   bool rimAccentDistortion;
 
   float clapEnv;
-  float clapNoise;
+  float nextClapTailDecay;
   bool clapActive;
+  uint8_t clapBurst;
   float clapTime;
   float clapTailEnv;
   float clapTailDecay;
@@ -479,11 +480,10 @@ private:
     }
   };
 
-  float frand();
+  inline float frand();
   uint32_t noiseState_ = 98765;
   float decayCoeff(float timeSeconds) const;
   float onePoleCoeff(float cutoffHz) const;
-  float square(float phase) const;
   void setAccent(bool accent);
   void updateMetalBank();
   void updateHatFilters(float accent);

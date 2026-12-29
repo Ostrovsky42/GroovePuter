@@ -63,16 +63,24 @@ float ChamberlinFilter::process(float input, float cutoffHz, float resonance) {
 
 // === DIODE FILTER (Classic Acid) ===
 DiodeFilter::DiodeFilter(float sampleRate) : _sampleRate(sampleRate) { reset(); }
-void DiodeFilter::reset() { for (int i=0; i<4; ++i) _s[i] = 0; }
+void DiodeFilter::reset() {
+  for (float& stage : _s) stage = 0.0f;
+  for (float& value : _saturated) value = 0.0f;
+}
 void DiodeFilter::setSampleRate(float sr) { _sampleRate = sr; }
 float DiodeFilter::process(float input, float cutoffHz, float resonance) {
   float f = (cutoffHz * 2.0f) / _sampleRate;
   if (f > 0.95f) f = 0.95f;
   float k = resonance * 17.0f; // Scale resonance to diode ranges
-  for (int i=0; i<4; ++i) {
-    float prev = (i == 0) ? (input - k * _s[3]) : _s[i-1];
-    _s[i] += f * (fastSaturate(prev) - fastSaturate(_s[i]));
+  // Reuse the exact saturation calculated after the previous update.
+  // Keep all four stages in series and the feedback from the old output.
+  float drive = fastSaturate(input - k * _s[3]);
+  for (int i = 0; i < 3; ++i) {
+    _s[i] += f * (drive - _saturated[i]);
+    drive = fastSaturate(_s[i]);
+    _saturated[i] = drive;
   }
+  _s[3] += f * (drive - fastSaturate(_s[3]));
   return _s[3];
 }
 

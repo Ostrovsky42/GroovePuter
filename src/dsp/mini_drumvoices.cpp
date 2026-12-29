@@ -149,7 +149,6 @@ void TR808DrumSynthVoice::reset() {
   rimAccentDistortion = false;
 
   clapEnv = 0.0f;
-  clapNoise = 0.0f;
   clapActive = false;
   clapTime = 0.0f;
   clapAccentAmount = 0.0f;
@@ -287,9 +286,13 @@ void TR808DrumSynthVoice::triggerClap(bool accent, uint8_t velocity) {
   clapActive = true;
   float vel = velocity / 100.0f;
   clapEnv = 1.0f * vel;
-  clapNoise = frand();
+  (void)frand();  // Keep the shared noise generator in phase on every attack.
   clapTime = 0.0f;
-  clapAccentAmount = accent ? 0.2f: 0.0f;
+  const float amount = accent ? 0.2f : 0.0f;
+  if (amount != clapAccentAmount) {
+    clapAccentAmount = amount;
+    updateClapFilters(amount);
+  }
   clapAccentGain = accent ? 1.45f : 1.0f;
   clapAccentDistortion = accent;
   
@@ -302,15 +305,10 @@ void TR808DrumSynthVoice::triggerClap(bool accent, uint8_t velocity) {
   clapWait2 = (int)(0.008f * sampleRate); // ~176 samples @ 22k
   clapWait3 = (int)(0.015f * sampleRate); // ~330 samples @ 22k
   
-  // Decay: roughly 7ms to 15ms time constant.
-  // We'll use a fast decay ~10ms for individual bursts
-  // exp(-1 / (0.010 * sampleRate))
-  float decayTime = 0.009f * (1.0f + 0.5f * clapAccentAmount);
-  clapDecayCoef = expf(-1.0f / (decayTime * sampleRate));
-
+  // A rate change updates the next attack, not a ringing burst's decay.
+  clapDecayCoef = nextClapDecay;
   clapBandpass.reset();
   clapLowpass.reset();
-  updateClapFilters(clapAccentAmount);
 }
 
 void TR808DrumSynthVoice::triggerCymbal(bool accent, uint8_t velocity) {
@@ -325,12 +323,14 @@ void TR808DrumSynthVoice::triggerCymbal(bool accent, uint8_t velocity) {
   cymbalAccentDistortion = accent;
 }
 
-float TR808DrumSynthVoice::frand() {
+// With -Os the ESP32 otherwise calls both helpers for every active
+// voice, including the common path with no accent distortion.
+inline __attribute__((always_inline)) float TR808DrumSynthVoice::frand() {
   noiseState = noiseState * 1664525u + 1013904223u;
   return ((noiseState >> 16) & 0x7FFF) / 16384.0f - 1.0f;
 }
 
-float TR808DrumSynthVoice::applyAccentDistortion(float input, bool accent) {
+inline __attribute__((always_inline)) float TR808DrumSynthVoice::applyAccentDistortion(float input, bool accent) {
   if (!accent) {
     return input;
   }
@@ -338,6 +338,9 @@ float TR808DrumSynthVoice::applyAccentDistortion(float input, bool accent) {
 }
 
 void TR808DrumSynthVoice::updateClapFilters(float accentAmount) {
+  const float decayTime = 0.009f * (1.0f + 0.5f * accentAmount);
+  nextClapDecay = expf(-1.0f / (decayTime * sampleRate));
+
   float bpFreq = 1200.0f + 700.0f * accentAmount;
   float bpQ = 0.6f;
   float bpW0 = 2.0f * 3.14159265f * bpFreq * invSampleRate;
@@ -786,7 +789,7 @@ void TR909DrumSynthVoice::reset() {
   rimAccentDistortion = false;
 
   clapEnv = 0.0f;
-  clapNoise = 0.0f;
+  clapBurst = 0;
   clapActive = false;
   clapTime = 0.0f;
   clapAccentGain = 1.0f;
@@ -807,6 +810,7 @@ void TR909DrumSynthVoice::setSampleRate(float sampleRateHz) {
   sampleRate = sampleRateHz;
   invSampleRate = 1.0f / sampleRate;
   lofi.setSampleRate(sampleRate);
+  nextClapTailDecay = expf(-18.0f * invSampleRate);
   updateClapFilter();
 }
 
@@ -892,13 +896,13 @@ void TR909DrumSynthVoice::triggerClap(bool accent, uint8_t velocity) {
   clapActive = true;
   float vel = velocity / 100.0f;
   clapEnv = 1.0f * vel;
-  clapNoise = frand();
+  (void)frand();  // Keep the shared noise generator in phase on every attack.
   clapTime = 0.0f;
   clapAccentGain = accent ? 1.35f : 1.0f;
   clapAccentDistortion = accent;
   clapTailEnv = 0.0f;
-  // Pre-compute tail decay: expf(-18.0/sampleRate) per sample
-  clapTailDecay = expf(-18.0f * invSampleRate);
+  clapBurst = 0;
+  clapTailDecay = nextClapTailDecay;
   clapBandpass.reset();
 }
 
@@ -914,12 +918,12 @@ void TR909DrumSynthVoice::triggerCymbal(bool accent, uint8_t velocity) {
   cymbalAccentDistortion = accent;
 }
 
-float TR909DrumSynthVoice::frand() {
+inline __attribute__((always_inline)) float TR909DrumSynthVoice::frand() {
   noiseState_ = noiseState_ * 1664525u + 1013904223u;
   return ((noiseState_ >> 16) & 0x7FFF) / 16384.0f - 1.0f;
 }
 
-float TR909DrumSynthVoice::applyAccentDistortion(float input, bool accent) {
+inline __attribute__((always_inline)) float TR909DrumSynthVoice::applyAccentDistortion(float input, bool accent) {
   if (!accent) {
     return input;
   }
@@ -1146,19 +1150,21 @@ float TR909DrumSynthVoice::processClap() {
   }
 
   float bursts = 0.0f;
-  const float burstSpacing = 0.006f;
-  const float burstLength = 0.0008f;
-  constexpr int burstCount = 6;
-  if (clapTime < (burstCount - 1) * burstSpacing + burstLength) {
-    for (int i = 0; i < burstCount; ++i) {
-      const float start = i * burstSpacing;
-      if (clapTime < start) break;
-      if (clapTime < start + burstLength) {
-        const float localT = (clapTime - start) / burstLength;
-        bursts += frand() * (1.0f - localT);
-        break;
-      }
+  // Time advances monotonically until the next trigger. Skip expired
+  // bursts once, keeping the original floating-point window boundaries.
+  constexpr float spacing = 0.006f;
+  constexpr float length = 0.0008f;
+  static constexpr float starts[] = {
+      0.0f, spacing, 2 * spacing, 3 * spacing, 4 * spacing, 5 * spacing};
+  while (clapBurst < sizeof(starts) / sizeof(starts[0])) {
+    const float start = starts[clapBurst];
+    if (clapTime < start) break;
+    if (clapTime < start + length) {
+      const float localT = (clapTime - start) / length;
+      bursts += frand() * (1.0f - localT);
+      break;
     }
+    ++clapBurst;
   }
 
   float tail = 0.0f;
@@ -1541,7 +1547,7 @@ void TR606DrumSynthVoice::setParameter(DrumParamId id, float value) {
   params[static_cast<int>(id)].setValue(value);
 }
 
-float TR606DrumSynthVoice::frand() {
+inline __attribute__((always_inline)) float TR606DrumSynthVoice::frand() {
   noiseState_ = noiseState_ * 1664525u + 1013904223u;
   return ((noiseState_ >> 16) & 0x7FFF) / 16384.0f - 1.0f;
 }
@@ -1555,23 +1561,23 @@ float TR606DrumSynthVoice::onePoleCoeff(float cutoffHz) const {
   return 1.0f - expf(-omega);
 }
 
-float TR606DrumSynthVoice::square(float phase) const {
-  return phase < 0.5f ? 1.0f : -1.0f;
-}
-
 void TR606DrumSynthVoice::setAccent(bool accent) {
   accentEnv = accent ? 1.0f : 0.35f;
 }
 
 void TR606DrumSynthVoice::updateMetalBank() {
-  float sum = 0.0f;
+  // Six square waves have only seven exact mean levels. Counting the
+  // positive phases avoids a software float divide on every active frame.
+  static constexpr float levels[] = {
+      -1.0f, -4.0f / 6, -2.0f / 6, 0.0f, 2.0f / 6, 4.0f / 6, 1.0f};
+  unsigned positive = 0;
   for (int i = 0; i < 6; ++i) {
     metalPhases[i] += metalFreqs[i] * invSampleRate;
     if (metalPhases[i] >= 1.0f)
       metalPhases[i] -= 1.0f;
-    sum += square(metalPhases[i]);
+    positive += metalPhases[i] < 0.5f;
   }
-  metalSignal = sum / 6.0f;
+  metalSignal = levels[positive];
 }
 
 void TR606DrumSynthVoice::updateHatFilters(float accent) {
