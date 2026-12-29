@@ -1330,7 +1330,9 @@ private:
     bool paused = false;
     uint8_t base = 0;
     uint8_t phase = 0;
-  } pairPlay_[NUM_303_VOICES]{};
+  } pairPlay_[NUM_303_VOICES + 1]{};  // A, B and the independent DX sequencer
+  static constexpr int kDxPair = NUM_303_VOICES;
+  int pairIndex(int voice) const { return voice == kDxPair ? kDxPair : clamp303Voice(voice); }
   bool pairNoNextNotice_[NUM_303_VOICES]{false, false};
   void rebasePairPlayOnSwitch_(int idx);
   uint32_t goQueuedGeneration_[NUM_303_VOICES]{0, 0};

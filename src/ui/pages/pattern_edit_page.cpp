@@ -142,7 +142,13 @@ void PatternEditPage::selectDxSlot(int bank, int index) {
   const int slot = songPatternFromBank(bank, index);
   if (slot < 0 || slot >= 16) return;
   if (slot != track.selected) {
-    withAudioGuard([&] { track.selected = static_cast<uint8_t>(slot); });
+    withAudioGuard([&] {
+      const bool pairing = mini_acid_.pairPlayActive(voice_index_);
+      if (pairing) mini_acid_.cancelPairPlay(voice_index_, "DX slot");
+      track.selected = static_cast<uint8_t>(slot);
+      if (pairing) mini_acid_.togglePairPlay(voice_index_);
+    });
+    cursor_next_ = false;
     GroovePuterState::markSceneMutated();
     resetNoteHoldTracking();
   }
@@ -153,7 +159,7 @@ void PatternEditPage::selectDxSlot(int bank, int index) {
 bool PatternEditPage::undoDxSteps() {
   using namespace GroovePuterUndo;
   const bool redo = undoOwner().nextIsRedo();
-  const auto result = toggleDxPatternUndo(dxTrack(), dxTrack().selected, audio_guard_);
+  const auto result = toggleDxPatternUndo(dxTrack(), editPatternIndex(), audio_guard_);
   UI::showToast(result == UndoResult::Restored ? (redo ? "REDO: DX" : "UNDO: DX")
                 : GroovePuterUndoUx::fallbackToast(undoOwner().hasUndo()), 800);
   return true;
@@ -162,7 +168,7 @@ bool PatternEditPage::undoDxSteps() {
 // Generate the lead role into scratch. Only the compact DX grid is committed.
 bool PatternEditPage::generateDxSteps() {
   const auto& scene = mini_acid_.sceneManager().currentScene();
-  const auto slot = scene.dx.selected;
+  const auto slot = editPatternIndex();
   if (slot >= 16) return true;
   for (const auto& step : scene.dx.patterns[slot].steps) {
     if (step.note) {
@@ -209,7 +215,7 @@ bool PatternEditPage::generateDxSteps() {
 }
 
 bool PatternEditPage::nextSlotAvailable() const {
-  if (isDx()) return false;
+  if (isDx()) return dxTrack().selected < 16 && dxTrack().selected % 8 != 7;
   return mini_acid_.current303PatternIndex(voice_index_) + 1 <
          Bank<SynthPattern>::kPatterns;
 }
@@ -219,18 +225,20 @@ int PatternEditPage::playheadPair() const {
   return mini_acid_.pairPlayPhase(voice_index_) == 1 ? 1 : 0;
 }
 
-const SynthPattern& PatternEditPage::slotNPattern() const {
-  if (isDx()) {
-    const auto& track = dxTrack();
-    for (int i = 0; i < SEQ_STEPS; ++i) {
-      const DxStep step = track.selected < 16 ? track.patterns[track.selected].steps[i] : DxStep{};
-      dx_view_->steps[i].note = step.note ? static_cast<int8_t>(step.note) : -1;
-      dx_view_->steps[i].velocity = step.velocity;
-      dx_view_->steps[i].fx = static_cast<uint8_t>(step.twice ? StepFx::Retrig : StepFx::None);
-      dx_view_->steps[i].fxParam = step.twice ? 2 : 0;
-    }
-    return *dx_view_;
+const SynthPattern& PatternEditPage::dxGrid(int offset) const {
+  const auto& track = dxTrack();
+  auto& view = dx_view_[offset];
+  const int slot = track.selected + offset;
+  for (int i = 0; i < SEQ_STEPS; ++i) {
+    const DxStep step = slot < 16 ? track.patterns[slot].steps[i] : DxStep{};
+    view.steps[i].note = step.note ? static_cast<int8_t>(step.note) : -1;
+    view.steps[i].velocity = step.velocity;
   }
+  return view;
+}
+
+const SynthPattern& PatternEditPage::slotNPattern() const {
+  if (isDx()) return dxGrid(0);
   if (pair_view_ && mini_acid_.pairPlayActive(voice_index_)) {
     return mini_acid_.sceneManager().getSynthPattern(
         voice_index_,
@@ -243,7 +251,7 @@ const SynthPattern& PatternEditPage::slotNPattern() const {
 // The pattern slot that edits, copy and the cursor act on: N, or N+1 while the
 // cursor is on rows 3-4 of the pair view.
 int PatternEditPage::editPatternIndex() const {
-  if (isDx()) return dxTrack().selected;
+  if (isDx()) return dxTrack().selected + (cursorOnNextSlot() ? 1 : 0);
   const int current = mini_acid_.current303PatternIndex(voice_index_);
   return cursorOnNextSlot() ? current + 1 : current;
 }
@@ -262,7 +270,6 @@ bool PatternEditPage::blockOtherSlotDevelopment(const UIEvent& event) const {
 }
 
 bool PatternEditPage::togglePairView() {
-  if (isDx()) return false;
   pair_view_ = !pair_view_;
   cursor_next_ = false;
   focus_ = Focus::Steps;
@@ -273,7 +280,6 @@ bool PatternEditPage::togglePairView() {
 }
 
 bool PatternEditPage::togglePairPlay() {
-  if (isDx()) return false;
   MiniAcid::PairPlayResult result = MiniAcid::PairPlayResult::Stopped;
   const auto toggle = [&]() { result = mini_acid_.togglePairPlay(voice_index_); };
   if (audio_guard_) audio_guard_(toggle);
@@ -314,7 +320,6 @@ bool PatternEditPage::togglePairPlay() {
 // Plain L: off -> view on, then play (a refusal keeps the view and its toast
 // is the last one shown). On -> view off, then stop play if it runs.
 bool PatternEditPage::togglePairViewAndPlay() {
-  if (isDx()) return false;
   if (pair_view_) {
     togglePairView();
     if (mini_acid_.pairPlayActive(voice_index_)) togglePairPlay();
@@ -466,7 +471,7 @@ bool PatternEditPage::handleEventLegacy(UIEvent& ui_event) {
         if constexpr (std::is_same_v<std::decay_t<decltype(dst)>, DxPattern>) {
           dst.steps[index] = {static_cast<uint8_t>(std::max<int>(0, source.note)),
                               static_cast<uint8_t>(std::clamp<int>(source.velocity, 1, 127)),
-                              gate, source.fx == static_cast<uint8_t>(StepFx::Retrig) && source.fxParam == 2};
+                              gate};
         } else {
           dst.steps[index] = source;
         }
@@ -662,7 +667,7 @@ bool PatternEditPage::handleEventLegacy(UIEvent& ui_event) {
 
   if (isDx() && ((keyS && (ui_event.alt || ui_event.ctrl)) ||
                  (keyA && ui_event.alt) || keyF || keyG)) {
-    // DX handles its own retrigger and generator before the legacy path.
+    // There is no 303 slide, accent, retrigger or alternate generator on DX.
     return true;
   }
 
@@ -1317,24 +1322,11 @@ bool PatternEditPage::handleEvent(UIEvent& ui_event) {
       return handleEventLegacyUnowned(copy);
     }
     if (!ui_event.ctrl && !ui_event.alt && !ui_event.meta) {
-      if (lowerKey == 'f' || ui_event.scancode == GROOVEPUTER_F) {
-        if (ui_event.repeat) return true;
-        ensureStepFocus();
-        const int index = activePatternStep();
-        if (index < 0 || index >= 16) return true;
-        commitDxMutation([&](DxPattern& pattern) {
-          pattern.steps[index].twice ^= 1;
-        });
-        UI::showToast(dxTrack().patterns[dxTrack().selected].steps[index].twice
-                      ? "DX R2" : "DX R1", 700);
-        return true;
-      }
       if (keyG) return generateDxSteps();
       if (lowerKey == 'b' || ui_event.scancode == GROOVEPUTER_B) {
         setBankIndex((activeBankCursor() + 1) % kBankCount);
         return true;
       }
-      if (lowerKey == 'l') return true;
       if (UIInput::isConfirm(ui_event)) {
         commitDxMutation([&](DxPattern& pattern) {
           auto& step = pattern.steps[activePatternStep()];
@@ -1349,7 +1341,7 @@ bool PatternEditPage::handleEvent(UIEvent& ui_event) {
   // a pitch). Ctrl+L does nothing here.
   if (!note_entry_mode_ && lowerKey == 'l' &&
       !ui_event.ctrl && !ui_event.meta && !ui_event.alt) {
-    return togglePairViewAndPlay();
+    return ui_event.repeat || togglePairViewAndPlay();
   }
   if (!note_entry_mode_ && lowerKey == 'l' && ui_event.ctrl) {
     return true;

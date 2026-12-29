@@ -120,7 +120,7 @@ PatternEditPage::PatternEditPage(IGfx& gfx, MiniAcid& mini_acid, AudioGuard audi
     bank_cursor_(0),
     focus_(Focus::Steps) {
   if (isDx()) {
-    dx_view_ = std::make_unique<SynthPattern>();
+    dx_view_ = std::make_unique<SynthPattern[]>(2);
     syncDxSlot();
     title_ = "SYNTH DX";
   } else {
@@ -404,7 +404,7 @@ bool PatternEditPage::handleEvent(UIEvent& ui_event) {
     switch (ui_event.app_event_type) {
       case GROOVEPUTER_APP_EVENT_COPY: {
         int patIdx = activePatternCursor() + (cursorOnNextSlot() ? 1 : 0);
-        const SynthPattern& source = isDx() ? slotNPattern()
+        const SynthPattern& source = isDx() ? dxGrid(cursorOnNextSlot() ? 1 : 0)
             : mini_acid_.sceneManager().getSynthPattern(voice_index_, patIdx);
         g_pattern_step_clipboard.has_data = true;
         g_pattern_step_clipboard.steps.clear();
@@ -424,7 +424,7 @@ bool PatternEditPage::handleEvent(UIEvent& ui_event) {
           for (int c = min_col; c <= max_col; ++c) {
             const int i = r * kPatternStepColumns + c;
             g_pattern_step_clipboard.gates[g_pattern_step_clipboard.steps.size()] =
-                isDx() ? dxTrack().patterns[dxTrack().selected].steps[i].gate : DxStep{}.gate;
+                isDx() ? dxTrack().patterns[editPatternIndex()].steps[i].gate : DxStep{}.gate;
             g_pattern_step_clipboard.steps.push_back(source.steps[i]);
           }
         }
@@ -1113,7 +1113,7 @@ void PatternEditPage::draw(IGfx& gfx) {
       break;
   }
   if (isDx()) {
-    UI::drawStandardFooter(gfx, note_entry_mode_ ? "N:EXIT  -/=:OCT" : "N:ENTRY F:R2 G:GEN",
+    UI::drawStandardFooter(gfx, note_entry_mode_ ? "N:EXIT  -/=:OCT" : (pair_view_ ? "L:1 BAR G:GEN" : "L:2 BARS N:ENTRY"),
                            note_entry_mode_ ? "A-L Q-P:NOTES" : "Q-I:PAT B:BANK");
   } else if (mini_acid_.songVoiceDisplayState(voice_index_) ==
       MiniAcid::SongVoiceDisplayState::Pattern) {
@@ -1166,12 +1166,12 @@ void PatternEditPage::drawStepSettings(IGfx& gfx) const {
     count = (max_row - min_row + 1) * (max_col - min_col + 1);
   }
   const SynthPattern& pattern =
-      cursorOnNextSlot()
+      isDx() ? dxGrid(cursorOnNextSlot() ? 1 : 0) : cursorOnNextSlot()
           ? mini_acid_.sceneManager().getSynthPattern(voice_index_,
                                                       editPatternIndex())
           : slotNPattern();
   const SynthStep& st = pattern.steps[first < 0 ? 0 : first % SEQ_STEPS];
-  const DxPattern* dxPattern = isDx() ? &dxTrack().patterns[dxTrack().selected] : nullptr;
+  const DxPattern* dxPattern = isDx() ? &dxTrack().patterns[editPatternIndex()] : nullptr;
   bool mixed[kStepSettingsFields] = {false, false, false, false};
   if (count > 1) {
     int min_row, max_row, min_col, max_col;
@@ -1343,7 +1343,7 @@ void PatternEditPage::drawMinimalStyle(IGfx& gfx) {
 
   const SynthPattern* nextPattern = nullptr;
   if (pair_view_ && nextSlotAvailable()) {
-    nextPattern = &mini_acid_.sceneManager().getSynthPattern(
+    nextPattern = isDx() ? &dxGrid(1) : &mini_acid_.sceneManager().getSynthPattern(
         voice_index_,
         gridSourceSlot(1, true, mini_acid_.pairPlayPhase(voice_index_),
                        mini_acid_.current303PatternIndex(voice_index_)));
@@ -1357,7 +1357,7 @@ void PatternEditPage::drawMinimalStyle(IGfx& gfx) {
   const int cursorSlot = cursorOnNextSlot() ? 1 : 0;
   const int playSlot = playheadPair();
   const auto* dx = isDx() ? &dxTrack().patterns[dxTrack().selected] : nullptr;
-  const bool playingSlot = !isDx() || mini_acid_.dxPlayingPattern() == dxTrack().selected + 1;
+  const bool playingSlot = !isDx() || mini_acid_.dxPlayingPattern() == dxTrack().selected + 1 + playSlot;
   const int playing = mini_acid_.isPlaying() && selectedPattern >= 0 && playingSlot
                           ? mini_acid_.currentStep() : -1;
   if (pair_view_) {
@@ -1375,15 +1375,15 @@ void PatternEditPage::drawMinimalStyle(IGfx& gfx) {
       drawSynthStepCell(gfx, p, Rect{x, y, 27, cellH}, shown ? &shown->steps[i] : nullptr,
                         editing && i == pattern_edit_cursor_, editing && isStepSelected(i),
                         slot == playSlot && i == playing, p.track(voice_index_),
-                        dx && dx->steps[i].gate != DxStep{}.gate);
+                        dx && shown && dx[slot].steps[i].gate != DxStep{}.gate);
     }
   }
 
   char left[40], right[24];
   if (dx) {
-    const auto& step = dx->steps[activePatternStep()];
+    const auto& step = dxTrack().patterns[editPatternIndex()].steps[activePatternStep()];
     std::snprintf(left, sizeof(left), "DX %02d  V%03d G%02d",
-                  dxTrack().selected + 1, step.velocity, step.gate);
+                  editPatternIndex() + 1, step.velocity, step.gate);
     std::snprintf(right, sizeof(right), note_entry_mode_ ? "ENTRY  STEP %02d" : "STEP %02d  AltE:EDIT",
                   activePatternStep() + 1);
   } else if (pair_view_) {

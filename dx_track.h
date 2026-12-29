@@ -9,12 +9,7 @@
 struct DxStep {
   uint8_t note = 0;
   uint8_t velocity = 100;
-  uint8_t gate : 7;
-  uint8_t twice : 1;
-  constexpr DxStep(uint8_t n=0, uint8_t v=100, uint8_t g=18, bool repeat=false)
-      : note(n), velocity(v), gate(g), twice(repeat) {}
-  constexpr int hits() const { return twice ? 2 : 1; }
-  constexpr int hitTicks() const { return twice ? (gate + 1) / 2 : gate; }
+  uint8_t gate = 18;
 };
 struct DxPattern {
   DxStep steps[16]{};

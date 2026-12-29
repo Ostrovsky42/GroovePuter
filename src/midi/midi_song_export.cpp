@@ -385,17 +385,15 @@ bool emitDxRow(const DxPattern& pattern, uint8_t channel,
     for (uint8_t i = 0; i < std::size(pattern.steps); ++i) {
       const DxStep& step = pattern.steps[i];
       if (!step.note) continue;
-      for (int hit=0; hit<step.hits(); ++hit) {
-        const uint32_t start = bar + i * (barTicks / std::size(pattern.steps)) + hit * 12 * kSongExportTicksPerRuntimeTick;
-        const uint32_t end = start + step.hitTicks() * kSongExportTicksPerRuntimeTick;
-        if (!writer.writeChannelEvent(start, on, step.note, step.velocity) ||
-            !writer.writeChannelEvent(end, off, step.note, 0)) {
-          setError(error, SongExportError::WriteFailed);
-          return false;
-        }
-        summary.record(SongExportLane::Dx, start, on, step.note, step.velocity);
-        summary.record(SongExportLane::Dx, end, off, step.note, 0);
+      const uint32_t start = bar + i * (barTicks / std::size(pattern.steps));
+      const uint32_t end = start + step.gate * kSongExportTicksPerRuntimeTick;
+      if (!writer.writeChannelEvent(start, on, step.note, step.velocity) ||
+          !writer.writeChannelEvent(end, off, step.note, 0)) {
+        setError(error, SongExportError::WriteFailed);
+        return false;
       }
+      summary.record(SongExportLane::Dx, start, on, step.note, step.velocity);
+      summary.record(SongExportLane::Dx, end, off, step.note, 0);
     }
   }
   return true;

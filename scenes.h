@@ -46,10 +46,10 @@ bool emitDx(const DxTrack& track, Emit emit) {
   const DxStep rest{};
   for (int i = 0; i < 256; ++i) {
     const auto& step = track.patterns[i / 16].steps[i % 16];
-    if (step.note == rest.note && step.velocity == rest.velocity && step.gate == rest.gate && !step.twice) continue;
+    if (step.note == rest.note && step.velocity == rest.velocity && step.gate == rest.gate) continue;
     if (!started && !begin()) return false;
     if (step.note > 127 || !step.velocity || step.velocity > 127 || !step.gate || step.gate > 24 ||
-        !emit(i) || !emit(step.note) || !emit(step.velocity) || !emit(step.gate | (step.twice ? 64 : 0))) return false;
+        !emit(i) || !emit(step.note) || !emit(step.velocity) || !emit(step.gate)) return false;
   }
   return true;
 }

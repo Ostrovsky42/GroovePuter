@@ -762,6 +762,8 @@ namespace UI {
         int grid = feel.gridSteps;
         if (grid != 8 && grid != 16 && grid != 32) grid = 16;
         int bars = feel.patternBars;
+        if (gStatusSnapshot.context == UiStatusContext::Dx && mini_acid.pairPlayActive(2))
+            bars = 2;
         if (bars != 1 && bars != 2 && bars != 4 && bars != 8) bars = 1;
         int tb = feel.timebase;
         if (tb < 0) tb = 0;

@@ -49,6 +49,16 @@ int main() {
     page.draw(screen);
   };
 
+  assert(key('l') && page.pairView() && engine.pairPlayActive(2));
+  arrow(GROOVEPUTER_DOWN);
+  arrow(GROOVEPUTER_DOWN);
+  assert(page.cursorOnNextSlot());
+  assert(key('n') && key('q') && key('n'));
+  assert(dx.patterns[1].steps[0].note == 60 && !dx.patterns[0].steps[0].note);
+  draw();
+  assert(key('z', true) && !dx.patterns[1].steps[0].note);
+  assert(key('l') && !page.pairView() && !engine.pairPlayActive(2));
+
   // Both halves of the DX bank must use DX's persisted selection.
   assert(key('2', true) && dx.selected == 8);
   assert(key('i') && dx.selected == 15);
@@ -70,8 +80,6 @@ int main() {
   assert(page.activePatternStep() == 9);
   assert(key('c') && steps[9].note == 64);
   assert(key('n') && !page.noteEntryActive());
-  assert(key('f') && steps[9].twice);
-  assert(key('f') && !steps[9].twice);
   arrow(GROOVEPUTER_UP);
   arrow(GROOVEPUTER_LEFT, true);
   assert(page.hasSelection() && page.isStepSelected(0) && page.isStepSelected(1));

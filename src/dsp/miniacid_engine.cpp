@@ -1413,7 +1413,7 @@ void MiniAcid::restoreSlotMaterialAfterSong_(int voiceIndex) {
 }
 
 MiniAcid::PairPlayResult MiniAcid::togglePairPlay(int voiceIndex) {
-  const int idx = clamp303Voice(voiceIndex);
+  const int idx = pairIndex(voiceIndex);
   if (pairPlay_[idx].active) {
     cancelPairPlay(idx, "toggle");
     return PairPlayResult::Stopped;
@@ -1421,6 +1421,20 @@ MiniAcid::PairPlayResult MiniAcid::togglePairPlay(int voiceIndex) {
   if (songMode_) {
     LOG_PRINTF("[PAIR] refuse voice=%d reason=song\n", idx);
     return PairPlayResult::SongOn;
+  }
+  if (idx == kDxPair) {
+    const auto& scene = sceneManager_.currentScene();
+    const int slot = scene.dx.selected;
+    if (slot >= 16 || slot % 8 == 7) return PairPlayResult::NoNextSlot;
+    if (scene.dxMelodies.active(slot) || scene.dxMelodies.active(slot + 1))
+      return PairPlayResult::NotSteps;
+    auto& pair = pairPlay_[idx];
+    pair.active = true;
+    pair.skipFlip = !playing;
+    pair.armed = playing;
+    pair.base = slot;
+    pair.phase = 0;
+    return PairPlayResult::Started;
   }
   const int bank = current303BankIndex(idx);
   const int slot = sceneManager_.getCurrentSynthPatternIndex(idx);
@@ -1463,33 +1477,36 @@ MiniAcid::PairPlayResult MiniAcid::togglePairPlay(int voiceIndex) {
 }
 
 void MiniAcid::cancelPairPlay(int voiceIndex, const char* reason) {
-  const int idx = clamp303Voice(voiceIndex);
+  const int idx = pairIndex(voiceIndex);
   if (!pairPlay_[idx].active) return;
   LOG_PRINTF("[PAIR] stop voice=%d reason=%s\n", idx, reason);
   pairPlay_[idx] = PairPlayState{};
-  hardBarrierPatternPlayback_(idx);
+  if (idx == kDxPair) {
+    barrierDx_();
+    latchDxPattern_();
+  } else hardBarrierPatternPlayback_(idx);
 }
 
 void MiniAcid::cancelAllPairPlay(const char* reason) {
-  for (int idx = 0; idx < NUM_303_VOICES; ++idx) cancelPairPlay(idx, reason);
+  for (int idx = 0; idx <= kDxPair; ++idx) cancelPairPlay(idx, reason);
 }
 
 bool MiniAcid::pairPlayActive(int voiceIndex) const {
-  return pairPlay_[clamp303Voice(voiceIndex)].active;
+  return pairPlay_[pairIndex(voiceIndex)].active;
 }
 
 bool MiniAcid::pairPlayArmed(int voiceIndex) const {
-  const auto& st = pairPlay_[clamp303Voice(voiceIndex)];
+  const auto& st = pairPlay_[pairIndex(voiceIndex)];
   return st.active && st.armed;
 }
 
 int MiniAcid::pairPlayBaseSlot(int voiceIndex) const {
-  const auto& st = pairPlay_[clamp303Voice(voiceIndex)];
+  const auto& st = pairPlay_[pairIndex(voiceIndex)];
   return st.active ? st.base : -1;
 }
 
 int MiniAcid::pairPlayPhase(int voiceIndex) const {
-  const auto& st = pairPlay_[clamp303Voice(voiceIndex)];
+  const auto& st = pairPlay_[pairIndex(voiceIndex)];
   return st.active ? st.phase : -1;
 }
 
@@ -3139,6 +3156,7 @@ void MiniAcid::applyDrumAutomationLanesForStep_(const DrumPatternSet& patternSet
 }
 
 void MiniAcid::setDxMelodyActive(bool enable) {
+  if (enable) cancelPairPlay(kDxPair, "melody");
   auto& scene = sceneManager_.currentScene();
   const auto slot = scene.dx.selected;
   if (slot >= 16 || (enable && !scene.dxMelodies.slots[slot]) ||
@@ -3213,6 +3231,11 @@ void MiniAcid::publishDx_(const PhraseRuntime::RuntimeSynthPlaybackActions& acti
 void MiniAcid::latchDxPattern_() {
   const Scene& scene = sceneManager_.currentScene();
   uint8_t slot = scene.dx.selected + 1;
+  auto& pair = pairPlay_[kDxPair];
+  if (pair.active && (songMode_ || pair.base != scene.dx.selected ||
+      scene.dxMelodies.active(pair.base) || scene.dxMelodies.active(pair.base + 1)))
+    pair = PairPlayState{};
+  if (pair.active) slot += pair.phase;
   if (songMode_) {
     const Song& song = scene.songs[songPlaybackSlot_];
     slot = songPlayheadPosition_ >= 0 && songPlayheadPosition_ < song.length
@@ -3254,15 +3277,14 @@ void MiniAcid::advanceDx_(uint32_t barTick, bool auditionSolo) {
     }
     return;
   }
-  if (barTick % 12) return;
+  if (barTick % 24) return;
   const auto& step = scene.dx.patterns[slot - 1].steps[barTick / 24];
-  if (barTick % 24 && !step.twice) return;
   if (!step.note || step.note > 127 || !step.velocity || step.velocity > 127 ||
       !step.gate || step.gate > 24) return;
   trackPulseTicks_[10] = trackPulseLength_;
   if (!dxAudible() || (!patternEventQueue_ && !dxLocalEnabled_)) return;
   publishDx_(dxPlayback_.acceptOnset({0,
-      static_cast<uint16_t>(step.hitTicks() * PhraseRuntime::kSubticksPerTick),
+      static_cast<uint16_t>(step.gate * PhraseRuntime::kSubticksPerTick),
       step.note, step.velocity}, now));
 }
 
@@ -3307,7 +3329,7 @@ void MiniAcid::processSequencerEvents(uint32_t absoluteTick) {
   if (absoluteTick % 384 == 0) {
     // PAIR PLAY: flip N <-> N+1 on the bar line. The hard barrier is the same
     // guard a Song row change uses, so tied or sliding notes never stick.
-    for (int synth = 0; synth < NUM_303_VOICES; ++synth) {
+    for (int synth = 0; synth <= kDxPair; ++synth) {
       PairPlayState& pair = pairPlay_[synth];
       if (!pair.active || pair.paused) continue;
       if (pair.armed) {
@@ -3322,6 +3344,8 @@ void MiniAcid::processSequencerEvents(uint32_t absoluteTick) {
         continue;
       }
       pair.phase ^= 1;
+      // advanceDx_ releases the previous gate when it latches the next slot.
+      if (synth == kDxPair) continue;
       hardBarrierPatternPlayback_(synth);
       LOG_PRINTF("[PAIR] flip voice=%d phase=%d slot=%d events=%d\n", synth,
                  pair.phase, pair.base + pair.phase,

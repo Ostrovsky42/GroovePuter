@@ -34,7 +34,7 @@ class PatternEditPage : public IPage, public IMultiHelpFramesProvider {
   // The pair view is not an input mode: it outlives the page while the pair
   // plays. Page entry sets it from the engine.
   void syncPairViewFromEngine() {
-    pair_view_ = !isDx() && mini_acid_.pairPlayActive(voice_index_);
+    pair_view_ = mini_acid_.pairPlayActive(voice_index_);
     if (!pair_view_) cursor_next_ = false;
   }
   // PAIR VIEW (L): rows 3-4 show slot N+1 of the same synth. The cursor and
@@ -154,7 +154,7 @@ class PatternEditPage : public IPage, public IMultiHelpFramesProvider {
   template <typename PrepareFn>
   PatternMutationResult commitDxMutation(PrepareFn&& prepare) {
     auto& track = dxTrack();
-    const uint8_t slot = track.selected;
+    const int slot = editPatternIndex();
     if (slot >= 16) return PatternMutationResult::Invalid;
     DxPattern after = track.patterns[slot];
     std::forward<PrepareFn>(prepare)(after);
@@ -272,7 +272,8 @@ class PatternEditPage : public IPage, public IMultiHelpFramesProvider {
   int entry_octave_shift_ = 0;
   // Only the DX page needs a view for the shared note grid and copy buffer.
   // It is rebuilt from the selected slot on read and never owns edits.
-  std::unique_ptr<SynthPattern> dx_view_;
+  std::unique_ptr<SynthPattern[]> dx_view_;
+  const SynthPattern& dxGrid(int offset) const;
   bool step_settings_open_ = false;
   uint8_t step_settings_field_ = 0;
 

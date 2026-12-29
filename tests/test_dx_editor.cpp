@@ -105,6 +105,11 @@ int main() {
   press('3',true);
   assert(ui.dxEditorVisible());
   capture("steps","MIDI ONLY  NO ROUTE");
+  press('l'); assert(e.pairPlayActive(2));
+  capture("pair","2BAR");
+  press('1',true); press('3',true);
+  capture("pair-return","32 STEPS");
+  press('l'); assert(!e.pairPlayActive(2));
   assert(!e.dxLocalEnabled());
   alt('o'); assert(e.dxLocalEnabled());
   alt('o'); assert(!e.dxLocalEnabled());

@@ -245,6 +245,12 @@ void SynthSequencerPage::drawTabIndicator(IGfx& gfx) const {
       else std::snprintf(address, sizeof address, "EDIT %c%d  SONG --",
                          'A' + editorSlot()/8, editorSlot()%8 + 1);
       UI::publishShellInfo(address, "FN+6 ASSIGN");
+    } else if (mini_acid_.pairPlayActive(voice_index_)) {
+      char pair[24];
+      std::snprintf(pair, sizeof pair, "DX %c%d+%d  %s", 'A' + editorSlot()/8,
+                    editorSlot()%8 + 1, editorSlot()%8 + 2,
+                    mini_acid_.pairPlayArmed(voice_index_) ? "WAIT" : "32 STEPS");
+      UI::publishShellInfo(pair, "L:1 BAR");
     } else if (mini_acid_.dxLocalEnabled()) {
       UI::publishShellInfo(GroovePuterUi::editorPatternRoutes().dxChannel < 0
           ? "DX 303  NO MIDI" : "DX 303 + MIDI", "ALT+O");
@@ -2843,11 +2849,9 @@ bool SynthSequencerPage::selectDxSource(bool empty) {
       for (unsigned i = 0; i < 16; ++i) {
         const auto& step = scene.dx.patterns[slot].steps[i];
         if (!step.note) continue;
-        for (int hit=0; hit<step.hits(); ++hit) {
-          fresh->events[fresh->count++] = {static_cast<uint16_t>(24 * i + 12 * hit),
-              static_cast<uint16_t>(step.hitTicks() * PhraseRuntime::kSubticksPerTick),
-              step.note, step.velocity};
-        }
+        fresh->events[fresh->count++] = {static_cast<uint16_t>(24 * i),
+            static_cast<uint16_t>(step.gate * PhraseRuntime::kSubticksPerTick),
+            step.note, step.velocity};
       }
     }
     audio_guard_([&] { held.swap(fresh); });
@@ -3456,11 +3460,15 @@ void SynthSequencerPage::onEnter(int context) {
   if (isDx()) {
     setSynthTab(SynthTab::Notes);
     if (context > 0 && context <= 16 && editorSlot() != context - 1) {
-      audio_guard_([&] { mini_acid_.sceneManager().currentScene().dx.selected = context - 1; });
+      audio_guard_([&] {
+        mini_acid_.cancelPairPlay(voice_index_, "DX context");
+        mini_acid_.sceneManager().currentScene().dx.selected = context - 1;
+      });
       GroovePuterState::markSceneMutated();
     }
     resetDxSelection();
     pattern_page_->syncSongPatternContext();
+    pattern_page_->syncPairViewFromEngine();
     return;
   }
   MultiPage::onEnter(context);

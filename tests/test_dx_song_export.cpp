@@ -192,12 +192,6 @@ int main() {
   manager.setMidiOutDestination(2);
   assert(offline == verifyDx(engine, MidiDeviceProfile::Reaper, 2));
   assert(offline == verifyDx(engine, MidiDeviceProfile::GenericMidi, 2, false));
-  scene.dx.patterns[15].steps[1].twice = true;
-  assert(exportCurrentSongAsMidi(engine, result));
-  ExportedFile repeatFile(result.path);
-  const auto repeat = readDxNotes(repeatFile, 2);
-  assert(repeat.size() == 4 && repeat[0].tick == 384 && repeat[1].tick == 448);
-  assert(repeat[2].tick == 576 && repeat[3].tick == 640);
   manager.setActiveSongSlot(0);
   assert(exportCurrentSongAsMidi(engine, result));
   ExportedFile legacy(result.path);
