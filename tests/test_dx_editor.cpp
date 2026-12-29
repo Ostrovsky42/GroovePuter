@@ -177,6 +177,28 @@ int main() {
   press('\t');
   output("midi-offline","NO ROUTE","USB OFFLINE","DIN OPEN");
   press('m'); capture("memory","DX MEMORY"); press('m');
+  auto& perf = e.perfStats;
+  // Start ignores the stopped interval. Stop freezes the previous run.
+  perf.recordPlaybackBlock(true, 23219, 900000, 500000);
+  assert(perf.overBudgetBlocks == 0 && perf.maxBlockGapUs == 0);
+  perf.recordPlaybackBlock(true, 23220, 24000, 3400);
+  perf.recordPlaybackBlock(true, 79200, 85123, 0);
+  perf.recordPlaybackBlock(false, 99999, 99999, 99999);
+  assert(perf.overBudgetBlocks == 2 && perf.maxRenderUs == 79200);
+  assert(perf.maxBlockGapUs == 85123 && perf.maxGateUs == 3400);
+  perf.recordUiLoop(true, UINT32_MAX - 999);
+  perf.recordUiLoop(true, 42000);
+  perf.recordUiLoop(false, 200000);
+  assert(perf.maxUiGapUs == 43000);
+  press('d'); capture("timing","AUDIO TIMING");
+  assert(screen.text.find("43.0") != std::string::npos);
+  perf.recordUiLoop(true, 200001);
+  assert(perf.maxUiGapUs == 0);
+  assert(screen.text.find("79.2") != std::string::npos);
+  press('d');
+  perf.recordPlaybackBlock(true, 1000, 500000, 12345);
+  assert(perf.overBudgetBlocks == 0 && perf.maxRenderUs == 1000);
+  assert(perf.maxBlockGapUs == 0 && perf.maxGateUs == 0);
   press('5',true); assert(!ui.dxEditorVisible());
   assert(!std::memcmp(&a,&scene.synthABanks[0],sizeof a));
   assert(!std::memcmp(&b,&scene.synthBBanks[0],sizeof b));

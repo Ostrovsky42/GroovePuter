@@ -498,6 +498,25 @@ void testChordRetriggerTargetsTheMatchingVoice() {
 }  // namespace
 
 int main() {
+  // The newest chord note need not own the earliest release. Exercise
+  // both orders across the 32-bit absolute-subtick wrap.
+  {
+    RuntimeSynthPlaybackState state;
+    assert(!state.hasReleaseDue(0));
+    state.acceptChordOnset(event(60, 4), UINT32_MAX - 5);
+    state.acceptChordOnset(event(64, 10), UINT32_MAX - 4);
+    assert(!state.hasReleaseDue(UINT32_MAX - 2));
+    assert(state.hasReleaseDue(UINT32_MAX - 1));
+    assert(state.releaseDue(UINT32_MAX - 1).count == 1);
+    state.acceptChordOnset(event(67, 2), UINT32_MAX);
+    assert(!state.hasReleaseDue(0));
+    assert(state.hasReleaseDue(1));
+    assert(state.releaseDue(1).count == 1);
+    assert(!state.hasReleaseDue(4));
+    assert(state.hasReleaseDue(5));
+    state.hardBarrier();
+    assert(!state.hasReleaseDue(6));
+  }
   testChordNotesSoundTogetherAndEndOnTheirOwn();
   testChordNoteEndingAtNextOnsetReleasesFirst();
   testChordSamePitchRestartsAndFifthStealsOldest();

@@ -183,9 +183,11 @@ void audioTask(void *param) {
   Serial.println("AudioTask: Loop start");
   
   while (true) {
+    const uint32_t beforeGate = micros();
     g_audioMutationGate.waitAtAudioBoundary();
     uint32_t now = micros();
     uint32_t start = now;
+    bool renderingPlayback = false;
     static uint32_t warmupBlocks = 32; // ~743ms at 22.05kHz/512 for codec/DMA stability
 
     if (warmupBlocks > 0) {
@@ -241,13 +243,14 @@ void audioTask(void *param) {
       }
 
       const float phaseAtBlockStart = readPatternSequencerPhase(g_miniAcid);
+      renderingPlayback = g_miniAcid->isPlaying();
       g_patternMusicalEventQueue.beginMidiRenderBlock(
           midiBlockSequence,
           static_cast<uint16_t>(kBlockFrames),
           phaseAtBlockStart,
           g_miniAcid->bpm(),
           static_cast<float>(kSampleRate),
-          g_miniAcid->isPlaying(),
+          renderingPlayback,
           GroovePuterMidi::publishesOutboundTransport(
               transportClockSourcePublishesOutboundClock(clockSource)),
           restartFromBeginning,
@@ -276,8 +279,7 @@ void audioTask(void *param) {
     // Publish one coherent cross-core telemetry snapshot.
     if (g_miniAcid) {
       auto& stats = g_miniAcid->perfStats;
-      constexpr uint32_t idealPeriodUs =
-          (1000000UL * kBlockFrames) / kSampleRate;
+      constexpr uint32_t idealPeriodUs = PerfStats::blockBudgetUs;
       const uint32_t previousCallback =
           stats.lastCallbackMicros.load(std::memory_order_relaxed);
       uint32_t actualPeriodUs = previousCallback > 0
@@ -293,6 +295,7 @@ void audioTask(void *param) {
           static_cast<float>(actualPeriodUs);
 
       stats.beginWrite();
+      stats.recordPlaybackBlock(renderingPlayback, dsp_time, actualPeriodUs, now - beforeGate);
       stats.cpuAudioPctIdeal.store(idealCpu, std::memory_order_relaxed);
       stats.cpuAudioPctActual.store(actualCpu, std::memory_order_relaxed);
       stats.dspTimeUs.store(dsp_time, std::memory_order_relaxed);
@@ -1228,6 +1231,7 @@ static void serviceLooper() {
 #include "src/platform/cardputer_ble_probe.h"
 #endif
 void loop() {
+  if (g_miniAcid) g_miniAcid->perfStats.recordUiLoop(g_miniAcid->isPlaying(), micros());
 #ifdef GROOVEPUTER_BLE_PROBE
   GroovePuterBleProbe::service();
 #else

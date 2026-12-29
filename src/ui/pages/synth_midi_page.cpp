@@ -241,9 +241,12 @@ void SynthMidiPage::draw(IGfx& gfx) {
 bool SynthMidiPage::handleEvent(UIEvent& ui_event) {
   if (voice_index_ == 2) {
     if (ui_event.event_type != GROOVEPUTER_KEY_DOWN || ui_event.alt || ui_event.ctrl ||
-        ui_event.meta || (ui_event.key != 'm' && ui_event.key != 'M' &&
-        ui_event.scancode != GROOVEPUTER_M)) return false;
-    if (!ui_event.repeat) memory_open_ = !memory_open_;
+        ui_event.meta) return false;
+    const bool memory = ui_event.key == 'm' || ui_event.key == 'M' || ui_event.scancode == GROOVEPUTER_M;
+    const bool timing = ui_event.key == 'd' || ui_event.key == 'D' || ui_event.scancode == GROOVEPUTER_D;
+    if (!memory && !timing) return false;
+    const auto next = memory ? DxView::Memory : DxView::Timing;
+    if (!ui_event.repeat) dxView_ = dxView_ == next ? DxView::Output : next;
     return true;
   }
   if (popup_.isOpen()) {
@@ -404,7 +407,29 @@ void SynthMidiPage::drawDxOutput(IGfx& gfx) {
   };
   gfx.setFont(GfxFont::kFont5x7);
   char label[40];
-  if (memory_open_) {
+  if (dxView_ == DxView::Timing) {
+    const auto& stats = mini_acid_.perfStats;
+    text(6, 21, p.text, "AUDIO TIMING");
+    text(161, 21, p.secondary, mini_acid_.isPlaying() ? "PLAY" : "LAST");
+    auto duration = [&](int y, const char* name, uint32_t us) {
+      text(8, y, p.secondary, name);
+      const uint32_t tenths = us / 100;
+      std::snprintf(label, sizeof label, "%u.%u ms", unsigned(tenths / 10), unsigned(tenths % 10));
+      text(164, y, p.text, label);
+    };
+    duration(33, "BLOCK BUDGET", PerfStats::blockBudgetUs);
+    duration(45, "RENDER MAX", stats.maxRenderUs);
+    duration(57, "START GAP MAX", stats.maxBlockGapUs);
+    duration(69, "GATE WAIT MAX", stats.maxGateUs);
+    duration(81, "UI GAP MAX", stats.maxUiGapUs);
+    const unsigned late = stats.overBudgetBlocks.load(std::memory_order_relaxed);
+    text(8, 93, p.secondary, "OVER BUDGET");
+    std::snprintf(label, sizeof label, "%u", late);
+    text(164, 93, late ? p.danger : p.text, label);
+    UI::publishShellInfo("D BACK", "M MEMORY");
+    return;
+  }
+  if (dxView_ == DxView::Memory) {
     text(6, 21, p.text, "DX MEMORY");
 #if defined(ESP32) || defined(ESP_PLATFORM)
     const uint32_t caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
@@ -455,5 +480,5 @@ void SynthMidiPage::drawDxOutput(IGfx& gfx) {
     std::snprintf(label, sizeof label, "NEXT %s", midiOutDestinationName(requested));
     text(92, 85, p.active, label);
   }
-  UI::publishShellInfo("M MEMORY", "TAB NOTES");
+  UI::publishShellInfo("M MEMORY  D TIMING", "TAB NOTES");
 }

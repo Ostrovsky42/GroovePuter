@@ -3246,7 +3246,7 @@ void MiniAcid::latchDxPattern_() {
 
 void MiniAcid::advanceDx_(uint32_t barTick, bool auditionSolo) {
   const uint32_t now = currentTick_ * PhraseRuntime::kSubticksPerTick;
-  if (dxPlayback_.active()) publishDx_(dxPlayback_.releaseDue(now));
+  if (dxPlayback_.hasReleaseDue(now)) publishDx_(dxPlayback_.releaseDue(now));
   if (!barTick) {
     const auto previous = dxPlayingPattern();
     latchDxPattern_();
@@ -3699,8 +3699,10 @@ void MiniAcid::generateAudioBuffer(int16_t *buffer, size_t numSamples) {
       }
       const uint32_t absoluteSubtick = currentAbsoluteSubtick_();
       for (int synth = 0; synth < NUM_303_VOICES; ++synth) {
-        consumePatternPlaybackActions_(
-            synth, patternPlaybackState_[synth].releaseDue(absoluteSubtick));
+        auto& state = patternPlaybackState_[synth];
+        if (state.hasReleaseDue(absoluteSubtick)) {
+          consumePatternPlaybackActions_(synth, state.releaseDue(absoluteSubtick));
+        }
       }
     }
 

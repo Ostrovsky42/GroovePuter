@@ -14,10 +14,6 @@ void appendAction(RuntimeSynthPlaybackActions& actions,
   action.event = event;
 }
 
-bool deadlineReached(uint32_t now, uint32_t deadline) {
-  return static_cast<int32_t>(now - deadline) >= 0;
-}
-
 uint32_t releaseAtFor(const RuntimeSynthEvent& event, uint32_t start) {
   const uint32_t duration = event.durationSubticks == 0
       ? 1u

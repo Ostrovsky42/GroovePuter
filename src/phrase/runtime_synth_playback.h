@@ -52,6 +52,14 @@ class RuntimeSynthPlaybackState {
   RuntimeSynthPlaybackActions releaseDue(uint32_t absoluteSubtick);
   RuntimeSynthPlaybackActions hardBarrier();
 
+  // The audio loop polls once per sample. Avoid building a five-action
+  // batch and rescanning the chord on samples that cannot release a voice.
+  bool hasReleaseDue(uint32_t now) const {
+    for (uint8_t i = 0; i < count_; ++i) {
+      if (deadlineReached(now, voices_[i].releaseAt)) return true;
+    }
+    return false;
+  }
   bool active() const { return count_ > 0; }
   // The most recently started voice (the only one outside chords).
   uint8_t activeNote() const { return active() ? voices_[count_ - 1].event.note : 0; }
@@ -66,6 +74,10 @@ class RuntimeSynthPlaybackState {
   int topNote() const;
 
  private:
+  static bool deadlineReached(uint32_t now, uint32_t deadline) {
+    return static_cast<int32_t>(now - deadline) >= 0;
+  }
+
   struct Voice {
     RuntimeSynthEvent event{};
     uint32_t releaseAt = 0;
