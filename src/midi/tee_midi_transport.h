@@ -193,13 +193,43 @@ public:
     }
 
     bool sendNoteOn(uint8_t channel, uint8_t note, uint8_t velocity) override {
-        return dispatch(
+        const bool accepted = dispatch(
             [&](IMidiTransport& t) { return t.sendNoteOn(channel, note, velocity); },
-            channel,
-            false);
+            channel, false);
+        if (accepted && note < 128) dinOnlyNotes_[note] &= ~channelMask(channel);
+        return accepted;
+    }
+
+    bool sendPatternNoteOn(uint8_t channel, uint8_t note, uint8_t velocity) override {
+        if (channel >= 16 || note >= 128) return false;
+        bool usbAccepted = false;
+        const bool accepted = dispatch<true>([&](IMidiTransport& t) {
+            const bool sent = t.sendNoteOn(channel, note, velocity);
+            if (&t == &primary_) usbAccepted = sent;
+            return sent;
+        }, channel, false);
+        // This also covers a disconnected USB port or an outstanding USB
+        // cleanup that prevents the dispatcher from offering it this note.
+        if (accepted) {
+            if (usbAccepted) dinOnlyNotes_[note] &= ~channelMask(channel);
+            else dinOnlyNotes_[note] |= channelMask(channel);
+        }
+        return accepted;
     }
 
     bool sendNoteOff(uint8_t channel, uint8_t note, uint8_t velocity) override {
+        if (note < 128 && (dinOnlyNotes_[note] & channelMask(channel))) {
+            // USB never received this attack. Its FIFO must not delay the
+            // release or trigger CC123 on a channel with other USB owners.
+            // Disabling DIN already schedules Stop and a local panic.
+            if (secondaryEnabled_ && (!secondary_.mounted() ||
+                    !secondary_.sendNoteOff(channel, note, velocity))) {
+                ++diagnostics_.secondaryRejected;
+                return false;
+            }
+            dinOnlyNotes_[note] &= ~channelMask(channel);
+            return true;
+        }
         return dispatch(
             [&](IMidiTransport& t) { return t.sendNoteOff(channel, note, velocity); },
             channel,
@@ -332,7 +362,7 @@ private:
     // authority - as if it were absent for this message, except that its stall
     // episode is not ended the way a real unmount ends it. A held message also
     // never clears the primary's reject counter; see below for when it advances.
-    template <typename SendFn>
+    template <bool allowDinFallback = false, typename SendFn>
     bool dispatch(SendFn&& send, uint8_t channel, bool cleanupCritical,
                   bool holdPrimary = false, bool holdSecondary = false) {
         // A switched-off primary is treated exactly like an absent one, so its
@@ -411,7 +441,11 @@ private:
                                     !secondaryRealtimeHeld_;
         const bool primaryAuthoritative = primaryLive && !keepDinRunning &&
             !(onProbation || wasStalled || primaryStalled());
-        const bool skipSecondary = primaryAuthoritative && !primaryResult;
+        // Retried sends (including SMF) preserve the USB-authoritative
+        // contract. A sequencer attack would otherwise be lost forever
+        // when USB accepts each Clock but rejects the adjacent notes.
+        const bool skipSecondary = primaryAuthoritative && !primaryResult &&
+                                   !allowDinFallback;
 
         bool secondaryResult = false;
         if (skipSecondary) {
@@ -428,10 +462,10 @@ private:
             primaryCleanupDebtMask_ |= channelMask(channel);
         }
 
-        if (primaryAuthoritative) return primaryResult;
+        if (primaryAuthoritative && !allowDinFallback) return primaryResult;
         // Secondary-only means the primary could have taken it and did not; a
         // held primary was never asked.
-        if (secondaryResult && !(primaryMounted && holdPrimary)) {
+        if (!primaryResult && secondaryResult && !(primaryMounted && holdPrimary)) {
             ++diagnostics_.secondaryOnlyDelivered;
         }
         return primaryResult || secondaryResult;
@@ -440,6 +474,9 @@ private:
     IMidiTransport& primary_;
     IMidiTransport& secondary_;
     Diagnostics diagnostics_{};
+    // One bit per (pitch, channel) for pattern attacks accepted only by DIN.
+    // The existing owner table still decides when the final Off is due.
+    uint16_t dinOnlyNotes_[128]{};
     uint16_t primaryCleanupDebtMask_{0};
     uint16_t primaryDisablePanicMask_{0};
     uint8_t primaryDisablePanicFailures_{0};

@@ -628,7 +628,8 @@ bool UsbMidiOutput::acquireActiveNote(MidiVoiceLane& lane,
     auto* cell = owners_.open(lane.channel, note);
     if (cell == nullptr) return false;
     if (cell->wire == 0) {
-        if (!sendNoteOnAfterCleanup(lane.channel, note, velocity)) {
+        if (!sendNoteOnAfterCleanup(lane.channel, note, velocity,
+                                    lane.source == MusicalEventSource::PatternPlayer)) {
             owners_.prune();
             return false;
         }
@@ -926,10 +927,12 @@ bool UsbMidiOutput::releaseGeneratedTarget(MusicalEventTarget target) {
     return allReleased;
 }
 
-bool UsbMidiOutput::sendNoteOnAfterCleanup(uint8_t channel, uint8_t note, uint8_t velocity) {
+bool UsbMidiOutput::sendNoteOnAfterCleanup(uint8_t channel, uint8_t note, uint8_t velocity,
+                                           bool melodicPattern) {
     // A refused reconnect cleanup must not be overtaken by a fresh NoteOn.
     // Other channels and scoped stops with shared owners keep working.
     if (reconnectChannels_ & (1u << channel)) return false;
+    if (melodicPattern) return transport_.sendPatternNoteOn(channel, note, velocity);
     return transport_.sendNoteOn(channel, note, velocity);
 }
 
@@ -1183,17 +1186,10 @@ bool UsbMidiOutput::acquirePatternChordNote(MidiVoiceLane& lane, int index,
     velocity = clampDataByte(velocity);
     if (velocity < 1) velocity = 1;
 
-    if (patternChordNoteActive(index, note)) {
-        // Balance a repeated onset so the receiver cannot retain a voice.
-        if (!transport_.sendNoteOff(lane.channel, note, 0)) {
-            setPatternChordNote(patternChordPending_, index, note, true);
-            return false;
-        }
-        if (!sendNoteOnAfterCleanup(lane.channel, note, velocity)) return false;
-        transport_.flush();
-        setPatternChordNote(patternChordPending_, index, note, false);
-        return true;
-    }
+    // Retire our previous onset first. A shared note must stay sounding,
+    // and a refused replacement must not leave a phantom owner.
+    if (patternChordNoteActive(index, note) &&
+        !releasePatternChordNote(lane, index, note, 0)) return false;
     auto* cell = owners_.open(lane.channel, note);
     if (cell == nullptr) return false;
     if (cell->wire == 255u) {
@@ -1201,7 +1197,8 @@ bool UsbMidiOutput::acquirePatternChordNote(MidiVoiceLane& lane, int index,
         return false;
     }
     if (cell->wire == 0u) {
-        if (!sendNoteOnAfterCleanup(lane.channel, note, velocity)) {
+        if (!sendNoteOnAfterCleanup(lane.channel, note, velocity,
+                                    lane.source == MusicalEventSource::PatternPlayer)) {
             owners_.prune();
             return false;
         }

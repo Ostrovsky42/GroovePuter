@@ -224,7 +224,8 @@ private:
     bool releasePatternChordNote(MidiVoiceLane& lane, int index,
                                  uint8_t note, uint8_t velocity = 0);
     bool releasePatternChordNotes(MidiVoiceLane& lane, int index);
-    bool sendNoteOnAfterCleanup(uint8_t channel, uint8_t note, uint8_t velocity);
+    bool sendNoteOnAfterCleanup(uint8_t channel, uint8_t note, uint8_t velocity,
+                                bool melodicPattern = false);
     void requestChannelPanic(uint8_t channel);
     bool releasePendingChannelPanics();
     void clearActiveState();

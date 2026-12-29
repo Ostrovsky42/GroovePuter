@@ -26,7 +26,7 @@ public:
         return link;
     }
     bool sendNoteOn(uint8_t c, uint8_t n, uint8_t) override {
-        if (!mountedFlag || rejectAll) return false;
+        if (!mountedFlag || rejectAll || rejectAttacks) return false;
         log.push_back({0x90, c, n});
         return true;
     }
@@ -56,6 +56,7 @@ public:
     bool mountedFlag{true};
     MidiTransportLink link{MidiTransportLink::Enumerated};
     bool rejectAll{false};
+    bool rejectAttacks{false};
     int rejectNoteOffs{0};
     int refusedNoteOffs{0};
     std::vector<Wire> log;
@@ -76,6 +77,120 @@ MusicalEvent event(MusicalEventType type,
                    uint8_t flags = 0) {
     const uint8_t velocity = type == MusicalEventType::NoteOn ? 100u : 0u;
     return MusicalEvent{type, source, target, 0, note, velocity, flags};
+}
+
+// A busy USB host can take each Clock but reject a following burst. The
+// sequencer does not retry an onset. Keep both synths playing on DIN and
+// release only the wire that heard each note, including a refused DIN Off.
+void testClockSuccessDoesNotHideMissingPatternAttacks() {
+    using Type = MusicalEventType;
+    using Target = MusicalEventTarget;
+    constexpr auto pattern = MusicalEventSource::PatternPlayer;
+    ScriptedTransport usb, din;
+    GroovePuterMidi::TeeMidiTransport tee(usb, din);
+    tee.setSecondaryEnabled(true);
+    UsbMidiOutput output(tee, UsbMidiRouteConfig{7, 7, 8, true, true});
+    assert(output.begin());
+    output.pollConnection();
+    for (int i = 0; i < 90; ++i) {
+        usb.rejectAll = false;
+        assert(tee.sendTimingClock());
+        usb.rejectAll = true;
+        output.handleMusicalEvent(event(Type::NoteOn, 60, pattern, Target::SynthA));
+        output.handleMusicalEvent(event(Type::NoteOn, 60, pattern, Target::SynthB, kMusicalEventChord));
+        assert(output.wireOwnerCount(7, 60) == 1 && output.wireOwnerCount(8, 60) == 1);
+        assert(din.count(0x90, 60) == (i + 1) * 2);
+        assert(din.log[din.log.size() - 2].channel == 7 && din.log.back().channel == 8);
+        usb.rejectAll = false;
+        assert(tee.sendTimingClock());
+        usb.rejectAll = i % 2 != 0;
+        if (i == 0) din.rejectNoteOffs = 1;
+        output.handleMusicalEvent(event(Type::NoteOff, 60, pattern, Target::SynthA));
+        output.handleMusicalEvent(event(Type::NoteOff, 60, pattern, Target::SynthB, kMusicalEventChord));
+        output.servicePendingReleases(200000u * (i + 1));
+        assert(din.count(0x80, 60) == (i + 1) * 2);
+        assert(output.wireOwnerCount(7, 60) == 0 && output.wireOwnerCount(8, 60) == 0);
+        assert(!tee.primaryStalled());
+    }
+    assert(usb.count(0x90, 60) == 0 && usb.count(0x80, 60) == 0);
+    assert(usb.count(0xb0, 123) == 0 && din.refusedNoteOffs == 1);
+
+    usb.rejectAll = false;
+    output.handleMusicalEvent(event(Type::NoteOn, 60, pattern));
+    output.handleMusicalEvent(event(Type::NoteOff, 60, pattern));
+    assert(usb.count(0x90, 60) == 1 && usb.count(0x80, 60) == 1);
+    assert(din.count(0x90, 60) == 181 && din.count(0x80, 60) == 181);
+
+    usb.rejectAll = din.rejectAll = true;
+    output.handleMusicalEvent(event(Type::NoteOn, 60, pattern));
+    assert(output.wireOwnerCount(7, 60) == 0);
+    din.rejectAll = false;
+    tee.setSecondaryEnabled(false);
+    output.handleMusicalEvent(event(Type::NoteOn, 60, pattern));
+    assert(!output.wireOwnerCount(7, 60) && din.count(0x90, 60) == 181);
+}
+
+void testDinOnlyOnsetWhileUsbRecovers() {
+    ScriptedTransport usb, din;
+    GroovePuterMidi::TeeMidiTransport tee(usb, din);
+    tee.setSecondaryEnabled(true);
+    UsbMidiOutput output(tee);
+    assert(output.begin());
+    output.pollConnection();
+    constexpr auto pattern = MusicalEventSource::PatternPlayer;
+    usb.mountedFlag = false;
+    output.handleMusicalEvent(event(MusicalEventType::NoteOn, 51, pattern));
+    usb.mountedFlag = true;
+    output.handleMusicalEvent(event(MusicalEventType::NoteOff, 51, pattern));
+    assert(usb.count(0x80, 51) == 0 && din.count(0x80, 51) == 1);
+
+    // An older USB note on another channel still needs cleanup. Its
+    // rejected panic must not prevent tracking a DIN-only synth note.
+    assert(tee.sendNoteOn(0, 52, 100));
+    usb.mountedFlag = false;
+    assert(tee.sendNoteOff(0, 52, 0));
+    usb.mountedFlag = true;
+    usb.rejectAll = true;
+    output.handleMusicalEvent(event(MusicalEventType::NoteOn, 53, pattern));
+    usb.rejectAll = false;
+    output.handleMusicalEvent(event(MusicalEventType::NoteOff, 53, pattern));
+    assert(usb.count(0x80, 53) == 0 && din.count(0x80, 53) == 1);
+    assert(tee.servicePendingCleanup());
+    assert(usb.count(0xb0, 123) == 1 && usb.log.back().channel == 0);
+    assert(output.wireOwnedChannelMask() == 0);
+}
+
+void testPatternRetriggerPreservesOtherOwners() {
+    using Type = MusicalEventType;
+    constexpr auto pattern = MusicalEventSource::PatternPlayer;
+    constexpr auto live = MusicalEventSource::PerformanceKeyboard;
+    ScriptedTransport usb, din;
+    GroovePuterMidi::TeeMidiTransport tee(usb, din);
+    tee.setSecondaryEnabled(true);
+    UsbMidiOutput output(tee);
+    assert(output.begin());
+    output.pollConnection();
+    auto chord = [&](Type type) {
+        output.handleMusicalEvent(event(type, 60, pattern, MusicalEventTarget::SynthA,
+                                        kMusicalEventChord));
+    };
+    output.handleMusicalEvent(event(Type::NoteOn, 60, live));
+    chord(Type::NoteOn);
+    assert(output.wireOwnerCount(7, 60) == 2);
+    usb.rejectAttacks = true;
+    chord(Type::NoteOn);
+    chord(Type::NoteOff);
+    assert(usb.count(0x80, 60) == 0 && din.count(0x80, 60) == 0);
+    assert(usb.count(0x90, 60) == 1 && din.count(0x90, 60) == 1);
+    output.handleMusicalEvent(event(Type::NoteOff, 60, live));
+    assert(usb.count(0x80, 60) == 1 && din.count(0x80, 60) == 1);
+    usb.rejectAttacks = false;
+    chord(Type::NoteOn);
+    usb.rejectAttacks = din.rejectAttacks = true;
+    chord(Type::NoteOn);
+    assert(output.wireOwnedChannelMask() == 0);
+    chord(Type::NoteOff);
+    assert(usb.count(0x80, 60) == 2 && din.count(0x80, 60) == 2);
 }
 
 // Primary refuses every NoteOff. DIN accepts. The note must still reach DIN:
@@ -445,6 +560,9 @@ void testRouterTeeDisconnectAndFrozenRouteIntegration() {
 }  // namespace
 
 int main() {
+    testClockSuccessDoesNotHideMissingPatternAttacks();
+    testPatternRetriggerPreservesOtherOwners();
+    testDinOnlyOnsetWhileUsbRecovers();
     testUsbStalledNoteOffReachesDinThroughCadence();
     testSharedNoteRetryDoesNotCutSecondOwner();
     testMelodicLaneRetriesWithoutNewEvent();

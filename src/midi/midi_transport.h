@@ -56,6 +56,11 @@ public:
     virtual bool sendNoteOn(uint8_t zeroBasedChannel,
                             uint8_t note,
                             uint8_t velocity) = 0;
+    // Melodic sequencer onsets have no retry. A mirrored transport may
+    // accept one on DIN alone and then owns routing its matching release.
+    virtual bool sendPatternNoteOn(uint8_t channel, uint8_t note, uint8_t velocity) {
+        return sendNoteOn(channel, note, velocity);
+    }
     virtual bool sendNoteOff(uint8_t zeroBasedChannel,
                              uint8_t note,
                              uint8_t velocity) = 0;

@@ -7,6 +7,7 @@
 
 #include "midi_trace_receiver.h"
 #include "platform_sdl/scene_storage_sdl.h"
+#include "src/audio/audio_config.h"
 #include "src/audio/pattern_paging.h"
 #include "src/dsp/miniacid_engine.h"
 #include "src/input/musical_event_queue.h"
@@ -15,8 +16,10 @@
 #include "src/midi/external_midi_clock_follower.h"
 #include "src/midi/midi_control_event_queue.h"
 #include "src/midi/midi_out_destination.h"
+#include "src/midi/midi_pattern_startup_routes.h"
 #include "src/midi/tee_midi_transport.h"
 #include "src/midi/usb_midi_output.h"
+#include "src/output/output_scene_persistence.h"
 #include "src/platform/cardputer_uart_midi_transport.h"
 
 SerialMock Serial;
@@ -58,6 +61,96 @@ struct Rig {
         din.silent();
     }
 };
+
+// Production SEQTRAK routing mirrors one stream to USB and DIN. A project can
+// suppress A/B at the producer even when global INT + MIDI is enabled.
+void seqtrakProjectRoutesSurviveDxMute() {
+    using namespace GroovePuterOutput;
+    const auto previousRoutes = midiPatternStartupRouteRuntime();
+    const PersistedOutputModes previousModes{true, true, {
+        persistedModeValue(Track::SynthA), persistedModeValue(Track::SynthB),
+        persistedModeValue(Track::Drums)}};
+    auto settings = makeDefaultMidiOutputSettings(MidiDeviceProfile::SeqtrakNative);
+    settings.enabled = true;
+    publishMidiPatternStartupRoutes(settings);
+
+    for (Mode mode : {Mode::Internal, Mode::Layer}) {
+        Rig r(Port::UsbAndDin);
+        MusicalEventQueue pattern;
+        SceneStorageSdl storage;
+        MiniAcid engine{kSampleRate, &storage};
+        engine.init();
+        engine.setSongMode(false);
+        engine.setBpm(120.0f);
+        const auto raw = static_cast<uint8_t>(mode);
+        const PersistedOutputModes project{true, true, {raw, raw, 0}};
+        assert(project.commit());
+        for (int track = 2; track < 10; ++track) engine.setTrackMuted(track, true);
+        auto& manager = engine.sceneManager();
+        auto& dx = manager.currentScene().dx;
+        dx = {};
+        for (int step = 0; step < 2; ++step) {
+            manager.setSynthStep(0, step, 48 + step, false, false);
+            manager.setSynthStep(1, step, 60 + step, false, false);
+            dx.patterns[0].steps[step] = {72, 87, 24};
+        }
+        assert(engine.rebuildPatternRuntimeEventBank());
+        engine.setPatternEventQueue(&pattern);
+        pattern.setPhaseReader([](void* context) {
+            return static_cast<MiniAcid*>(context)->transportPhaseSteps();
+        }, &engine);
+        engine.start();
+        (void)pattern.takePendingAllNotesOffMask();
+        unsigned block = 0;
+        auto render = [&]() {
+            int16_t audio[kBlockFrames]{};
+            pattern.beginMidiRenderBlock(++block, kBlockFrames, engine.transportPhaseSteps(),
+                                         engine.bpm(), kSampleRate, engine.isPlaying(), false);
+            engine.generateAudioBuffer(audio, kBlockFrames);
+            pattern.endMidiRenderBlock();
+            ScheduledMusicalEvent event{};
+            while (pattern.tryPop(event)) {
+                assert(scheduledMusicalEventFrameIsValid(event, kBlockFrames));
+                assert(scheduledMusicalEventGenerationIsCurrent(
+                    event, pattern.generationFor(event.event.target)));
+                if (mode == Mode::Internal && event.event.type == Type::NoteOn)
+                    assert(event.event.target == Target::Dx);
+                r.router.route(event.event);
+            }
+        };
+        render();
+        const bool layer = mode == Mode::Layer;
+        for (auto* receiver : {&r.usb, &r.din}) {
+            assert(receiver->held[7][48] == layer && receiver->held[8][60] == layer);
+            assert(receiver->held[9][72] && receiver->ons == (layer ? 3u : 1u));
+        }
+
+        engine.setTrackMuted(10, true);
+        assert(pattern.takePendingAllNotesOffMask() == pattern.kDxMask);
+        r.router.route({Type::AllNotesOff, Source::PatternPlayer, Target::Dx});
+        for (auto* receiver : {&r.usb, &r.din}) {
+            assert(!receiver->held[9][72] && receiver->offs == 1);
+            assert(receiver->held[7][48] == layer && receiver->held[8][60] == layer);
+        }
+        // At 120 BPM the second sixteenth begins after 1/8 second.
+        while (block * kBlockFrames <= kSampleRate / 8) render();
+        for (auto* receiver : {&r.usb, &r.din}) {
+            assert(receiver->held[7][49] == layer && receiver->held[8][61] == layer);
+            assert(!receiver->held[9][72] && receiver->ons == (layer ? 5u : 1u));
+        }
+        assert(pattern.droppedCount() == 0);
+        engine.stop();
+        const auto mask = pattern.takePendingAllNotesOffMask();
+        if (mask & pattern.kSynthAMask)
+            r.router.route({Type::AllNotesOff, Source::PatternPlayer, Target::SynthA});
+        if (mask & pattern.kSynthBMask)
+            r.router.route({Type::AllNotesOff, Source::PatternPlayer, Target::SynthB});
+        r.silent();
+        engine.setPatternEventQueue(nullptr);
+    }
+    assert(previousModes.commit());
+    midiPatternStartupRouteRuntime() = previousRoutes;
+}
 
 // A real DX step, its engine mute barrier, and the PERFORM control queue.
 // This rig has exclusive outputs: there is no tee or second UsbMidiOutput.
@@ -336,6 +429,7 @@ void missedDinRelease(Port port) {
 
 int main() {
     assert(PatternPagingService::setProjectName("p79-midi"));
+    seqtrakProjectRoutesSurviveDxMute();
     for (Port port : {Port::Usb, Port::Din, Port::UsbAndDin}) {
         chordAndPedal(port);
         clockStopsChord(port, false);
