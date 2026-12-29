@@ -38,7 +38,7 @@ int main() {
   scene.dx.selected = 15;
   scene.dx.muted = true;
   scene.dx.patterns[0].steps[0] = {1, 1, 1};
-  scene.dx.patterns[15].steps[15] = {127, 127, 24};
+  scene.dx.patterns[15].steps[15] = {127, 127, 24, true};
   scene.dx.patterns[7].steps[5] = {0, 43, 9};
   scene.songs[0].positions[0].dx = 1;
   scene.songs[1].length = Song::kMaxPositions;

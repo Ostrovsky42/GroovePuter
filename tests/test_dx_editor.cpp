@@ -105,6 +105,9 @@ int main() {
   press('3',true);
   assert(ui.dxEditorVisible());
   capture("steps","MIDI ONLY  NO ROUTE");
+  assert(!e.dxLocalEnabled());
+  alt('o'); assert(e.dxLocalEnabled());
+  alt('o'); assert(!e.dxLocalEnabled());
   e.setSongMode(true);
   e.setSongPosition(0);
   e.sceneManager().editSong().positions[0].dx = 0;

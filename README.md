@@ -1,6 +1,6 @@
 # GroovePuter
 
-**A pocket groovebox for the M5Stack Cardputer ADV.** Jam with two built-in synths, eight drum lanes and a MIDI-only DX part. Lift a melody from a MIDI file and export your song to a DAW.
+**A pocket groovebox for the M5Stack Cardputer ADV.** Jam with two built-in synths, eight drum lanes and a DX MIDI part with an optional local TB-303 voice. Lift a melody from a MIDI file and export your song to a DAW.
 
 **Experimental MIDI branch · 0.9.78-dx.3** · Open [DX](MANUAL.md#dx-midi-track) with `Fn+3` or `Alt+3`. Edit STEPS or MELODY and [export the Song](MANUAL.md#12-export-midi) even with MIDI output disabled. To hear DX, choose SEQTRAK (CH10) or REAPER (CH3) and enable INT + MIDI. In `Alt+Y` choose INTERNAL, USB or DIN for clock. Older external-clock settings load as USB. DIN users need to select DIN once.
 

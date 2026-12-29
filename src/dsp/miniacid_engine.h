@@ -838,6 +838,8 @@ public:
     return length ? (currentTick_ - dxOriginTick_) % length : 0;
   }
   uint8_t dxPlayingPattern() const { return dxPattern_.load(std::memory_order_relaxed); }
+  bool dxLocalEnabled() const { return dxLocalEnabled_; }
+  void setDxLocalEnabled(bool enabled);
   bool dxAudible() const { return isTrackActive(10) && !dxLiveMuted_; }
   void setDxLiveMuted(bool muted);
   void setDxMelodyActive(bool enable);
@@ -1178,6 +1180,10 @@ private:
   uint32_t dxOriginTick_ = 0;
   uint32_t dxRandom_ = 0x4d595df4u;
   bool dxLiveMuted_ = false;
+  std::unique_ptr<TB303Voice> dxVoice_;
+  bool dxLocalEnabled_ = false;
+  int dxLocalNote_ = -1;
+  int dxTailSamples_ = 0;
   void publishDx_(const PhraseRuntime::RuntimeSynthPlaybackActions& actions);
   void barrierDx_();
   void latchDxPattern_();

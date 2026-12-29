@@ -245,6 +245,9 @@ void SynthSequencerPage::drawTabIndicator(IGfx& gfx) const {
       else std::snprintf(address, sizeof address, "EDIT %c%d  SONG --",
                          'A' + editorSlot()/8, editorSlot()%8 + 1);
       UI::publishShellInfo(address, "FN+6 ASSIGN");
+    } else if (mini_acid_.dxLocalEnabled()) {
+      UI::publishShellInfo(GroovePuterUi::editorPatternRoutes().dxChannel < 0
+          ? "DX 303  NO MIDI" : "DX 303 + MIDI", "ALT+O");
     } else if (GroovePuterUi::editorPatternRoutes().dxChannel < 0) {
       UI::publishShellInfo("MIDI ONLY  NO ROUTE", "TAB MIDI");
     }
@@ -2840,9 +2843,11 @@ bool SynthSequencerPage::selectDxSource(bool empty) {
       for (unsigned i = 0; i < 16; ++i) {
         const auto& step = scene.dx.patterns[slot].steps[i];
         if (!step.note) continue;
-        fresh->events[fresh->count++] = {static_cast<uint16_t>(24 * i),
-            static_cast<uint16_t>(step.gate * PhraseRuntime::kSubticksPerTick),
-            step.note, step.velocity};
+        for (int hit=0; hit<step.hits(); ++hit) {
+          fresh->events[fresh->count++] = {static_cast<uint16_t>(24 * i + 12 * hit),
+              static_cast<uint16_t>(step.hitTicks() * PhraseRuntime::kSubticksPerTick),
+              step.note, step.velocity};
+        }
       }
     }
     audio_guard_([&] { held.swap(fresh); });
@@ -2884,6 +2889,15 @@ bool SynthSequencerPage::handleDxEvent(UIEvent& event) {
                                        event.scancode == GROOVEPUTER_ESCAPE)))) {
     if (!event.repeat && !event.ctrl)
       setSynthTab(synth_tab_ == SynthTab::Notes ? SynthTab::Midi : SynthTab::Notes);
+    return true;
+  }
+  if (isOutputCycleKey(event)) {
+    if (event.repeat) return true;
+    const bool enable = !mini_acid_.dxLocalEnabled();
+    auto apply = [&] { mini_acid_.setDxLocalEnabled(enable); };
+    if (audio_guard_) audio_guard_(apply); else apply();
+    UI::showToast(mini_acid_.dxLocalEnabled() ? "DX 303 ON" :
+                  (enable ? "NO MEMORY" : "DX 303 OFF"), 900);
     return true;
   }
   if (synth_tab_ == SynthTab::Midi) return midi_page_->handleEvent(event);

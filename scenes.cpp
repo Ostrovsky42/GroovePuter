@@ -194,6 +194,9 @@ bool decodeDxValue(DxTrack& dx, int& step, int index, int value) {
         event.velocity = static_cast<uint8_t>(value);
         break;
       case 3:
+        // Bit 6 marks a second onset halfway through the step.
+        event.twice = (value & 64) != 0;
+        value &= 63;
         if (value == 0 || value > 24) return false;
         event.gate = static_cast<uint8_t>(value);
         break;

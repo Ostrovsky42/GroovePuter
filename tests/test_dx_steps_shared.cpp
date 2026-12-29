@@ -70,6 +70,8 @@ int main() {
   assert(page.activePatternStep() == 9);
   assert(key('c') && steps[9].note == 64);
   assert(key('n') && !page.noteEntryActive());
+  assert(key('f') && steps[9].twice);
+  assert(key('f') && !steps[9].twice);
   arrow(GROOVEPUTER_UP);
   arrow(GROOVEPUTER_LEFT, true);
   assert(page.hasSelection() && page.isStepSelected(0) && page.isStepSelected(1));

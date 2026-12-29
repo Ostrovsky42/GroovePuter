@@ -354,6 +354,7 @@ MiniAcid::MiniAcid(float sampleRate, SceneStorage* sceneStorage)
   voiceCompressor_.setPresenceBoost(0.5f);  // +3dB @ 2kHz
 
   // Initialize synth engines (default to TB303 for both)
+  dxVoice_.reset(new (std::nothrow) TB303Voice(sampleRate));
   synthVoices_[0] = std::make_unique<SwappableSynthVoice>(sampleRate, SynthEngineType::TB303);
   synthEngineNames_[0] = "TB303";
   synthVoices_[1] = std::make_unique<SwappableSynthVoice>(sampleRate, SynthEngineType::TB303);
@@ -3151,7 +3152,19 @@ void MiniAcid::setDxLiveMuted(bool muted) {
   if (muted) barrierDx_();
 }
 
+void MiniAcid::setDxLocalEnabled(bool enabled) {
+  dxLocalEnabled_ = enabled && dxVoice_ != nullptr;
+  if (!dxLocalEnabled_) {
+    if (dxVoice_) dxVoice_->release();
+    dxLocalNote_ = -1;
+    dxTailSamples_ = 0;
+  }
+}
+
 void MiniAcid::barrierDx_() {
+  if (dxLocalNote_ >= 0) dxVoice_->release();
+  dxLocalNote_ = -1;
+  dxTailSamples_ = 0;
   // Both edges of a short note may already be waiting in the output queue.
   // Cancel that generation even when the gate has expired in the audio task.
   if (patternEventQueue_) patternEventQueue_->tryPush({MusicalEventType::AllNotesOff,
@@ -3160,6 +3173,30 @@ void MiniAcid::barrierDx_() {
 }
 
 void MiniAcid::publishDx_(const PhraseRuntime::RuntimeSynthPlaybackActions& actions) {
+  if (dxLocalEnabled_ && actions.count) {
+    // Same top-note priority as A/B. Keep the full chord on the MIDI wire.
+    const int top = dxPlayback_.topNote();
+    bool restart = top != dxLocalNote_;
+    for (uint8_t i=0; i<actions.count; ++i) {
+      const auto& a = actions.values[i];
+      if (a.type != PhraseRuntime::RuntimeSynthPlaybackActionType::Release &&
+          a.event.note == top) restart = true;
+    }
+    if (restart && top < 0) {
+      dxVoice_->release();
+      dxTailSamples_ = static_cast<int>(sampleRateValue / 4);
+    } else if (restart) {
+      for (uint8_t i=0; i<dxPlayback_.voiceCount(); ++i) {
+        const auto& v = dxPlayback_.voiceEvent(i);
+        if (v.note != top) continue;
+        dxVoice_->startNote(noteToFreq(internalVoiceNote(v.note)),
+            (v.flags & PhraseRuntime::kEventAccent) != 0, false, v.velocity);
+        dxTailSamples_ = 0;
+        break;
+      }
+    }
+    dxLocalNote_ = top;
+  }
   if (!patternEventQueue_) return;
   for (uint8_t i = 0; i < actions.count; ++i) {
     const auto& action = actions.values[i];
@@ -3210,21 +3247,22 @@ void MiniAcid::advanceDx_(uint32_t barTick, bool auditionSolo) {
       const auto& event = melody->events[i];
       if (event.startTick != tick) continue;
       trackPulseTicks_[10] = trackPulseLength_;
-      if (!dxAudible() || !patternEventQueue_) continue;
+      if (!dxAudible() || (!patternEventQueue_ && !dxLocalEnabled_)) continue;
       if ((event.flags & PhraseRuntime::kEventGhost) && !chance(80)) continue;
       if (event.probability < 100 && !chance(event.probability)) continue;
       publishDx_(dxPlayback_.acceptChordOnset(event, now));
     }
     return;
   }
-  if (barTick % 24) return;
+  if (barTick % 12) return;
   const auto& step = scene.dx.patterns[slot - 1].steps[barTick / 24];
+  if (barTick % 24 && !step.twice) return;
   if (!step.note || step.note > 127 || !step.velocity || step.velocity > 127 ||
       !step.gate || step.gate > 24) return;
   trackPulseTicks_[10] = trackPulseLength_;
-  if (!dxAudible() || !patternEventQueue_) return;
+  if (!dxAudible() || (!patternEventQueue_ && !dxLocalEnabled_)) return;
   publishDx_(dxPlayback_.acceptOnset({0,
-      static_cast<uint16_t>(step.gate * PhraseRuntime::kSubticksPerTick),
+      static_cast<uint16_t>(step.hitTicks() * PhraseRuntime::kSubticksPerTick),
       step.note, step.velocity}, now));
 }
 
@@ -3762,6 +3800,10 @@ if(sampleStore) samplerTrack->triggerPad(7, accent?1.0f:0.6f, *sampleStore, step
       v *= trackVolumes[(int)VoiceId::SynthB];
       sample303 += delay3032.process(v);
     } else delay3032.process(0.0f);
+    if (dxLocalNote_ >= 0 || dxTailSamples_ > 0) {
+      sample303 += dxVoice_->process() * 0.35f;
+      if (dxTailSamples_ > 0) --dxTailSamples_;
+    }
     if (detailedProfile) tVoicesTotal += (micros() - tV0);
 
     uint32_t tD0 = 0;

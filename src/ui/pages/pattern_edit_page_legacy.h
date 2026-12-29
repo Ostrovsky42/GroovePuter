@@ -1113,7 +1113,7 @@ void PatternEditPage::draw(IGfx& gfx) {
       break;
   }
   if (isDx()) {
-    UI::drawStandardFooter(gfx, note_entry_mode_ ? "N:EXIT  -/=:OCT" : "N:ENTRY P:STYLE G:GEN",
+    UI::drawStandardFooter(gfx, note_entry_mode_ ? "N:EXIT  -/=:OCT" : "N:ENTRY F:R2 G:GEN",
                            note_entry_mode_ ? "A-L Q-P:NOTES" : "Q-I:PAT B:BANK");
   } else if (mini_acid_.songVoiceDisplayState(voice_index_) ==
       MiniAcid::SongVoiceDisplayState::Pattern) {

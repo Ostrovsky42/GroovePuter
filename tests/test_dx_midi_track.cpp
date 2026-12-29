@@ -21,6 +21,7 @@ int main() {
     return static_cast<MiniAcid*>(context)->transportPhaseSteps();
   }, &engine);
   engine.setPatternEventQueue(&q);
+  bool audible = false;
   int frame = 0;
   uint32_t block = 0;
   std::vector<int> notes;
@@ -44,6 +45,7 @@ int main() {
       q.beginMidiRenderBlock(++block, count, engine.transportPhaseSteps(),
                              engine.bpm(), SAMPLE_RATE, true, false);
       engine.generateAudioBuffer(buf, count);
+      for (int i=0;i<count;++i) if (std::abs(int(buf[i]))>20) audible=true;
       q.endMidiRenderBlock();
       drain();
       frame += count;
@@ -58,6 +60,17 @@ int main() {
   dx.patterns[0].steps[1] = {62,87,24};
   dx.patterns[0].steps[2] = {63,87,24};
   dx.patterns[1].steps[0] = {70,87,24};
+  engine.setDxLocalEnabled(true);
+  dx.patterns[0].steps[0].twice = true;
+  frame=0; engine.start(); until(23);
+  assert((notes == std::vector<int>{60,-60,60,-60}));
+  assert(audible);
+  engine.stop(); drain(); notes.clear();
+  engine.setPatternEventQueue(nullptr);
+  audible=false; frame=0; engine.start(); until(23); assert(audible);
+  engine.stop(); engine.setPatternEventQueue(&q);
+  engine.setDxLocalEnabled(false);
+  dx.patterns[0].steps[0].twice = false;
   frame=0;
   engine.start();
   until(11); assert(notes == std::vector<int>{60});

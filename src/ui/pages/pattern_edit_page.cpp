@@ -226,6 +226,8 @@ const SynthPattern& PatternEditPage::slotNPattern() const {
       const DxStep step = track.selected < 16 ? track.patterns[track.selected].steps[i] : DxStep{};
       dx_view_->steps[i].note = step.note ? static_cast<int8_t>(step.note) : -1;
       dx_view_->steps[i].velocity = step.velocity;
+      dx_view_->steps[i].fx = static_cast<uint8_t>(step.twice ? StepFx::Retrig : StepFx::None);
+      dx_view_->steps[i].fxParam = step.twice ? 2 : 0;
     }
     return *dx_view_;
   }
@@ -464,7 +466,7 @@ bool PatternEditPage::handleEventLegacy(UIEvent& ui_event) {
         if constexpr (std::is_same_v<std::decay_t<decltype(dst)>, DxPattern>) {
           dst.steps[index] = {static_cast<uint8_t>(std::max<int>(0, source.note)),
                               static_cast<uint8_t>(std::clamp<int>(source.velocity, 1, 127)),
-                              gate};
+                              gate, source.fx == static_cast<uint8_t>(StepFx::Retrig) && source.fxParam == 2};
         } else {
           dst.steps[index] = source;
         }
@@ -660,7 +662,7 @@ bool PatternEditPage::handleEventLegacy(UIEvent& ui_event) {
 
   if (isDx() && ((keyS && (ui_event.alt || ui_event.ctrl)) ||
                  (keyA && ui_event.alt) || keyF || keyG)) {
-    // There is no 303 slide, accent, retrigger or alternate generator on DX.
+    // DX handles its own retrigger and generator before the legacy path.
     return true;
   }
 
@@ -1315,6 +1317,18 @@ bool PatternEditPage::handleEvent(UIEvent& ui_event) {
       return handleEventLegacyUnowned(copy);
     }
     if (!ui_event.ctrl && !ui_event.alt && !ui_event.meta) {
+      if (lowerKey == 'f' || ui_event.scancode == GROOVEPUTER_F) {
+        if (ui_event.repeat) return true;
+        ensureStepFocus();
+        const int index = activePatternStep();
+        if (index < 0 || index >= 16) return true;
+        commitDxMutation([&](DxPattern& pattern) {
+          pattern.steps[index].twice ^= 1;
+        });
+        UI::showToast(dxTrack().patterns[dxTrack().selected].steps[index].twice
+                      ? "DX R2" : "DX R1", 700);
+        return true;
+      }
       if (keyG) return generateDxSteps();
       if (lowerKey == 'b' || ui_event.scancode == GROOVEPUTER_B) {
         setBankIndex((activeBankCursor() + 1) % kBankCount);
