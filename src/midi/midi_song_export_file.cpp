@@ -4,7 +4,7 @@
 #include <cstdio>
 #include <cstring>
 
-#include "dx_route.h"
+#include "song_export_map_policy.h"
 #include "smf_stream.h"
 #include "src/storage/data_root.h"
 #include "src/ui/midi_file_name_policy.h"
@@ -293,8 +293,8 @@ bool exportSongAsSmf(const MidiSongExportSnapshot& snapshot,
     return false;
   }
   const bool includeDx = hasDxNotes(snapshot);
-  if (includeDx && dxPatternChannel(snapshot.routes.profile) < 0) {
-    setFileError(result, SongExportFileError::DxUnsupported);
+  if (includeDx && dxChannelConflict(snapshot.map)) {
+    setFileError(result, SongExportFileError::ChannelConflict);
     return false;
   }
   const uint8_t trackCount = includeDx ? kMaxTracks : kMaxTracks - 1;

@@ -15,7 +15,7 @@
 
 #include "src/audio/pattern_paging.h"
 #include "src/midi/midi_device_profile_runtime.h"
-#include "src/midi/midi_output_route_projection.h"
+#include "src/midi/song_export_map_policy.h"
 #include "src/phrase/runtime_synth_events.h"
 #include "src/state/melody_promotion.h"
 #include "src/state/scene_revision.h"
@@ -133,6 +133,7 @@ class SongExportMaterials final
 };
 
 bool captureSnapshot(MiniAcid& engine,
+                     const GroovePuterMidi::SongExportMap* selection,
                      GroovePuterMidi::MidiSongExportSnapshot& snapshot) {
   if (engine.isPlaying()) return false;
   const Scene& scene = engine.sceneManager().currentScene();
@@ -165,8 +166,7 @@ bool captureSnapshot(MiniAcid& engine,
     settings.swingEnabled =
         (scene.feel.swingMask & (1u << static_cast<int>(voiceId))) != 0;
   }
-  snapshot.routes = GroovePuterMidi::projectMidiOutputRoutes(
-      GroovePuterMidi::midiDeviceProfileRuntime().settings());
+  snapshot.map = selection ? *selection : currentSongExportMap(scene);
   const GroovePuterState::SceneRevisionState after =
       GroovePuterState::sceneRevisionSnapshot();
   if (before.currentRevision != after.currentRevision || engine.isPlaying()) {
@@ -178,21 +178,39 @@ bool captureSnapshot(MiniAcid& engine,
 
 }  // namespace
 
+GroovePuterMidi::SongExportMap currentSongExportMap(
+    const Scene& scene, int8_t* displaced) {
+  using namespace GroovePuterMidi;
+  if (displaced) *displaced = -1;
+  if (scene.songExportMap.assigned) return scene.songExportMap;
+  const auto& runtime = midiDeviceProfileRuntime();
+  return proposeSongExportMap(runtime.initialized() ? runtime.settings() :
+      makeDefaultMidiOutputSettings(MidiDeviceProfile::SeqtrakNative), displaced);
+}
+
 bool exportCurrentSongAsMidi(
     MiniAcid& engine,
-    GroovePuterMidi::MidiSongExportFileResult& result) {
+    GroovePuterMidi::MidiSongExportFileResult& result,
+    const GroovePuterMidi::SongExportMap* selection) {
   result = GroovePuterMidi::MidiSongExportFileResult{};
   if (engine.isPlaying()) {
     result.error = GroovePuterMidi::SongExportFileError::PlaybackActive;
     return false;
   }
   GroovePuterMidi::MidiSongExportSnapshot snapshot{};
-  if (!captureSnapshot(engine, snapshot)) {
+  if (!captureSnapshot(engine, selection, snapshot)) {
     result.error = GroovePuterMidi::SongExportFileError::InvalidSnapshot;
     return false;
   }
   SdSongExportStorage storage;
   SongExportMaterials materials(engine.currentSceneName(), engine);
-  return GroovePuterMidi::exportSongAsSmf(
-      snapshot, materials, storage, engine.currentSceneName().c_str(), result);
+  if (!GroovePuterMidi::exportSongAsSmf(
+          snapshot, materials, storage, engine.currentSceneName().c_str(), result))
+    return false;
+  auto& projectMap = engine.sceneManager().currentScene().songExportMap;
+  if (!GroovePuterMidi::sameSongExportMap(projectMap, snapshot.map)) {
+    projectMap = snapshot.map;
+    GroovePuterState::markSceneMutated();
+  }
+  return true;
 }

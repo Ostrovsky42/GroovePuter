@@ -15,7 +15,50 @@
 #include <memory>
 #include <algorithm>
 
+scene_json_detail::EncodedSongExportMap scene_json_detail::encodeSongExportMap(
+    const GroovePuterMidi::SongExportMap& map) {
+  EncodedSongExportMap encoded{};
+  size_t index = 0;
+  auto put = [&](uint8_t value) {
+    constexpr char digits[] = "0123456789ABCDEF";
+    encoded[index++] = digits[value >> 4];
+    encoded[index++] = digits[value & 15];
+  };
+  put(map.synthAChannel);
+  put(map.synthBChannel);
+  put(map.dxChannel);
+  for (const auto& drum : map.drums) {
+    put(drum.channel);
+    put(drum.note);
+  }
+  return encoded;
+}
+
 namespace {
+bool decodeSongExportMap(const char* data, size_t size, GroovePuterMidi::SongExportMap& map) {
+  if (map.assigned || !data || size + 1 != scene_json_detail::EncodedSongExportMap{}.size())
+    return false;
+  auto digit = [](char c) -> int {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    return -1;
+  };
+  auto get = [&](uint8_t& value) {
+    const int high = digit(*data++);
+    const int low = digit(*data++);
+    if (high < 0 || low < 0) return false;
+    value = static_cast<uint8_t>(16 * high + low);
+    return true;
+  };
+  if (!get(map.synthAChannel) || !get(map.synthBChannel) || !get(map.dxChannel)) return false;
+  for (auto& drum : map.drums) {
+    if (!get(drum.channel) || !get(drum.note)) return false;
+  }
+  map.assigned = true;
+  return GroovePuterMidi::validSongExportMap(map);
+}
+
 int clampIndex(int value, int maxExclusive) {
   if (value < 0) return 0;
   if (value >= maxExclusive) return maxExclusive - 1;
@@ -134,6 +177,7 @@ void clearCustomPhrases(Scene& scene) {
 
 void clearSceneData(Scene& scene) {
   scene.dx = DxTrack{};
+  scene.songExportMap = {};
   for (int b = 0; b < kBankCount; ++b) {
     for (int p = 0; p < Bank<DrumPatternSet>::kPatterns; ++p) {
       clearDrumSet(scene.drumBanks[b].patterns[p]);
@@ -182,8 +226,8 @@ void serializeDrumPattern(const DrumPattern& pattern, ArduinoJson::JsonObject ob
   ArduinoJson::JsonArray fxp = obj["fxp"].to<ArduinoJson::JsonArray>();
   ArduinoJson::JsonArray probability = obj["prb"].to<ArduinoJson::JsonArray>();
   for (int i = 0; i < DrumPattern::kSteps; ++i) {
-    hit.add(pattern.steps[i].hit);
-    accent.add(pattern.steps[i].accent);
+    hit.add(pattern.steps[i].hit != 0);
+    accent.add(pattern.steps[i].accent != 0);
     velocity.add(pattern.steps[i].velocity);
     timing.add(pattern.steps[i].timing);
     fx.add(pattern.steps[i].fx);
@@ -245,9 +289,9 @@ void serializeSynthPattern(const SynthPattern& pattern, ArduinoJson::JsonArray s
   for (int i = 0; i < SynthPattern::kSteps; ++i) {
     ArduinoJson::JsonObject step = steps.add<ArduinoJson::JsonObject>();
     step["note"] = pattern.steps[i].note;
-    step["slide"] = pattern.steps[i].slide;
-    step["accent"] = pattern.steps[i].accent;
-    step["ghost"] = pattern.steps[i].ghost;
+    step["slide"] = pattern.steps[i].slide != 0;
+    step["accent"] = pattern.steps[i].accent != 0;
+    step["ghost"] = pattern.steps[i].ghost != 0;
     step["vel"] = pattern.steps[i].velocity;
     step["tim"] = pattern.steps[i].timing;
     step["fx"] = pattern.steps[i].fx;
@@ -651,6 +695,10 @@ bool SceneJsonObserver::dxField() const {
          (path == Path::SongPosition && lastKey_ == "dx");
 }
 
+bool SceneJsonObserver::songExportMapField() const {
+  return stackSize_ == 1 && stack_[0].path == Path::Root && lastKey_ == "smf1";
+}
+
 SceneJsonObserver::Path SceneJsonObserver::deduceArrayPath(const Context& parent) const {
   switch (parent.path) {
   case Path::DrumBanks:
@@ -756,7 +804,7 @@ void SceneJsonObserver::popContext() {
 
 void SceneJsonObserver::onObjectStart() {
   if (error_) return;
-  if (dxField()) { error_ = true; return; }
+  if (dxField() || songExportMapField()) { error_ = true; return; }
   Path path = Path::Unknown;
   if (stackSize_ == 0) {
     path = Path::Root;
@@ -826,6 +874,7 @@ void SceneJsonObserver::onObjectEnd() {
 
 void SceneJsonObserver::onArrayStart() {
   if (error_) return;
+  if (songExportMapField()) { error_ = true; return; }
   if (dxField()) {
     if (stack_[stackSize_ - 1].path != Path::Root || dxSeen_) {
       error_ = true;
@@ -916,6 +965,7 @@ void SceneJsonObserver::onArrayEnd() {
 
 void SceneJsonObserver::handlePrimitiveNumber(double value, bool isInteger) {
   if (error_ || stackSize_ == 0) return;
+  if (songExportMapField()) { error_ = true; return; }
   Path path = stack_[stackSize_ - 1].path;
   if (dxField()) {
     if (!isInteger || value < 0 || value > 255) { error_ = true; return; }
@@ -1479,7 +1529,7 @@ void SceneJsonObserver::handlePrimitiveNumber(double value, bool isInteger) {
 }
 
 void SceneJsonObserver::handlePrimitiveBool(bool value) {
-  if (dxField()) { error_ = true; return; }
+  if (dxField() || songExportMapField()) { error_ = true; return; }
   if (error_ || stackSize_ == 0) return;
   Path path = stack_[stackSize_ - 1].path;
   // The streaming writer keeps project state in "state"; the older document
@@ -1609,11 +1659,15 @@ void SceneJsonObserver::onNumber(double value) { handlePrimitiveNumber(value, fa
 
 void SceneJsonObserver::onBool(bool value) { handlePrimitiveBool(value); }
 
-void SceneJsonObserver::onNull() { if (dxField()) error_ = true; }
+void SceneJsonObserver::onNull() { if (dxField() || songExportMapField()) error_ = true; }
 
 void SceneJsonObserver::onString(const std::string& value) {
   if (error_ || stackSize_ == 0) return;
   if (dxField()) { error_ = true; return; }
+  if (songExportMapField()) {
+    error_ = !decodeSongExportMap(value.data(), value.size(), target_.songExportMap);
+    return;
+  }
   const Context& context = stack_[stackSize_ - 1];
   if (context.type == Context::Type::Object) {
     // Handle object keys that expect string values
@@ -1758,6 +1812,7 @@ SceneManager::SceneManager() : scene_(&g_mainScene) {
 void SceneManager::loadDefaultScene() {
   markSceneReplaced();
   scene_->dx = DxTrack{};
+  scene_->songExportMap = {};
   drumPatternIndex_ = 0;
   drumBankIndex_ = 0;
   synthPatternIndex_[0] = 0;
@@ -1982,6 +2037,7 @@ void SceneManager::publishBlankScene(SceneManager&& candidate) {
 
 void SceneManager::resetBlankSceneState() {
   scene_->dx = DxTrack{};
+  scene_->songExportMap = {};
   // New/Clear starts with no Melody payloads. Clear their descriptors
   // and identities as well, so the saved blank page has no dangling material.
   for (int voice = 0; voice < Scene::kMaterialVoices; ++voice) {
@@ -2624,8 +2680,10 @@ void SceneManager::setSynthStep(int synthIdx, int step, int note, bool slide, bo
 }
 
 
-void SceneManager::buildSceneDocument(ArduinoJson::JsonDocument& doc) const {
+bool SceneManager::buildSceneDocument(ArduinoJson::JsonDocument& doc) const {
   doc.clear();
+  const auto& map = scene_->songExportMap;
+  if (map.assigned && !GroovePuterMidi::validSongExportMap(map)) return false;
   ArduinoJson::JsonObject root = doc.to<ArduinoJson::JsonObject>();
 
   ArduinoJson::JsonArray drumBanks = root["drumBanks"].to<ArduinoJson::JsonArray>();
@@ -2639,6 +2697,7 @@ void SceneManager::buildSceneDocument(ArduinoJson::JsonDocument& doc) const {
     if (dx.isNull()) dx = root["dx1"].to<ArduinoJson::JsonArray>();
     return dx.add(value);
   });
+  if (map.assigned) root["smf1"] = scene_json_detail::encodeSongExportMap(map).data();
   ArduinoJson::JsonArray songsArr = root["songs"].to<ArduinoJson::JsonArray>();
   for (int sIdx = 0; sIdx < 2; ++sIdx) {
       ArduinoJson::JsonObject songObj = songsArr.add<ArduinoJson::JsonObject>();
@@ -2800,6 +2859,7 @@ void SceneManager::buildSceneDocument(ArduinoJson::JsonDocument& doc) const {
   tapeObj["groove"] = scene_->tape.groove;
   root["mode"] = static_cast<int>(mode_);
   root["flv"] = grooveFlavor_;
+  return !doc.overflowed();
 }
 
 bool SceneManager::applySceneDocument(const ArduinoJson::JsonDocument& doc) {
@@ -2816,6 +2876,11 @@ bool SceneManager::applySceneDocument(const ArduinoJson::JsonDocument& doc) {
 
   auto loaded = std::make_unique<Scene>();
   clearSceneData(*loaded);
+
+  if (!obj["smf1"].isUnbound()) {
+    const auto encoded = obj["smf1"].as<ArduinoJson::JsonString>();
+    if (!decodeSongExportMap(encoded.c_str(), encoded.size(), loaded->songExportMap)) return false;
+  }
 
   if (!obj["dx1"].isUnbound()) {
     const auto values = obj["dx1"].as<ArduinoJson::JsonArrayConst>();
@@ -3580,10 +3645,14 @@ bool SceneManager::loadSceneEventedWithReader(JsonVisitor::NextChar nextChar,
   synthBankIndex_[1] = clampIndex(observer.synthBankIndex(1), kBankCount);
   synthBankIndex_[1] = clampIndex(observer.synthBankIndex(1), kBankCount);
   
-  // Check if any song data is present in the loaded scene
-  bool hasSongData = false;
-  for(int s=0; s<2; ++s) {
-      if (scene_->songs[s].length > 1) { hasSongData = true; break; }
+  // A mapped project's explicit empty rows are intentional silence. Only
+  // infer the selected patterns when a SONG is absent or needs legacy migration.
+  bool hasSongData = scene_->songExportMap.assigned && observer.hasSong();
+  for (int s = 0; s < 2 && !hasSongData; ++s) {
+      if (scene_->songs[s].length > 1 || scene_->songs[s].positions[0].dx) {
+          hasSongData = true;
+          break;
+      }
       for(int i=0; i<scene_->songs[s].length; ++i) {
           for(int t=0; t<SongPosition::kTrackCount; ++t) {
               if (scene_->songs[s].positions[i].patterns[t] != -1) {
@@ -3596,8 +3665,6 @@ bool SceneManager::loadSceneEventedWithReader(JsonVisitor::NextChar nextChar,
   check_done:
 
   if (!hasSongData) {
-    // If no song data observed, init default pattern in active slot? Or just slot 0.
-    // Migration: If we loaded legacy scene without song data, we probably want defaults in slot 0.
     scene_->songs[0].length = 1;
     scene_->songs[0].positions[0].patterns[0] = songPatternFromBank(synthBankIndex_[0],
                                                                clampPatternIndex(synthPatternIndex_[0]));

@@ -1,5 +1,8 @@
 #pragma once
 
+#include "src/midi/midi_out_destination.h"
+#include "src/platform/cardputer_usb_midi_service.h"
+
 // The DX editor borrows the existing display, transport and single Undo owner.
 // No synth, delay line or secondary copy of the project bank is allocated.
 namespace {
@@ -11,6 +14,13 @@ struct DxEdit {
     uint8_t assignment = 0;
     int length = 1;
 };
+
+const char* dxUsbOutputLabel(const CardputerUsbMidiStatusSnapshot& ports) {
+    if (!ports.usbOutputEnabled) return "USB OFF";
+    if (!ports.registered || !ports.started || !ports.mounted) return "USB OFFLINE";
+    if (ports.suspended) return "USB SLEEP";
+    return ports.stalled ? "USB BLOCKED" : "USB READY";
+}
 
 bool dxHasNotes(const DxPattern& pattern) {
     for (const auto& step : pattern.steps) if (step.note) return true;
@@ -182,11 +192,24 @@ void MiniAcidDisplay::drawDxEditor_() {
     if (slot >= 16) return;
     const auto& pattern = track.patterns[slot];
     const int playing = mini_acid_.isPlaying() ? mini_acid_.dxPlayingPattern() : 0;
-    text(5, 4, p.text, dx_.memory ? "DX MEMORY" : dx_.song ? "DX SONG" : "DX STEPS");
-    text(86, 4, p.secondary, ch == 9 ? "SEQTRAK CH10" : ch == 2 ? "REAPER CH3" : "NO ROUTE");
-    text(194, 4, mini_acid_.dxAudible() ? p.active : p.danger,
+    text(5, 2, p.text, dx_.memory ? "DX MEMORY" : dx_.song ? "DX SONG" : "DX STEPS");
+    text(86, 2, p.secondary, ch == 9 ? "SEQTRAK CH10" : ch == 2 ? "REAPER CH3" : "NO ROUTE");
+    text(194, 2, mini_acid_.dxAudible() ? p.active : p.danger,
          !mini_acid_.dxAudible() ? "MUTED" : mini_acid_.isPlaying() ? "PLAY" : "STOP");
-    gfx_.fillRect(4, 15, 232, 1, p.grid);
+
+    // The binding and the ports are independent. Only the dispatcher knows
+    // which wires are already enabled. DIN OPEN refers to the local UART.
+    const auto ports = snapshotCardputerUsbMidiStatus();
+    text(5, 12, ports.usbOutputEnabled ? p.text : p.secondary, dxUsbOutputLabel(ports));
+    std::snprintf(label, sizeof label, "DIN %s", ports.dinStatus());
+    text(86, 12, ports.dinOutputEnabled ? p.text : p.secondary, label);
+    const auto requested = GroovePuterMidi::midiOutDestinationFromStored(manager.midiOutDestination());
+    if (ports.registered && (ports.usbOutputEnabled != midiOutUsesUsb(requested) ||
+                             ports.dinOutputEnabled != midiOutUsesDin(requested))) {
+        std::snprintf(label, sizeof label, "NEXT %s", midiOutDestinationName(requested));
+        text(158, 12, p.active, label);
+    }
+    gfx_.fillRect(4, 21, 232, 1, p.grid);
     if (dx_.memory) {
 #if defined(ESP32) || defined(ESP_PLATFORM)
         const uint32_t caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
@@ -210,11 +233,11 @@ void MiniAcidDisplay::drawDxEditor_() {
     }
     std::snprintf(label, sizeof label, "[ ] P%02d  %s", slot + 1,
                   dxHasNotes(pattern) ? "USED" : "EMPTY");
-    text(5, 21, p.text, label);
+    text(5, 24, p.text, label);
     if (playing) std::snprintf(label, sizeof label, "NOW P%02d", playing);
     else std::snprintf(label, sizeof label, "NOW --");
-    text(104, 21, p.active, label);
-    text(173, 21, p.secondary, mini_acid_.songModeEnabled() ? "SONG" : "PATTERN");
+    text(104, 24, p.active, label);
+    text(173, 24, p.secondary, mini_acid_.songModeEnabled() ? "SONG" : "PATTERN");
     if (dx_.song) {
         const int start = std::clamp(dx_.row - 2, 0, Song::kMaxPositions - 5);
         for (int i = 0; i < 5; ++i) {

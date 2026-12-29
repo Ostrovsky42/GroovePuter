@@ -68,6 +68,7 @@ GroovePuterMidi::SmfDocument writeAndParse(
 
 GroovePuterMidi::MidiSongExportSnapshot onePatternSnapshot() {
   GroovePuterMidi::MidiSongExportSnapshot snapshot{};
+  snapshot.map.assigned = true;
   snapshot.song.length = 1;
   snapshot.song.positions[0].patterns[0] = 0;
   snapshot.patternBars = 1;
@@ -106,15 +107,15 @@ void testDxTrack() {
   dx.patterns[15].steps[0] = {65, 101, 24};
   dx.patterns[15].steps[1] = {65, 41, 1};
   dx.patterns[0].steps[15] = {127, 127, 24};
-  for (auto profile : {MidiDeviceProfile::SeqtrakNative, MidiDeviceProfile::Reaper}) {
-    snapshot.routes.profile = profile;
+  for (uint8_t channel : {9, 2, 15}) {
+    snapshot.map.dxChannel = channel;
     SongExportSummary summary{};
     const auto doc = writeAndParse(snapshot, materials, SongExportLane::Dx, summary);
     assert(doc.tracks[0].name == "DX");
     const auto events = noteEvents(doc);
     assert(events.size() == 12);
     for (const auto& event : events) {
-      assert(event.channel == (profile == MidiDeviceProfile::Reaper ? 2 : 9));
+      assert(event.channel == channel);
     }
     assert(events[0].tick == 0 && events[0].data1 == 65 && events[0].data2 == 101);
     assert(events[1].tick == 384 && events[1].kind == SmfEventKind::NoteOff);
@@ -142,6 +143,7 @@ int main() {
   testDxTrack();
   using namespace GroovePuterMidi;
   MidiSongExportSnapshot snapshot{};
+  snapshot.map.assigned = true;
   snapshot.song.length = 2;
   snapshot.song.reverse = true;
   snapshot.song.positions[0].patterns[0] = 0;
@@ -154,8 +156,7 @@ int main() {
   snapshot.synthSettings[0].gateLengthRatio = 0.5f;
   snapshot.synthSettings[1] = PhraseRuntime::PatternProjectionSettings{};
   snapshot.synthSettings[1].synthIndex = 1;
-  snapshot.routes.patternSynthA.channel = 4;
-  snapshot.routes.patternSynthA.enabled = false;  // export ignores live gate
+  snapshot.map.synthAChannel = 4;
 
   FakeMaterials materials;
   materials.scene.materialSlots[0][0].kind =
@@ -252,7 +253,7 @@ int main() {
   materials.scene.drumBanks[0].patterns[0].voices[0].steps[0].probability = 50;
   materials.scene.drumBanks[0].patterns[0].voices[0].steps[0].fx = DRUM_FX_FLAM;
   materials.scene.drumBanks[0].patterns[0].lanes[0].nodeCount = 1;
-  snapshot.routes.patternDrums[0] = DrumMidiRoute{false, 3, 36};
+  snapshot.map.drums[0] = DrumMidiRoute{false, 3, 36};
   SongExportSummary drumSummary{};
   const auto drums = writeAndParse(snapshot, materials,
                                    SongExportLane::Drums, drumSummary);

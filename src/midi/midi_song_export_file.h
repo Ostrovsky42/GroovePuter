@@ -38,7 +38,7 @@ enum class SongExportFileError : uint8_t {
   PublishFailure,
   PlaybackActive,
   SourceChanged,
-  DxUnsupported,
+  ChannelConflict,
 };
 
 struct MidiSongExportFileResult {

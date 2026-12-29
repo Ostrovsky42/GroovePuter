@@ -33,6 +33,7 @@
 #include "src/midi/midi_device_capabilities.h"
 #include "src/midi/midi_device_profile_descriptor.h"
 #include "src/midi/midi_out_destination.h"
+#include "src/midi/song_export_map_policy.h"
 #include "src/platform/cardputer_midi_settings_session.h"
 #include "src/platform/cardputer_midi_song_export.h"
 #include "src/platform/cardputer_ui_session.h"
@@ -861,17 +862,124 @@ bool ProjectPage::importMidiAtSelection() {
   return true;
 }
 
+bool ProjectPage::openExportMap() {
+  if (mini_acid_.isPlaying()) {
+    UI::showToast("STOP TO EXPORT", 1200);
+    return true;
+  }
+  export_map_ = currentSongExportMap(mini_acid_.sceneManager().currentScene(),
+                                     &displaced_dx_channel_);
+  export_revision_ = GroovePuterState::sceneRevisionSnapshot().currentRevision;
+  export_generation_ = SceneManager::replaceGeneration();
+  export_row_ = 2;  // A, B, DX, then eight drum voices.
+  export_note_ = false;
+  dialog_type_ = DialogType::ExportMap;
+  return true;
+}
+
+bool ProjectPage::handleExportMap(const UIEvent& event) {
+  constexpr int rows = 3 + GroovePuterMidi::kMidiDrumVoiceCount;
+  if (event.scancode == GROOVEPUTER_ESCAPE || event.key == '\b') {
+    closeDialog();
+  } else if (event.scancode == GROOVEPUTER_UP || event.scancode == GROOVEPUTER_DOWN) {
+    const int delta = event.scancode == GROOVEPUTER_UP ? -1 : 1;
+    export_row_ = (export_row_ + rows + delta) % rows;
+    if (export_row_ < 3) export_note_ = false;
+  } else if (event.key == '\t' && !event.repeat && export_row_ >= 3) {
+    export_note_ = !export_note_;
+  } else if (event.scancode == GROOVEPUTER_LEFT || event.scancode == GROOVEPUTER_RIGHT) {
+    const int delta = event.scancode == GROOVEPUTER_LEFT ? -1 : 1;
+    auto& value = export_row_ == 0 ? export_map_.synthAChannel :
+                  export_row_ == 1 ? export_map_.synthBChannel :
+                  export_row_ == 2 ? export_map_.dxChannel :
+                  export_note_ ? export_map_.drums[export_row_ - 3].note :
+                                 export_map_.drums[export_row_ - 3].channel;
+    const int range = export_note_ ? 128 : 16;
+    value = (value + range + delta) % range;
+    displaced_dx_channel_ = -1;
+  } else if (!event.repeat && (event.key == '\n' || event.key == '\r')) {
+    return exportMidiAtSelection();
+  }
+  return true;
+}
+
+void ProjectPage::drawExportMap(IGfx& gfx) const {
+  using namespace GroovePuterMidi;
+  LayoutManager::clearContent(gfx);
+  const auto skin = UI::arrangementStyle();
+  const int top = Layout::CONTENT.y + 2;
+  const int first = std::clamp(int(export_row_) - 2, 0, int(kMidiDrumVoiceCount) - 2);
+  gfx.setTextColor(skin.text);
+  gfx.drawText(6, top, "MIDI EXPORT MAP");
+  gfx.setTextColor(skin.secondary);
+  gfx.drawText(121, top, "CHANNEL");
+  gfx.drawText(193, top, "NOTE");
+  gfx.drawLine(5, top + 10, 234, top + 10, skin.rule);
+  for (int i = 0; i < 5; ++i) {
+    const int row = first + i;
+    const int y = top + 14 + 12 * i;
+    const bool selected = row == export_row_;
+    const auto* drum = row >= 3 ? &export_map_.drums[row - 3] : nullptr;
+    const char* name = row == 0 ? "SYNTH A" : row == 1 ? "SYNTH B" : row == 2 ? "DX" :
+        midiDrumVoiceName(static_cast<MidiDrumVoice>(row - 3));
+    const int channel = row == 0 ? export_map_.synthAChannel :
+                        row == 1 ? export_map_.synthBChannel :
+                        row == 2 ? export_map_.dxChannel : drum->channel;
+    if (selected) gfx.fillRect(export_note_ ? 184 : 115, y - 2, 46, 11, skin.cursor);
+    gfx.setTextColor(selected ? skin.cursor : skin.text);
+    gfx.drawText(6, y, name);
+    char number[8];
+    std::snprintf(number, sizeof(number), "%02d", channel + 1);
+    gfx.setTextColor(selected && !export_note_ ? skin.background : skin.text);
+    gfx.drawText(132, y, number);
+    if (drum) {
+      std::snprintf(number, sizeof(number), "%03d", drum->note);
+      gfx.setTextColor(selected && export_note_ ? skin.background : skin.secondary);
+      gfx.drawText(198, y, number);
+    }
+  }
+  const bool conflict = dxChannelConflict(export_map_);
+  gfx.setTextColor(conflict || displaced_dx_channel_ >= 0 ? skin.warning : skin.secondary);
+  if (displaced_dx_channel_ >= 0) {
+    char hint[32];
+    std::snprintf(hint, sizeof(hint), "DX CH%02d BUSY  TRY CH%02d",
+                  displaced_dx_channel_ + 1, export_map_.dxChannel + 1);
+    gfx.drawText(6, top + 77, hint);
+  } else {
+    gfx.drawText(6, top + 77, conflict ? "DX CHANNEL CONFLICT" :
+                 export_row_ >= 3 ? "TAB CHANNEL / NOTE" : "SAVE PROJECT TO KEEP MAP");
+  }
+  UI::publishShellInfo("ARROWS EDIT  ENT EXPORT  ESC CANCEL");
+}
+
 bool ProjectPage::exportMidiAtSelection() {
   if (mini_acid_.isPlaying()) {
     UI::showToast("STOP TO EXPORT", 1200);
     return true;
   }
 
+  const bool preview = dialog_type_ == DialogType::ExportMap;
+  const auto& saved = mini_acid_.sceneManager().currentScene().songExportMap;
+  if (!preview && (!saved.assigned || GroovePuterMidi::dxChannelConflict(saved)))
+    return openExportMap();
+  if (preview) {
+    if (export_generation_ != SceneManager::replaceGeneration() ||
+        export_revision_ != GroovePuterState::sceneRevisionSnapshot().currentRevision) {
+      closeDialog();
+      UI::showToast("SONG CHANGED. RETRY", 1400);
+      return true;
+    }
+    if (GroovePuterMidi::dxChannelConflict(export_map_)) return true;
+  }
+
   GroovePuterMidi::MidiSongExportFileResult result{};
-  if (!exportCurrentSongAsMidi(mini_acid_, result)) {
+  const bool exported = preview
+      ? exportCurrentSongAsMidi(mini_acid_, result, &export_map_)
+      : exportCurrentSongAsMidi(mini_acid_, result);
+  if (!exported) {
     switch (result.error) {
-      case GroovePuterMidi::SongExportFileError::DxUnsupported:
-        UI::showToast("DX: SEQTRAK / REAPER", 1600);
+      case GroovePuterMidi::SongExportFileError::ChannelConflict:
+        UI::showToast("DX CHANNEL CONFLICT", 1600);
         break;
       case GroovePuterMidi::SongExportFileError::PlaybackActive:
         UI::showToast("STOP TO EXPORT", 1200);
@@ -895,6 +1003,7 @@ bool ProjectPage::exportMidiAtSelection() {
     return true;
   }
 
+  if (preview) closeDialog();
   const char* fileName = std::strrchr(result.path, '/');
   fileName = fileName ? fileName + 1 : result.path;
   char message[48]{};
@@ -1409,6 +1518,7 @@ bool ProjectPage::stepSeqtrakBootView(int delta) {
 bool ProjectPage::handleEvent(UIEvent& ui_event) {
     if (ui_event.event_type != GROOVEPUTER_KEY_DOWN) return false;
 
+    if (dialog_type_ == DialogType::ExportMap) return handleExportMap(ui_event);
     if (confirmingReplacement()) {
         if (ui_event.scancode == GROOVEPUTER_ESCAPE || ui_event.key == '\b') closeDialog();
         else if (ui_event.scancode == GROOVEPUTER_LEFT) dialog_focus_ = DialogFocus::List;
@@ -1820,6 +1930,7 @@ bool ProjectPage::handleEvent(UIEvent& ui_event) {
         case GROOVEPUTER_LEFT:
         case GROOVEPUTER_RIGHT: {
             const bool right = (ui_event.scancode == GROOVEPUTER_RIGHT);
+            if (main_focus_ == MainFocus::ExportMidi) return openExportMap();
             if (mini_acid_.isPlaying() &&
                 (main_focus_ == MainFocus::MidiDevice ||
                  main_focus_ == MainFocus::MidiOutput)) {
@@ -2024,6 +2135,7 @@ bool ProjectPage::handleEvent(UIEvent& ui_event) {
         if (main_focus_ == MainFocus::SaveAs) return saveOwnName();
         if (main_focus_ == MainFocus::New) return createNewScene();
         if (main_focus_ == MainFocus::ImportMidi) { openImportMidiDialog(); return true; }
+        if (main_focus_ == MainFocus::ExportMidi && ui_event.repeat) return true;
         if (main_focus_ == MainFocus::ExportMidi) return exportMidiAtSelection();
         if (main_focus_ == MainFocus::ClearProject) return confirmReplacement(DialogType::ConfirmClear);
 
@@ -2113,6 +2225,10 @@ void ProjectPage::drawHelpFrame(IGfx& gfx, int frameIndex, Rect bounds) const {
 void ProjectPage::draw(IGfx& gfx) {
     const auto skin = UI::arrangementStyle();
   UI::drawStandardHeader(gfx, mini_acid_, "PROJECT");
+  if (dialog_type_ == DialogType::ExportMap) {
+    drawExportMap(gfx);
+    return;
+  }
   if (dialog_type_ == DialogType::MidiImportTracks) {
     drawMidiImportTracks(gfx);
     return;
@@ -2348,9 +2464,12 @@ void ProjectPage::draw(IGfx& gfx) {
                         edits.working() ? "*" : "");
         }
         break;
+      case MainFocus::ExportMidi:
+        std::snprintf(line, sizeof(line), "%s", mini_acid_.sceneManager().currentScene()
+            .songExportMap.assigned ? "L/R MAP" : "SET MAP");
+        break;
       case MainFocus::New:
       case MainFocus::ImportMidi:
-      case MainFocus::ExportMidi:
       case MainFocus::ClearProject:
         break;
       case MainFocus::VisualStyle:

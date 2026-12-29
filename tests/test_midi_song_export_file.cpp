@@ -166,6 +166,7 @@ class FakeMaterials final : public GroovePuterMidi::ISongExportMaterialSource {
 
 GroovePuterMidi::MidiSongExportSnapshot makeSnapshot() {
   GroovePuterMidi::MidiSongExportSnapshot snapshot{};
+  snapshot.map.assigned = true;
   snapshot.song.length = 1;
   snapshot.song.positions[0].patterns[0] = 0;
   snapshot.patternBars = 2;
@@ -173,7 +174,7 @@ GroovePuterMidi::MidiSongExportSnapshot makeSnapshot() {
   snapshot.synthSettings[0].synthIndex = 0;
   snapshot.synthSettings[0].gateLengthRatio = 0.5f;
   snapshot.synthSettings[1].synthIndex = 1;
-  snapshot.routes.patternSynthA = {false, 4};
+  snapshot.map.synthAChannel = 4;
   return snapshot;
 }
 
@@ -225,7 +226,7 @@ void testOptionalDxFile() {
   FakeStorage storage;
   FakeMaterials materials;
   auto snapshot = makeSnapshot();
-  snapshot.routes.profile = MidiDeviceProfile::Reaper;
+  snapshot.map.dxChannel = 2;
   snapshot.dx = &materials.scene.dx;
   assert(exportSongAsSmf(snapshot, materials, storage, "Base", result));
   const auto original = storage.files.at(result.path);
@@ -235,8 +236,8 @@ void testOptionalDxFile() {
   assert(exportSongAsSmf(snapshot, materials, storage, "EmptyDX", result));
   assert(storage.files.at(result.path) == original);
   snapshot.song.positions[0].dx = 1;
-  for (auto profile : {MidiDeviceProfile::Reaper, MidiDeviceProfile::SeqtrakNative}) {
-    snapshot.routes.profile = profile;
+  for (uint8_t channel : {2, 9, 15}) {
+    snapshot.map.dxChannel = channel;
     assert(exportSongAsSmf(snapshot, materials, storage, "DX", result));
     const auto& bytes = storage.files.at(result.path);
     assert(bytes[11] == 5 && bytes.size() > original.size() + 8);
@@ -249,11 +250,14 @@ void testOptionalDxFile() {
     assert(!exportSongAsSmf(snapshot, materials, bad, "Failed", result));
     assert(bad.files.empty());
   }
-  snapshot.routes.profile = MidiDeviceProfile::GeneralMidi;
-  FakeStorage unsupported;
-  assert(!exportSongAsSmf(snapshot, materials, unsupported, "WrongProfile", result));
-  assert(result.error == SongExportFileError::DxUnsupported);
-  assert(unsupported.files.empty());
+  for (uint8_t badChannel : {0, 1, 4, 16}) {
+    snapshot.map.dxChannel = badChannel;  // drum, B, A or invalid
+    FakeStorage blocked;
+    assert(!exportSongAsSmf(snapshot, materials, blocked, "BadMap", result));
+    assert(result.error == (badChannel == 16 ? SongExportFileError::InvalidSnapshot
+                                            : SongExportFileError::ChannelConflict));
+    assert(blocked.files.empty());
+  }
 }
 
 }  // namespace

@@ -2,7 +2,7 @@
 
 #include <cstdint>
 
-#include "midi_output_route_projection.h"
+#include "song_export_map.h"
 #include "smf_export_writer.h"
 #include "src/phrase/runtime_synth_events.h"
 #include "src/state/material_slot.h"
@@ -77,7 +77,7 @@ struct MidiSongExportSnapshot {
   uint16_t swingMask{0xFFFF};
   uint32_t tempoMicrosecondsPerQuarter{500000};
   PhraseRuntime::PatternProjectionSettings synthSettings[2]{};
-  MidiOutputRouteProjection routes{};
+  SongExportMap map{};
   uint32_t sceneRevision{0};
   uint8_t songSlot{0};
 };

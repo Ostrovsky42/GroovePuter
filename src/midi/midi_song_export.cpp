@@ -4,7 +4,7 @@
 #include <cstring>
 #include <iterator>
 
-#include "dx_route.h"
+#include "song_export_map_policy.h"
 #include "src/dsp/drum_timing.h"
 #include "src/phrase/runtime_phrase_edit.h"
 #include "src/state/material_slot_access.h"
@@ -23,10 +23,10 @@ void setError(SongExportError* out, SongExportError error) {
 uint8_t channelForLane(const MidiSongExportSnapshot& snapshot,
                        SongExportLane lane) {
   if (lane == SongExportLane::SynthA) {
-    return snapshot.routes.patternSynthA.channel;
+    return snapshot.map.synthAChannel;
   }
   if (lane == SongExportLane::SynthB) {
-    return snapshot.routes.patternSynthB.channel;
+    return snapshot.map.synthBChannel;
   }
   return 0;
 }
@@ -311,7 +311,7 @@ bool emitDrumRow(const MidiSongExportSnapshot& snapshot,
     DrumHitEvent hits[DrumPatternSet::kVoices * DrumPattern::kSteps]{};
     uint16_t hitCount = 0;
     for (uint8_t voice = 0; voice < DrumPatternSet::kVoices; ++voice) {
-      const DrumMidiRoute& route = snapshot.routes.patternDrums[voice];
+      const DrumMidiRoute& route = snapshot.map.drums[voice];
       const DrumPattern& pattern = drums.voices[voice];
       for (uint8_t sourceStep = 0; sourceStep < DrumPattern::kSteps;
            ++sourceStep) {
@@ -419,12 +419,8 @@ bool validSongExportSnapshot(const MidiSongExportSnapshot& snapshot) {
       snapshot.songSlot > 1 ||
       snapshot.synthSettings[0].synthIndex != 0 ||
       snapshot.synthSettings[1].synthIndex != 1 ||
-      snapshot.routes.patternSynthA.channel > 15 ||
-      snapshot.routes.patternSynthB.channel > 15) {
+      !validSongExportMap(snapshot.map)) {
     return false;
-  }
-  for (const DrumMidiRoute& route : snapshot.routes.patternDrums) {
-    if (route.channel > 15 || route.note > 127) return false;
   }
   for (int row = 0; row < snapshot.song.length; ++row) {
     const uint8_t dxSlot = snapshot.song.positions[row].dx;
@@ -459,7 +455,7 @@ bool writeSongExportTrack(const MidiSongExportSnapshot& snapshot,
   setError(error, SongExportError::None);
   if (!validSongExportSnapshot(snapshot) ||
       static_cast<uint8_t>(lane) >= kSongExportLaneCount ||
-      (lane == SongExportLane::Dx && dxPatternChannel(snapshot.routes.profile) < 0)) {
+      (lane == SongExportLane::Dx && dxChannelConflict(snapshot.map))) {
     setError(error, SongExportError::InvalidSnapshot);
     return false;
   }
@@ -482,7 +478,7 @@ bool writeSongExportTrack(const MidiSongExportSnapshot& snapshot,
     if (lane == SongExportLane::Dx) {
       const uint8_t slot = snapshot.song.positions[sourceRow].dx;
       if (slot && !emitDxRow(snapshot.dx->patterns[slot - 1],
-                             dxPatternChannel(snapshot.routes.profile),
+                             snapshot.map.dxChannel,
                              rowStartTick, rowEndTick, writer, summary, error)) {
         return false;
       }

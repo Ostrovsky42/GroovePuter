@@ -8,7 +8,7 @@ export TMPDIR="$GP_WORK" SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy
 out="$PWD/build/instrument-polish"
 mkdir -p "$out"
 cxx="${CXX:-g++}"
-cases=(tempo_sync_ui dx_editor dx_midi_track dx_song_ui dx_storage dx_song_export
+cases=(tempo_sync_ui dx_editor dx_midi_track dx_song_ui dx_storage dx_song_export song_export_map_storage song_export_map_ui
        instrument_session local_melody_compare performance_boundary_ui perform_page_arrows digit_jumps_player
        melody_new_empty_ui melody_slot_navigation more_melody_undo melody_vary_bar cr_phase10_menu
        drum_sound_groove 0_9_14_pml_e_ui 0_9_14_pml_c_reuse 0_9_9_phw_p1_placement
@@ -57,7 +57,12 @@ midi_check_case() {
   local name="$1"
   shift
   "$cxx" -std=c++17 -O1 -Wall -Wextra -Werror -Wno-c++20-extensions -I. "tests/test_$name.cpp" "$@" -o "$out/$name"
-  isolated_run "$out/$name"
+  if [[ "$name" == midi_song_export_file ]]; then
+    isolated_run "$out/$name" "$GP_WORK/export.mid"
+    python3 tests/parse_smf_export_file.py "$GP_WORK/export.mid" --expect-file-fixture
+  else
+    isolated_run "$out/$name"
+  fi
   echo "PASS $name"
 }
 for name in tee_midi_transport c9_tee_recovery external_midi_clock_tracker external_midi_clock_startup \
@@ -77,7 +82,9 @@ for name in usb_midi_pending_release midi_out_switch_din_gap usb_midi_output usb
 done
 midi_check_case midi_song_export src/midi/midi_song_export.cpp src/midi/smf_export_writer.cpp \
   src/midi/smf_document.cpp src/phrase/runtime_synth_events.cpp
-for name in pattern_phrase_p2_executor_contract genre_cant_grow_source_regressions ui_session_source_regressions \
+midi_check_case midi_song_export_file src/midi/midi_song_export_file.cpp src/midi/midi_song_export.cpp \
+  src/midi/smf_export_writer.cpp src/midi/smf_stream.cpp src/phrase/runtime_synth_events.cpp
+for name in midi_song_export_ui_source_regressions pattern_phrase_p2_executor_contract genre_cant_grow_source_regressions ui_session_source_regressions \
             looper_source_regressions synth_persistence_source_regressions cardputer_memory_baseline_source_regressions \
             release_version_resolution build_identity hardware_candidate_packaging generation_activation_0_9_9_source instrument_stand; do
   python3 "tests/test_$name.py"

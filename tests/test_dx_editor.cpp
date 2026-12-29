@@ -6,6 +6,9 @@
 #include "src/input/performance_keyboard.h"
 #include "src/midi/midi_device_profile_runtime.h"
 #include "src/midi/pattern_route_view.h"
+#include "src/midi/midi_out_destination.h"
+#include "src/platform/cardputer_usb_midi_service.h"
+#include "src/platform/cardputer_usb_role_runtime.h"
 #include "src/ui/miniacid_display.h"
 #include "src/ui/ui_common.h"
 #include "src/ui/screen_geometry.h"
@@ -41,6 +44,20 @@ int main() {
     assert(screen.text.find(label)!=std::string::npos);
     if(auto* path=std::getenv("GP_DX_SCREEN")) screen.capture(std::string(path)+"/"+name+".bmp");
   };
+  auto output=[&](const char* name,const char* route,const char* usb,const char* din,
+                  const char* next=nullptr) {
+    capture(name,route);
+    auto shows=[&](const char* line) {
+      return screen.text.find(std::string("\n")+line+"\n")!=std::string::npos;
+    };
+    assert(shows(usb) && shows(din));
+    assert(next ? shows(next) : screen.text.find("\nNEXT ")==std::string::npos);
+  };
+  // A local UART can be open even with no DX binding. A missing USB host
+  // must not prevent any of the editor and undo operations below.
+  auto& ports=simulatedCardputerUsbMidiStatus();
+  ports.registered=ports.started=true;
+  ports.dinOutputEnabled=ports.dinOpen=true;
   // Before the hardware route snapshot is published, SDL uses the applied
   // settings. Both a disabled output and an unsupported profile are editable.
   using namespace GroovePuterMidi;
@@ -82,7 +99,7 @@ int main() {
   press('-'); assert(!dx.muted);
   press('-',true);
   assert(ui.dxEditorVisible());
-  capture("steps-offline","NO ROUTE");
+  output("steps-offline","NO ROUTE","USB OFFLINE","DIN OPEN");
   press('\n'); assert(dx.patterns[0].steps[0].note==60);
   press(0,false,false,GROOVEPUTER_UP);
   assert(dx.patterns[0].steps[0].note==61);
@@ -161,8 +178,44 @@ int main() {
   routes.dxChannel=9;
   publishPatternRouteView(routes);
   press('-',true);
-  capture("steps","SEQTRAK CH10");
+  output("steps","SEQTRAK CH10","USB OFFLINE","DIN OPEN");
   assert(screen.text.find("MUTED")!=std::string::npos);
+  // The assignment survives USB failure. Host input or an unregistered
+  // dispatcher cannot make a device output ready, even with a stale mount.
+  ports.mounted=true;
+  ports.started=false;
+  output("not-started","SEQTRAK CH10","USB OFFLINE","DIN OPEN");
+  ports.started=true;
+  ports.registered=false;
+  output("unregistered","SEQTRAK CH10","USB OFFLINE","DIN OPEN");
+  ports.registered=true;
+  ports.suspended=true;
+  output("suspended","SEQTRAK CH10","USB SLEEP","DIN OPEN");
+  ports.suspended=false;
+  ports.stalled=true;
+  output("blocked","SEQTRAK CH10","USB BLOCKED","DIN OPEN");
+  ports.stalled=false;
+  assert(CardputerUsbRoleRuntime::setPendingRole(UsbBootRole::Host));
+  output("ready","SEQTRAK CH10","USB READY","DIN OPEN");
+  assert(CardputerUsbRoleRuntime::setPendingRole(UsbBootRole::Device));
+
+  // Keep showing the applied outputs while a change is pending. An open
+  // UART alone does not mean DIN is selected, nor does a mounted USB host.
+  e.sceneManager().setMidiOutDestination(static_cast<int>(MidiOutDestination::Din));
+  output("next-din","SEQTRAK CH10","USB READY","DIN OPEN","NEXT DIN");
+  ports.usbOutputEnabled=false;
+  output("din","SEQTRAK CH10","USB OFF","DIN OPEN");
+  ports.dinOpen=false;
+  output("din-wait","SEQTRAK CH10","USB OFF","DIN WAIT");
+  ports.dinOpen=true;
+  e.sceneManager().setMidiOutDestination(static_cast<int>(MidiOutDestination::Usb));
+  ports.usbOutputEnabled=true;
+  ports.dinOutputEnabled=false;
+  output("usb","SEQTRAK CH10","USB READY","DIN OFF");
+  e.sceneManager().setMidiOutDestination(static_cast<int>(MidiOutDestination::UsbAndDin));
+  ports.mounted=false;
+  output("next-both","SEQTRAK CH10","USB OFFLINE","DIN OFF","NEXT USB+DIN");
+  ports.dinOutputEnabled=true;
   press('-'); assert(!dx.muted);
   press(27);
   UI::currentStyle=VisualStyle::RETRO_CLASSIC;
@@ -170,7 +223,7 @@ int main() {
   GroovePuterMidi::publishPatternRouteView(routes);
   ui.goToPage(WorkflowPages::kArrange);
   press('-',true);
-  capture("reaper","REAPER CH3");
+  output("reaper","REAPER CH3","USB OFFLINE","DIN OPEN");
   press('s');
   press('-'); assert(dx.muted);
   capture("muted","MUTED");
@@ -200,6 +253,7 @@ int main() {
     assert(line==dx.muted && cell==e.isPlaying());
   }
   e.stop();
+  std::puts("DX binding, applied outputs, USB health and local DIN state PASS");
   std::puts("DX eleventh HUD cell pulses while muted and after unmute PASS");
   std::puts("DX offline editing, save/reload, key ownership, Undo, SONG and both routes PASS");
 }

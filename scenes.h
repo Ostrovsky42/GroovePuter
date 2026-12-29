@@ -5,6 +5,7 @@
 #include <memory>
 #include "scene_storage.h"
 #include "dx_track.h"
+#include "src/midi/song_export_map.h"
 #include "src/state/fx_bank.h"
 #include "src/dsp/live_glide.h"
 #include "src/audio/song_live.h"
@@ -26,6 +27,10 @@
 #include "json_evented.h"
 
 namespace scene_json_detail {
+// smf1 is optional. Encode A, B, DX and each drum channel/note as hex bytes.
+using EncodedSongExportMap = std::array<char, 2 * (3 + 2 * GroovePuterMidi::kMidiDrumVoiceCount) + 1>;
+EncodedSongExportMap encodeSongExportMap(const GroovePuterMidi::SongExportMap& map);
+
 // dx1 is a sparse integer array. Its first two fields select a pattern and
 // mute state. Each following tuple is a flat step index, note, velocity, gate.
 // Keep the default bank absent so untouched projects stay byte-compatible.
@@ -492,6 +497,7 @@ struct Scene {
   DrumFX drumFX;
   FxBank::Bank liveFx{};
   Song songs[2];
+  GroovePuterMidi::SongExportMap songExportMap{};
   PhraseCore::PhraseBank phraseBank;
   int activeSongSlot = 0;
   // Song row markers 1..4 (-1 = empty). Scene metadata: saved with the project,
@@ -722,6 +728,7 @@ private:
   void handlePrimitiveNumber(double value, bool isInteger);
   void handlePrimitiveBool(bool value);
   bool dxField() const;
+  bool songExportMapField() const;
 
   static constexpr int kMaxStack = 16;
   Context stack_[kMaxStack];
@@ -895,7 +902,7 @@ private:
   void trimSongLength();
   void clampLoopRange();
   void clearSongData(Song& song) const;
-  void buildSceneDocument(ArduinoJson::JsonDocument& doc) const;
+  bool buildSceneDocument(ArduinoJson::JsonDocument& doc) const;
   bool applySceneDocument(const ArduinoJson::JsonDocument& doc);
   bool loadSceneEventedWithReader(JsonVisitor::NextChar nextChar,
       bool restoreResidentPage, const std::function<bool()>& acknowledge,
@@ -951,6 +958,8 @@ private:
 
 template <typename TWriter>
 bool SceneManager::writeSceneJson(TWriter&& writer) const {
+  const auto& map = scene_->songExportMap;
+  if (map.assigned && !GroovePuterMidi::validSongExportMap(map)) return false;
   using WriterType = typename std::remove_reference<TWriter>::type;
   WriterType& out = writer;
 
@@ -1188,6 +1197,9 @@ bool SceneManager::writeSceneJson(TWriter&& writer) const {
         return writeInt(value);
       })) return false;
   if (dxStarted && !writeChar(']')) return false;
+  if (map.assigned && (!writeLiteral(",\"smf1\":\"") ||
+      !writeLiteral(scene_json_detail::encodeSongExportMap(map).data()) ||
+      !writeChar('"'))) return false;
 
   auto writeSong = [&](const Song& s) -> bool {
     if (!writeChar('{')) return false;
