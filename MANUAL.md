@@ -2,7 +2,7 @@
 
 **Instrument Polish · M5Stack Cardputer ADV**
 
-**DX and MIDI clock preview** · In HUB press `Fn+-` to edit DX even without an output. `NO ROUTE` means you can edit and save a silent part. To hear it, enable INT + MIDI and select SEQTRAK (CH10) or REAPER (CH3). Try `Enter` on an empty step and `Space` with INTERNAL clock in PATTERN. Use `-` to mute, `S` to assign a pattern to a SONG row and `M` to inspect memory. Use Save As before experimenting. Older firmware can discard DX edits when saving. [Full DX controls and hardware checks](docs/testing/DX_MIDI_11.ru.md).
+**DX patterns** · In HUB press `Fn+-` to edit DX. Press `Enter` on an empty step, then `S` and `Enter` to link the pattern to a SONG row. Use `-` to mute and `M` to inspect memory. You can edit, save and [export](#12-export-midi) with `NO ROUTE`. To hear DX patterns, enable INT + MIDI and select SEQTRAK (CH10) or REAPER (CH3). Try `Space` with INTERNAL clock in PATTERN. Use Save As before experimenting. Older firmware can discard DX edits when saving. [DX controls and hardware checks](docs/testing/DX_MIDI_11.ru.md).
 
 Make a beat with the built-in instruments, arrange it in SONG and save it to microSD. You can also edit a Yamaha SEQTRAK over USB or record live MIDI in REAPER. Start with a writable card and a backup of any projects you want to keep.
 
@@ -855,6 +855,8 @@ Changing a layer’s route drops queued events for its old destination and relea
 
 **PROJECT → MIDI → MIDI OUT** selects `USB`, `DIN` through the Grove port, or `USB+DIN`. `Right` or `Enter` moves forward and `Left` moves back. New and cleared projects default to `USB+DIN`, as do older files without this setting. Save the project to keep the choice. MIDI input and incoming clock have separate controls.
 
+In `USB+DIN`, both ports carry the same notes on the same channels. The DX editor shows [port status](docs/user/MIDI_SETUP.md#dx-output-status) below the pattern assignment. `USB OFFLINE` means USB output is unavailable. `DIN OPEN` confirms only that the local port is open. `NEXT` shows a requested change until it takes effect.
+
 Enabled outputs carry notes and Pitch Bend on the routed channels, plus clock and transport messages supported by the profile. When you switch a port off, GroovePuter requests Stop and All Notes Off (CC123) on all 16 channels. A disconnected receiver can miss both. Reconnect, select the correct output and use `Alt+Space` if notes are still sounding. If needed, release the notes on the receiver.
 
 An output enabled during playback can receive notes immediately. Stop and start again to send clock to that port. In DIN-only mode the player can continue without a USB host.
@@ -865,7 +867,7 @@ To play an FM-1, Roland S-1, Roland P-6, Circuit Tracks, or another synth with a
 
 The eight profiles set the default channels and drum notes shown below. Only basic SEQTRAK MIDI routing has prior hardware confirmation. The combined build, including Studio writes and recording in REAPER, still needs testing on the devices.
 
-| Profile (`PROJECT → MIDI`) | Preferred Wire | Synth A / B / DX | Drums | Transport TX | GENRE Sound Presets | Hardware Status |
+| Profile (`PROJECT → MIDI`) | Preferred Wire | Synth A / B / PERFORM DX | Drums | Transport TX | GENRE Sound Presets | Hardware Status |
 | --- | --- | --- | --- | --- | --- | --- |
 | `SEQTRAK` | USB | CH8 / CH9 / CH10 | CH1–CH7 (note 60) | Clock, Start, Stop (+ RX follow) | Yes | `TESTED` (baseline MIDI) |
 | `GM` | USB / DIN | CH1 / CH2 / CH3 | CH10 GM notes | Clock, Start, Stop, Continue, SPP | Yes | Unverified |
@@ -876,7 +878,7 @@ The eight profiles set the default channels and drum notes shown below. Only bas
 | `P-6` | DIN | CH4 / CH3 / CH4 | CH11 (notes 48–55) | Clock, Start, Stop | No | `BRIDGE REQUIRED` (not tested) |
 | `CIRCUIT` | DIN | CH1 / CH2 / CH3 | CH10 (notes 60/62/64/65) | Clock, Start, Stop | No | `BRIDGE REQUIRED` (not tested) |
 
-The selected profile supplies the default routes for SYNTH A/B, DRUMS and PERFORM. Use **External MIDI → INT + MIDI** to send notes. Changing the profile leaves that switch alone.
+The DX column above applies to the PERFORM keyboard. DX patterns in PATTERN and SONG use only SEQTRAK CH10 or REAPER CH3. Use **External MIDI → INT + MIDI** to send notes. Changing the profile leaves that switch alone. [MIDI files](#12-export-midi) use the project’s own channels.
 
 - The Yamaha profile enables SEQTRAK Studio, including HUB, MELODY and the seven-lane DRUMS editor. The other profiles omit Yamaha SysEx, receiver-mode CC26 and EQ CC20/21. They use the regular sequencer, performance and MIDI pages.
 - **SYNTH A/B MIDI** shares nine controls across profiles. They are CUTOFF, REVERB, DELAY, RESO, VOLUME, ATTACK, RELEASE, PAN and EXPR. Check how the receiving instrument interprets each CC. Individual synth control templates are unavailable.
@@ -929,9 +931,16 @@ After an edit, GroovePuter waits for about five seconds of inactivity before att
 
 ## 12. Export MIDI
 
-Stop playback, [save your project](#11-save-and-undo) and check which Song is selected. In **PROJECT → SCENES**, select **Export MIDI** and press `Enter`. Wait for `MIDI EXPORTED` and the filename. Each export creates a new Standard MIDI File in `/grooveputer/midi/` on the card.
+Export works offline with any device profile. It writes the selected Song’s accepted parts, including temporarily muted parts. The four standard tracks are Conductor (tempo), Synth A, Synth B and Drums. If any Song row links to a DX pattern with notes, the file adds one DX track.
 
-The file carries the committed Song and tempo, with separate conductor, Synth A, Synth B and Drums tracks. It uses the active profile's pattern routes. Settings waiting for a reboot do not apply yet. Conditional and probability notes become always-on notes with track markers. `MIDI NOTES FLATTENED; SEE TRACK MARKERS` reports these export limits. Temporary performance macros, Voice audio, drum effects and internal drum automation stay out of the file.
+1. Stop playback, check the selected Song and open **PROJECT → SCENES → Export MIDI**.
+2. On first use, press `Enter` to review **MIDI EXPORT MAP**. The current profile suggests channels and drum notes. Profiles without a drum map get General MIDI drums for the file only.
+3. Use up/down to select a part and left/right to change its channel. On a drum row, `Tab` switches between channel and note. Give DX a channel unused by either synth or any drum. `Esc` cancels.
+4. Press `Enter` to export. Wait for `MIDI EXPORTED` and the new filename in `/grooveputer/midi/`. Use [Save or Save As](#11-save-and-undo) to keep the accepted map for both Song slots.
+
+Next time, `Enter` on **Export MIDI** writes the file directly. Press left or right there to change the map. Switching profiles or ports leaves a saved map intact. Editing the map leaves live routing unchanged.
+
+Conditional and probability notes become always-on notes with track markers. Temporary performance macros, Voice audio, drum effects and internal drum automation stay out of the file.
 
 If export fails, keep the editable project and check the [export message](docs/user/TROUBLESHOOTING.md#midi-export) before retrying. A MIDI file cannot restore the project’s patches and effects.
 

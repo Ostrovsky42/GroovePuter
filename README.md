@@ -2,7 +2,7 @@
 
 **A pocket groovebox for the M5Stack Cardputer ADV.** Jam with two synths and eight drum lanes, lift a melody from a MIDI file and export your song to a DAW.
 
-**Experimental MIDI branch** · Edit the eleventh part with `Fn+-` even with MIDI output disabled. For DX playback select SEQTRAK (CH10) or REAPER (CH3) and enable INT + MIDI. In `Alt+Y` choose INTERNAL, USB or DIN for clock. Older external-clock settings load as USB. DIN users need to select DIN once.
+**Experimental MIDI branch** · With MIDI output disabled you can still edit DX with `Fn+-` and [export the Song](MANUAL.md#12-export-midi) from PROJECT. To hear DX patterns, choose SEQTRAK (CH10) or REAPER (CH3) and enable INT + MIDI. In `Alt+Y` choose INTERNAL, USB or DIN for clock. Older external-clock settings load as USB. DIN users need to select DIN once.
 
 [DX hardware checklist](docs/testing/DX_MIDI_11.ru.md) · [Целевая архитектура MIDI в C4](docs/architecture/GROOVEPUTER_MIDI_C4.ru.md) · [План и статус P0–P3](docs/superpowers/plans/2026-12-29-midi-routing.md)
 
@@ -74,7 +74,7 @@ In **SONG**, press `D` to repeat a row. To give the repeat a different beat, sto
 - **Listen to the join.** Stop playback. If Song mode is off, press `Alt+M` for `Song: ON`. Select the next row and press `K` to repeat the transition into it. Press `K` again to restore the previous position and loop.
 - **Shape the track.** Press `F` to preview the [song form](MANUAL.md#form). Follow the drum, bass and lead lanes to see where each part drops out or returns. Check the insertion point before pressing `G`.
 - **Save the project.** Stop playback and choose **PROJECT → SCENES → Save**. If you see `WORKING UNSAVED`, review the synth edit. To keep it, press `Alt+Enter` in the synth editor and save the project again. If a save fails, keep the project open, check the card and retry before loading another project.
-- **Open it in your DAW.** Choose [Export MIDI](MANUAL.md#12-export-midi) in SCENES. The `.mid` file in `/grooveputer/midi/` contains separate conductor, Synth A, Synth B and Drums tracks. Keep the project for your sounds and effects.
+- **Open it in your DAW.** Stop playback and choose [Export MIDI](MANUAL.md#12-export-midi) in SCENES. On the first export press `Enter` to review the channels, then `Enter` again to write the file to `/grooveputer/midi/`. A Song with DX notes gets one extra DX track. Save the project again to keep the map.
 
 [SONG and JAM guide](docs/SONG_PAGE_QUICKSTART.md) · [Develop a take with MATERIAL](MANUAL.md#develop-a-four-bar-take) · [Perform and record a loop](MANUAL.md#9-perform-and-external-keyboard)
 

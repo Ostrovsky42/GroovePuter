@@ -1,4 +1,6 @@
 #pragma once
+#ifndef GROOVEPUTER_SONG_EXPORT_MAP_H
+#define GROOVEPUTER_SONG_EXPORT_MAP_H
 
 #include "midi_companion_settings.h"
 
@@ -26,3 +28,5 @@ inline bool validSongExportMap(const SongExportMap& map) {
 }
 
 }  // namespace GroovePuterMidi
+
+#endif  // GROOVEPUTER_SONG_EXPORT_MAP_H

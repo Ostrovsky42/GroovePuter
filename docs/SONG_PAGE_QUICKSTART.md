@@ -2,6 +2,8 @@
 
 **DX experiment** · Even with external MIDI disabled, select a row and press `Fn+-` to edit its DX column. Use `[` / `]` to choose a DX pattern, `Enter` to link or Backspace to unlink. `D` in the main grid keeps the DX link. `Ctrl+D` refuses independent duplication of rows using DX. [DX checks](testing/DX_MIDI_11.ru.md).
 
+To include DX in the [MIDI file](user/MIDI_SETUP.md#export-the-committed-song), link a pattern with notes to a row in the selected Song. The file gets one DX track, even if DX is muted or has `NO ROUTE`.
+
 **0.9.58-dev** · [First session](user/QUICKSTART.md) · [Song manual](../MANUAL.md#6-song) · [All keys](../src/ui/docs/keys.md)
 
 Press `Alt+5` to open SONG. Start with a saved project and a few rows of music. For a new take use `Fn+M`, select **SONG** with up/down, **MATERIAL** with left/right and press `Enter`.

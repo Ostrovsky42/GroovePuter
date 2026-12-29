@@ -19,6 +19,10 @@
 | Message | What to do |
 |---|---|
 | `STOP TO EXPORT` | Stop playback, then run **PROJECT → SCENES → Export MIDI** again. |
+| `SET MAP` | Press `Enter` to review the [file channels](MIDI_SETUP.md#export-the-committed-song) and again to export. Save the project to keep the map. |
+| `DX CH03 BUSY  TRY CH05` | The proposed DX channel was occupied. The map already selects a free channel. Numbers vary by project. |
+| `DX CHANNEL CONFLICT` | Choose a DX channel unused by Synth A, Synth B or any drum. Press `Enter` again. |
+| `SONG CHANGED. RETRY` | Check that the intended Song is still selected, then reopen **Export MIDI**. |
 | `EXPORT: MATERIAL READ FAILED` | Check that the Song's referenced Pattern pages and Melody material are present. Reload the project if needed; do not assume an incomplete export is usable. |
 | `EXPORT: SONG CHANGED; RETRY` | Let the current edit/save operation finish, then start a new export. |
 | `EXPORT: MIDI VALIDATION FAILED` | Keep the GroovePuter project. The temporary output did not pass validation; retry once after returning to a stable stopped state. |
@@ -35,7 +39,10 @@ Stop both transports. For a direct SEQTRAK connection check **PROJECT → MIDI**
 
 | What you see | What to do |
 | --- | --- |
-| `NO ROUTE` | The current pattern has no matching destination. Choose the channel in `Fn+M → SEQTRAK → HUB`. |
+| `NO ROUTE` in DX | DX patterns have no live destination. Editing and export still work. For playback, use INT + MIDI with SEQTRAK or REAPER. |
+| `USB OFFLINE` in DX | Check the running USB role, host and data cable. [DX output status](MIDI_SETUP.md#dx-output-status) explains the second row. |
+| `DIN OPEN` | The local port is open. Check the adapter, cable and receiver channel if the instrument is silent. |
+| `NO ROUTE` in SEQTRAK Studio | The current pattern has no matching destination. Choose the channel in `Fn+M → SEQTRAK → HUB`. |
 | `STOP SEQTRAK` | Stop the Yamaha transport and wait for the new read. |
 | `STALE`, `CHANGED` or `TIMEOUT` | Treat the view as out of date. Confirm the device project and pattern, then press `R` for a new read. |
 | `USB LOCKED: REPLUG` | Stop, reconnect USB and read the part again. If a write had begun, inspect the actual pattern first. |

@@ -49,9 +49,12 @@ To hear the transition, open SONG with `Alt+5`, select row 5 while stopped and p
    ![PROJECT, SCENES, with Save selected. Enter saves and A opens Save As.](../screenshots/0.9.78-dev/save.png)
 
 2. Choose **Load Scene**, select your project name and press `Enter`. Open SONG with `Alt+5` and check the rows.
-3. Stop and return to **PROJECT → SCENES**. Choose **Export MIDI** and press `Enter`. Wait for `MIDI EXPORTED` and the filename. Find the new `.mid` file in `/grooveputer/midi/`. Keep the project for its instruments, effects and editable parts.
+3. Stop and return to **PROJECT → SCENES**. Choose **Export MIDI** and press `Enter`. On the first export, **MIDI EXPORT MAP** suggests channels for the file. For this take, keep the suggested free DX channel and press `Enter` again. `Esc` cancels.
+4. Wait for `MIDI EXPORTED` and the filename. Find the new `.mid` file in `/grooveputer/midi/`. Save the project again to keep the map. Later, `Enter` exports directly and left/right reopens the [map](MIDI_SETUP.md#export-the-committed-song).
 
-![Export MIDI on the SCENES page writes the saved Song to the card.](../screenshots/0.9.78-dev/export.png)
+**Optional DX part** · Before exporting, open HUB, press `Fn+-` and use `Enter` on an empty step. Press `S`, choose a Song row and press `Enter` to link the pattern. You can export it even with `NO ROUTE` or `USB OFFLINE`. `DIN OPEN` confirms only that the local port is open.
+
+![Export MIDI selected in SCENES.](../screenshots/0.9.78-dev/export.png)
 
 ### If the next take will not fit
 

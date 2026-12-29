@@ -34,10 +34,10 @@ Load Scene|Select the name you just saved. Return to SONG and listen from the fi
 !|New, Load and Clear can discard edits. Cancel with Esc. A USB role restart waits until you deal with the remaining edits.|New, Load и Clear могут сбросить правки. Для отмены нажми Esc. Перезапуск через USB подождёт, пока ты решишь, что сохранить.
 
 @08|START|export|Export a MIDI file|Экспорт MIDI
-Alt+5|Check that the parts to export are in the Song. Stop playback before exporting.|Проверь, что нужные партии уже входят в SONG. Перед экспортом останови воспроизведение.
-Alt+0|In PROJECT, select SCENES with Tab. Move down to Export MIDI.|На странице PROJECT клавишей Tab выбери SCENES. Перейди на строку Export MIDI.
-Enter|Wait for MIDI EXPORTED and note the filename. The folder on the card is /grooveputer/midi/.|Дождись MIDI EXPORTED и запомни имя файла. На карте он лежит в папке /grooveputer/midi/.
-REAPER|Open the .mid file on your computer. Import the tempo and split the parts onto tracks.|Открой файл .mid на компьютере. Импортируй темп и раздели партии по дорожкам.
+Alt+5 / Alt+0|Check SONG and stop. Open PROJECT with Alt+0. In SCENES choose Export MIDI.|Проверь SONG и останови музыку. Через Alt+0 открой PROJECT. В SCENES выбери Export MIDI.
+Enter|On first export, use the arrows to give DX a free channel. Tab switches to drum notes. Esc cancels.|При первом экспорте стрелками выбери свободный канал DX. Для ударных Tab переключает на ноту. Esc отменяет экспорт.
+Enter|Confirm the map. Wait for MIDI EXPORTED. Find the file in /grooveputer/midi/.|Подтверди карту. Дождись MIDI EXPORTED. Файл лежит в /grooveputer/midi/.
+Save|Save the project to keep the map. Next time Enter exports directly. Left or Right reopens the map.|Сохрани проект вместе с картой. В следующий раз Enter сразу запишет файл, а стрелка влево или вправо откроет карту.
 !|MIDI carries notes and timing. Keep the project for the sounds and effects. To capture the sound itself, record audio separately.|MIDI передаёт ноты и время. Сохрани проект вместе с тембрами и эффектами. Само звучание запиши отдельно как аудио.
 
 @09|PLAY|launcher|Find any page|Как найти нужный экран

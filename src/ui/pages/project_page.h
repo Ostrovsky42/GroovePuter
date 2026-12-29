@@ -40,11 +40,11 @@ class ProjectPage : public IPage, public IMultiHelpFramesProvider {
   };
 
  private:
-  enum class DialogType { None = 0, Load, SaveAs, ImportMidi, MidiImportTracks, MidiAdvance, ConfirmClear, ConfirmNew, ConfirmLoad, Rename, NewProject, ExportMap };
-  enum class DialogFocus { List = 0, Cancel };
-  enum class SaveDialogFocus { Input = 0, Randomize, Save, Cancel, Replace };
+  enum class DialogType : uint8_t { None = 0, Load, SaveAs, ImportMidi, MidiImportTracks, MidiAdvance, ConfirmClear, ConfirmNew, ConfirmLoad, Rename, NewProject, ExportMap };
+  enum class DialogFocus : uint8_t { List = 0, Cancel };
+  enum class SaveDialogFocus : uint8_t { Input = 0, Randomize, Save, Cancel, Replace };
   enum class MidiImportProfile { Clean = 0, Loud };
-  enum class MidiAdvanceFocus {
+  enum class MidiAdvanceFocus : uint8_t {
       Mode = 0,
       StartPattern, AutoFind,
       FromBar, LengthBars,
@@ -109,11 +109,10 @@ class ProjectPage : public IPage, public IMultiHelpFramesProvider {
   MiniAcid& mini_acid_;
   AudioGuard audio_guard_;
   MainFocus main_focus_;
-  uint8_t memory_page_ = 0;
   ProjectSection section_ = ProjectSection::Scenes;
+  // Pack the small dialog states together to keep this page within the ADV budget.
+  uint8_t memory_page_ = 0;
   DialogType dialog_type_;
-  GroovePuterMidi::SongExportMap export_map_{};
-  uint32_t export_revision_{0};
   uint8_t export_generation_{0};
   uint8_t export_row_{2};
   int8_t displaced_dx_channel_{-1};
@@ -121,6 +120,8 @@ class ProjectPage : public IPage, public IMultiHelpFramesProvider {
   DialogFocus dialog_focus_;
   SaveDialogFocus save_dialog_focus_;
   MidiAdvanceFocus midi_advance_focus_ = MidiAdvanceFocus::Mode;
+  GroovePuterMidi::SongExportMap export_map_{};
+  uint32_t export_revision_{0};
   int selection_index_;
   int scroll_offset_;
   int main_scroll_ = 0;

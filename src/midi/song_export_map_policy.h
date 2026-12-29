@@ -1,4 +1,6 @@
 #pragma once
+#ifndef GROOVEPUTER_SONG_EXPORT_MAP_POLICY_H
+#define GROOVEPUTER_SONG_EXPORT_MAP_POLICY_H
 
 #include "dx_route.h"
 #include "midi_device_profile_descriptor.h"
@@ -55,3 +57,5 @@ inline bool sameSongExportMap(const SongExportMap& a, const SongExportMap& b) {
 }
 
 }  // namespace GroovePuterMidi
+
+#endif  // GROOVEPUTER_SONG_EXPORT_MAP_POLICY_H

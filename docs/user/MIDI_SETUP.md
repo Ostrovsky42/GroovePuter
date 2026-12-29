@@ -11,7 +11,7 @@
 | Play from a USB keyboard | Choose **USB Role → KEYBOARD**, save and restart. Enable MIDI Input and choose its channel and route. Use DIN for outgoing hardware MIDI while USB hosts the keyboard. |
 | Inspect Yamaha SEQTRAK patterns | Use the [first read](#first-seqtrak-read) below. Studio needs USB and the SEQTRAK profile. |
 | Record a performance in REAPER | [Record live MIDI over USB](#record-live-midi-in-reaper). |
-| Open a Song in a DAW | [Export a MIDI file](#export-the-committed-song). A live USB connection is optional. |
+| Open a Song in a DAW | [Export a MIDI file](#export-the-committed-song) with any profile, even without MIDI hardware. |
 
 ## Configure the Cardputer
 
@@ -34,9 +34,23 @@ Only the selected input drives Clock, Start, Continue and Stop. The other input 
 
 In MIDI Player, `C` cycles the same sources while preserving FOLLOW. `G` toggles FOLLOW when an external source is selected. In `Alt+P` → `D`, check the source and the count of ignored messages from the other port. This is cumulative since startup. It does not measure dropped notes.
 
+## DX output status
+
+Open DX with `Fn+-` in HUB or SONG. The top row identifies the pattern route. `NO ROUTE` means the part has no live destination. You can still edit, save and [export it](#export-the-committed-song). To hear DX patterns, enable `INT + MIDI` with SEQTRAK (CH10) or REAPER (CH3). DX has no internal sound.
+
+The second row shows the current ports. `USB+DIN` sends the same notes and channels to both. `NEXT` shows a pending MIDI OUT change.
+
+| Display | Meaning |
+| --- | --- |
+| `USB OFF` or `DIN OFF` | MIDI OUT excludes this port. |
+| `USB OFFLINE` | USB MIDI output is unavailable. Check the COMPUTER role, data cable and host. |
+| `USB SLEEP` or `USB BLOCKED` | USB is suspended or transfers have stalled. Wake the host or check the connection. |
+| `USB READY` | USB MIDI output is available. Check reception in the DAW or instrument. |
+| `DIN WAIT` or `DIN OPEN` | The local port is waiting or open. GroovePuter cannot detect a DIN cable or receiver. |
+
 ## Record live MIDI in REAPER
 
-**DX playback** · Add a fourth armed instrument track for DX on **CH3**. Keep drums on CH1, A on CH2 and B on CH4 with the default REAPER profile. In HUB press `Fn+-`, then `Enter` to add a note on an empty step. DX has no internal sound. With the SEQTRAK profile it uses **CH10**. See the [DX test guide](../testing/DX_MIDI_11.ru.md).
+**To include DX**, add a fourth armed instrument track on **CH3**. In HUB press `Fn+-`, then `Enter` to add a note on an empty step. For Song playback press `S`, select a row with up/down and press `Enter` to link the pattern. See the [DX test guide](../testing/DX_MIDI_11.ru.md).
 
 | REAPER profile with USB output | REAPER selected, waiting for USB |
 | --- | --- |
@@ -92,11 +106,15 @@ Physical acceptance of the combined firmware is pending. See the [test procedure
 
 ## Export the committed Song
 
-1. Stop playback and save the project. Check the selected Song and its referenced slots.
-2. Choose **PROJECT → SCENES → Export MIDI** and press `Enter`.
-3. Look in `/grooveputer/midi/` on the card. The exporter uses a new name if one is already taken. Wait for success before removing the card.
+1. Stop playback. Check the selected Song and accept any working edits you want to keep. Choose **PROJECT → SCENES → Export MIDI**.
+2. When the row shows `SET MAP`, press `Enter` to open **MIDI EXPORT MAP**. The active profile supplies the first suggestion, including for older projects. If it lacks a drum map, the file uses editable General MIDI drum defaults.
+3. Use up/down to select a row and left/right to change the channel. On a drum row, press `Tab` to switch between channel and note. `Esc` cancels without writing.
+4. Reserve a free channel for DX. If the preferred channel is busy, the map suggests a free one. If you see `DX CHANNEL CONFLICT`, move DX off the channels used by Synth A, Synth B and all drums before exporting.
+5. Press `Enter`. Wait for `MIDI EXPORTED` and the new filename in `/grooveputer/midi/`. Use **Save** or **Save As** to keep the map with both Song slots.
 
-The Standard MIDI File carries tempo and separate Synth A, Synth B and Drums tracks. Export follows the active profile and the committed Song. A pending profile change takes effect after reboot.
+With a map in place, `Enter` exports immediately. On `L/R MAP`, press left or right to review or change the map. Map edits leave live routing unchanged. Switching profiles or ports and muting parts have no effect on the saved map.
+
+The file contains the tempo track, Synth A, Synth B and Drums. A Song with notes in linked DX patterns gets one additional DX track, even when muted or routed to both ports.
 
 Conditional and probability events become authored notes with markers. Temporary performance macros, Voice audio, drum effects and internal drum automation stay out of the file. Keep the original GroovePuter project to continue editing.
 

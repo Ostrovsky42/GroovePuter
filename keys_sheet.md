@@ -2,6 +2,8 @@
 
 **Project keys in the DX experiment** · From HUB, even with external MIDI disabled, `-` mutes DX and `Fn+-` opens the editor. HUB volume down remains on `Ctrl+-`. In DX use `S` for row assignments, `Alt+M` to change playback mode and `M` for memory. [DX test guide](docs/testing/DX_MIDI_11.ru.md).
 
+**DX output** · `NO ROUTE` means no pattern destination. `USB OFFLINE` and `DIN OPEN` describe the local ports. You can [export the Song](docs/user/MIDI_SETUP.md#export-the-committed-song) in any of these states. On **Export MIDI**, press `Enter` to review the first map and again to write the file.
+
 **Clock input** · `Alt+Y` opens TEMPO. Press `Y` to cycle INTERNAL → USB → DIN, or use Down and Left/Right. In MIDI Player, `C` cycles the source and `G` controls FOLLOW when external. Press `D` to check the selected input and ignored messages. [Clock setup](docs/user/MIDI_SETUP.md#clock-input).
 
 [USB setup and first read](docs/user/MIDI_SETUP.md#first-seqtrak-read) · [GENRE keys](#genre-keys) · [All local keys](src/ui/docs/keys.md) · [Automatic SONG page changes](docs/SONG_PAGE_QUICKSTART.md#play-across-pattern-pages) · [Recovery](docs/user/TROUBLESHOOTING.md)

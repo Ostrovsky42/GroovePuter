@@ -6,6 +6,8 @@ This key map covers the Instrument Polish pre-release. Press `Alt+H` for help on
 
 Edit and save DX even with no MIDI route. For playback, enable INT + MIDI with SEQTRAK or REAPER and restart if prompted. On HUB, `-` now toggles DX mute, `Ctrl+-` lowers the selected local volume and `Fn+-` opens DX. Pages that use minus for their own input, such as PERFORM octave, keep that action. On SONG, `Fn+-` opens the selected row.
 
+The first row shows the DX pattern destination or `NO ROUTE`. The [port status](../../../docs/user/MIDI_SETUP.md#dx-output-status) below it shows the applied outputs. `USB OFFLINE` means USB output is unavailable. `DIN OPEN` confirms only that the local port is open. `NEXT` marks a pending MIDI OUT change. You can export in any of these states.
+
 | In DX | Action |
 | --- | --- |
 | `[` / `]`, `S` | Select a project-wide slot, switch between STEPS and SONG |
@@ -773,7 +775,11 @@ channels and therefore does not accept explicit SEQTRAK destination overrides.
 | `Esc` at a discard prompt | Keep edits. Review the synth marked WORKING, accept with Alt+Enter and save again. |
 | `A` on Save | Save As requires a different name. Esc cancels a replacement prompt. |
 | `Enter` on New | NEW PROJECT: type the name (prefilled, random), `Enter` creates a blank project, `Esc` cancels and creates nothing; an existing name is refused and the dialog stays open |
-| `Enter` on Export MIDI | Export the selected committed Song to the SD card; playback must be stopped |
+| `Enter` on Export MIDI | Stop playback first. Open the first map at `SET MAP` or export the selected Song directly at `L/R MAP` |
+| `Left/Right` on Export MIDI | Review or change the map |
+| `Up/Down`, `Left/Right` in MIDI EXPORT MAP | Select a part, change the channel or note |
+| `Tab` on a drum row | Switch between channel and note |
+| `Enter`, `Esc` in MIDI EXPORT MAP | Export to `/grooveputer/midi/` or cancel |
 
 In PROJECT > MIDI, `Device Profile` selects `SEQTRAK`, `GM`, `GENERIC`, `REAPER`, `FM-1`, `S-1`, `P-6` or `CIRCUIT`. `External MIDI` selects `INTERNAL` or `INT + MIDI`. The internal sound stays active. A star marks a pending selection. Press `Enter` to save, then restart. Changing the profile leaves the output switch alone.
 
@@ -787,10 +793,12 @@ It is saved with the project. Switching off a port requests Stop and All
 Notes Off on all channels. A disconnected device may miss both. A wire switched on during playback gets no clock
 until the next Start. MIDI input is not affected.
 
-PROJECT > SCENES includes **Export MIDI**. Select it and press `Enter` while
-playback is stopped. Temporary Performance macros are omitted; conditional steps
-are flattened as always-on notes and marked in the file. Voice audio and drum-only
-effects/automation are not rendered to MIDI.
+In **PROJECT → SCENES → Export MIDI**, give DX a channel unused by either synth
+or any drum. After export, use **Save** or **Save As** to keep the [map](../../../docs/user/MIDI_SETUP.md#export-the-committed-song)
+for both Song slots. Live routing stays unchanged. Export includes muted parts
+and one DX track if the selected Song links to DX notes. Conditional steps play
+on every pass and carry markers. The file omits temporary performance macros,
+Voice audio, drum effects and internal drum automation.
 
 MIDI import (PROJECT > Import MIDI, pick a file): the IMPORT track list shows one row
 per channel (#, NAME, CH, N notes, RANGE, per-bar strip, TARGET).
