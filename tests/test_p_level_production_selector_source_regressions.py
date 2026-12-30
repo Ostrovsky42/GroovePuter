@@ -182,7 +182,7 @@ for needle in (
     "regenerateWithQuantizedCommit(",
     "if (doRegenerate && mini_acid_.isPlaying())",
     "AudioTask keeps rendering the current bar",
-    'resultLabel = "TAKE -> NEXT BAR";',
+    'resultLabel = "STEPS -> NEXT BAR";',
 ):
     require(GENRE, needle, f"GENRE quantized route changed: {needle}")
 # SONG JAM explicitly starts a newly prepared draft on entry. Allow that

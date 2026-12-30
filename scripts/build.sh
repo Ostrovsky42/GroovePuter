@@ -64,7 +64,8 @@ rsync -a --delete \
   --exclude 'platform_sdl/build' \
   "${PROJECT_ROOT}/" "${TEMP_ROOT}/GroovePuter/"
 
-BUILD_VERSION="${GROOVEPUTER_BUILD_VERSION:-0.0.0-dev}"
+# Explicit release and diagnostic identifiers take precedence over the branch label.
+BUILD_VERSION="${GROOVEPUTER_BUILD_VERSION:-$(<"${PROJECT_ROOT}/VERSION")}"
 # A copied build tree (the memory baseline builds from one) has no .git: record unknown.
 if git -C "${PROJECT_ROOT}" rev-parse --git-dir >/dev/null 2>&1; then
   SOURCE_COMMIT="$(git -C "${PROJECT_ROOT}" rev-parse --verify HEAD)"

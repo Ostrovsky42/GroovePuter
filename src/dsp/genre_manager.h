@@ -171,6 +171,7 @@ namespace GenreCatalog {
 // The mode a Corpus recipe 29..37 or a Corpus+ recipe 38..43 belongs to (each seeds like BASE of
 // that mode), or kGenerativeModeCount for any other recipe.
 constexpr uint8_t seedsLikeBaseCorpusMode(GenreRecipeId recipe) {
+    if (recipe == kHouseCorpusRecipeId) return static_cast<uint8_t>(GenerativeMode::House);
     return recipe == kOutrunCorpusRecipeId     ? static_cast<uint8_t>(GenerativeMode::Outrun)
            : recipe == kReggaeCorpusRecipeId   ? static_cast<uint8_t>(GenerativeMode::Reggae)
            : recipe == kTripHopCorpusRecipeId  ? static_cast<uint8_t>(GenerativeMode::TripHop)
@@ -189,7 +190,7 @@ constexpr uint8_t seedsLikeBaseCorpusMode(GenreRecipeId recipe) {
                                                : static_cast<uint8_t>(kGenerativeModeCount);
 }
 
-// The recipe that seeds generation. A drums-only recipe (Rave 24: Rave has no bass/lead idiom,
+// The recipe that seeds generation. A drums-only recipe (House 22, Rave 24: Rave has no bass/lead idiom,
 // so the route itself writes bass and Synth B; Corpus 29..37 in their own mode) seeds exactly
 // like BASE, so bass and Synth B stay those of BASE while the drums come from its own tables.
 constexpr GenreRecipeId generationSeedRecipe(uint8_t generativeMode, GenreRecipeId recipe) {

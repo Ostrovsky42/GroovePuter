@@ -256,6 +256,47 @@ static void overwritePlacement() {
   for (int i = 0; i < 4; ++i) assert(SlotReuse::slotIsFree(scene, e.currentPageIndex(), first+i));
 }
 
+// A musician keeps the foundation and auditions three B parts before placing one.
+static void houseKeepThreeReplies() {
+  using S = TakeRerollStatus;
+  for (const auto recipe : {kBaseRecipeId, kHouseCorpusRecipeId})
+    for (const bool graph : {false, true}) {
+      Fixture f;
+      auto& e = f.engine;
+      auto& scene = e.sceneManager().currentScene();
+      e.genreManager().setGenerativeMode(GenerativeMode::House);
+      e.genreManager().setRecipe(recipe);
+      e.modeManager().setGenerationSeed(654321);
+      scene.genre.rhythmSelectionMode = static_cast<uint8_t>(GroovePuterRhythm::RhythmSelectionMode::Auto);
+      scene.genre.harmonicAuto = false;
+      scene.genre.harmonicStrategy = graph;
+      GroovePuterMaterial::TakeRerollSession draft{};
+      assert(beginTakeDraft(e, draft, scene.genre, kGuard) == S::Applied);
+      const Scene source = scene;
+      const int first = draft.recipe.firstLocalSlot;
+      constexpr int n = Bank<SynthPattern>::kPatterns;
+      int8_t replies[4][64]{};
+      for (int roll = 0; roll <= 3; ++roll) {
+        if (roll) assert(rerollOpenTakeCells(e, draft, 0xf00, kGuard) == S::Applied);
+        for (int bar = 0; bar < 4; ++bar) {
+          const int b = (first + bar) / n, i = (first + bar) % n;
+          assert(!memcmp(&source.drumBanks[b].patterns[i], &scene.drumBanks[b].patterns[i], sizeof(DrumPatternSet)));
+          assert(!memcmp(&source.synthABanks[b].patterns[i], &scene.synthABanks[b].patterns[i], sizeof(SynthPattern)));
+          for (int step = 0; step < 16; ++step)
+            replies[roll][16*bar+step] = scene.synthBBanks[b].patterns[i].steps[step].note;
+        }
+        for (int prev = 0; prev < roll; ++prev) assert(memcmp(replies[prev], replies[roll], 64));
+      }
+      const Scene preview = scene;
+      assert(placeTakeDraft(e, draft, 0xfff, 0, kGuard) == S::Applied);
+      for (int i = first; i < first + 4; ++i)
+        assert(GroovePuterMaterial::slotContentToken(preview, i) ==
+               GroovePuterMaterial::slotContentToken(scene, i));
+      assert(undoLastGeneratedPhrase(e, kGuard) == GroovePuterUndo::UndoResult::Restored);
+    }
+  std::puts("House TAKE: three replies, KEEP, placement and undo: PASS");
+}
+
 static void draftChecks() {
   Fixture f;
   auto& e = f.engine;
@@ -447,7 +488,7 @@ static void optionalGhosts() {
 
 // Compare eight successive rolls, including the transition from the initial draft.
 // Drum denominator is the union of occupied (voice,step) pairs, excluding silence.
-static void draftVariety(bool automatic) {
+static void draftVariety(bool automatic, unsigned houseSeed = 0) {
   struct Case { GenerativeMode mode; GenreRecipeId corpus; const char* name; };
   constexpr Case cases[] = {
     {GenerativeMode::Acid, kAcidCorpusRecipeId, "Acid"},
@@ -463,6 +504,10 @@ static void draftVariety(bool automatic) {
   GroovePuterState::setGenerationLiveliness(GroovePuterState::GenerationLiveliness::Normal);
   bool passed = true;
   for (const auto& sample : cases) for (auto id : {kBaseRecipeId, sample.corpus}) {
+    if (houseSeed) {
+      if (sample.mode != GenerativeMode::House) continue;
+      e.modeManager().setGenerationSeed(houseSeed);
+    }
     scene.genre = {};
     scene.genre.generativeMode = static_cast<uint8_t>(sample.mode);
     scene.genre.recipe = id;
@@ -681,7 +726,15 @@ static void keyChangeDuringPlay() {
   discardTakeDraft(e, draft, kGuard);
 }
 
-int main() {
+int main(int argc, char** argv) {
+  if (argc == 2 && !std::strcmp(argv[1], "--house-matrix")) {
+    for (unsigned seed = 1; seed <= 32; ++seed) {
+      draftVariety(true, seed);
+      draftVariety(false, seed);
+    }
+    std::puts("House TAKE: 32 seeds x 2 harmonies x 2 recipes x 8 rerolls: PASS");
+    return 0;
+  }
   defaultPasteProbe();
   Fixture f;
   const auto revisionBeforeTake = GroovePuterState::sceneRevisionSnapshot();
@@ -1114,6 +1167,7 @@ int main() {
   optionalGhosts();
   overwritePlacement();
   keyChangeDuringPlay();
+  houseKeepThreeReplies();
   std::puts("0.9.40 TAKE reroll core: PASS");
   return 0;
 }

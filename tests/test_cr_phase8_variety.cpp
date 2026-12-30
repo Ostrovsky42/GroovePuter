@@ -11,6 +11,7 @@
 #include <initializer_list>
 #include <vector>
 
+#include "src/generation/migration/step_chord_builder.h"
 #include "src/input/call_response_harmony.h"
 #include "src/input/call_response_listener.h"
 #include "src/input/call_response_performance_plan.h"
@@ -233,7 +234,7 @@ void testTemplateChordAtStep() {
 
 // The chord we read is the chord the template actually plays: every Synth B
 // stab onset written by GenreIdiom::apply() is a tone of idiomChordAt().
-void testTemplateChordMatchesGeneratedLead() {
+void testTemplateChordMatchesGeneratedLead(uint8_t depth) {
     uint32_t checked = 0, matched = 0;
     const uint8_t modes[] = {0, 1, 2, 3, 7, 8, 9, 10, 11, 12, 13, 14, 15};
     for (uint8_t mode : modes) {
@@ -249,12 +250,44 @@ void testTemplateChordMatchesGeneratedLead() {
                     request.barOrdinal = bar;
                     request.salt = salt * 977u + 13u;
                     request.press = salt;
+                    request.realizationDepth = depth;
                     const auto* variant = GenreIdiom::variantForRequest(request);
                     if (variant == nullptr) continue;
                     const GenreIdiom::IdiomLevel& lv = variant->levels[level];
                     if (lv.stabCount == 0) continue;  // no stabs to compare
+                    // House and Techno after P1 follow the supplied step chords.
+                    // Verify their tonic fallback, then feed the template's chords
+                    // to those writers. P1 Techno still plays its own template.
+                    GenreIdiom::StepChords progression{};
+                    if (GenreIdiom::writesStepChordSynths(mode, request.recipe) ||
+                        (depth != 0 && GenreIdiom::writesOstinato(mode, request.recipe))) {
+                        SynthPattern low{}, reply{};
+                        assert(GenreIdiom::apply(request, low, reply));
+                        const int tonic = request.rootPitchClass;
+                        const uint16_t home = pcs({tonic, tonic + 3, tonic + 7, tonic + 10});
+                        const uint16_t scale = GenreIdiom::genre_lab::cells::scaleMask(request);
+                        for (uint8_t step = 0; step < 16; ++step) {
+                            const auto& note = reply.steps[step];
+                            if (note.note >= 0 && !note.slide) assert(pcIn(home, note.note));
+                            uint8_t root = 0;
+                            const uint16_t tones = chordAt(*variant, level, request.rootPitchClass,
+                                                           request.scale, bar, 4, step, &root);
+                            assert(tones && root < 12);
+                            progression.steps[step] = GroovePuterRhythm::step_chords::stepChordFromSets(
+                                root, tones, scale);
+                        }
+                        progression.valid = true;
+                        request.chords = &progression;
+                    }
                     SynthPattern bass{}, lead{};
-                    if (!GenreIdiom::apply(request, bass, lead)) continue;
+                    assert(GenreIdiom::apply(request, bass, lead));
+                    if (request.chords) {
+                        for (uint8_t step = 0; step < 16; ++step) {
+                            const auto& note = lead.steps[step];
+                            if (note.note >= 0 && !note.slide)
+                                assert(pcIn(progression.steps[step].chordPcs, note.note));
+                        }
+                    }
                     for (uint8_t i = 0; i < lv.stabCount; ++i) {
                         const uint8_t step = lv.stabs[i].step;
                         bool melodyStep = false;
@@ -355,9 +388,6 @@ void testIdiomLookahead() {
     auto noTemplate = origin;
     noTemplate.common.idiomTemplate = GenreIdiom::kNoIdiomTemplate;
     assert(!GroovePuterPerformance::idiomChordAhead(noTemplate, recipe, participants, 2, songPosition(0, 160), 4, 31, chord, root));
-    auto generic = origin;
-    generic.common.harmonicAuthority = GroovePuterHarmony::HarmonicAuthority::Generic;
-    assert(!GroovePuterPerformance::idiomChordAhead(generic, recipe, participants, 2, songPosition(0, 160), 4, 31, chord, root));
     auto stale = songPosition(0, 160);
     stale.activeMaterialVersion.low ^= 1u;
     assert(!GroovePuterPerformance::idiomChordAhead(origin, recipe, participants, 2, stale, 4, 31, chord, root));
@@ -383,6 +413,17 @@ void testIdiomLookahead() {
         assert(GroovePuterPerformance::idiomPatternChordAhead(pattern, position, offset, chord, root));
         assert(chord == chordAt(GenreIdiom::k_ukg_classic_2step, 1, 2, GroovePuterRhythm::kScaleMinor,
                                 GenreIdiom::kNoBarOrdinal, 1, static_cast<uint8_t>((37 + offset) % 16)));
+    }
+    // A recorded template is inert unless Idiom owns the harmony.
+    using GroovePuterHarmony::HarmonicAuthority;
+    for (auto authority : {HarmonicAuthority::Unknown, HarmonicAuthority::Generic, HarmonicAuthority::Graph}) {
+        auto other = origin;
+        other.common.harmonicAuthority = authority;
+        assert(!GroovePuterPerformance::idiomChordAhead(other, recipe, participants, 2,
+                                                        songPosition(0, 160), 4, 31, chord, root));
+        auto otherPattern = pattern;
+        otherPattern.authority = authority;
+        assert(!GroovePuterPerformance::idiomPatternChordAhead(otherPattern, position, 4, chord, root));
     }
     position.activeVersion.low ^= 1u;
     assert(!GroovePuterPerformance::idiomPatternChordAhead(pattern, position, 4, chord, root));
@@ -750,7 +791,7 @@ void testListenerLoopForm() {
 int main() {
     testTonicFromSnapshot();
     testTemplateChordAtStep();
-    testTemplateChordMatchesGeneratedLead();
+    for (uint8_t depth : {0, 1, 2}) testTemplateChordMatchesGeneratedLead(depth);
     testIdiomLookahead();
     testAnswersOverTemplateChords();
     testEndingColourTable();

@@ -3,11 +3,12 @@
 //
 //  U1  the genre's tempo corridor is on the GENRE row; a project tempo outside
 //      it is named on the status line together with the key that fixes it
-//  U1  NEW TAKE + TEMPO names the tempo it will set, and sets exactly that
-//  U2  with nothing else to report the status line points at MATERIAL
+//  U1  NEW STEPS + TEMPO names the tempo it will set, and sets exactly that
+//  U2  returning from GEN reflects the actual G target and its protection
 //  U3  leaving GENRE with an unapplied choice says which genre stays active,
 //      and changes nothing
 //  U3  MATERIAL names the active genre and the project tempo
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -21,7 +22,10 @@
 #include "src/generation/composition/generation_profile.h"
 #include "src/input/performance_keyboard.h"
 #include "src/platform/cardputer_material_publication_session.h"
+#include "src/state/generation_shape_state.h"
 #include "src/ui/genre_tempo_text.h"
+#include "src/ui/pages/genre_page.h"
+#include "src/ui/screen_geometry.h"
 #include "src/ui/miniacid_display.h"
 #include "src/ui/workflow_mode.h"
 
@@ -65,6 +69,32 @@ void expect(bool ok, const char* what) {
     ++failures;
   }
 }
+
+// Inspect the page before the shell can paint over a misplaced label.
+class ProfileGfx : public TextGfx {
+ public:
+  std::vector<LayoutRect> labels;
+  void drawText(int x, int y, const char* s) override {
+    check({x, y, textWidth(s), fontHeight()});
+    TextGfx::drawText(x, y, s);
+  }
+  void fillRect(int x, int y, int w, int h, IGfxColor) override {
+    expect(y >= Layout::CONTENT.y && y + h <= Layout::PERFORMANCE_HUD.y,
+           "profile background stays inside the body");
+    if (w == 2 && h == 2) check({x, y, w, h});  // doubled title pixels
+  }
+ private:
+  void check(LayoutRect r) {
+    expect(r.x >= 0 && r.x + r.w <= width() && r.y >= Layout::CONTENT.y &&
+               r.y + r.h <= Layout::PERFORMANCE_HUD.y,
+           "profile label fits between header and transport");
+    for (const auto& p : labels) {
+      expect(r.x + r.w <= p.x || p.x + p.w <= r.x || r.y + r.h <= p.y ||
+                 p.y + p.h <= r.y, "profile labels do not overlap");
+    }
+    labels.push_back(r);
+  }
+};
 
 bool shows(const TextGfx& gfx, const std::string& needle) {
   for (const std::string& text : gfx.texts) {
@@ -143,7 +173,7 @@ int main() {
   engine.setSongMode(false);
   engine.setBpm(100.0f);
   Scene& scene = engine.sceneManager().currentScene();
-  scene.genre = GenreSettings{};  // Acid / BASE, APPLY = STYLE ONLY
+  scene.genre = GenreSettings{};  // Acid / BASE, APPLY = PROFILE ONLY
 
   TextGfx gfx;
   MusicalEventRouter router;
@@ -154,34 +184,73 @@ int main() {
   frame(display, gfx);
 
   // --- U1: the corridor is on the row, the mismatch on the status line.
-  expectShown(gfx, "Acid  118-150", "GENRE row carries the corridor");
+  expectShown(gfx, "! 118-150 BPM", "GENRE row carries the corridor");
   expectShown(gfx, "ACID 100 BPM (118-150) M:+TEMPO", "tempo outside the corridor is named");
 
   // Ten genres to the right of Acid is Techno (saved order, never reordered).
   for (int i = 0; i < 10; ++i) press(display, gfx, nav(GROOVEPUTER_RIGHT));
-  expectShown(gfx, "Techno  124-146", "corridor follows the selected genre");
+  expectShown(gfx, "! 124-146 BPM", "corridor follows the selected genre");
   expect(scene.genre.generativeMode == static_cast<uint8_t>(GenerativeMode::Acid),
          "browsing does not change the active genre");
 
-  // G: a new TAKE, tempo untouched, and the page says the tempo is off.
+  // G: new steps, tempo untouched, and the page says the tempo is off.
   press(display, gfx, key('g'));
   frame(display, gfx);
+  expectShown(gfx, "NEW STEPS", "one-bar regeneration does not claim it opened TAKE");
   expect(scene.genre.generativeMode == static_cast<uint8_t>(GenerativeMode::Techno),
          "G applies the selected genre");
-  expect(std::lround(engine.bpm()) == 100, "plain NEW TAKE leaves the tempo alone");
+  expect(std::lround(engine.bpm()) == 100, "plain NEW STEPS leaves the tempo alone");
   expectShown(gfx, "TECHNO 100 BPM (124-146) M:+TEMPO", "after G the mismatch is still named");
 
-  // M, M: STYLE ONLY -> NEW TAKE -> NEW TAKE + TEMPO; the row names the tempo.
+  // M, M: PROFILE ONLY -> NEW STEPS -> NEW STEPS + TEMPO; the row names the tempo.
   press(display, gfx, key('m'));
   press(display, gfx, key('m'));
-  expectShown(gfx, "NEW TAKE + TEMPO 134", "APPLY row names the tempo it will set");
+  expectShown(gfx, "134 BPM", "APPLY row names the tempo it will set");
   expectShown(gfx, "TECHNO 100 BPM (124-146) G SETS 134", "status names what G will do");
 
   press(display, gfx, key('g'));
   frame(display, gfx);
-  expect(std::lround(engine.bpm()) == 134, "NEW TAKE + TEMPO sets the suggested tempo");
-  // --- U2: nothing to report, so the line points at the 4-bar path.
-  expectShown(gfx, "G 1 BAR  FN+M MATERIAL 4 BARS", "idle status line points at MATERIAL");
+  expect(std::lround(engine.bpm()) == 134, "NEW STEPS + TEMPO sets the suggested tempo");
+  // --- U2: G follows the GEN target even after Esc returns to GENRE.
+  expectShown(gfx, "STEPS 1B", "one-bar steps are explicit");
+  expectShown(gfx, "DRUMS+A+B", "regeneration includes drums");
+  expectShown(gfx, "TAB GEN", "the target has a discoverable editor");
+  auto selectTarget = [&](const char* action) {
+    press(display, gfx, key('\t'));
+    press(display, gfx, nav(GROOVEPUTER_RIGHT));
+    expectShown(gfx, action, "GEN reports the effective action before returning");
+    press(display, gfx, nav(GROOVEPUTER_ESCAPE));
+  };
+  selectTarget("MELODY A");
+  expectShown(gfx, "MELODY A", "A is the only requested synth");
+  expectShown(gfx, "KEEP DRUMS", "Melody protects drums");
+  selectTarget("MELODY B");
+  expectShown(gfx, "MELODY B", "B survives returning from GEN");
+  selectTarget("TAKE 4B DRAFT");
+  expectShown(gfx, "TAKE", "draft target survives Esc");
+  expectShown(gfx, "4B", "draft spans four bars");
+  expectShown(gfx, "DRAFT", "G opens a draft");
+  engine.start();
+  frame(display, gfx);
+  expectShown(gfx, "STOP FIRST", "a new draft requires stopped transport");
+  engine.stop();
+  frame(display, gfx);
+  expect(!shows(gfx, "STOP FIRST"), "draft available after stopping");
+  expect(!shows(gfx, "G 1 BAR") && !shows(gfx, "STEPS 1B"), "no stale one-bar hint");
+  selectTarget("STEPS 1B");
+  auto toggleDrums = [&]() {
+    press(display, gfx, key('\t'));
+    press(display, gfx, nav(GROOVEPUTER_DOWN));
+    press(display, gfx, nav(GROOVEPUTER_RIGHT));
+    press(display, gfx, nav(GROOVEPUTER_UP));
+    press(display, gfx, nav(GROOVEPUTER_ESCAPE));
+  };
+  toggleDrums();
+  expectShown(gfx, "STEPS 1B", "back to the one-bar target");
+  expectShown(gfx, "KEEP DRUMS", "STEPS explicitly shows drum protection");
+  toggleDrums();
+  expectShown(gfx, "DRUMS+A+B", "drums re-enabled");
+  expect(!shows(gfx, "KEEP DRUMS"), "drum protection cleared");
   expect(!shows(gfx, "BPM (124-146)"), "no tempo warning inside the corridor");
 
   // An applied choice leaves quietly (checked first: toasts outlive a frame).
@@ -196,7 +265,10 @@ int main() {
   const int slot = engine.current303PatternIndex(0);
   const SynthPattern before = scene.synthABanks[bank].patterns[slot];
   press(display, gfx, nav(GROOVEPUTER_LEFT));  // House selected, not applied
-  expectShown(gfx, "House  112-128", "House is selected");
+  expectShown(gfx, "! 112-128 BPM", "House is selected");
+  expectShown(gfx, "+SOUND", "pending House profile warns about the Enter preset");
+  expectShown(gfx, "SCENE Techno", "pending change leaves the active profile visible");
+  expectShown(gfx, "* EDIT", "pending change is visible without colour");
   display.goToPage(WorkflowPages::kPhrase);
   frame(display, gfx);
   expectShown(gfx, "HOUSE NOT APPLIED: STILL TECHNO", "leaving names the active genre");
@@ -234,7 +306,11 @@ int main() {
     expectRecipe(gfx, name, "RECIPE order");
   }
 
-  // --- helper contract: every genre and recipe has a corridor to show.
+  // Exercise real labels, the widest APPLY and G summaries, and every focus.
+  engine.setBpm(300);
+  ProfileGfx layout;
+  unsigned frames = 0;
+  GroovePuterState::toggleGenerationKeepsDrums();
   for (int mode = 0; mode < kGenerativeModeCount; ++mode) {
     const auto genre = static_cast<GenerativeMode>(mode);
     for (uint8_t i = 0; i < GroovePuterRhythm::availableRecipeCount(genre); ++i) {
@@ -243,6 +319,21 @@ int main() {
       GenreSettings settings{};
       settings.generativeMode = static_cast<uint8_t>(mode);
       settings.recipe = recipe;
+      scene.genre = settings;
+      scene.genre.regenerateOnApply = true;
+      scene.genre.applyTempoOnApply = true;
+      GenrePage page(layout, engine, {});
+      for (int field = 0; field < 6; ++field) {
+        layout.labels.clear();
+        layout.texts.clear();
+        page.draw(layout);
+        expectShown(layout, "KEEP DRUMS", "drum protection stays visible at every focus");
+        expect(std::find(layout.texts.begin(), layout.texts.end(), "KEEP DR") != layout.texts.end(),
+               "Enter protection is explicit");
+        auto next = nav(GROOVEPUTER_DOWN);
+        page.handleEvent(next);
+        ++frames;
+      }
       const GenreTempoText::Info inside = GenreTempoText::infoFor(settings, 0.0f);
       expect(inside.fit == GenreTempoText::Fit::Below && inside.suggestedBpm >= inside.bpmMin &&
                  inside.suggestedBpm <= inside.bpmMax,
@@ -260,6 +351,7 @@ int main() {
     }
   }
 
+  std::printf("Checked %u GENRE frames across %d genres\n", frames, kGenerativeModeCount);
   std::printf(failures ? "FAILED\n" : "test_genre_page_usability OK\n");
   return failures ? 1 : 0;
 }

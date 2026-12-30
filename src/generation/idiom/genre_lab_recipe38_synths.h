@@ -148,17 +148,37 @@ inline void applyRecipe38Synths(const Request& request, SynthPattern& bass, Synt
     cells::dealPair(r::kBassCells, r::kLeadCells, request.press, kTagCells, bassCell, leadCell);
   }
   const uint8_t role = cells::roleOf(request);
+  const auto card = two_step::reply(request);
+  const bool rework = request.realizationDepth == 2 && !canonical && !calm;
+  const auto bassCount = bassCell->counts[role];
+  const auto leadCount = leadCell->counts[role];
+  cells::Note low[16], high[16];
+  for (unsigned i = 0; i < bassCount; ++i) low[i] = bassCell->notes[role][i];
+  for (unsigned i = 0; i < leadCount; ++i) high[i] = leadCell->notes[role][i];
+  if (rework && !(low[bassCount-1].flags & cells::kAccent))
+    two_step::moveCellTail(low, bassCount, card.low, kick | r::kBassForbidden);
   const uint16_t bassOnsets = cells::writePart(
-      request, bassCell->notes[role], bassCell->counts[role], true, r::kBassRegister,
+      request, low, bassCount, true, r::kBassRegister,
       r::kBassForbidden, static_cast<uint16_t>(kick & ~r::kBassForbidden), r::kKickLockVelocity,
       false, bass);
   const uint16_t avoid = request.hasKeptBass ? request.keptBassMask : bassOnsets;
-  const uint16_t written = cells::writePart(request, leadCell->notes[role], leadCell->counts[role],
+  if (rework) two_step::moveCellTail(high, leadCount, card.high, avoid);
+  const uint16_t written = cells::writePart(request, high, leadCount,
                                             false, r::kLeadRegister, avoid, 0, 0, false, lead);
-  // A bass the user keeps may leave no free step near any note: play the figure, not silence.
-  if (written == 0)
-    cells::writePart(request, leadCell->notes[role], leadCell->counts[role], false,
-                     r::kLeadRegister, 0, 0, 0, false, lead);
+  if (written) return;
+  if (!request.realizationDepth || canonical) {
+    cells::writePart(request, high, leadCount, false, r::kLeadRegister, 0, 0, 0, false, lead);
+    return;
+  }
+  // No adjacent gap. Answer on a free subdivision or rest under a full bass.
+  for (unsigned offset = 0; offset < 16; ++offset) {
+    const uint8_t step = (card.high + offset) & 15u;
+    if (avoid & (1u << step)) continue;
+    high[0].step = step;
+    high[0].len = 1;
+    cells::writePart(request, high, 1, false, r::kLeadRegister, avoid, 0, 0, false, lead);
+    break;
+  }
 }
 
 }  // namespace genre_lab

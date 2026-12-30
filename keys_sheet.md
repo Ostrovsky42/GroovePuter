@@ -1,4 +1,4 @@
-# SEQTRAK Studio keys · 0.9.58-dev
+# SEQTRAK Studio keys · 0.9.65-take.1
 
 [USB setup and first read](docs/user/MIDI_SETUP.md#first-seqtrak-read) · [Local keys](src/ui/docs/keys.md) · [Automatic SONG page changes](docs/SONG_PAGE_QUICKSTART.md#play-across-pattern-pages) · [Recovery](docs/user/TROUBLESHOOTING.md)
 
@@ -144,3 +144,21 @@ From GRID press **Alt+T** with both transports stopped. SOUND opens HUB. SAMPLES
 When stopped under editing firmware, `ENT EDIT` allows step Add/Delete; during playback or in read-only builds `READ ONLY` blocks edits. The status line shows `<TRACK> STEP <step>/<len> P<slot> [TX|READ|CHG]`, or `ERR <HH>:<MM>:<LL>` on a failed request. A track assigned to SYNTH shows `N/A`.
 
 SEQTRAK HUB CH11 SAMPLER — keys 1–7 queue audition notes 60–66 on channel 11. Hold a key to sustain its sample or loop. Releasing the key sends Note Off. Device playback remains to be verified.
+
+# GENRE keys · 0.9.65-take.1
+
+Open with `Alt+V`. Check the line beside **G** before generating. **Enter** follows **APPLY** even when the G target is MELODY or TAKE.
+
+| Key | Effect |
+|---|---|
+| ↑ / ↓, ← / → | Select a field, then change its value. `*` marks a difference from the active `SCENE`. |
+| Tab, Esc | Tab opens GEN to set the target. Esc returns to GENRE. Tab again from GEN opens FEEL. |
+| G | `STEPS 1B` replaces drums and A+B, or just A+B with `KEEP DRUMS`. `MELODY A/B` keeps steps and drums. `TAKE 4B` opens a draft while stopped. |
+| Enter | Open the RECIPE list or KEY scale list. Elsewhere on GENRE and on GEN, run APPLY and send the sound preset when available. |
+| M | Cycle `Profile only`, `New steps`, or new steps with the displayed BPM. On KEY, M changes scale instead. |
+| P | Cycle STYLE through P1 (original), P2 (variation), P3 (transform). |
+| ← / →, H on KEY | Change root immediately, or open harmony choices with H. |
+
+`!` marks a tempo outside the suggested range. Browsing keeps the current BPM. `QUEUED` means new steps start at the next bar.
+
+In a TAKE, `Enter` toggles KEEP (padlock) and OPEN (no padlock). `G` rerolls open cells in enabled bars. `O` toggles a bar off or on. `Esc` opens the summary. In regular TAKE only kept cells go to SONG. In JAM, J reviews all enabled bars and KEEP protects cells from rerolls. See the [TAKE grid](src/ui/docs/keys.md#genre-take-grid).

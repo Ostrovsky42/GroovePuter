@@ -286,7 +286,8 @@ inline bool materializeLegacyBar(
                         phraseBarOrdinal, bar, ideaPress, prepared.request.bars,
                         idiomKickSource, idiomBassMask);
   // Motif recipes already wrote the form of the phrase: only their drums develop by bar role.
-  const bool ownForm = GenreIdiom::writesMotifSynths(genre.generativeMode, genre.recipe);
+  const bool ownForm = GenreIdiom::writesMotifSynths(genre.generativeMode, genre.recipe) ||
+      GenreIdiom::writesPairedGroove(genre.generativeMode, genre.recipe);
   const SynthPattern synthA = bar.synthA;
   const SynthPattern synthB = bar.synthB;
   PhraseGenerator::deriveBar(bar, role, prepared.request.seed, barIndex, bar);
@@ -1279,7 +1280,7 @@ enum class CycleStatus : uint8_t {
   NoRecipe,             // no generated phrase known (never generated, Undone, Legacy, scene load)
   CycleAlreadyPublished,
   NothingToAdd,         // both requested sections would repeat the kept phrase
-  NotAdmitted,          // the genre/rhythm archetype admits no evolution (Acid, House):
+  NotAdmitted,          // the genre/rhythm archetype admits no evolution (for example Acid):
                         // another TAKE cannot help, another genre or rhythm can
   DepthNotP3,           // developing a P2 phrase would change law and depth at once
   ContextChanged,       // R1: genre, tonal or pitch-source context differs from the kept phrase
@@ -2303,6 +2304,8 @@ TakeRerollStatus rerollOpenTakeCells(
   // Initial creation retains the original draw. Audition alternatives only
   // for subsequent draft G presses, and replay just the chosen index.
   const bool vary = session.draft && engine.draftFirstSlot() >= 0;
+  constexpr int kMaxDraws = 20;
+  constexpr int kIdeaDeck = 10;  // Eight ideas and two weighted slots.
   uint8_t choice[12]{};
   bool incompatible = false;
   auto rebuildBar = [&](uint8_t bar, bool replay) -> bool {
@@ -2356,13 +2359,30 @@ TakeRerollStatus rerollOpenTakeCells(
         const uint32_t ordinal = session.rerollOrdinal[cell] + 1u + candidate;
         // Stagger template returns across bars so the phrase doesn't
         // alternate wholesale between the template and profile voices.
-        const auto variation = !vary ? DraftVariation::None : !lane ? DraftVariation::Drums :
-            (ordinal + bar) % 4 ? DraftVariation::Profile : DraftVariation::Template;
+        auto variation = DraftVariation::None;
+        if (vary) {
+          variation = !lane ? DraftVariation::Drums :
+              (ordinal + bar) % 4 ? DraftVariation::Profile : DraftVariation::Template;
+        } else if (!session.draft && candidate >= kIdeaDeck &&
+                   execution.selection.composition.rhythmSelectionMode ==
+                       GroovePuterRhythm::RhythmSelectionMode::Auto &&
+                   !GenreIdiom::writesPairedGroove(execution.settings.generativeMode,
+                                                   execution.settings.recipe)) {
+          // After a full unchanged deck, try other compatible AUTO rhythms.
+          // Keep the recipe's own writer, including its kept-kick/bass rules.
+          // Derive the same variation during the publication replay.
+          variation = lane ? DraftVariation::Template : DraftVariation::Drums;
+        }
         return GroovePuterRhythm::materializePreparedPhraseBar(
             execution, bar,
             static_cast<int16_t>(songPatternFromPageBankIndex(recipe.pageIndex, bank, index)),
             laneScratch.drums, laneScratch.synthA, laneScratch.synthB, graphSource,
-            ordinal, &scratch.drums, &bassMask, session.bars[bar].lively,
+            ordinal, &scratch.drums,
+            lane == 1 && (GenreIdiom::writesPairedGroove(execution.settings.generativeMode,
+                                                         execution.settings.recipe) ||
+                          GenreIdiom::writesOstinato(execution.settings.generativeMode,
+                                                     execution.settings.recipe)) ? nullptr : &bassMask,
+            session.bars[bar].lively,
             variation).status ==
                 GroovePuterRhythm::StrongRhythmMigrationStatus::Applied;
       };
@@ -2371,8 +2391,10 @@ TakeRerollStatus rerollOpenTakeCells(
         int best = -1;
         // If the first draws are identical, cross a whole idea deck
         // even when starting mid-cycle (8 ideas plus two weighted slots).
-        for (int candidate = 0; candidate < 20; ++candidate) {
-          if (candidate >= 8 && best > 0) break;
+        for (int candidate = 0; candidate < kMaxDraws; ++candidate) {
+          const bool houseLead = lane == 2 &&
+              GenreIdiom::writesPairedGroove(execution.settings.generativeMode, execution.settings.recipe);
+          if (candidate >= (houseLead ? 13 : 8) && best > 0) break;
           drawn = -1;
           if (!draw(candidate)) continue;
           drawn = candidate;
@@ -2381,7 +2403,10 @@ TakeRerollStatus rerollOpenTakeCells(
             choice[cell] = candidate;
             best = score;
           }
-          if (best >= 25) break;
+          // Short House responses leave a deliberately sparse closing bar.
+          // Seek six changed steps in the preceding answers when available.
+          const bool reply = houseLead && bar != 3;
+          if (best >= (reply ? 37 : 25)) break;
         }
         if (best < 0) return false;
         if (!best) continue;
@@ -2409,11 +2434,17 @@ TakeRerollStatus rerollOpenTakeCells(
     }
     return true;
   };
-  // Dry-run every requested cell before touching resident state.
-  for (uint8_t bar = 0; bar < 4; ++bar) {
-    if (rebuildBar(bar, false)) continue;
-    if (incompatible) return TakeRerollStatus::IncompatibleRecipe;
-    return TakeRerollStatus::PreparationFailed;
+  // A placed phrase can repeat the same realization. An unchanged draw
+  // publishes nothing, so the next G would otherwise retry that exact draw.
+  // Preserve the first successful ordinal and replay it at publication.
+  const int limit = session.draft ? 1 : kMaxDraws;
+  for (int attempt = 0; attempt < limit && !effectiveMask; ++attempt) {
+    if (attempt) for (auto& offset : choice) offset = static_cast<uint8_t>(attempt);
+    for (uint8_t bar = 0; bar < 4; ++bar) {
+      if (rebuildBar(bar, false)) continue;
+      if (incompatible) return TakeRerollStatus::IncompatibleRecipe;
+      return TakeRerollStatus::PreparationFailed;
+    }
   }
   const bool pinned = vary && (openMask & 15) && !(effectiveMask & 15);
   if (fixedDrums) *fixedDrums = pinned;
