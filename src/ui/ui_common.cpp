@@ -9,6 +9,7 @@
 #endif
 #include "src/dsp/miniacid_engine.h"
 #include "project_mute_keys.h"
+#include "editor_pattern_routes.h"
 #include "src/midi/smf_player_service.h"
 #include "src/midi/transport_clock_runtime.h"
 #include "src/pattern/pattern_address.h"
@@ -208,6 +209,10 @@ namespace UI {
                 ? UiStatusState::Play
                 : UiStatusState::Stop;
             status.output = UiStatusOutput::InternalAudio;
+            if (context == UiStatusContext::Dx && miniAcid.dxLocalEnabled()) {
+                status.output = GroovePuterUi::editorPatternRoutes().dxChannel < 0
+                    ? UiStatusOutput::Internal : UiStatusOutput::Layer;
+            }
             populatePatternAddress(status, miniAcid);
 
             if (context == UiStatusContext::Genre && miniAcid.draftFirstSlot() >= 0) {
@@ -246,7 +251,7 @@ namespace UI {
             case Panel::Steps:
                 if (context == UiStatusContext::Drums) return "DRUMS";
                 return context == UiStatusContext::SynthB ? "SYNTH B" : "SYNTH A";
-            case Panel::Knobs: return context == UiStatusContext::SynthB ? "KNOBS B" : "KNOBS A";
+            case Panel::Knobs: return context == UiStatusContext::SynthB ? "SYNTH B" : "SYNTH A";
             case Panel::More: return context == UiStatusContext::SynthB ? "MORE B" : "MORE A";
             case Panel::DrumSound: return "SOUND";
             case Panel::DrumStep: return "STEP EDIT";
@@ -525,6 +530,7 @@ namespace UI {
     const char* publishedShellInfoRight() { return gInfoRight; }
 
     void publishShellInfo(const char* left, const char* right) {
+        if (gShellFrameModel) gShellFrameModel->footer.parameterArrows = false;
         if (left) {
             std::strncpy(gInfoLeft, left, sizeof(gInfoLeft) - 1);
             gInfoLeft[sizeof(gInfoLeft) - 1] = '\0';
@@ -538,6 +544,11 @@ namespace UI {
             gInfoRight[0] = '\0';
         }
         gInfoValid = (left != nullptr || right != nullptr);
+    }
+
+    void publishParameterHelp(const char* hint) {
+        publishShellInfo("L/R SELECT  U/D VALUE", hint);
+        if (gShellFrameModel) gShellFrameModel->footer.parameterArrows = true;
     }
 
     void publishShellFeelOverlay(bool visible) {
@@ -567,7 +578,7 @@ namespace UI {
             if (gInfoValid) {
                 // Oscillator shape, not a simulated audio trace. Leave other engines blank.
                 using WaveMark = UiFooterModel::WaveMark;
-                if (gPanel == Panel::Knobs && footer.wave != WaveMark::None) {
+                if (!footer.parameterArrows && gPanel == Panel::Knobs && footer.wave != WaveMark::None) {
                     for (int x = 101; x < 141; x += 10) {
                         if (footer.wave == WaveMark::Saw) {
                             gfx.drawLine(x, y + 6, x + 8, y, p.secondary);
@@ -581,7 +592,23 @@ namespace UI {
                         }
                     }
                 }
-                if (gInfoLeft[0] != '\0') {
+                if (footer.parameterArrows) {
+                    // The device bitmap font has no arrow glyphs.
+                    gfx.setTextColor(p.text);
+                    for (int sign : {-1, 1}) {
+                        const int x = sign < 0 ? 10 : 23;
+                        gfx.drawLine(x, y + 3, x - sign * 6, y + 3, p.text);
+                        const int cx = sign < 0 ? 88 : 96;
+                        const int tip = y + 3 + 3 * sign;
+                        gfx.drawLine(cx, y, cx, y + 6, p.text);
+                        for (int side : {-1, 1}) {
+                            gfx.drawLine(x, y + 3, x - sign * 2, y + 3 + side * 2, p.text);
+                            gfx.drawLine(cx, tip, cx + 2 * side, tip - 2 * sign, p.text);
+                        }
+                    }
+                    gfx.drawText(29, y, "SELECT");
+                    gfx.drawText(102, y, "VALUE");
+                } else if (gInfoLeft[0] != '\0') {
                     gfx.setTextColor(p.text);
                     int maxW = Layout::FOOTER.w - 8;
                     if (gInfoRight[0] != '\0') {
@@ -590,10 +617,12 @@ namespace UI {
                     Widgets::drawClippedText(gfx, Layout::FOOTER.x + 4, y, maxW, gInfoLeft);
                 }
                 if (gInfoRight[0] != '\0') {
-                    gfx.setTextColor(gPanel == Panel::MidiHub || gPanel == Panel::MidiGrab
+                    gfx.setTextColor(footer.parameterArrows ? p.text :
+                                     gPanel == Panel::MidiHub || gPanel == Panel::MidiGrab
                                          ? arrangementStyle().cursor : p.secondary);
                     int tw = gfx.textWidth(gInfoRight);
-                    gfx.drawText(Layout::FOOTER.x + Layout::FOOTER.w - 4 - tw, y, gInfoRight);
+                    const int pad = footer.parameterArrows && tw <= 94 ? 12 : 4;
+                    gfx.drawText(Layout::FOOTER.x + Layout::FOOTER.w - pad - tw, y, gInfoRight);
                 }
             } else {
                 if (gStatusSnapshot.dirty) {

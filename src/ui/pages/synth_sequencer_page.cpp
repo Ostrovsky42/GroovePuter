@@ -73,8 +73,7 @@
 
 namespace {
 constexpr int kNotesTabStripX = 190;
-constexpr int kParamsTabStripX = 172;
-constexpr int kTabStripW = 38;  // fits a six-letter label such as NKM[I]
+constexpr int kTabStripW = 38;
 constexpr int kTabStripH = 11;
 constexpr int kPatternNumbersX = 106;
 constexpr int kPatternNumbersEndX = kPatternNumbersX + 8 * 10 - 1;
@@ -197,6 +196,7 @@ SynthSequencerPage::SynthSequencerPage(IGfx& gfx,
 }
 
 void SynthSequencerPage::setSynthTab(SynthTab tab) {
+  if (midi_page_ && tab != SynthTab::Midi) midi_page_->closeDetail();
   synth_tab_ = tab;
   switch (synth_tab_) {
     case SynthTab::Notes:
@@ -218,21 +218,10 @@ void SynthSequencerPage::setSynthTab(SynthTab tab) {
   }
 }
 
-const char* SynthSequencerPage::activeTabName() const {
-  if (isDx()) return synth_tab_ == SynthTab::Notes ? "[N]KI" :
-                     synth_tab_ == SynthTab::Knobs ? "N[K]I" : "NK[I]";
-  switch (synth_tab_) {
-    case SynthTab::Notes: return "[N]KMI";
-    case SynthTab::Knobs: return "N[K]MI";
-    case SynthTab::More: return "NK[M]I";
-    case SynthTab::Midi: return "NKM[I]";
-  }
-  return "[N]KMI";
-}
-
 void SynthSequencerPage::drawTabIndicator(IGfx& gfx) const {
-  const bool notesTab = synth_tab_ == SynthTab::Notes;
-  if (isDx() && notesTab && !note_settings_open_ && !pattern_page_->stepSettingsOpen() &&
+  // Parameter editors own the entire mode line, including engine or CC route.
+  if (synth_tab_ != SynthTab::Notes) return;
+  if (isDx() && !note_settings_open_ && !pattern_page_->stepSettingsOpen() &&
       !pattern_page_->noteEntryActive()) {
     const auto& manager = mini_acid_.sceneManager();
     const auto& song = manager.currentScene().songs[mini_acid_.songPlaybackSlot()];
@@ -259,32 +248,23 @@ void SynthSequencerPage::drawTabIndicator(IGfx& gfx) const {
       UI::publishShellInfo("MIDI ONLY  NO ROUTE", "ALT+TAB MIDI");
     }
   }
-  const bool paramsTab = synth_tab_ == SynthTab::Knobs || synth_tab_ == SynthTab::More;
-  if (synth_tab_ == SynthTab::Knobs) UI::publishPanel(UI::Panel::Knobs);
-  if (paramsTab && params_page_ && params_page_->chooserOpen()) return;
-  if (synth_tab_ == SynthTab::Midi && midi_page_ && midi_page_->popupOpen()) return;
-  if (((notesTab && !repeatsAltVertical()) || paramsTab || synth_tab_ == SynthTab::Midi) &&
+  if (!repeatsAltVertical() &&
       (UI::currentStyle == VisualStyle::MINIMAL || UI::currentStyle == VisualStyle::RETRO_CLASSIC)) {
     const auto p = UI::arrangementStyle();
-    if (!notesTab) {
-      gfx.drawLine(182, 19, 182, 29, p.rule);
-    }
-    constexpr char tabs[] = "NKMI";
-    for (int i = 0; i < 4; ++i) {
-      if (isDx() && i == static_cast<int>(SynthTab::More)) continue;
-      const int cx = 193 + 13 * (isDx() && i < 2 ? i + 1 : i);
-      const bool active = i == static_cast<int>(synth_tab_);
-      const bool cyber = UI::currentStyle == VisualStyle::RETRO_CLASSIC;
-      if (active) gfx.fillRect(cx - 6, 19, 11, 11, cyber ? p.synth(voice_index_) : p.chip);
-      gfx.setTextColor(active ? (cyber ? p.background : p.chipText) : p.secondary);
+    constexpr char tabs[] = "NLM";
+    const bool cyber = UI::currentStyle == VisualStyle::RETRO_CLASSIC;
+    for (int i = 0; i < 3; ++i) {
+      const int cx = 206 + 13 * i;
+      if (!i) gfx.fillRect(cx - 6, 19, 11, 11, cyber ? p.synth(voice_index_) : p.chip);
+      gfx.setTextColor(i ? p.secondary : cyber ? p.background : p.chipText);
       const char tab[] = {tabs[i], 0};
       gfx.drawText(cx - 3, 21, tab);
     }
     return;
   }
 
-  const char* label = activeTabName();
-  const int x = notesTab ? kNotesTabStripX : kParamsTabStripX;
+  constexpr char label[] = "[N]LM";
+  const int x = kNotesTabStripX;
   const int y = Layout::CONTENT.y;
   // On the Melody the line under the strip carries BAR n/m: clear only the
   // label's own rows there.
@@ -2898,6 +2878,40 @@ void SynthSequencerPage::resetDxSelection() {
   vary_original_.reset();
 }
 
+// One shortcut contract for all three voices. Key repeat must not turn one
+// held Tab into a round trip or swallow a quick second press of a different key.
+bool SynthSequencerPage::handleSynthNavigation(UIEvent& event) {
+  if (event.event_type != GROOVEPUTER_KEY_DOWN || event.meta) return false;
+  if (UIInput::isTab(event)) {
+    if (event.repeat || event.ctrl) return true;
+    if (event.alt) {
+      setSynthTab(synth_tab_ == SynthTab::Midi ? SynthTab::Knobs : SynthTab::Midi);
+    } else {
+      setSynthTab(synth_tab_ == SynthTab::Notes || synth_tab_ == SynthTab::Midi
+                  ? SynthTab::Knobs : SynthTab::Notes);
+    }
+    return true;
+  }
+  if (synth_tab_ == SynthTab::Notes || event.ctrl || event.alt) return false;
+  if (synth_tab_ == SynthTab::More && params_page_->chooserOpen()) return false;
+  if (UIInput::isBack(event) || event.key == 0x7f || event.scancode == GROOVEPUTER_ESCAPE) {
+    if (event.repeat) return true;
+    if (synth_tab_ == SynthTab::Midi && midi_page_->inDetail()) {
+      midi_page_->closeDetail();
+    } else {
+      const bool escape = event.key == 27 || event.scancode == GROOVEPUTER_ESCAPE;
+      setSynthTab(synth_tab_ == SynthTab::More || (synth_tab_ == SynthTab::Midi && !escape)
+                  ? SynthTab::Knobs : SynthTab::Notes);
+    }
+    return true;
+  }
+  if (!isDx() && synth_tab_ == SynthTab::Knobs && UIInput::isConfirm(event)) {
+    if (!event.repeat) setSynthTab(SynthTab::More);
+    return true;
+  }
+  return false;
+}
+
 bool SynthSequencerPage::handleDxEvent(UIEvent& event) {
   const bool key = event.event_type == GROOVEPUTER_KEY_DOWN;
   const bool app = event.event_type == GROOVEPUTER_APPLICATION_EVENT;
@@ -2905,19 +2919,7 @@ bool SynthSequencerPage::handleDxEvent(UIEvent& event) {
   if (pattern_page_->stepSettingsOpen()) return MultiPage::handleEvent(event);
   if (note_settings_open_) return !key || handleNoteSettingsKey(event);
   if (app && event.app_event_type == GROOVEPUTER_APP_EVENT_TOGGLE_SOURCE) return toggleSource();
-  if (key && !event.meta && UIInput::isTab(event)) {
-    if (event.repeat || event.ctrl) return true;
-    if (event.alt) setSynthTab(synth_tab_ == SynthTab::Midi ? SynthTab::Knobs : SynthTab::Midi);
-    else setSynthTab(synth_tab_ == SynthTab::Notes ? SynthTab::Knobs :
-                     synth_tab_ == SynthTab::Knobs ? SynthTab::Midi : SynthTab::Notes);
-    return true;
-  }
-  if (key && !event.meta && !event.alt && !event.ctrl && synth_tab_ != SynthTab::Notes &&
-      (UIInput::isBack(event) || event.key == 0x7f || event.scancode == GROOVEPUTER_ESCAPE)) {
-    if (!event.repeat) setSynthTab(synth_tab_ == SynthTab::Midi && event.key != 27 &&
-        event.scancode != GROOVEPUTER_ESCAPE ? SynthTab::Knobs : SynthTab::Notes);
-    return true;
-  }
+  if (handleSynthNavigation(event)) return true;
   if (isOutputCycleKey(event)) {
     if (event.repeat) return true;
     const bool enable = !mini_acid_.dxLocalEnabled();
@@ -3011,15 +3013,9 @@ bool SynthSequencerPage::handleEvent(UIEvent& ui_event) {
     return Studio::handleTransition(ui_event, mini_acid_, audio_guard_, voice_index_) ||
            Studio::handleEvent(ui_event, mini_acid_, audio_guard_, voice_index_);
   }
-  // Text input in MORE owns the letter keys, including the bank shortcut.
-  if ((synth_tab_ == SynthTab::More || synth_tab_ == SynthTab::Knobs) &&
-      params_page_ && params_page_->chooserOpen()) {
+  // Inline engine/preset confirmation and SOUND naming own their editing keys.
+  if (synth_tab_ == SynthTab::More && params_page_->chooserOpen() && !UIInput::isTab(ui_event))
     return params_page_->handleEvent(ui_event);
-  }
-  // The controller list on the MIDI tab is modal: it takes every key until closed.
-  if (synth_tab_ == SynthTab::Midi && midi_page_ && midi_page_->popupOpen()) {
-    return midi_page_->handleEvent(ui_event);
-  }
   if (UIInput::seqtrakShortcut(ui_event)) {
     using namespace GroovePuterUi;
     if (ui_event.repeat || note_settings_open_ ||
@@ -3131,6 +3127,7 @@ bool SynthSequencerPage::handleEvent(UIEvent& ui_event) {
       ui_event.app_event_type == GROOVEPUTER_APP_EVENT_EXTERNAL_NOTE) {
     return handleExternalNote(static_cast<uint8_t>(ui_event.x), static_cast<uint8_t>(ui_event.y));
   }
+  if (!pattern_page_->stepSettingsOpen() && handleSynthNavigation(ui_event)) return true;
   // Resolve modified commands before their unmodified base key. This keeps
   // Alt/Ctrl/Meta+Enter from falling through to GO while NEXT is available.
   if (GroovePuterMaterialAcceptUx::isAcceptEvent(ui_event)) {
@@ -3139,16 +3136,14 @@ bool SynthSequencerPage::handleEvent(UIEvent& ui_event) {
   if (GroovePuterMaterialDevelopmentUx::isDiscardEvent(ui_event)) {
     return GroovePuterMaterialDevelopmentUx::handleDiscard(mini_acid_, voice_index_);
   }
-  // On the MIDI tab Enter and Esc belong to the MIDI page (SWEEP and its
-  // cancel), so the material GO and Cancel do not take them there.
-  const bool midiTab = synth_tab_ == SynthTab::Midi;
-  if (!midiTab && GroovePuterMaterialDevelopmentUx::isCancelEvent(ui_event, mini_acid_, voice_index_)) {
+  // Editing sound or MIDI must never accept a pending note variation.
+  if (synth_tab_ == SynthTab::Notes && GroovePuterMaterialDevelopmentUx::isCancelEvent(ui_event, mini_acid_, voice_index_)) {
     return GroovePuterMaterialDevelopmentUx::handleCancel(mini_acid_, voice_index_);
   }
   if (synth_tab_ == SynthTab::Notes && pattern_page_ &&
       !usesMelody() &&
       pattern_page_->blockOtherSlotDevelopment(ui_event)) return true;
-  if (!midiTab && GroovePuterMaterialDevelopmentUx::isGoEvent(ui_event, mini_acid_, voice_index_)) {
+  if (synth_tab_ == SynthTab::Notes && GroovePuterMaterialDevelopmentUx::isGoEvent(ui_event, mini_acid_, voice_index_)) {
     return GroovePuterMaterialDevelopmentUx::handleGo(mini_acid_, voice_index_);
   }
   // Plain D is DEVELOP only on NOTES; KNOBS and MORE own D (Env Amount +).
@@ -3278,65 +3273,6 @@ bool SynthSequencerPage::handleEvent(UIEvent& ui_event) {
                   voice_index_ == 0 ? 'A' : 'B',
                   GroovePuterOutput::modeName(next));
     UI::showToast(toast, 1200);
-    return true;
-  }
-
-  // Backspace steps back one synth tab, as PERFORM does. NOTES keeps Backspace for
-  // deleting notes, so the step back starts from KNOBS, MORE or MIDI.
-  if (ui_event.event_type == GROOVEPUTER_KEY_DOWN && synth_tab_ != SynthTab::Notes &&
-      !ui_event.ctrl && !ui_event.alt && !ui_event.meta &&
-      (ui_event.key == '\b' || ui_event.key == 0x7F)) {
-    const uint32_t now = millis();
-    if (last_tab_switch_ms_ != 0 && (now - last_tab_switch_ms_) < 250u) return true;
-    last_tab_switch_ms_ = now;
-    // Paging covers NOTES, KNOBS and MORE only; the MIDI tab is reached by Alt+Tab.
-    const SynthTab previous = (synth_tab_ == SynthTab::More || synth_tab_ == SynthTab::Midi)
-        ? SynthTab::Knobs
-        : SynthTab::Notes;
-    setSynthTab(previous);
-    char toast[40];
-    std::snprintf(toast, sizeof(toast), "SYNTH %c: %s",
-                  voice_index_ == 0 ? 'A' : 'B', activeTabName());
-    UI::showToast(toast, 700);
-    return true;
-  }
-
-  // Alt+Tab flips between the internal KNOBS and the external MIDI tab. Ctrl+Tab is
-  // swallowed here too: left alone it would step the page underneath and leave the
-  // synth tab out of step with the page.
-  if (ui_event.event_type == GROOVEPUTER_KEY_DOWN && UIInput::isTab(ui_event) &&
-      (ui_event.alt || ui_event.ctrl) && !ui_event.meta) {
-    if (ui_event.ctrl) return true;
-    const uint32_t now = millis();
-    if (last_tab_switch_ms_ != 0 && (now - last_tab_switch_ms_) < 250u) return true;
-    last_tab_switch_ms_ = now;
-    setSynthTab(synth_tab_ == SynthTab::Midi ? SynthTab::Knobs : SynthTab::Midi);
-    char toast[40];
-    std::snprintf(toast, sizeof(toast), "SYNTH %c: %s",
-                  voice_index_ == 0 ? 'A' : 'B',
-                  synth_tab_ == SynthTab::Midi ? "MIDI" : "KNOBS");
-    UI::showToast(toast, 700);
-    return true;
-  }
-  if (ui_event.event_type == GROOVEPUTER_KEY_DOWN && UIInput::isTab(ui_event)) {
-    if (ui_event.ctrl || ui_event.alt || ui_event.meta) return false;
-
-    const uint32_t now = millis();
-    if (last_tab_switch_ms_ != 0 && (now - last_tab_switch_ms_) < 250u) {
-      return true;
-    }
-    last_tab_switch_ms_ = now;
-
-    // Paging covers NOTES, KNOBS and MORE only; the MIDI tab is reached by Alt+Tab.
-    const SynthTab next = synth_tab_ == SynthTab::Notes ? SynthTab::Knobs
-                        : synth_tab_ == SynthTab::Knobs ? SynthTab::More
-                                                        : SynthTab::Notes;
-    setSynthTab(next);
-
-    char toast[40];
-    std::snprintf(toast, sizeof(toast), "SYNTH %c: %s",
-                  voice_index_ == 0 ? 'A' : 'B', activeTabName());
-    UI::showToast(toast, 700);
     return true;
   }
 
@@ -3470,6 +3406,8 @@ void SynthSequencerPage::extendHeldNote() {
 }
 
 void SynthSequencerPage::onExit() {
+  if (params_page_) params_page_->onExit();
+  if (midi_page_) midi_page_->closeDetail();
   if (isDx()) {
     resetDxSelection();
     return;
@@ -3485,7 +3423,8 @@ void SynthSequencerPage::onExit() {
 
 void SynthSequencerPage::onEnter(int context) {
   if (isDx()) {
-    setSynthTab(SynthTab::Notes);
+    // A direct track jump recalls the editor. A specific slot opens its notes.
+    if (context > 0 && context <= 16) setSynthTab(SynthTab::Notes);
     if (context > 0 && context <= 16 && editorSlot() != context - 1) {
       audio_guard_([&] {
         mini_acid_.cancelPairPlay(voice_index_, "DX context");

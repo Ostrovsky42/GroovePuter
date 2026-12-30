@@ -11,7 +11,7 @@ enum class MusicalEventType : uint8_t {
     PitchBend,
     // Channel control change. For this type `note` carries the controller number and
     // `velocity` the 0..127 value. USB MIDI forwards only supported controllers on
-    // Synth A/B performance routes; other combinations are ignored.
+    // Synth A/B performance routes and the sequenced DX route.
     ControlChange,
 };
 

@@ -84,56 +84,58 @@ int main() {
       auto send = [&](UIEvent event) { assert(page.handleEvent(event)); };
       auto preset = [&]() { return engine.synthParameter(voice, 0).optionIndex(); };
       draw();
-      // TYPE uses the same modal interaction, while L/R remains a stepper.
+      // TYPE and PRESET stay in the same four-cell view. Until confirmed,
+      // changing the highlighted candidate must leave the project untouched.
       page.showMoreTab(true);
       draw();
+      assert(drawn(gfx, "TYPE"));
       const auto revisionBeforeType = GroovePuterState::sceneRevisionSnapshot();
-      auto enterType = character('\r');
-      (void)page.handleEvent(enterType);
-      draw();
-      assert(drawn(gfx, "SYNTH TYPE"));
-      send(navigation(GROOVEPUTER_DOWN));  // DUAL OSC -> first item, TB303.
+      send(navigation(GROOVEPUTER_UP));  // DUAL OSC -> first item, TB303.
       const char* types[] = {"TB303", "SID", "AY", "SH101", "SN76489", "WAVEMORPH", "DUAL OSC"};
       for (int index = 0; index < 7; ++index) {
         draw();
+        assert(page.chooserOpen());
+        assert(drawn(gfx, "TYPE") && !drawn(gfx, "SYNTH TYPE"));
         assert(drawn(gfx, types[index]));
         assert(engine.currentSynthEngineName(voice) == "DUAL OSC");
-        if (index < 6) send(navigation(GROOVEPUTER_DOWN));
+        if (index < 6) send(navigation(GROOVEPUTER_UP));
       }
       send(character(0x1b));
+      assert(!page.chooserOpen());
       assert(engine.currentSynthEngineName(voice) == "DUAL OSC");
       assert(GroovePuterState::sceneRevisionSnapshot().currentRevision == revisionBeforeType.currentRevision);
       const auto otherEngine = engine.currentSynthEngineName(1 - voice);
       send(character('\r'));
-      send(navigation(GROOVEPUTER_DOWN));
+      send(navigation(GROOVEPUTER_UP));
       send(character('\r'));
       assert(engine.currentSynthEngineName(voice) == "TB303");
       assert(engine.currentSynthEngineName(1 - voice) == otherEngine);
-      draw();
-      send(navigation(GROOVEPUTER_LEFT));
-      assert(engine.currentSynthEngineName(voice) == "DUAL OSC");
-      send(navigation(GROOVEPUTER_RIGHT));
+      send(navigation(GROOVEPUTER_DOWN));
+      send(navigation(GROOVEPUTER_RIGHT));  // A focus move discards the candidate.
+      assert(!page.chooserOpen());
       assert(engine.currentSynthEngineName(voice) == "TB303");
-      send(character('\r'));
-      send(navigation(GROOVEPUTER_UP));
+      send(navigation(GROOVEPUTER_LEFT));
+      send(navigation(GROOVEPUTER_DOWN));
       send(character('\r'));
       assert(engine.currentSynthEngineName(voice) == "DUAL OSC");
-      page.showMoreTab(false);
-      draw();
+      for (int cell = 0; cell < 5; ++cell) send(navigation(GROOVEPUTER_RIGHT));
       send(character('\r'));
       for (int index = 0; index < 13; ++index) {
         draw();
-        assert(drawn(gfx, "DUAL OSC PRESET"));
+        assert(drawn(gfx, "PRESET") && !drawn(gfx, "DUAL OSC PRESET"));
         assert(drawn(gfx, kDualOscPresetNames[index]));
-        assert(preset() == 0);  // Navigation previews until Enter.
-        if (index < 12) send(navigation(GROOVEPUTER_DOWN));
+        assert(preset() == 0);
+        if (index < 12) send(navigation(GROOVEPUTER_UP));
       }
       send(character('\r'));
       assert(preset() == 12);
-      send(character('\r'));
-      send(navigation(GROOVEPUTER_DOWN));
+      send(navigation(GROOVEPUTER_UP));
       send(character(0x1b));
-      assert(preset() == 12);  // Cancel preserves the applied preset.
+      assert(preset() == 12);
+      send(navigation(GROOVEPUTER_DOWN));
+      page.showMoreTab(false);
+      assert(!page.chooserOpen() && preset() == 12);
+      draw();
 
       engine.adjustSynthParameter(voice, 0, -100);
       send(character('a'));
@@ -155,15 +157,16 @@ int main() {
 
       page.showMoreTab(true);
       draw();
-      for (int row = 0; row < 5; ++row) send(navigation(GROOVEPUTER_DOWN));
-      send(navigation(GROOVEPUTER_LEFT));
-      assert(preset() == 12);
-      send(navigation(GROOVEPUTER_RIGHT));
+      assert(drawn(gfx, "PRESET"));  // Independent MORE focus survived Tab.
+      send(navigation(GROOVEPUTER_DOWN));
       assert(preset() == 0);
       send(character('\r'));
-      draw();
-      assert(drawn(gfx, "DUAL OSC PRESET"));
-      for (int index = 0; index < 12; ++index) send(navigation(GROOVEPUTER_DOWN));
+      assert(preset() == 12);
+      send(navigation(GROOVEPUTER_UP));
+      send(character('\r'));
+      assert(preset() == 0);
+      send(character('\r'));
+      for (int index = 0; index < 12; ++index) send(navigation(GROOVEPUTER_UP));
       send(character('\r'));
       assert(preset() == 12);
 
@@ -181,5 +184,5 @@ int main() {
   }
   fs::current_path(previous);
   fs::remove_all(root);
-  std::puts("DUAL OSC: both-voice popup13, cancel, main/MORE controls, Save/Load: PASS");
+  std::puts("DUAL OSC: both voices, 13 inline presets, cancel, main/MORE controls, Save/Load: PASS");
 }

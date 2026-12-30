@@ -14,12 +14,14 @@ struct UiFooterModel {
   enum class WaveMark : unsigned char { None, Saw, Square, Pulse };
   WaveMark wave = WaveMark::None;
   bool valid = false;
+  bool parameterArrows = false;
 
   void clear() {
     left[0] = '\0';
     right[0] = '\0';
     wave = WaveMark::None;
     valid = false;
+    parameterArrows = false;
   }
 
   void set(const char* leftText, const char* rightText) {

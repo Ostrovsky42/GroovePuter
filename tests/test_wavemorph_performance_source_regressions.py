@@ -156,127 +156,51 @@ def test_performance_tools_use_fixed_control_rate_state() -> None:
 
 def test_knob_keys_use_coarse_and_fine_steps() -> None:
     page = (ROOT / "src/ui/pages/tb303_params_page.cpp").read_text(encoding="utf-8")
-    require("const int directKnobStep = fine ? kKnobStepFine : kKnobStepCoarse;" in page,
-            "direct knob keys must use the existing coarse/fine step policy")
-    for expression in ("setValue(directKnobStep)", "setValue(-directKnobStep)"):
-        require(page.count(expression) == 3,
-                "the three continuous controls must use the accelerated step")
-    require("isDualOsc() ? 1 : directKnobStep" in page and
-            "isDualOsc() ? -1 : -directKnobStep" in page,
-            "Dual OSC cutoff must retain one-step preset selection")
+    require("kKnobStepFine = 1" in page and "kKnobStepCoarse = 5" in page,
+            "retain the existing one-step/five-step control policy")
+    require("fine || control->hasOptions() ? kKnobStepFine : kKnobStepCoarse" in page,
+            "discrete controls such as DUAL OSC preset must move one item per press")
+    require('constexpr char keys[] = "azsxdcfv"' in page and
+            "adjustParameter(main_focus_slot_, offset % 2 ? -1 : 1, fine)" in page and
+            "adjustParameter(index, direction, fine)" in page,
+            "direct keys and arrow controls must share one parameter adjustment path")
 
 
 def test_compact_synth_controls_fit_the_cardputer_screen() -> None:
     header = (ROOT / "src/ui/pages/tb303_params_page.h").read_text(encoding="utf-8")
     page = (ROOT / "src/ui/pages/tb303_params_page.cpp").read_text(encoding="utf-8")
-    synth_page = (ROOT / "src/ui/pages/synth_sequencer_page.cpp").read_text(
-        encoding="utf-8"
-    )
-
-    require("kMainKnobRadius = 18" in page and "kMainKnobRadius = 13" not in page,
-            "MAIN must spend the freed vertical budget on radius-18 performance knobs")
-    require("knobRowY = content.y + kMainKnobCenterY" in page and
-            "keyY = content.y + kMainKeyHintY" in page and
-            "const int y = content.y + kMainSummaryY" in page,
-            "the compact knob layout must use its explicit vertical budget")
-    require("kMainSummaryY + kMainSummaryH <=" in page and
-            "synth summary must stay above the performance HUD" in page,
-            "summary must remain above the global performance HUD")
-    require('"[N]KMI"' in synth_page and '"N[K]MI"' in synth_page and
-            '"NK[M]I"' in synth_page and '"NKM[I]"' in synth_page,
-            "SynthSequencerPage must own the single visible NOTES/KNOBS/MORE/MIDI switcher")
-    require("drawTabSwitcher" not in page and '"TAB >"' not in page,
-            "params page must not duplicate the parent tab affordance")
-    require("const Rect contentRect{content.x, content.y, content.w, content.h}" in page and
-            "drawMainSummary(gfx, contentRect)" in page,
-            "summary must receive explicit content geometry")
-    require("UIInput::isTab(ui_event)" in synth_page and
-            "UIInput::isTab(ui_event)" not in page,
-            "plain Tab must be owned once by the parent three-state cycle")
+    focus = (ROOT / "src/ui/components/synth_focus.h").read_text(encoding="utf-8")
+    synth = (ROOT / "src/ui/pages/synth_sequencer_page.cpp").read_text(encoding="utf-8")
+    require("UI::drawSynthFocus(gfx, voice_index_, view)" in page and
+            "drawDial" not in page and "SelectionPopup" not in header + page,
+            "both local panels must use the shared inline editor")
+    require("Layout::PERFORMANCE_HUD.y" in focus and "static_assert" in focus and
+            "Layout::SCREEN_W" in focus and "view.values[selected]" in focus,
+            "the selected readout and ruler must fit inside the Cardputer content area")
+    require("drawTabSwitcher" not in page and "UIInput::isTab(" not in page and
+            "UIInput::isTab(" in synth,
+            "the parent synth page alone owns Tab and Alt+Tab")
     require("main_focus_slot_" in header and "more_focus_slot_" in header and
-            "rememberFocusedSlot" in page and "restoreFocusedSlot" in page,
-            "Knobs and More must remember focus independently")
-
-    init_components = block(
-        page,
-        "void TB303ParamsPage::initComponents()",
-        "bool TB303ParamsPage::isTb303Engine() const",
-    )
-    expected_rows = (
-        ("engine_type", "TYPE", "Stepper"),
-        ("osc", "OSC", "Stepper"),
-        ("filter", "FLT", "Stepper"),
-        ("distortion", "DST", "Toggle"),
-        ("delay", "DLY", "Toggle"),
-        ("preset", "PRESET", "Stepper"),
-        ("make_phrase", "MAKE MELODY", "Stepper"),
-    )
-    for control, label, style in expected_rows:
-        assignment = next(
-            (line for line in init_components.splitlines()
-             if f"{control}_control_ = " in line),
-            "",
-        )
-        require(f'"{label}"' in assignment and f"Style::{style}" in assignment,
-                f"{label} must keep its explicit full-row {style.lower()} style")
-
-    require("if (focused)" in page and
-            "gfx.fillRect(bounds.x, bounds.y, bounds.w, bounds.h, focus_color_)" in page,
-            "the active MORE row must use a filled focus state")
-    require("kMoreRowHeight = 9" in page and "kMoreRowCount = 7" in page and
-            "LabelValueComponent* rows[kMoreRowCount]" in page and
-            "make_phrase_control_.get()" in page and
-            "synth MORE rows must stay above the performance HUD" in page,
-            "MORE must keep seven stable full-width rows above the HUD, including MAKE PHRASE")
-    require("setEnabled(oscAvailable)" in page and
-            "setEnabled(filterAvailable)" in page and
-            'setValue("--")' in page,
-            "unavailable engine parameters must remain visible but disabled")
-
-    disabled_render = block(page,
-                            "    if (!enabled_) {",
-                            "    if (style_ == Style::Stepper)")
-    require('gfx.textWidth("--")' in disabled_render and "return;" in disabled_render and
-            "drawRect" not in disabled_render and "fillCircle" not in disabled_render,
-            "an unavailable row must render only a dim marker, never a switch or arrows")
-    toggle_render = block(page,
-                          "    constexpr int kTrackWidth = 30;",
-                          "\n  }\n\n private:")
-    require("gfx.drawRect(trackX, trackY, kTrackWidth, kTrackHeight, switchColor)" in toggle_render and
-            "trackX + 5" in toggle_render and "gfx.fillCircle" in toggle_render,
-            "an available OFF toggle must retain its outlined track and left thumb")
-    require("Unavailable is distinct from an available OFF toggle" in page,
-            "the unavailable/OFF visual distinction must remain documented beside the renderer")
-
-    navigation = block(page,
-                       "  const int nav = UIInput::navCode(ui_event);",
-                       "  char key = ui_event.key;")
-    more_navigation = block(navigation,
-                            "  if (more_tab_) {",
-                            "  } else {")
-    require("case GROOVEPUTER_UP:" in more_navigation and
-            "focusPrev();" in more_navigation and
-            "case GROOVEPUTER_DOWN:" in more_navigation and
-            "focusNext();" in more_navigation and
-            "case GROOVEPUTER_LEFT:" in more_navigation and
-            "adjustFocusedElement(-1, fine);" in more_navigation and
-            "case GROOVEPUTER_RIGHT:" in more_navigation and
-            "adjustFocusedElement(1, fine);" in more_navigation,
-            "MORE must use Up/Down for rows and Left/Right for values")
-    require('"[TAB]N [U/D]ROW [L/R]CHANGE"' in page,
-            "the MORE footer must advertise the physical arrow mapping")
-
-    require("Both effects are per-voice post-engine stages" in page and
-            "distortion_control_->setEnabled(true)" in page and
-            "delay_control_->setEnabled(true)" in page,
-            "current DST/DLY rows must remain available for every synth engine")
-    require("const char* keyHints[4]" in page and
-            "if (more_tab_ && !ui_event.ctrl" in page,
-            "direct A/Z-S/X-D/C-F/V controls must be advertised and active only on MAIN")
-    require("new " not in block(page,
-                                "void TB303ParamsPage::layoutComponents()",
-                                "void TB303ParamsPage::adjustFocusedElement"),
-            "tab layout must not add explicit heap allocation during draw")
+            "view.selected = main_focus_slot_" in page and
+            "view.selected = more_focus_slot_ % 4" in page,
+            "LOCAL and MORE must retain their own focus")
+    require("moveFocus(nav == GROOVEPUTER_RIGHT ? 1 : -1)" in page and
+            "adjustFocusedElement(nav == GROOVEPUTER_UP ? 1 : -1, fine)" in page,
+            "both panels must use left/right selection and up/down values")
+    require("A/Z  S/X  D/C  F/V" in page and "if (more_tab_) return true;" in page,
+            "direct keys must be advertised and reserved for LOCAL")
+    more = block(page, "void TB303ParamsPage::fillMore", "void TB303ParamsPage::draw(")
+    for label in ("TYPE", "OSC", "FILTER", "DISTORT", "DELAY", "PRESET", "MELODY", "SOUND"):
+        require(f'"{label}"' in more, f"MORE must retain its {label} field")
+    require("is303DistortionEnabled(voice_index_)" in more and
+            "is303DelayEnabled(voice_index_)" in more and
+            '"ON" : "OFF"' in more and '"--"' in more and
+            "while (!moreAvailable(more_focus_slot_))" in page,
+            "effects work per voice, with unavailable controls distinct from OFF and skipped")
+    require("pending_index_" in more and "ESC CANCEL" in more and "ENT APPLY" in more,
+            "inline preset/type edits need explicit commit and cancel hints")
+    require("new " not in more and "std::vector" not in more,
+            "redrawing MORE must not rebuild the engine catalog")
 
 
 def test_tr606_shared_clock_is_not_owned_by_kick() -> None:

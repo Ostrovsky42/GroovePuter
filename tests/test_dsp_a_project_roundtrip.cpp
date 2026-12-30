@@ -55,15 +55,15 @@ void presetUiTest(MiniAcid& engine) {
     UIEvent e{};e.event_type=GROOVEPUTER_KEY_DOWN;e.scancode=static_cast<KeyScanCode>(code);e.key=ch;e.alt=alt;
     return page.handleEvent(e);
   };
-  for(int i=0;i<5;++i) key(GROOVEPUTER_DOWN);
+  for(int i=0;i<5;++i) key(GROOVEPUTER_RIGHT);
   const int before=engine.soundQualityPresetIndex(0);
-  assert(key(0,'\r')); assert(page.preset_popup_.isOpen());
+  assert(key(0,'\r')); assert(page.chooserOpen());
   gfx.texts.clear(); page.draw(gfx);
   for(const auto& t:gfx.texts) if(t.text=="Classic Acid" || t.text=="Deep Bass" || t.text=="Aggressive Acid")
     assert(t.x>=0 && t.x+gfx.textWidth(t.text.c_str())<=240);
-  key(GROOVEPUTER_DOWN); key(0,0x1b);
-  assert(!page.preset_popup_.isOpen()); assert(engine.soundQualityPresetIndex(0)==before);
-  key(0,'\r'); key(GROOVEPUTER_DOWN); key(0,'\r');
+  key(GROOVEPUTER_UP); key(0,0x1b);
+  assert(!page.chooserOpen()); assert(engine.soundQualityPresetIndex(0)==before);
+  key(0,'\r'); key(GROOVEPUTER_UP); key(0,'\r');
   assert(engine.soundQualityPresetIndex(0)==1);
   gfx.texts.clear(); page.draw(gfx);
   bool found=false;for(const auto& t:gfx.texts) if(t.text=="Deep Bass") found=true;
@@ -115,6 +115,12 @@ int main() {
     presetUiTest(engine);
   }
   for(const char* name : {"TB303","SH101","WAVEMORPH","AY","SID","SN76489"}) {
+    // Each engine expects a first boot. A previous engine's persisted boot
+    // pointer plus a missing project correctly triggers recovery protection.
+    const auto card = root / name;
+    fs::create_directories(card);
+    fs::current_path(card);
+    SD.setRoot(card);
     SceneStorageSdl storage;
     const std::string project=std::string("dsp-a-")+name;
     assert(storage.setCurrentSceneName(project));
@@ -149,7 +155,7 @@ int main() {
     assert(std::fabs(engine.getTrackVolume(VoiceId::SynthA)-.71f)<.0002f);
     assert(std::fabs(engine.getTrackVolume(VoiceId::SynthB)-.43f)<.0002f);
     if(std::string(name)=="TB303") {
-      const auto path=root/(project+".json");
+      const auto path=card/(project+".json");
       std::ifstream input(path);std::string old((std::istreambuf_iterator<char>(input)),{});input.close();
       for(const char* key : {"aCount","bCount"}) {
         const std::string from=std::string("\"")+key+"\":6";

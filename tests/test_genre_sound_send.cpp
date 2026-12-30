@@ -27,7 +27,7 @@ struct FakeDispatcher {
     uint8_t value[kVoiceCount]{};
     bool known[kVoiceCount]{};
 
-    void tick(CutoffControlChannel (&channels)[kVoiceCount]) {
+    void tick(CutoffControlChannel (&channels)[GroovePuterMidi::kCutoffVoiceCount]) {
         for (uint8_t v = 0; v < kVoiceCount; ++v) {
             const uint32_t word = channels[v].loadRequest();
             if (word == 0u || word == applied[v]) continue;
@@ -48,7 +48,10 @@ struct FakeDispatcher {
 }  // namespace
 
 int main() {
-    CutoffControlChannel channels[kVoiceCount];
+    CutoffControlChannel channels[GroovePuterMidi::kCutoffVoiceCount];
+    auto& dx = channels[GroovePuterMidi::kDxControlVoice];
+    dx.request(CutoffRequest::kManual, 72, 3);
+    const auto dxBefore = dx.loadRequest();
     // Before the send the synth page has CUTOFF selected on A and DELAY on B.
     channels[0].request(CutoffRequest::kSelectController, 0, 0);
     channels[1].request(CutoffRequest::kSelectController, 0, 2);   // DELAY in kControllers
@@ -68,6 +71,7 @@ int main() {
         while (sender.sending() && frames < 500) {
             const int before = sender.written();
             sender.pump(channels);
+            assert(dx.loadRequest() == dxBefore);  // A/B presets leave the DX editor alone
             // One request per call, and only after the dispatcher has the previous one.
             assert(sender.written() - before <= 1);
             if (sender.written() != before) {

@@ -1,4 +1,4 @@
-// CC74 cutoff on Synth A through UsbMidiOutput. Host-only: a recording transport
+// Synth CCs on A, B and DX through UsbMidiOutput. Host-only: a recording transport
 // stands in for USB and captures the controller and value of every CC.
 #include <cassert>
 #include <cstdint>
@@ -6,6 +6,7 @@
 
 #include "src/midi/cutoff_sweep.h"
 #include "src/midi/tee_midi_transport.h"
+#include "src/midi/midi_pattern_startup_routes.h"
 #include "src/midi/usb_midi_output.h"
 #include "src/output/output_ownership.h"
 
@@ -293,6 +294,139 @@ void testAllowedControllersOnlyAndPanRange() {
     assert(out.cutoffDelivered(0, 10, 0));
 }
 
+// The sequenced track and the live DX keyboard can have different destinations.
+// A CC on the DX editor must stay with sequenced notes, even with PERFORM off.
+void bindDx(GroovePuterMidi::MidiDeviceProfile profile, bool live) {
+    using namespace GroovePuterMidi;
+    MidiOutputRouteProjection pattern{};
+    const int8_t channel = dxPatternChannel(profile);
+    if (channel >= 0) pattern.patternDx = {true, static_cast<uint8_t>(channel)};
+    MidiPerformanceRouteProjection performance{};
+    performance.complete = true;
+    performance.synthA = {live, 7};
+    performance.synthB = {live, 8};
+    performance.dx = {live, 14};
+    performance.vendorSpecificControls = profile == MidiDeviceProfile::SeqtrakNative;
+    midiPatternStartupRouteRuntime().publish(pattern, performance);
+}
+
+void testDxFollowsOnlyTheSequencedRoute() {
+    using namespace GroovePuterMidi;
+    using Profile = MidiDeviceProfile;
+    RecordingTransport usb;
+    UsbMidiOutput out(usb, route());
+    MusicalEvent dx = cc(74, 70, MusicalEventTarget::Dx);
+    dx.source = MusicalEventSource::PatternPlayer;
+    assert(out.begin());
+    out.handleMusicalEvent(dx);  // no startup routes bound
+    assert(usb.ccs.empty());
+
+    bindDx(Profile::SeqtrakNative, false);
+    assert(out.begin());
+    usb.refuseCc = 1;
+    out.handleMusicalEvent(dx);
+    assert(!out.cutoffDelivered(2, 74, 70));
+    out.handleMusicalEvent(dx);
+    out.handleMusicalEvent(dx);
+    assert(usb.ccs.size() == 1 && usb.ccs.back().channel == 9);
+    assert(out.cutoffDelivered(2, 74, 70));
+    assert(!out.cutoffDelivered(1, 74, 70));
+    assert(!out.cutoffDelivered(3, 74, 70));
+    dx.note = 20;
+    dx.velocity = 111;
+    out.handleMusicalEvent(dx);
+    assert(usb.ccs.size() == 2 && usb.ccs.back().value == 88);  // Yamaha EQ
+
+    bindDx(Profile::Reaper, true);
+    assert(out.begin());
+    out.handleMusicalEvent(dx);  // Yamaha-only EQ
+    out.handleMusicalEvent(cc(74, 70, MusicalEventTarget::Dx));  // PERFORM
+    assert(usb.ccs.size() == 2);
+    dx.note = 74;
+    dx.velocity = 70;
+    out.handleMusicalEvent(dx);
+    assert(usb.ccs.size() == 3 && usb.ccs.back().channel == 2);
+    out.setEnabled(false);
+    dx.velocity = 48;
+    out.handleMusicalEvent(dx);
+    assert(!out.cutoffDelivered(2, 74, 48));
+    out.setEnabled(true);
+    bindDx(Profile::GeneralMidi, true);
+    assert(out.begin());
+    assert(out.patternRouteView().dxChannel < 0);
+    out.handleMusicalEvent(dx);
+    assert(!out.cutoffDelivered(2, 74, 48) && usb.ccs.size() == 3);
+}
+
+void testThreeEditorsAndDxSweep() {
+    using namespace GroovePuterMidi;
+    using Request = CutoffRequest;
+    bindDx(MidiDeviceProfile::SeqtrakNative, true);
+    RecordingTransport usb, din;
+    TeeMidiTransport tee(usb, din);
+    tee.setSecondaryEnabled(true);
+    UsbMidiOutput out(tee, route());
+    assert(out.begin());
+    CutoffVoiceControl voices[kCutoffVoiceCount]{};
+    CutoffTransportView view{true, true, 1, 0.0};
+    auto deliver = [&](uint8_t voice) {
+        auto& control = voices[voice].control;
+        control.tick(view);
+        gCutoffControl[voice].publishKnobs(control);
+        CutoffVoice::Level levels[2];
+        const uint8_t count = control.levels(levels);
+        for (uint8_t i = 0; i < count; ++i)
+            out.sendSynthController(voice, levels[i].index, levels[i].value);
+    };
+    auto edit = [&](uint8_t voice, Request::Op op, uint8_t value, uint8_t index) {
+        auto& channel = gCutoffControl[voice];
+        channel.request(op, value, index);
+        voices[voice].apply(channel.loadRequest(), view);
+        deliver(voice);
+    };
+
+    for (uint8_t v = 0; v < kCutoffVoiceCount; ++v) {
+        edit(v, Request::kManual, 60, 0);
+        assert(usb.ccs.size() == v + 1u && usb.ccs.back().channel == 7 + v);
+        assert(out.cutoffDelivered(v, 74, 60));
+    }
+    // Rapid cursor moves are local. An edit includes its own CC index, without
+    // a preceding select request. Only DX gains a RESO value.
+    constexpr uint8_t dx = kDxControlVoice;
+    edit(dx, Request::kManual, 75, 3);
+    assert(gCutoffControl[dx].knobValue(0) == 60 && gCutoffControl[dx].knobValue(3) == 75);
+    assert(gCutoffControl[0].knobValue(3) < 0 && gCutoffControl[1].knobValue(3) < 0);
+    assert(usb.ccs.size() == 4 && usb.ccs.back().controller == 71 && usb.ccs.back().channel == 9);
+
+    // Start the sweep on CUTOFF after editing RESO. Editing RESO again
+    // during the ramp must not redirect or cancel it.
+    edit(dx, Request::kStartSweep, 100, 0);
+    assert(voices[dx].control.sweeping() && voices[dx].control.owner() == 0);
+    edit(dx, Request::kManual, 76, 3);
+    assert(out.cutoffDelivered(dx, 71, 76) && voices[dx].control.sweeping());
+    view.bar = 2.0;
+    deliver(dx);
+    assert(out.cutoffDelivered(dx, 74, 80));
+    view.bar = 4.0;
+    deliver(dx);
+    assert(out.cutoffDelivered(dx, 74, 100) && !voices[dx].control.sweeping());
+    deliver(dx);
+    out.sendSynthController(kCutoffVoiceCount, 0, 20);
+    out.sendSynthController(dx, kControllerCount, 20);
+    assert(usb.ccs.size() == 7 && din.ccs.size() == usb.ccs.size());
+    for (size_t i = 3; i < usb.ccs.size(); ++i) {
+        assert(usb.ccs[i].channel == 9 && din.ccs[i].channel == 9);
+        assert(usb.ccs[i].controller == din.ccs[i].controller && usb.ccs[i].value == din.ccs[i].value);
+    }
+    usb.mountedFlag = false;
+    out.pollConnection();
+    usb.mountedFlag = true;
+    out.pollConnection();
+    assert(!out.cutoffDelivered(dx, 74, 100));
+    deliver(dx);
+    assert(usb.countCc(74, 100) == 2 && usb.countCc(71, 76) == 2);
+}
+
 }  // namespace
 
 int main() {
@@ -310,5 +444,7 @@ int main() {
     testRefusedCcIsRetriedByTheNextEvent();
     testNothingWhileUnmountedAndResendAfterReconnect();
     testUsbReconnectInvalidatesCcKnowledgeWhenDinKeepsTeeMounted();
+    testDxFollowsOnlyTheSequencedRoute();
+    testThreeEditorsAndDxSweep();
     return 0;
 }

@@ -1,6 +1,8 @@
 # SEQTRAK Studio keys · 0.9.75-polish.1
 
-**Project DX · 0.9.78-dx.14** · `Fn+3` or `Alt+3` opens the [DX track](MANUAL.md#dx-midi-track). `Opt` or `Alt+R` switches between STEPS and MELODY. Use `Alt+O` on DX to toggle local sound. From NOTES, press `Tab` for the four local DX knobs or `Alt+Tab` for MIDI. On MIDI, press `M` for memory, `D` for timing, `P` for DSP or `C` for cores. On C, press `Enter` while stopped to change mode. Use `J` for DUAL timings, `K` for DETAIL voices and `T` for outgoing Clock. In HUB (`Fn+5`), select DX and use `Q..I` to switch slots and `B` to change banks. In SONG (`Fn+6`), use the same keys in the DX column between B and DR to assign a slot. In the project’s HUB OVERVIEW, `3` mutes DX and `-` lowers the selected local volume. [DX test guide](docs/testing/DX_MIDI_11.ru.md).
+**Project DX · 0.9.78-dx.15** · `Fn+3` or `Alt+3` opens the [DX track](MANUAL.md#dx-midi-track). `Opt` or `Alt+R` switches between STEPS and MELODY. Use `Alt+O` on DX to toggle local sound. On MIDI, press `O` for ports, `M` for memory, `D` for timing, `P` for DSP or `C` for cores. On C, press `Enter` while stopped to change mode. Use `J` for DUAL timings, `K` for DETAIL voices and `T` for outgoing Clock. In HUB (`Fn+5`), select DX and use `Q..I` to switch slots and `B` to change banks. In SONG (`Fn+6`), use the same keys in the DX column between B and DR to assign a slot. In the project’s HUB OVERVIEW, `3` mutes DX and `-` lowers the selected local volume. [DX test guide](docs/testing/DX_MIDI_11.ru.md).
+
+**A, B and DX** · From NOTES press `Tab` for LOCAL or `Alt+Tab` for MIDI. Left/right select, up/down change, `Ctrl` fine, `Esc` back. `Enter` opens SWEEP on MIDI or MORE on A/B LOCAL. In MORE, choose TYPE or PRESET with left/right, change with up/down and press `Enter` to apply.
 
 **Project and Studio mutes.** `1` A, `2` B, `3` DX, `4` Kick, `5` Snare, `6` Clap, `7` Hat 1, `8` Hat 2, `9` Perc 1 and `0` Perc 2. Use plain digits in HUB OVERVIEW and `Fn+digit` in SEQTRAK Studio. In DRUMS (`Fn+4`), `V` changes the sound on one Perc step. For a split Perc 1 cell it selects a layer. `M` mutes that layer, `9` mutes both.
 
@@ -14,7 +16,7 @@
 
 **PERFORM → INPUT → MIDI IN** — Left/Right enables input. Enter opens [MIDI Learn](docs/user/LIVE_MIDI_075.md). Use Up/Down for K1–K4, Left/Right for a destination, B for the bank, Tab for SYN A/B and P for CUSTOM/GROOVEFM. Press Enter and turn a knob. Confirm Master or conflicts with Enter. X clears one row. Esc cancels or closes. Cross the displayed value for pickup.
 
-**Live shortcuts** — B on PROJECT → MIDI → MIDI Input toggles BLE. Enter on LISTEN CH opens MULTI. In Learn, R/D arms all rows or one row, L sets length, V toggles play, U undoes and F opens FX. SYN → MORE → S opens sounds. TB303 KNOBS uses L and J/K for glide. SONG → Z opens LIVE. Alt+Space triggers Panic.
+**Live shortcuts** — B on PROJECT → MIDI → MIDI Input toggles BLE. Enter on LISTEN CH opens MULTI. In Learn, R/D arms all rows or one row, L sets length, V toggles play, U undoes and F opens FX. On A/B, Tab → Enter → S opens sounds from NOTES. TB303 LOCAL uses L and J/K for glide. SONG → Z opens LIVE. Alt+Space triggers Panic.
 
 ## Open the right part
 

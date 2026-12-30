@@ -32,7 +32,6 @@ int main() {
     display.dismissSplash();
 
     auto press = [&](KeyScanCode code, char key = 0, bool ctrl = false, bool alt = false) {
-      if (code == GROOVEPUTER_TAB) SDL_Delay(260);  // synth tab debounce
       UIEvent event{};
       event.event_type = GROOVEPUTER_KEY_DOWN;
       event.scancode = code;
@@ -62,13 +61,14 @@ int main() {
     }
 
     press(GROOVEPUTER_TAB, '\t');
-    press(GROOVEPUTER_TAB, '\t');
+    press(KeyScanCode{}, '\r');
     if (scenario == Scenario::Shortcut) {
       press(GROOVEPUTER_R, 'r', false, true);
       assert(screen.text.find("MELODY <- STEPS") != std::string::npos);
     } else {
-      press(GROOVEPUTER_UP);  // wrap to MAKE MELODY
-      press(GROOVEPUTER_RIGHT);
+      press(GROOVEPUTER_LEFT);  // wrap to SOUND
+      press(GROOVEPUTER_LEFT);  // MAKE MELODY
+      press(KeyScanCode{}, '\r');
       if (scenario == Scenario::HiddenDraft) {
         assert(engine.currentSequencedSource(voice) == Source::Pattern);
         const auto* retained = engine.retainedWorkingMelody(voice);

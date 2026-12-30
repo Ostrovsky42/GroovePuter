@@ -117,8 +117,7 @@ void captureTheme(Screen& screen, const std::filesystem::path& out, VisualStyle 
   display.goToPage(WorkflowPages::kSynthA);
   playback("synth-a", "SYNTH A");
   scan(GROOVEPUTER_TAB);
-  frame("knobs", "KNOBS A");
-  SDL_Delay(260);
+  frame("knobs", "LOCAL");
   key(8);
   display.goToPage(WorkflowPages::kArrange);
   engine.setSongMode(true);

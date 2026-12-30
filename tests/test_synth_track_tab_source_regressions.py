@@ -9,7 +9,7 @@ def require(condition: bool, message: str) -> None:
         raise AssertionError(message)
 
 
-def test_synth_track_owns_notes_knobs_more_cycle() -> None:
+def test_synth_track_owns_local_and_midi_navigation() -> None:
     source = (ROOT / "src/ui/pages/synth_sequencer_page.cpp").read_text(
         encoding="utf-8"
     )
@@ -36,51 +36,29 @@ def test_synth_track_owns_notes_knobs_more_cycle() -> None:
             "KNOBS/MORE must reuse the existing synth params page")
     require("GlobalSynthFeelPage" not in source,
             "duplicate technical synth settings page must be removed")
-    require("synth_tab_ == SynthTab::Notes ? SynthTab::Knobs" in source and
-            "synth_tab_ == SynthTab::Knobs ? SynthTab::More" in source and
-            "synth_tab_ == SynthTab::Midi ? SynthTab::Knobs : SynthTab::Midi" in source,
-            "Tab keeps the three local pages, Alt+Tab flips between KNOBS and MIDI")
-    require('"[N]KMI"' in source,
-            "compact NOTES indicator must be visible")
-    require('"N[K]MI"' in source,
-            "compact KNOBS indicator must be visible")
-    require('"NK[M]I"' in source,
-            "compact MORE indicator must be visible")
-    require("constexpr int kNotesTabStripX = 190;" in source,
-            "NOTES tab must appear after the pattern-number row")
-    require("constexpr int kParamsTabStripX = 172;" in source,
-            "params tab must sit near the right edge before its mode label")
-    require("constexpr int kTabStripW = 38;" in source,
-            "compact synth tabs (six letters) must fit the strip and stop before the pattern-number row")
+    focus = (ROOT / "src/ui/components/synth_focus.h").read_text(encoding="utf-8")
+    midi = (ROOT / "src/ui/pages/synth_midi_page.cpp").read_text(encoding="utf-8")
+    require(source.count("handleSynthNavigation(") == 3 and
+            "UIInput::isTab(event)" in source and
+            "synth_tab_ == SynthTab::Midi ? SynthTab::Knobs : SynthTab::Midi" in source and
+            "if (!event.repeat) setSynthTab(SynthTab::More)" in source,
+            "DX and A/B must share Tab and Alt+Tab, with MORE behind Enter")
+    require('constexpr char tabs[] = "NLM"' in source and '"[N]LM"' in source and
+            "if (synth_tab_ != SynthTab::Notes) return;" in source,
+            "NOTES, LOCAL and MIDI markers must leave room for parameter titles")
     require("kNotesTabStripX > kPatternNumbersEndX" in source and
-            "kNotesTabStripX + kTabStripW <= Layout::SCREEN_W" in source,
-            "NOTES tab must prove it is after pattern numbers and on screen")
-    require('constexpr char tabs[] = "NKMI"' in source and
-            "notesTab && !repeatsAltVertical()" in source and
-            "193 + 13 * i" in source,
-            "the four indicators must follow the bank strip and leave Melody's bar row free")
-    require("notesTab ? kNotesTabStripX : kParamsTabStripX" in source,
-            "tabs must use their respective right-side safe slots")
-    require('"[NOTES] KNOBS MORE"' not in source and
-            '"NOTES [KNOBS] MORE"' not in source and
-            '"NOTES KNOBS [MORE]"' not in source,
-            "wide synth tab labels must not return over pattern controls")
-    require("drawTabSwitcher" not in params and '"MAIN"' not in params,
-            "params page must not duplicate the parent N/K/M switcher")
-    require("UIInput::isTab(ui_event)" not in params,
-            "only SynthSequencerPage may own the three-state Tab cycle")
+            "kNotesTabStripX + kTabStripW <= Layout::SCREEN_W" in source and
+            "206 + 13 * i" in source and "!repeatsAltVertical()" in source,
+            "markers must follow the bank strip and leave Melody's bar row free")
+    for page in (params, midi):
+        require("UI::drawSynthFocus(" in page and "UIInput::isTab(" not in page and
+                "SelectionPopup" not in page and "openControllerList" not in page,
+                "parameter views share one layout, without a separate Tab handler or popup")
+    require("publishParameterHelp" in focus and "footer.parameterArrows" in common,
+            "focus and value arrows must be shown by the shell footer")
     parent_draw = source.split("void SynthSequencerPage::draw(IGfx& gfx)", 1)[1].split("\n}", 1)[0]
     require("UI::drawStandardFooter" not in parent_draw,
             "parent must not redraw the params footer")
-    require('"[TAB]N [U/D]ROW [L/R]CHANGE"' in params and
-            '"[TAB]M [L/R]FOCUS [U/D]VAL"' in params,
-            "MORE footer must describe the new return-to-NOTES behavior")
-    require('return "NOTES"' not in source and
-            'return "KNOBS"' not in source and
-            'return "MORE"' not in source,
-            "tab toast must reuse compact N/K/M orientation markers")
-    require('gfx.textWidth("TAB >")' not in params,
-            "summary must not duplicate the footer Tab hint")
     require("constexpr LayoutRect PERFORMANCE_HUD" in geometry,
             "global performance overlays need a reserved layout strip")
     require("constexpr LayoutRect PERFORMANCE_WAVEFORM" in geometry,
@@ -121,9 +99,8 @@ def test_synth_track_owns_notes_knobs_more_cycle() -> None:
             "synth page must not retain a page-local HUD clearing workaround")
     require("y + Layout::PERFORMANCE_HUD.h - 1" in common and "y - 4" not in common,
             "mute underlines must stay inside the owned HUD strip")
-    require("synth summary must stay above the performance HUD" in params and
-            "synth MORE rows must stay above the performance HUD" in params,
-            "params layout must prove that it cannot enter the HUD strip")
+    require("static_assert(rail + 6 < Layout::PERFORMANCE_HUD.y" in focus,
+            "parameter readout and ruler must stay above the performance HUD")
     require("gridBottom = Layout::PERFORMANCE_HUD.y - 3" in pattern and
             "gridBottom - gridTop" in pattern,
             "the shared NOTES and pair grids must stop above the performance HUD")
@@ -162,6 +139,6 @@ def test_hub_hides_legacy_sound_pages_but_keeps_ids_compatible() -> None:
 
 
 if __name__ == "__main__":
-    test_synth_track_owns_notes_knobs_more_cycle()
+    test_synth_track_owns_local_and_midi_navigation()
     test_hub_hides_legacy_sound_pages_but_keeps_ids_compatible()
     print("synth track tab source regressions: PASS")

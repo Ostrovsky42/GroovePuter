@@ -84,10 +84,10 @@ inline size_t stepsFor(uint8_t mode, Step* out, size_t capacity) {
 // controller that was selected before the send is restored at the end.
 class SoundSender {
 public:
-    using Channels = GroovePuterMidi::CutoffControlChannel[kVoiceCount];
-
     // Starts a send for a genre. Returns false when the genre has no preset.
-    bool start(uint8_t mode, Channels& channels) {
+    template <std::size_t N>
+    bool start(uint8_t mode, GroovePuterMidi::CutoffControlChannel (&channels)[N]) {
+        static_assert(N >= kVoiceCount, "Genre presets require Synth A and B");
         count_ = static_cast<uint8_t>(stepsFor(mode, steps_, kStepsPerGenre));
         if (count_ == 0) return false;
         for (uint8_t v = 0; v < kVoiceCount; ++v) restore_[v] = channels[v].controller();
@@ -101,7 +101,9 @@ public:
     uint8_t written() const { return index_; }
 
     // One call per frame. Returns true when it wrote a request this call.
-    bool pump(Channels& channels) {
+    template <std::size_t N>
+    bool pump(GroovePuterMidi::CutoffControlChannel (&channels)[N]) {
+        static_assert(N >= kVoiceCount, "Genre presets require Synth A and B");
         if (!sending_) return false;
         if (awaiting_) {
             const Step& last = steps_[index_ - 1];

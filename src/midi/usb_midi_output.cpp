@@ -1708,25 +1708,39 @@ bool UsbMidiOutput::servicePendingReleases(uint32_t nowUs) {
     return false;
 }
 
+void UsbMidiOutput::sendSynthController(uint8_t voice, uint8_t controllerIndex, uint8_t value) {
+    static constexpr MusicalEventTarget targets[] = {
+        MusicalEventTarget::SynthA, MusicalEventTarget::SynthB, MusicalEventTarget::Dx};
+    static_assert(GroovePuterMidi::kCutoffVoiceCount == sizeof(targets) / sizeof(targets[0]));
+    if (voice >= GroovePuterMidi::kCutoffVoiceCount ||
+        controllerIndex >= GroovePuterMidi::kControllerCount) return;
+    const auto source = voice == GroovePuterMidi::kDxControlVoice
+        ? MusicalEventSource::PatternPlayer : MusicalEventSource::PerformanceKeyboard;
+    handleMusicalEvent({MusicalEventType::ControlChange, source, targets[voice], 0,
+                        GroovePuterMidi::kControllers[controllerIndex].number, value, 0});
+}
+
 void UsbMidiOutput::handleCutoffControlChange(const MusicalEvent& event) {
-    // Scope: the documented synth controllers of kControllers, on the two synth
-    // targets. Anything else never reaches the wire through this path.
     const int index = GroovePuterMidi::controllerIndex(event.note);
     if (index < 0) return;
     // Vendor-only controllers (EQ) reach the wire only with the SEQTRAK profile.
     if (GroovePuterMidi::kControllers[index].vendor && !vendorControls_) return;
-    int slot = -1;
-    if (event.target == MusicalEventTarget::SynthA) slot = 0;
-    if (event.target == MusicalEventTarget::SynthB) slot = 1;
-    if (slot < 0) return;
-    if (!enabled_ || !begun_ || !mounted_ || !config_.performanceKeyboardEnabled) return;
-    // The track's output mode decides whether the external synth may hear it.
-    // INTERNAL or LAYER mute this path just as they mute the notes of the track.
-    if (!GroovePuterOutput::allowsMidi(event.target, GroovePuterOutput::SourceClass::Performance)) return;
+    const int slot = generatedTargetIndex(event.target);
+    if (slot < 0 || !begun_) return;
+    // A dedicated DX lane is bound only for supported Pattern profiles. Never
+    // fall back to the independently routed PERFORM keyboard or a drum lane.
+    const bool dx = event.target == MusicalEventTarget::Dx;
+    if (dx && event.source != MusicalEventSource::PatternPlayer) return;
+    const auto source = dx ? MusicalEventSource::PatternPlayer
+                           : MusicalEventSource::PerformanceKeyboard;
+    const auto* lane = laneFor(source, event.target, 0);
+    if (!accepts(lane) || !GroovePuterOutput::allowsMidi(event.target,
+            dx ? GroovePuterOutput::SourceClass::Pattern
+               : GroovePuterOutput::SourceClass::Performance)) return;
 
     const uint8_t value = GroovePuterMidi::clampForController(index, event.velocity);
     if (cutoffSent_[slot][index] && cutoffLast_[slot][index] == value) return;
-    if (!transport_.sendControlChange(generatedChannel(event.target),
+    if (!transport_.sendControlChange(lane->channel,
                                       GroovePuterMidi::kControllers[index].number, value)) {
         return;  // not recorded: the next level check retries the same value
     }

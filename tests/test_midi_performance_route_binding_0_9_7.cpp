@@ -179,11 +179,13 @@ void testSelectedControllersFollowProfileSynthChannels() {
         GroovePuterMidi::MidiDeviceProfile profile;
         uint8_t synthAChannel;
         uint8_t synthBChannel;
+        int8_t dxPatternChannel;
     };
     constexpr ProfileRoute routes[] = {
-        {GroovePuterMidi::MidiDeviceProfile::SeqtrakNative, 7, 8},
-        {GroovePuterMidi::MidiDeviceProfile::GeneralMidi, 0, 1},
-        {GroovePuterMidi::MidiDeviceProfile::GenericMidi, 0, 1},
+        {GroovePuterMidi::MidiDeviceProfile::SeqtrakNative, 7, 8, 9},
+        {GroovePuterMidi::MidiDeviceProfile::Reaper, 1, 3, 2},
+        {GroovePuterMidi::MidiDeviceProfile::GeneralMidi, 0, 1, -1},
+        {GroovePuterMidi::MidiDeviceProfile::GenericMidi, 0, 1, -1},
     };
     for (const ProfileRoute& route : routes) {
         publishProfile(route.profile);
@@ -207,6 +209,17 @@ void testSelectedControllersFollowProfileSynthChannels() {
         output.handleMusicalEvent(controllerEvent(
             MusicalEventTarget::SynthA, 5, 64));
         assert(transport.packets.size() == 2);
+
+        // The editor never substitutes the live keyboard's DX channel for
+        // a missing sequenced DX route, even when the keyboard is enabled.
+        output.sendSynthController(GroovePuterMidi::kDxControlVoice, 0, 82);
+        if (route.dxPatternChannel < 0) {
+            assert(transport.packets.size() == 2);
+        } else {
+            assert(transport.packets.size() == 3);
+            expect(transport.packets[2], PacketType::ControlChange, route.dxPatternChannel, 74);
+            assert(transport.packets[2].data2 == 82);
+        }
     }
 }
 

@@ -40,7 +40,7 @@ Stop both transports. For a direct SEQTRAK connection check **PROJECT → MIDI**
 | What you see | What to do |
 | --- | --- |
 | `NO ROUTE` in DX | DX patterns have no live destination. Editing and export still work. For playback, use INT + MIDI with SEQTRAK or REAPER. |
-| `USB OFFLINE` in DX | Check the running USB role, host and data cable. Press `Fn+3`, then `Alt+Tab` from NOTES to check [DX output status](MIDI_SETUP.md#dx-output-status). |
+| `USB OFFLINE` in DX | Check the running USB role, host and data cable. Press `Fn+3`, then `Alt+Tab` and `O` from NOTES to check [DX output status](MIDI_SETUP.md#dx-output-status). |
 | `DIN OPEN` | The local port is open. Check the adapter, cable and receiver channel if the instrument is silent. |
 | `NO ROUTE` in SEQTRAK Studio | The current pattern has no matching destination. Choose the channel in `Fn+M → SEQTRAK → HUB`. |
 | `STOP SEQTRAK` | Stop the Yamaha transport and wait for the new read. |

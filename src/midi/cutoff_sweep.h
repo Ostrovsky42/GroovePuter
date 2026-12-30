@@ -515,8 +515,47 @@ private:
     uint32_t sequence_{0};
 };
 
-// One channel per synth voice: index 0 is Synth A, 1 is Synth B.
-inline CutoffControlChannel gCutoffControl[2];
+// Dispatcher-owned state for one synth. A manual move and its controller
+// travel in one word, even when the cursor moved since the previous pass.
+struct CutoffVoiceControl {
+    CutoffVoice control;
+    bool returning{false};
+    uint8_t durationIndex{kDefaultDurationIndex};
+
+    void apply(uint32_t request, const CutoffTransportView& view) {
+        using Request = CutoffRequest;
+        const uint8_t wanted = Request::controller(request);
+        const uint8_t value = Request::value(request);
+        switch (Request::op(request)) {
+            case Request::kSelectController:
+                control.select(wanted);
+                break;
+            case Request::kManual:
+            case Request::kStartSweep:
+                if (wanted >= kControllerCount) break;
+                control.select(wanted);
+                if (Request::op(request) == Request::kManual) control.manual(value);
+                else (void)control.startSweep(value, view, returning, kDurations[durationIndex]);
+                break;
+            case Request::kCancelSweep:
+                control.cancelSweep();
+                break;
+            case Request::kSetShape:
+                returning = value != 0;
+                break;
+            case Request::kSetDuration:
+                if (value < kDurationCount) durationIndex = value;
+                break;
+            case Request::kNone:
+                break;
+        }
+    }
+};
+
+// UI slots 0 and 1 are Synth A/B. Slot 2 controls the sequenced DX route.
+inline constexpr uint8_t kDxControlVoice = 2;
+inline constexpr uint8_t kCutoffVoiceCount = kDxControlVoice + 1;
+inline CutoffControlChannel gCutoffControl[kCutoffVoiceCount];
 
 }  // namespace GroovePuterMidi
 

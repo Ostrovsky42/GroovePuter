@@ -47,11 +47,12 @@ def main() -> None:
             "Alt+J must carry the focused row into GENRE TAKE")
 
     # Peer/local representation consumers are preservation targets.
-    require("UIInput::isTab(ui_event)" in SYNTH and
-            "const SynthTab next = synth_tab_ == SynthTab::Notes ? SynthTab::Knobs" in SYNTH and
-            "synth_tab_ == SynthTab::Knobs ? SynthTab::More" in SYNTH and
-            "setSynthTab(next)" in SYNTH,
-            "Synth Tab must keep cycling NOTES/KNOBS/MORE")
+    require("UIInput::isTab(event)" in SYNTH and
+            SYNTH.count("handleSynthNavigation(") == 3 and
+            "synth_tab_ == SynthTab::Notes || synth_tab_ == SynthTab::Midi" in SYNTH and
+            "? SynthTab::Knobs : SynthTab::Notes" in SYNTH and
+            "synth_tab_ == SynthTab::Midi ? SynthTab::Knobs : SynthTab::Midi" in SYNTH,
+            "Synth Tab and Alt+Tab must address LOCAL and MIDI identically on all three voices")
     require("const bool tabPressed" in PERFORM and "moveContext(" in PERFORM,
             "PERFORM Tab must keep owning its local KEY/CHORD/ARP/RHYTHM layer")
 

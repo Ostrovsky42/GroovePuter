@@ -98,10 +98,10 @@ for retired in (
     )
 
 for token in (
-    "static UIInput::HoldAccelerator knobAccelerator",
-    "knobAccelerator.multiplier(1)",
-    "knobAccelerator.multiplier(-1)",
-    "HOLD:ACCEL [CTRL]FINE",
+    "if (!ui_event.repeat) accelerator_.reset();",
+    "!fine && control && !control->hasOptions()",
+    "direction *= accelerator_.multiplier(direction)",
+    "adjustFocusedElement(nav == GROOVEPUTER_UP ? 1 : -1, fine)",
 ):
     assert token in tb303, f"Synth parameter hold acceleration missing: {token}"
 

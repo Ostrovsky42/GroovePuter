@@ -339,7 +339,9 @@ inline UiStatusOutput uiStatusCanonicalTrackOutput(
             track = GroovePuterOutput::Track::SynthB;
             break;
         case UiStatusContext::Dx:
-            return UiStatusOutput::TrackMidi;
+            // DX has an independent local switch, outside Track ownership.
+            return status.output == UiStatusOutput::Layer || status.output == UiStatusOutput::Internal
+                ? status.output : UiStatusOutput::TrackMidi;
         case UiStatusContext::Drums:
             track = GroovePuterOutput::Track::Drums;
             break;

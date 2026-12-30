@@ -16,10 +16,13 @@ def main() -> None:
     for name, text in (("MORE", PARAMS), ("NOTES", SYNTH)):
         require("PhraseSourceToggle::switchSource(mini_acid_, audio_guard_, voice_index_)" in text,
                 f"{name} must use the runtime owner without marking the project as edited")
-    require('gfx.drawText(content.x + inset, y, "SOURCE")' in PARAMS,
-            "MORE must show the current source")
-    require('make_phrase_control_->setLabel("MAKE MELODY")' in PARAMS,
-            "MORE must expose a dedicated MAKE MELODY row")
+    more = PARAMS.split("void TB303ParamsPage::fillMore", 1)[1].split("\n}", 1)[0]
+    require('mini_acid_.currentSequencedSource(voice_index_)' in more and
+            'std::snprintf(view.status' in more and 'melody ? "MELODY" : "STEPS"' in more,
+            "MORE must identify the current source in its status line")
+    require('field(2, "MELODY", moreAvailable(MakeMelody) ? "MAKE" : "--")' in more and
+            '"ENT MAKE"' in more,
+            "MORE must expose MAKE MELODY as a dedicated action with an Enter hint")
     require("PhraseSourceToggle::makePhrase" in PARAMS,
             "the MAKE PHRASE row must call the shared materialization owner")
 

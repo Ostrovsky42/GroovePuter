@@ -1755,33 +1755,22 @@ void serviceUsbOutputDisablePanic() {
 // flag, and one sweep. The UI only publishes requests; only the dispatcher applies
 // them and sends controller values, through the same g_output that owns every
 // other note and CC on the wire.
-struct VoiceControl {
-    GroovePuterMidi::CutoffVoice control;         // held values, selection, the sweep
-    bool returning = false;                       // sweep shape for the next start
-    uint8_t durationIndex = GroovePuterMidi::kDefaultDurationIndex;  // into kDurations
-};
-VoiceControl g_voice[2];
-uint32_t g_cutoffRequestApplied[2] = {0, 0};
+using GroovePuterMidi::kCutoffVoiceCount;
+using GroovePuterMidi::kDxControlVoice;
+GroovePuterMidi::CutoffVoiceControl g_voice[kCutoffVoiceCount];
+uint32_t g_cutoffRequestApplied[kCutoffVoiceCount]{};
 // Retry clock per voice and controller: a refused level is sent again after 20 ms.
-uint32_t g_cutoffNextTryMs[2][GroovePuterMidi::kControllerCount] = {};
+uint32_t g_cutoffNextTryMs[kCutoffVoiceCount][GroovePuterMidi::kControllerCount]{};
 // One bit per controller records whether its deadline has been initialized.
 // millis() may already be past the signed half-range on first use after uptime.
-uint16_t g_cutoffAttemptedMask[2] = {0, 0};   // one bit per controller index
-uint8_t g_levelRotation[2] = {0, 0};          // where each voice's walk starts this pass
-
-void emitControl(int voice, uint8_t controllerIndex, uint8_t value) {
-    MusicalEvent event{MusicalEventType::ControlChange,
-                       MusicalEventSource::PerformanceKeyboard,
-                       voice == 0 ? MusicalEventTarget::SynthA : MusicalEventTarget::SynthB,
-                       0, GroovePuterMidi::kControllers[controllerIndex].number, value, 0};
-    g_output.handleMusicalEvent(event);
-}
+uint16_t g_cutoffAttemptedMask[kCutoffVoiceCount]{};
+uint8_t g_levelRotation[kCutoffVoiceCount]{};
 
 // Layers over the base of each controller: tilt offsets (GROOVEPUTER_TILT) and the
 // macro-to-CC link are summed per controller and laid over the level without touching
 // the held value, the selection or the sweep. A pending return to the base is kept per
 // controller until the base has been delivered again.
-uint16_t g_layerPending[2] = {0, 0};   // per voice, bit per controller index
+uint16_t g_layerPending[kDxControlVoice]{};  // A/B only, one bit per controller index
 
 uint8_t applyLayers(int voice, GroovePuterMidi::CutoffVoice& control,
                     GroovePuterMidi::CutoffVoice::Level* levels, uint8_t count) {
@@ -1876,73 +1865,62 @@ uint8_t applyLayers(int voice, GroovePuterMidi::CutoffVoice& control,
 }
 
 void serviceCutoffAutomation() {
-    // A new device profile resets the sweep and the attempt bookkeeping, so the next
-    // pass starts clean on the new device. Layer return bookkeeping is kept: a pending
-    // return still has to reach the wire.
+    // Only the UI writes requests. A clock change stops the current sweeps,
+    // keeping held levels and outstanding layer returns. A different device
+    // must not inherit the previous device's values or unconsumed edits.
+    const auto& runtime = GroovePuterMidi::midiDeviceProfileRuntime();
     static uint32_t profileRevision = 0;
+    static auto profile = GroovePuterMidi::MidiDeviceProfile::Custom;
     static bool profileSeen = false;
-    const uint32_t revision = GroovePuterMidi::midiDeviceProfileRuntime().revision();
-    if (!profileSeen || revision != profileRevision) {
+    if (!profileSeen || profileRevision != runtime.revision() || profile != runtime.profile()) {
         if (profileSeen) {
-            for (int v = 0; v < 2; ++v) {
-                GroovePuterMidi::gCutoffControl[v].request(GroovePuterMidi::CutoffRequest::kCancelSweep, 0);
+            using Request = GroovePuterMidi::CutoffRequest;
+            for (uint8_t v = 0; v < kCutoffVoiceCount; ++v) {
+                const uint32_t request = GroovePuterMidi::gCutoffControl[v].loadRequest();
+                if (profile != runtime.profile()) {
+                    g_voice[v] = {};
+                    g_cutoffRequestApplied[v] = request;
+                    g_levelRotation[v] = 0;
+                    if (v < kDxControlVoice) g_layerPending[v] = 0;
+                } else {
+                    g_voice[v].control.cancelSweep();
+                    if (Request::op(request) == Request::kStartSweep) g_cutoffRequestApplied[v] = request;
+                }
                 g_cutoffAttemptedMask[v] = 0;
             }
         }
         profileSeen = true;
-        profileRevision = revision;
+        profileRevision = runtime.revision();
+        profile = runtime.profile();
     }
-    GroovePuterMidi::PassBudget budget;   // CC sends for both voices in this pass
-    for (int voice = 0; voice < 2; ++voice) {
-        auto& channel = GroovePuterMidi::gCutoffControl[voice];
-        VoiceControl& state = g_voice[voice];
-        const uint32_t request = channel.loadRequest();
-        GroovePuterMidi::CutoffTransportView view;
-        GroovePuterMidi::ProjectTransportBlockSnapshot snapshot;
-        // The timeline is a seqlock: a read can lose to the audio task publishing a
-        // block. That is not a STOP. Without a view this pass applies no request and
-        // advances no sweep (an invalid view would cancel it); the request stays in
-        // its word and the next pass takes it. Levels are still delivered below.
-        const bool haveView =
-            GroovePuterMidi::projectTransportTimeline().trySnapshot(snapshot);
-        if (haveView) {
-            view.valid = snapshot.valid;
-            view.playing = snapshot.playing;
-            view.epoch = snapshot.transportEpoch;
-            view.bar = snapshot.absoluteSteps() / GroovePuterMidi::kProjectStepsPerBar;
-        }
 
+    // Share one musical position across the voices. A missed seqlock read is
+    // not STOP: hold the requests and sweeps for the next pass, retry levels.
+    GroovePuterMidi::CutoffTransportView view;
+    GroovePuterMidi::ProjectTransportBlockSnapshot snapshot;
+    const bool haveView = GroovePuterMidi::projectTransportTimeline().trySnapshot(snapshot);
+    if (haveView) {
+        view.valid = snapshot.valid;
+        view.playing = snapshot.playing;
+        view.epoch = snapshot.transportEpoch;
+        view.bar = snapshot.absoluteSteps() / GroovePuterMidi::kProjectStepsPerBar;
+    }
+
+    // Rotate the first voice as well as its levels, so A/B layers cannot
+    // monopolize the fixed wire budget when all three sweeps are active.
+    GroovePuterMidi::PassBudget budget;
+    const uint32_t nowMs = millis();
+    static uint8_t firstVoice = 0;
+    const uint8_t start = firstVoice;
+    firstVoice = (firstVoice + 1u) % kCutoffVoiceCount;
+    for (uint8_t ordinal = 0; ordinal < kCutoffVoiceCount; ++ordinal) {
+        const uint8_t voice = GroovePuterMidi::rotatedIndex(ordinal, kCutoffVoiceCount, start);
+        auto& channel = GroovePuterMidi::gCutoffControl[voice];
+        auto& state = g_voice[voice];
+        const uint32_t request = channel.loadRequest();
         if (haveView && request != 0u && request != g_cutoffRequestApplied[voice]) {
             g_cutoffRequestApplied[voice] = request;
-            using Request = GroovePuterMidi::CutoffRequest;
-            const uint8_t wanted = Request::controller(request);
-            switch (Request::op(request)) {
-                case Request::kSelectController:
-                    state.control.select(wanted);
-                    break;
-                case Request::kManual:
-                    state.control.select(wanted);
-                    state.control.manual(Request::value(request));
-                    break;
-                case Request::kStartSweep:
-                    state.control.select(wanted);
-                    (void)state.control.startSweep(Request::value(request), view, state.returning,
-                        GroovePuterMidi::kDurations[state.durationIndex]);
-                    break;
-                case Request::kCancelSweep:
-                    state.control.cancelSweep();
-                    break;
-                case Request::kSetShape:
-                    state.returning = Request::value(request) != 0;
-                    break;
-                case Request::kSetDuration: {
-                    const uint8_t index = Request::value(request);
-                    if (index < GroovePuterMidi::kDurationCount) state.durationIndex = index;
-                    break;
-                }
-                case Request::kNone:
-                    break;
-            }
+            state.apply(request, view);
         }
 
         if (haveView) (void)state.control.tick(view);
@@ -1953,8 +1931,9 @@ void serviceCutoffAutomation() {
         // set a value.
         GroovePuterMidi::CutoffVoice::Level levels[GroovePuterMidi::kControllerCount];
         uint8_t levelCount = state.control.levels(levels);
-        levelCount = applyLayers(voice, state.control, levels, levelCount);
-        const uint32_t nowMs = millis();
+        if (voice < kDxControlVoice) {
+            levelCount = applyLayers(voice, state.control, levels, levelCount);
+        }
         const uint8_t rotation = g_levelRotation[voice];
         if (levelCount > 0) {
             g_levelRotation[voice] = static_cast<uint8_t>((rotation + 1u) % levelCount);
@@ -1971,7 +1950,7 @@ void serviceCutoffAutomation() {
                 GroovePuterMidi::cutoffSendDeadlineReached(
                     hasAttempted, nowMs, g_cutoffNextTryMs[voice][index])) {
                 if (!budget.take()) continue;   // over this pass's budget: next pass
-                emitControl(voice, index, held);
+                g_output.sendSynthController(voice, index, held);
                 g_cutoffNextTryMs[voice][index] =
                     nowMs + GroovePuterMidi::kCutoffSendIntervalMs;
                 g_cutoffAttemptedMask[voice] |= attemptedBit;

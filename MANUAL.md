@@ -1,4 +1,4 @@
-# GroovePuter Manual — v0.9.78-dx.14
+# GroovePuter Manual — v0.9.78-dx.15
 
 **Instrument Polish · M5Stack Cardputer ADV**
 
@@ -79,7 +79,7 @@ Synth A SOUND -> SYNTH A
 Synth B SOUND -> SYNTH B
 ```
 
-There is no active standalone GENERATION, TEXTURE or SOUND workflow page. Synth sound editing lives in each Synth page's local `NOTES -> KNOBS -> MORE` tabs.
+There is no active standalone GENERATION, TEXTURE or SOUND workflow page. Every synth has [LOCAL and MIDI controls](#local-and-midi).
 
 ## 2. First-session keys
 
@@ -108,7 +108,7 @@ These shortcuts depend on the page. With an external MIDI clock, `Space` mutes o
 
 ## 3. GENRE, GEN and FEEL
 
-Choose a style and recipe in GENRE, decide which part to generate in GEN and shape timing and velocity in FEEL. To change the sound of a synth, open its KNOBS or MORE tab.
+Choose a style and recipe in GENRE, decide which part to generate in GEN and shape timing and velocity in FEEL. To change the sound of a synth, press `Tab` from NOTES. On A/B press `Enter` for MORE.
 
 ### GENRE 1/3
 
@@ -343,7 +343,7 @@ For STEPS and TAKE at P3 with NORMAL or LIVELY, the STYLE hint suggests what to 
 
 ## 4. SYNTH A / SYNTH B
 
-Choose `TB303`, `SID`, `AY`, `SH101`, `SN76489`, `WAVEMORPH` or `DUAL OSC`. Press `Tab` to cycle through NOTES, KNOBS and MORE.
+Choose `TB303`, `SID`, `AY`, `SH101`, `SN76489`, `WAVEMORPH` or `DUAL OSC`. From NOTES, press `Tab` and then `Enter` to open MORE. On TYPE, use up/down to choose an engine and `Enter` to apply it.
 
 ### NOTES
 
@@ -444,9 +444,15 @@ Only this synth's Melody switches. The other synth, drums and routing stay in us
 
 `Backspace` resets the selected field to its default; `Ctrl+Backspace` resets all fields of the step (or of the selection). `Enter` or `Esc` closes; `Opt` is ignored while the window is open. The window hint reads `UP/DN FIELD  L/R VALUE  ENT/ESC CLOSE`; the footer shows `UP/DN:FIELD L/R:VALUE` and `ENT/ESC:CLOSE`. Every key press is one Undo step, and `Ctrl+Z` takes back only the last press. A step with a non-default TIMING shows a small square in the top corner of its cell: left corner for early, right corner for late. A note cell with a 2x2 dot is a step whose `PROB`, `VEL` or `CHANCE` differs from the default. Clearing: `Ctrl+Backspace` on STEPS clears the whole pattern as one Undo step (toast `PATTERN CLEARED  CTRL+Z UNDO`); with a selection only the selection is erased (toast `SELECTION CLEARED`). `Alt+O` cycles the synth output mode (toast `SYNTH A OUT:`).
 
-### KNOBS / MORE
+### LOCAL and MIDI
 
-These tabs own Synth TYPE, engine parameters and supported FX/sound editing. They are not separate workflow pages.
+On A, B and DX, press `Tab` from NOTES to edit the sound on Cardputer. Press `Alt+Tab` from NOTES or LOCAL to edit the external instrument. In MIDI, either shortcut returns to LOCAL. Press `Tab` again for NOTES. A direct track jump remembers the last tab during the session. `Esc` closes a detail view or returns from LOCAL or MIDI to NOTES.
+
+Use left/right to move the highlight and up/down to change its value. Hold `Ctrl` for fine steps. In CYBER the highlight and ruler show the voice colour. The other three values stay visible. `Ctrl+R` resets the focused continuous parameter or MIDI controller.
+
+- **LOCAL** edits the four sound parameters. The shortcuts `A/Z`, `S/X`, `D/C` and `F/V` still work. On A/B press `Enter` for MORE. For TYPE and PRESET, up/down previews a name in place. `Enter` applies it and `Esc` cancels it. Press `S` in MORE for the sound bank. DX has a fixed TB-303 and `Alt+O` switches its local audio on or off.
+- **MIDI** starts with CUTOFF (74), RESO (71), REVERB (91) and DELAY (94). Keep moving right for the other controllers available in the profile. Moving the cursor sends nothing. A dash pair means there is no known value. The first up/down edit starts from the controller’s neutral value. Values show local commands without device readback. A/B use their PERFORM routes and DX uses its pattern route. `MIDI OFF` or `NO ROUTE` blocks edits. Press `O` on DX to inspect the ports, or `R` on A/B for REMOTE when offered.
+- **SWEEP** opens with `Enter` on a MIDI control. Set a starting value first. Use the same arrows for SHAPE, TARGET and TIME. `Enter` starts or stops the movement during playback. `Esc` returns to the controls.
 
 ### Linked SEQTRAK melody
 
@@ -499,13 +505,13 @@ Open **DX** with `Fn+3` or `Alt+3`. DX has 16 slots shared across all pattern pa
 4. For chords or longer notes, use `Opt` or `Alt+R` to switch to MELODY. `Alt+N` starts a fresh Melody. On an empty grid in A, B or DX, use left/right to choose a step and up/down to choose a pitch. The outline shows where the first note will go. Use `Enter` to insert a note, `Alt+E` to edit its settings, `Alt+Left/Right` to change length and `G` to generate a Melody. `V` switches between the roll and list.
 5. Press `Fn+6` for SONG. Press `V` until ALL is visible, move right to **DX** and choose a row. Use `B` and `Q..I` to assign the slot. For example, bank B and `I` give you 16. `Backspace` unlinks the cell and leaves the slot intact. `Enter` opens the linked slot, or the current slot if the cell is blank.
 
-Use `Alt+M` to switch between the selected pattern and the Song. Press `3` to mute or restore DX. Hold `Fn` first and press `3` to open the editor. From NOTES, press `Tab` for KNOBS, then `Tab` again for MIDI. Use `Alt+Tab` to jump from NOTES to MIDI.
+Use `Alt+M` to switch between the selected pattern and the Song. Press `3` to mute or restore DX. Hold `Fn` first and press `3` to open the editor. From NOTES, press `Tab` for LOCAL or `Alt+Tab` for [MIDI controls](#local-and-midi).
 
-On KNOBS, use `A/Z`, `S/X`, `D/C` and `F/V` for cutoff, resonance, envelope amount and decay. You can also select a knob with left/right and turn it with up/down. Hold `Ctrl` for fine changes or press `Ctrl+R` to reset the selected knob. Save the project to keep the settings. These knobs affect only the local DX voice. They leave MIDI CC and the local on/off switch alone.
+On LOCAL, use `A/Z`, `S/X`, `D/C` and `F/V` for cutoff, resonance, envelope amount and decay. You can also select a knob with left/right and turn it with up/down. Hold `Ctrl` for fine changes or press `Ctrl+R` to reset the selected knob. Save the project to keep the settings. These knobs affect only the local DX voice. They leave MIDI CC and the local on/off switch alone.
 
 In HUB (`Fn+5`), select the DX row. Choose a slot with `Q W E R T Y U I` and switch banks with `B`. During PATTERN playback the new slot starts at the next bar.
 
-On MIDI, check the [route and ports](docs/user/MIDI_SETUP.md#dx-output-status) or press `M` to inspect memory. Press `D` for audio and interface timing, `P` for the audio breakdown, `C` for core usage, `J` for DUAL timings or `T` for outgoing MIDI Clock counts. Stop keeps the readings until the next run.
+On MIDI, press `O` to check the [route and ports](docs/user/MIDI_SETUP.md#dx-output-status) or press `M` to inspect memory. Press `D` for audio and interface timing, `P` for the audio breakdown, `C` for core usage, `J` for DUAL timings or `T` for outgoing MIDI Clock counts. Stop keeps the readings until the next run.
 
 On `C`, press `Enter` while stopped to choose the next run. Cardputer starts in DUAL when the second task is ready, otherwise in SERIAL. DUAL runs drums and their bus effects on core 0 alongside the synths on core 1. DETAIL enables individual drum timings on `K` with one audio core. The choice lasts until you change it or restart the device. LAST RUN identifies the measurements even after you change NEXT PLAY. If the worker is unavailable, DUAL is skipped. See [DX output status](docs/user/MIDI_SETUP.md#dx-output-status) for the counters.
 
@@ -732,7 +738,7 @@ LOOP holds the whole looper, nine rows (six visible, a scroll bar on the right):
 
 **PERFORM → INPUT → MIDI IN** — Left/Right enables input. Enter opens [MIDI Learn](docs/user/LIVE_MIDI_075.md). Use Up/Down for K1–K4, Left/Right for a destination, B for the bank, Tab for SYN A/B and P for CUSTOM/GROOVEFM. Press Enter and turn a knob. Confirm Master or conflicts with Enter. X clears one row. Esc cancels or closes. Cross the displayed value for pickup.
 
-**Live shortcuts** — B on PROJECT → MIDI → MIDI Input toggles BLE. Enter on LISTEN CH opens MULTI. In Learn, R/D arms all rows or one row, L sets length, V toggles play, U undoes and F opens FX. SYN → MORE → S opens sounds. TB303 KNOBS uses L and J/K for glide. SONG → Z opens LIVE. Alt+Space triggers Panic.
+**Live shortcuts** — B on PROJECT → MIDI → MIDI Input toggles BLE. Enter on LISTEN CH opens MULTI. In Learn, R/D arms all rows or one row, L sets length, V toggles play, U undoes and F opens FX. On A/B, Tab → Enter → S opens sounds from NOTES. TB303 LOCAL uses L and J/K for glide. SONG → Z opens LIVE. Alt+Space triggers Panic.
 
 - `--- MIDI IN ---`: `MIDI IN`, `LISTEN CH`, `SEND TO`, `PLAY AS`, `LEAD STYLE`. RAW plays incoming pitches unchanged; BASS, LEAD and CHORD interpret new notes using the current performance context. These choices transform newly played live notes; they do not rewrite a Pattern or an already-playing Song. `PLAY AS` and `LEAD STYLE` act only while `SEND TO` is PERFORM: with SYN A, SYN B or DRUMS they read `N/A` and the hint says `N/A: SET SEND TO TO PERFORM`. Without a published harmony, BASS and LEAD (SCALE, CHORD, VOICE) pull notes to the KEY scale (ROOT and SCALE set in KEY) and the hint reads `NO HARMONY: USING KEY SCALE`; a published harmony always takes priority.
 - `--- HELPER ---`: `HELPER`, `REPLY BARS`, `REPLY CH`, `FREEZE RIFF`, `VARIATION`, `NEW RIFF IF`.
@@ -888,7 +894,7 @@ Changing a layer’s route drops queued events for its old destination and relea
 
 **PROJECT → MIDI → MIDI OUT** selects `USB`, `DIN` through the Grove port, or `USB+DIN`. `Right` or `Enter` moves forward and `Left` moves back. New and cleared projects default to `USB+DIN`, as do older files without this setting. Save the project to keep the choice. MIDI input and incoming clock have separate controls.
 
-In `USB+DIN`, both ports carry the same notes on the same channels. Open DX with `Fn+3` and press `Alt+Tab` for [port status](docs/user/MIDI_SETUP.md#dx-output-status). `USB OFFLINE` means USB output is unavailable. `DIN OPEN` confirms only that the local port is open. `NEXT` shows a requested change until it takes effect.
+In `USB+DIN`, both ports carry the same notes on the same channels. Open DX with `Fn+3` and press `Alt+Tab` then `O` for [port status](docs/user/MIDI_SETUP.md#dx-output-status). `USB OFFLINE` means USB output is unavailable. `DIN OPEN` confirms only that the local port is open. `NEXT` shows a requested change until it takes effect.
 
 Enabled outputs carry notes and Pitch Bend on the routed channels, plus clock and transport messages supported by the profile. When you switch a port off, GroovePuter requests Stop and All Notes Off (CC123) on all 16 channels. A disconnected receiver can miss both. Reconnect, select the correct output and use `Alt+Space` if notes are still sounding. If needed, release the notes on the receiver.
 

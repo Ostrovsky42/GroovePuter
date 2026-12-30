@@ -87,9 +87,8 @@ public:
     // A new value replaces the old one and receives its own retry budget.
     static constexpr uint8_t kPitchBendRetryLimit = 3;
     void servicePitchBendRetries();
-    // CC74 filter cutoff on Synth A and Synth B (each on its own performance
-    // route channel). Only this controller and these two targets reach the wire;
-    // each target is deduplicated against its own last value on this connection.
+    // The synth editor targets A/B via PERFORM and DX via its Pattern lane.
+    void sendSynthController(uint8_t voice, uint8_t controllerIndex, uint8_t value);
     void handleCutoffControlChange(const MusicalEvent& event);
     // D5: a NoteOff the wire refused stays owned here and used to be retried
     // only by the next event on the same lane or target. A lane's last NoteOff
@@ -109,7 +108,7 @@ public:
     // write is not recorded, so the dispatcher's level check retries it.
     bool cutoffDelivered(uint8_t slot, uint8_t controller, uint8_t value) const {
         const int index = GroovePuterMidi::controllerIndex(controller);
-        return slot < 2 && index >= 0 && cutoffSent_[slot][index] &&
+        return slot < GroovePuterMidi::kCutoffVoiceCount && index >= 0 && cutoffSent_[slot][index] &&
                cutoffLast_[slot][index] == GroovePuterMidi::clampForController(index, value);
     }
 
@@ -275,9 +274,9 @@ private:
     // Earliest monotonic time of the next servicePendingReleases() attempt.
     uint32_t nextPendingReleaseUs_{0};
     uint32_t pendingReleaseIntervalUs_{kPendingReleaseMinIntervalUs};
-    // Last CC74 value sent on this connection; cleared on (re)connect.
-    bool cutoffSent_[2][GroovePuterMidi::kControllerCount]{};
-    uint8_t cutoffLast_[2][GroovePuterMidi::kControllerCount]{};
+    // Last synth CC values sent on this connection; cleared on (re)connect.
+    bool cutoffSent_[GroovePuterMidi::kCutoffVoiceCount][GroovePuterMidi::kControllerCount]{};
+    uint8_t cutoffLast_[GroovePuterMidi::kCutoffVoiceCount][GroovePuterMidi::kControllerCount]{};
     uint16_t pendingPitchBends_[16]{};
     uint8_t pitchBendRetriesLeft_[16]{};
     bool patternStartupRoutesBound_;

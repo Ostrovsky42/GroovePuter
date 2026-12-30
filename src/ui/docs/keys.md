@@ -1,4 +1,4 @@
-# GroovePuter Key Map — Cardputer ADV · v0.9.78-dx.14
+# GroovePuter Key Map — Cardputer ADV · v0.9.78-dx.15
 
 This key map covers the DX hardware candidate. Press `Alt+H` for help on the current page.
 
@@ -20,8 +20,8 @@ Open DX with `Fn+3` or `Alt+3`. You can edit, save and export without a MIDI rou
 | `G` | Fill an empty STEPS slot with one bar in the project’s genre and key, or generate a Melody in MELODY |
 | `Opt` / `Alt+R`, `Alt+N` | Switch STEPS ↔ MELODY or start a fresh Melody |
 | `Enter`, `Alt+E`, `Alt+Left/Right` in MELODY | Insert a note, edit its settings or change its length |
-| `Tab` / `Alt+Tab` | Cycle NOTES → KNOBS → MIDI. Alt+Tab goes directly to MIDI or back to KNOBS. On MIDI, `M` shows memory use |
-| `A/Z`, `S/X`, `D/C`, `F/V` on KNOBS | Adjust local DX cutoff, resonance, envelope amount and decay. Left/right select, up/down adjust, Ctrl makes fine changes, Ctrl+R resets the selected knob. Save the project to keep the tone. Knobs do not switch local playback on or send MIDI CC |
+| `Tab` / `Alt+Tab` | From NOTES, open LOCAL / MIDI. On MIDI, `Enter` opens SWEEP, `O` checks ports and `M` shows memory use |
+| `A/Z`, `S/X`, `D/C`, `F/V` on LOCAL | Adjust local DX cutoff, resonance, envelope amount and decay. Left/right select, up/down adjust, Ctrl makes fine changes, Ctrl+R resets the selected knob. Save the project to keep the tone. Knobs do not switch local playback on or send MIDI CC |
 | Arrows on an empty MELODY | Left/right choose the step, up/down choose pitch. The outlined note is a preview until Enter |
 | `D`, `P`, `C` on the MIDI tab | Timing, audio breakdown or core usage. On C, press `Enter` while stopped to change SERIAL / DUAL / DETAIL |
 | `J`, `K`, `T` on the MIDI tab | DUAL timings, individual drum timings in DETAIL or outgoing Clock |
@@ -32,7 +32,7 @@ In HUB (`Fn+5`), select DX and press `Q W E R T Y U I` for slots 1–8. `B` chan
 
 Press `Fn+6` for [SONG](#song). In ALL view (A, B, DX, DR), select the DX column and use `B` and `Q..I` to link a slot. Backspace unlinks it. `Enter` opens the assigned slot or, on a blank cell, the current DX slot.
 
-The MIDI tab shows the destination or `NO ROUTE`. Check the [port status](../../../docs/user/MIDI_SETUP.md#dx-output-status) there. `USB OFFLINE` means USB output is unavailable. `DIN OPEN` confirms only that the local port is open. `NEXT` marks a pending MIDI OUT change.
+On MIDI, press `O` to see the destination or `NO ROUTE`. Check the [port status](../../../docs/user/MIDI_SETUP.md#dx-output-status) there. `USB OFFLINE` means USB output is unavailable. `DIN OPEN` confirms only that the local port is open. `NEXT` marks a pending MIDI OUT change.
 
 ## First Five Minutes
 
@@ -69,7 +69,7 @@ GEN is a local panel inside GENRE, not a third WorkflowPages destination. `Tab` 
 
 There are **13 active pages**. Persisted `GENERATION` and `TEXTURE` IDs resolve to
 FEEL. Persisted standalone Synth SOUND IDs resolve to their owning Synth A/B page;
-sound editing lives in local `NOTES -> KNOBS -> MORE` tabs.
+press `Tab` on NOTES for sound editing and `Enter` on LOCAL for MORE.
 
 ## Global navigation
 
@@ -260,7 +260,7 @@ ownership; internal Synth A/B remain sequencer/pattern instruments.
 
 **PERFORM → INPUT → MIDI IN** — Left/Right enables input. Enter opens [MIDI Learn](../../../docs/user/LIVE_MIDI_075.md). Use Up/Down for K1–K4, Left/Right for a destination, B for the bank, Tab for SYN A/B and P for CUSTOM/GROOVEFM. Press Enter and turn a knob. Confirm Master or conflicts with Enter. X clears one row. Esc cancels or closes. Cross the displayed value for pickup.
 
-**Live shortcuts** — B on PROJECT → MIDI → MIDI Input toggles BLE. Enter on LISTEN CH opens MULTI. In Learn, R/D arms all rows or one row, L sets length, V toggles play, U undoes and F opens FX. SYN → MORE → S opens sounds. TB303 KNOBS uses L and J/K for glide. SONG → Z opens LIVE. Alt+Space triggers Panic.
+**Live shortcuts** — B on PROJECT → MIDI → MIDI Input toggles BLE. Enter on LISTEN CH opens MULTI. In Learn, R/D arms all rows or one row, L sets length, V toggles play, U undoes and F opens FX. On A/B, Tab → Enter → S opens sounds from NOTES. TB303 LOCAL uses L and J/K for glide. SONG → Z opens LIVE. Alt+Space triggers Panic.
 
 The scrollable INPUT list on PERFORM has three groups, top to bottom: `--- MIDI IN ---`,
 `--- HELPER ---`, `--- TILT ---`. The heading lines are skipped by
@@ -386,7 +386,7 @@ When you use `Alt+T` from a local melody, the linked SEQTRAK Roll opens a 17-row
 
 In the local Melody Roll, use `Shift+J` to zoom between one, two and four bars, up to the phrase length. Plain `J` joins notes locally and changes zoom in SEQTRAK. The labels `GP MUTE`, `HEAR` and `SQ MUTE` distinguish a local track, temporary listening and a device request. In HUB, `--` means unknown. `REQUESTED` identifies a value sent to the device without readback.
 
-`Tab` cycles `NOTES -> KNOBS -> MORE`.
+From NOTES, `Tab` opens LOCAL and `Alt+Tab` opens MIDI.
 
 ### NOTES
 
@@ -400,7 +400,7 @@ In the local Melody Roll, use `Shift+J` to zoom between one, two and four bars, 
 | `-` / `=` in NOTE ENTRY | NOTE rows octave: 1-2 .. 5-6 (default 3-4). Steps hold C1..C7; MIDI gets the note as written, the internal synth folds notes above B4 down by octaves |
 | `L` on STEPS | PAIR VIEW + PAIR PLAY (outside NOTE ENTRY, where `L` is a pitch): rows 1-2 are slot N as now, rows 3-4 are slot N+1 of the same synth, header `A 1+2`, footer `L:1 SLOT` (`L:PAIR` when off). The cursor and every edit (note, accent, slide, clear, paste) follow the row and act on that slot with their own Undo. Slot 8 has no N+1: rows 3-4 are empty and not editable. `G`, `Alt+G`, `Ctrl+Backspace` act on slot N only (refused on rows 3-4). Plain `L` also starts PAIR PLAY (below); `L` again stops it and turns the view off. The pair is per synth and sticky: leaving the page or switching to the other synth does not stop it, and re-entering shows its view |
 | PAIR PLAY on STEPS | Started by `L` with the view: this voice plays slot N, then N+1 at the next bar line, and back, as a loop. While the transport plays, the view starts at once but the sound starts at the next bar line (footer `PAIR PLAY: WAIT NEXT BAR`, then `PAIR PLAY 1+2`); stopped, it starts at once. Pattern mode only; refused with Song on (`SONG OFF FIRST`), a Melody slot (`STEPS ONLY`), unsaved edits (`SAVE FIRST`) or a queued GO; the view stays on after a refusal. Stops on `L`, Stop, changing slot, Song on (not on leaving the page). The other synth's page shows `A:PAIR` / `B:PAIR` in the footer. The selected slot does not move. `Ctrl+L` is not used on STEPS |
-| `D` on STEPS | With NOTE ENTRY off, cycle NEXT from the current pattern. Try `ANSWER`, then `SHIFT -1`, `+1`, `-2` and `+2`. `Enter` applies NEXT and `Esc` cancels it. In pair view select the target slot first. With NOTE ENTRY on, `D` plays the pitch D. On KNOBS `D` raises Env Amount (MORE ignores it) |
+| `D` on STEPS | With NOTE ENTRY off, cycle NEXT from the current pattern. Try `ANSWER`, then `SHIFT -1`, `+1`, `-2` and `+2`. `Enter` applies NEXT and `Esc` cancels it. In pair view select the target slot first. With NOTE ENTRY on, `D` plays the pitch D. On LOCAL `D` raises Env Amount (MORE ignores it) |
 | `D` on MELODY | Vary the focused bar in place. Cycle through `ANSWER`, `SEQUENCE`, `SYNCOPATE`, `CONTOUR`, `OCTAVE`, `SHIFT -1/+1` (one sixteenth), `SHIFT -2/+2` (two sixteenths), `REVERSE` (pitch order), `STACCATO` (shorter notes), `LEGATO` (joined notes) and `ORIGINAL`. Unavailable moves are skipped. `Ctrl+Z` undoes the last change |
 | `Alt+D` | Prepare CONNECT in NEXT |
 | `Alt+R` / `Opt` | Source STEPS <-> MELODY. With no Melody yet, `Alt+R` (or `Opt`) copies the steps into a new Melody (toast `MELODY <- STEPS`); `Ctrl+Z` removes it and returns to STEPS. On SONG, `Opt` on a cell with no Melody refuses (`NO MELODY (ALT+N ON STEPS)`). `Opt` (Cardputer) works from any synth tab |
@@ -496,14 +496,17 @@ runtime remains audible until `BAR_START`, just as for G.
 Undo before that boundary cancels the pending activation; Redo during PLAY and
 Undo after activation require STOP (`UNDO/REDO: STOP OR WAIT`).
 
-### KNOBS / MORE
+### LOCAL, MORE and MIDI
 | Key | Action |
 |---|---|
-| `Tab` | Cycle NOTES / KNOBS / MORE |
-| `Left/Right` | Focus/change value |
-| `Up/Down` | Adjust value/select row |
-| `Enter` on MORE `TYPE` | Open the synthesizer engine list; Up/Down selects, Enter applies, Esc cancels |
-| `Enter` on `PRESET` | Open the current engine's sound presets; DUAL OSC also opens this from its MAIN Preset knob |
+| `Tab` | NOTES ↔ LOCAL. From MORE go to NOTES, from MIDI go to LOCAL |
+| `Alt+Tab` | Open MIDI from any local view, return to LOCAL from MIDI |
+| `Left/Right` | Select a parameter. Keep moving for the next group |
+| `Up/Down` | Change the value. Hold Ctrl for fine changes |
+| `Enter` | On A/B LOCAL open MORE. On MIDI open SWEEP, then start or stop it |
+| `Esc` | Cancel a pending choice or go back |
+| MORE → TYPE or PRESET | Up/down to preview a name, Enter to apply. S opens the sound bank outside a pending choice |
+| MIDI → `R` on A/B, `O` on DX | REMOTE when supported, or DX output status |
 | `Ctrl+1..2` | Pattern bank A/B |
 | `Q..I` | Pattern selection when NOTE mode is off |
 | `A/Z S/X D/C F/V` | Quick parameter controls |

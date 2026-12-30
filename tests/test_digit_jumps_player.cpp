@@ -219,7 +219,11 @@ int main() {
     ui.update();
     CHECK(gfx.frameText.find("CUTOFF") != std::string::npos);
     CHECK(gfx.frameText.find("DX MIDI OUT") == std::string::npos);
-    CHECK(ui.handleEvent(keyDown('\t')));
+    CHECK(ui.handleEvent(alt('\t')));
+    gfx.frameText.clear();
+    ui.update();
+    CHECK(gfx.frameText.find("REVERB") != std::string::npos);
+    CHECK(ui.handleEvent(keyDown('o')));
     gfx.frameText.clear();
     ui.update();
     CHECK(gfx.frameText.find("DX MIDI OUT") != std::string::npos);

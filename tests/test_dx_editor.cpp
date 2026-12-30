@@ -52,6 +52,7 @@ int main() {
     press('3',true);
     assert(ui.dxEditorVisible());
     alt('\t');
+    press('o');
   };
   auto capture=[&](const char* name,const char* label){
     UI::showToast("",0);
@@ -86,7 +87,8 @@ int main() {
     settings.enabled = profile == MidiDeviceProfile::GeneralMidi;
     midiDeviceProfileRuntime().initialize(settings);
     openMidi();
-    capture("offline","NO ROUTE");
+    capture("offline",settings.enabled ? "NO ROUTE" : "MIDI OFF");
+    press(27); press(27);  // ports -> controls -> notes
     press('5',true);
   }
   midiDeviceProfileRuntime().initialize(makeDefaultMidiOutputSettings(MidiDeviceProfile::SeqtrakNative));
@@ -169,7 +171,7 @@ int main() {
   assert(palette.track(GroovePuterUi::projectMuteTrack('3')).color24()==RetroTheme::DX_PURPLE);
   assert(palette.synth(2).color24()!=palette.track(GroovePuterUi::projectMuteTrack('4')).color24());
   press('\t');
-  capture("knobs","LOCAL OFF");
+  capture("knobs","OFF  ALT+O");
   for (const char* label : {"CUTOFF", "RESO", "ENV", "DECAY", "ALT+O"})
     assert(screen.text.find(label)!=std::string::npos);
   assert(!e.dxLocalEnabled());
@@ -182,7 +184,13 @@ int main() {
     assert(e.dxKnob(i)->value()>dxBefore[i]);
   }
   alt('o'); assert(e.dxLocalEnabled());
-  capture("knobs-on","LOCAL ON");
+  capture("knobs-on","ON  ALT+O");
+  assert(screen.text.find("\nSND\n") != std::string::npos);
+  routes.dxChannel = 9;
+  publishPatternRouteView(routes);
+  capture("knobs-layer","BOTH");
+  routes.dxChannel = -1;
+  publishPatternRouteView(routes);
   for (int i=0;i<4;++i) {
     press("zxcv"[i]);
     press(0,false,false,GROOVEPUTER_UP);
@@ -195,7 +203,7 @@ int main() {
   for (int voice=0;voice<2;++voice) for (int i=0;i<4;++i)
     assert(abBefore[voice][i]==e.synthParameter(voice,i).value());
   alt('o'); assert(!e.dxLocalEnabled());
-  press('\t'); capture("midi-after-knobs","DX MIDI OUT");
+  alt('\t'); capture("midi-after-knobs","REVERB");
   press('\b'); capture("knobs-back","CUTOFF");
   press('\b'); capture("steps-back","MIDI ONLY  NO ROUTE");
   UI::currentStyle = VisualStyle::MINIMAL;
@@ -269,7 +277,7 @@ int main() {
   press('q'); alt('r');
   press('w'); assert(scene.dxMelodyActive() && dx.selected==1);
   press('\t'); capture("knobs-melody","CUTOFF");
-  press('\t');
+  alt('\t'); press('o');
   output("midi-offline","NO ROUTE","USB OFFLINE","DIN OPEN");
   press('m'); capture("memory","DX MEMORY"); press('m');
   auto& clock = GroovePuterMidi::clockDiagnostics();
@@ -420,7 +428,9 @@ int main() {
   ui.goToPage(WorkflowPages::kPattern);
   routes.dxChannel=9;
   publishPatternRouteView(routes);
-  openMidi();
+  press('3',true);  // last tab was MIDI, leave diagnostics closed
+  capture("restore-midi","REVERB");
+  press('o');
   output("midi","SEQTRAK CH10","USB OFFLINE","DIN OPEN");
   assert(screen.text.find("MUTED")!=std::string::npos);
   // The assignment survives USB failure. Host input or an unregistered
@@ -465,7 +475,9 @@ int main() {
   routes.dxChannel=2;
   GroovePuterMidi::publishPatternRouteView(routes);
   ui.goToPage(WorkflowPages::kArrange);
-  openMidi();
+  press('3',true);
+  capture("restore-reaper","REVERB");
+  press('o');
   output("reaper","REAPER CH3","USB OFFLINE","DIN OPEN");
   press('3'); assert(dx.muted);
   capture("muted","MUTED");

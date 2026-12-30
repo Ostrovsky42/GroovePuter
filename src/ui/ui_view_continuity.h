@@ -18,6 +18,7 @@ struct UiViewContinuityState {
   // zero-initialise with `UiViewContinuityState{}`, which every owner uses.
   uint8_t performToolsVisible : 1;
   uint8_t performContext : 3;
+  uint8_t dxTab : 2;  // same byte, no extra storage on ADV
   uint8_t performRows[6]{0, 0, 0, 0, 0, 0};
   uint8_t feelFocus{0};
   uint8_t feelPreset{1};

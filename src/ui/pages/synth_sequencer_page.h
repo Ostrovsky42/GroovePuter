@@ -88,6 +88,10 @@ class SynthSequencerPage : public MultiPage, public IMultiHelpFramesProvider {
   };
 
   void captureViewContinuity(UI::UiViewContinuityState& state) const override {
+    if (isDx()) {
+      state.dxTab = static_cast<uint8_t>(synth_tab_);
+      return;
+    }
     if (voice_index_ < 0 || voice_index_ >= 2) return;
     state.synthTab[voice_index_] = static_cast<uint8_t>(synth_tab_);
     state.phraseCursorCell[voice_index_] = phrase_cursor_.cell;
@@ -95,6 +99,11 @@ class SynthSequencerPage : public MultiPage, public IMultiHelpFramesProvider {
   }
 
   void restoreViewContinuity(const UI::UiViewContinuityState& state) override {
+    if (isDx()) {
+      const auto tab = static_cast<SynthTab>(state.dxTab);
+      setSynthTab(tab == SynthTab::More ? SynthTab::Knobs : tab);
+      return;
+    }
     if (voice_index_ < 0 || voice_index_ >= 2) return;
     uint8_t value = state.synthTab[voice_index_];
     if (value > static_cast<uint8_t>(SynthTab::Midi)) value = 0;
@@ -118,7 +127,7 @@ class SynthSequencerPage : public MultiPage, public IMultiHelpFramesProvider {
   void resetDxSelection();
   void setSynthTab(SynthTab tab);
   void drawTabIndicator(IGfx& gfx) const;
-  const char* activeTabName() const;
+  bool handleSynthNavigation(UIEvent& event);
 
   // P3-U1 source-aware NOTES controller. Pattern remains the retained child
   // page; PHRASE gets an independent presentation/controller branch without a
@@ -203,7 +212,6 @@ class SynthSequencerPage : public MultiPage, public IMultiHelpFramesProvider {
   MiniAcid& mini_acid_;
   AudioGuard audio_guard_;
   int voice_index_ = 0;
-  uint32_t last_tab_switch_ms_ = 0;
   SynthTab synth_tab_ = SynthTab::Notes;
   PhraseNotesCursor::State phrase_cursor_{};
   uint8_t first_note_pitch_;  // Empty roll preview only. Enter creates the event.

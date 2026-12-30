@@ -1,15 +1,14 @@
 #include "../editor_pattern_routes.h"
 #include "src/midi/midi_out_destination.h"
 #include "src/midi/clock_diagnostics.h"
+#include "src/output/output_ownership.h"
 #include "src/platform/cardputer_usb_midi_service.h"
 #if defined(ESP32) || defined(ESP_PLATFORM)
 #include <esp_heap_caps.h>
 #endif
-#include "../components/dial_math.h"
+#include "../components/synth_focus.h"
 #include "../arrangement_style.h"
-#include "fonts/Adafruit5x7.h"
 #include "synth_midi_page.h"
-#include "../seqtrak_editor.h"
 
 #include <cstdio>
 
@@ -27,53 +26,55 @@
 #include "src/midi/midi_performance_route_projection.h"
 
 namespace {
-constexpr int kFocusableRows = 4;   // controller, SWEEP, TARGET, TIME
 constexpr int kStepCoarse = 5;
 constexpr int kStepFine = 1;
-constexpr int kStandardValue = 64;  // fallback when a controller index is unknown
-// Vendor-only controls (EQ) are gated by the active device profile capability.
-bool controllerOffered(int index) {
-  return GroovePuterMidi::controllerOfferedForProfile(
-      index, GroovePuterMidi::midiDeviceProfileRuntime().profile());
-}
-bool remoteOffered() {
-  return GroovePuterUi::ExternalDeviceStudio::offered();
-}
-int offeredCount() {
-  int count = 0;
-  for (int i = 0; i < GroovePuterMidi::kControllerCount; ++i) if (controllerOffered(i)) ++count;
-  return count;
-}
-int offeredIndex(int position) {
-  int seen = 0;
-  for (int i = 0; i < GroovePuterMidi::kControllerCount; ++i) {
-    if (!controllerOffered(i)) continue;
-    if (seen == position) return i;
-    ++seen;
-  }
-  return 0;
-}
-int offeredPosition(int index) {
-  int seen = 0;
-  for (int i = 0; i < index && i < GroovePuterMidi::kControllerCount; ++i) if (controllerOffered(i)) ++seen;
-  return seen;
-}
-
-// Ctrl+A returns the selected controller to its own neutral (64, 0 for sends, 127 for EXPR).
-int neutralFor(uint8_t controller) {
-  return controller < GroovePuterMidi::kControllerCount
-             ? GroovePuterMidi::kControllers[controller].neutral
-             : kStandardValue;
-}
 constexpr int kStandardTarget = 110;
-
-using Channel = GroovePuterMidi::CutoffControlChannel;
 using Request = GroovePuterMidi::CutoffRequest;
+using GroovePuterMidi::kControllers;
+
+// The persistent table also serves TILT and PERFORM. Only change the display order.
+constexpr uint8_t kOrder[] = {0, 3, 1, 2, 4, 5, 6, 7, 8, 9, 10};
+static_assert(sizeof kOrder == GroovePuterMidi::kControllerCount, "Update MIDI display order");
+struct ControllerBank {
+  uint8_t ids[GroovePuterMidi::kControllerCount]{};
+  int count = 0;
+  int selected = 0;
+
+  explicit ControllerBank(int controller) {
+    const auto profile = GroovePuterMidi::midiDeviceProfileRuntime().profile();
+    for (auto index : kOrder) {
+      if (!GroovePuterMidi::controllerOfferedForProfile(index, profile)) continue;
+      if (controller == index) selected = count;
+      ids[count++] = index;
+    }
+  }
+};
+
+constexpr int kMidiOff = -2;  // -1 is an enabled profile without a DX binding.
+int routeFor(int voice) {
+  const auto& settings = GroovePuterMidi::midiDeviceProfileRuntime().settings();
+  if (!settings.enabled) return kMidiOff;
+  if (voice == GroovePuterMidi::kDxControlVoice)
+    return GroovePuterUi::editorPatternRoutes().dxChannel;
+  using namespace GroovePuterOutput;
+  const auto track = voice ? Track::SynthB : Track::SynthA;
+  if (!settings.liveEnabled || !allowsMidi(track, SourceClass::Performance)) return kMidiOff;
+  const auto routes = GroovePuterMidi::projectMidiPerformanceRoutes(settings);
+  if (!routes.complete) return voice ? GroovePuterMidi::kSynthBChannel : GroovePuterMidi::kSynthAChannel;
+  return voice ? routes.synthB.channel : routes.synthA.channel;
+}
+
+char letter(const UIEvent& e) {
+  if (e.scancode >= GROOVEPUTER_A && e.scancode <= GROOVEPUTER_Z)
+    return static_cast<char>('a' + e.scancode - GROOVEPUTER_A);
+  if (e.ctrl && e.key > 0 && e.key <= 26 && !UIInput::isArrowCode(e.scancode))
+    return static_cast<char>('a' + e.key - 1);
+  return asciiLower(e.key);
+}
 }  // namespace
 
-SynthMidiPage::SynthMidiPage(IGfx& gfx, MiniAcid& mini_acid, AudioGuard audio_guard, int voiceIndex)
-    : gfx_(gfx),
-      mini_acid_(mini_acid),
+SynthMidiPage::SynthMidiPage(IGfx&, MiniAcid& mini_acid, AudioGuard audio_guard, int voiceIndex)
+    : mini_acid_(mini_acid),
       audio_guard_(audio_guard),
       voice_index_(voiceIndex) {
   title_ = voice_index_ == 2 ? "DX MIDI" : (voice_index_ == 0) ? "SYNTH A MIDI" : "SYNTH B MIDI";
@@ -81,346 +82,293 @@ SynthMidiPage::SynthMidiPage(IGfx& gfx, MiniAcid& mini_acid, AudioGuard audio_gu
 
 const std::string& SynthMidiPage::getTitle() const { return title_; }
 
+void SynthMidiPage::closeDetail() {
+  dxView_ = DxView::Controls;
+  fromOutput_ = false;
+  focus_ = 0;
+}
+
+int SynthMidiPage::selectedController() {
+  const auto profile = GroovePuterMidi::midiDeviceProfileRuntime().profile();
+  if (profile_ != static_cast<uint8_t>(profile)) {
+    profile_ = static_cast<uint8_t>(profile);
+    selected_ = requested_ = -1;
+    focus_ = 0;
+  }
+  const auto& channel = GroovePuterMidi::gCutoffControl[voice_index_];
+  const int current = selected_ < 0 ? channel.controller() : selected_;
+  const int cc = GroovePuterMidi::controllerOfferedForProfile(current, profile) ? current : 0;
+  if (requestedFor_ != cc ||
+      (channel.controller() == cc && channel.known() && channel.value() == requested_))
+    requested_ = -1;
+  return cc;
+}
+
+int SynthMidiPage::valueFor(int controller) const {
+  if (requested_ >= 0 && requestedFor_ == controller) return requested_;
+  const auto& channel = GroovePuterMidi::gCutoffControl[voice_index_];
+  if (channel.controller() == controller) return channel.known() ? channel.value() : -1;
+  return channel.knobValue(controller);
+}
+
 void SynthMidiPage::draw(IGfx& gfx) {
   UI::drawStandardHeader(gfx, mini_acid_, title_.c_str());
   LayoutManager::clearContent(gfx);
-  if (voice_index_ == 2) return drawDxOutput(gfx);
+  if (dxView_ != DxView::Controls) return drawDxOutput(gfx);
+  const int controller = selectedController();
+  const int route = routeFor(voice_index_);
+  const int value = route < 0 ? -1 : valueFor(controller);
+  if (route < 0) focus_ = 0;
+  if (focus_) return drawSweep(gfx, controller, value);
 
-  const Channel& channel = GroovePuterMidi::gCutoffControl[voice_index_];
-  const bool sweeping = channel.sweeping();
-  const int barsDone = channel.barsElapsed();
-  const bool known = channel.known();
-  const int controller = channel.controller() < GroovePuterMidi::kControllerCount ? channel.controller() : 0;
-  // The dispatcher has caught up with this page's last request: stop stepping from it.
-  if (requested_ >= 0 && known && channel.value() == requested_) requested_ = -1;
-
-  // The sweep belongs to its owner, which may not be the controller shown on row 0.
-  const int owner = channel.owner() < GroovePuterMidi::kControllerCount ? channel.owner() : controller;
-  const bool foreignSweep = sweeping && owner != controller;
-  const char* ownerName = GroovePuterMidi::kControllers[owner].name;
-
-  const auto& profileRuntime = GroovePuterMidi::midiDeviceProfileRuntime();
-  const GroovePuterMidi::MidiPerformanceRouteProjection routeProjection =
-      GroovePuterMidi::projectMidiPerformanceRoutes(profileRuntime.settings());
-  const GroovePuterMidi::MidiDeviceProfile profile = profileRuntime.profile();
-  const GroovePuterMidi::MidiMelodicWireRoute& profileRoute = voice_index_ == 0
-      ? routeProjection.synthA : routeProjection.synthB;
-  uint8_t routeChannel = profileRoute.channel;
-  if (!routeProjection.complete) {
-    // Custom has no persisted Performance target table. Cardputer's current
-    // UsbMidiOutput fallback still uses these established channels.
-    routeChannel = voice_index_ == 0 ? GroovePuterMidi::kSynthAChannel
-                                     : GroovePuterMidi::kSynthBChannel;
-  }
-  const char* profileLabel =
-      GroovePuterUi::MidiDeviceProfileUi::shortName(profile);
-  char route[24]{};
-  std::snprintf(route, sizeof(route), "%s CH%02u", profileLabel,
-                static_cast<unsigned>(routeChannel + 1u));
-  const auto p = UI::arrangementStyle();
-  gfx.setTextColor(p.text);
-  gfx.drawText(4, 21, route);
-  char cc[12];
-  std::snprintf(cc, sizeof(cc), "CC%02u", unsigned(GroovePuterMidi::kControllers[controller].number));
-  gfx.setTextColor(p.ink);
-  gfx.drawText(104, 21, cc);
-  gfx.drawLine(93, 20, 93, 28, p.rule);
-  auto centered = [&](int cx, int y, const char* str, IGfxColor color) {
-    gfx.setTextColor(color);
-    gfx.drawText(cx - gfx.textWidth(str) / 2, y, str);
-  };
-  auto dial = [&](int cx, int cy, int index, int value, bool large) {
-    const bool active = index == controller && focus_ == 0;
-    const auto color = active ? p.cursor : large ? p.ink : p.secondary;
-    const int r = large ? 26 : 18;
-    auto dx = [&](int t, int d) { return cx + ((UI::dialSine(80+t)*d + 8192) >> 14); };
-    auto dy = [&](int t, int d) { return cy + ((UI::dialSine(48+t)*d + 8192) >> 14); };
-    const int level = value < 0 ? -1 : (value * 96 + 63) / 127;
-    for (int t = 0; t <= 96; ++t) {
-      const auto stroke = t <= level ? color : p.rule;
-      if (t) gfx.drawLine(dx(t-1,r),dy(t-1,r),dx(t,r),dy(t,r),stroke);
-      if (t % (large ? 4 : 8) == 0) {
-        const int edge = r + (t % 24 ? 4 : 6);
-        gfx.drawLine(dx(t,r+2),dy(t,r+2),dx(t,edge),dy(t,edge),stroke);
-      }
-    }
-    if (level >= 0) {
-      const int a = large ? r-5 : 0;
-      gfx.drawLine(dx(level,a),dy(level,a),dx(level,r-2),dy(level,r-2),color);
-      gfx.fillRect(dx(level,a)-1,dy(level,a)-1,3,3,color);
-    }
-    char number[6] = "--";
-    if (value >= 0) std::snprintf(number, sizeof(number), "%u", unsigned(uint8_t(value)));
-    if (!large) centered(cx,35,number,active ? p.text : p.secondary);
-    else {
-      int left = cx - gfx.textWidth(number);
-      for (const char* c = number; *c; ++c, left += 12) {
-        const auto& glyph = adafruit_5x7::kFont5x7[*c - 32];
-        for (int col=0; col<5; ++col)
-          for (int row=0; row<7; ++row)
-            if (glyph[col] & (1 << row)) gfx.fillRect(left+2*col,cy-7+2*row,2,2,p.text);
-      }
-    }
-    const char* label = GroovePuterMidi::kControllers[index].name;
-    const int w = gfx.textWidth(label);
-    if (active) gfx.fillRect(cx-w/2-3,94,w+6,11,p.cursor);
-    centered(cx,96,label,active ? p.background : p.text);
-  };
-
-  const uint32_t curve = sweeping ? channel.curve() : 0;
-  const int bars = curve ? int((curve >> 15) & 63) : GroovePuterMidi::kDurations[channel.durationIndex()];
-  char info[32];
-  if (!focus_) {
-    const int base = offeredPosition(controller) / 4 * 4;
-    const int count = offeredCount();
-    for (int i=0; i<4 && base+i<count; ++i) {
-      // Preserve the controller list order while pairing cutoff with resonance.
-      constexpr int first[] = {0,3,1,2};
-      const int index = offeredIndex(base ? base+i : first[i]);
-      const int value = index == controller ? (known ? int(channel.value()) : -1) : channel.knobValue(index);
-      const int cx = 33+58*i;
-      dial(cx,70,index,value,false);
-      if (sweeping && index == owner) gfx.fillRect(cx-4,88,9,1,p.ink);
-    }
-    if (sweeping) std::snprintf(info,sizeof(info),"%s %d/%d",ownerName,barsDone,bars);
-    else std::snprintf(info,sizeof(info),"SWEEP %s %dB",channel.returning() ? "RETURN" : "RAMP",bars);
-    UI::publishShellInfo("ENT LIST",info);
+  UI::SynthFocus view;
+  const auto& channel = GroovePuterMidi::gCutoffControl[voice_index_];
+  const auto profile = GroovePuterMidi::midiDeviceProfileRuntime().profile();
+  const auto& parameter = kControllers[controller];
+  std::snprintf(view.title, sizeof(view.title), "MIDI  %s  CC%02u",
+                GroovePuterUi::MidiDeviceProfileUi::shortName(profile), unsigned(parameter.number));
+  const char* shortcut = voice_index_ == 2 ? "O OUT  " :
+      GroovePuterUi::ExternalDeviceStudio::offered() ? "R REMOTE  " : "";
+  if (route < 0) {
+    std::snprintf(view.status, sizeof(view.status), "%s%s", shortcut,
+                  route == kMidiOff ? "MIDI OFF" : "NO ROUTE");
+  } else if (channel.sweeping() && channel.owner() < GroovePuterMidi::kControllerCount) {
+    std::snprintf(view.status, sizeof(view.status), "SWP %s  CH%02d",
+                  kControllers[channel.owner()].name, route + 1);
   } else {
-    dial(45,66,controller,known ? int(channel.value()) : -1,true);
-    gfx.drawLine(87,35,87,103,p.rule);
-    auto field = [&](int row,int y,const char* name,const char* value) {
-      const bool hot = focus_ == row;
-      const int x = 234-gfx.textWidth(value);
-      if (hot) gfx.fillRect(x-3,y-2,237-x,11,p.cursor);
-      gfx.setTextColor(p.secondary);
-      gfx.drawText(98,y,name);
-      gfx.setTextColor(hot ? p.background : p.text);
-      gfx.drawText(x,y,value);
-    };
-    if (sweeping) std::snprintf(info,sizeof(info),"%d/%d BARS",barsDone,bars);
-    else std::snprintf(info,sizeof(info),"%s",channel.returning() ? "RETURN" : "RAMP");
-    field(1,36,foreignSweep ? ownerName : "SWEEP",info);
-    const int target = GroovePuterMidi::clampForController(controller,target_);
-    std::snprintf(info,sizeof(info),"%d",target);
-    field(2,80,sweeping ? "NEXT TARGET" : "TARGET",info);
-    std::snprintf(info,sizeof(info),"%d BARS",GroovePuterMidi::kDurations[channel.durationIndex()]);
-    field(3,96,sweeping ? "NEXT TIME" : "TIME",info);
-    const int start = curve ? int(curve & 127) : channel.value();
+    std::snprintf(view.status, sizeof(view.status), "%sCH%02d",
+                  *shortcut ? shortcut : "ENT SWEEP  ", route + 1);
+  }
+  const ControllerBank bank(controller);
+  view.selected = bank.selected % 4;
+  const int first = bank.selected - view.selected;
+  for (int i = 0; i < 4 && first + i < bank.count; ++i) {
+    const int index = bank.ids[first + i];
+    const int n = route < 0 ? -1 : valueFor(index);
+    std::snprintf(view.labels[i], sizeof(view.labels[i]), "%s", kControllers[index].name);
+    if (n < 0) std::snprintf(view.values[i], sizeof(view.values[i]), "--");
+    else std::snprintf(view.values[i], sizeof(view.values[i]), "%d", n);
+  }
+  if (value >= 0) {
+    const int range = parameter.maxValue - parameter.minValue;
+    view.level = ((value - parameter.minValue) * 1000 + range / 2) / range;
+  }
+  UI::drawSynthFocus(gfx, voice_index_, view);
+}
+
+void SynthMidiPage::drawSweep(IGfx& gfx, int controller, int value) {
+  const auto& channel = GroovePuterMidi::gCutoffControl[voice_index_];
+  UI::publishPanel(UI::Panel::Knobs);
+  gfx.setFont(GfxFont::kFont5x7);
+  const auto p = UI::arrangementStyle();
+  const auto accent = UI::currentStyle == VisualStyle::RETRO_CLASSIC ? p.synth(voice_index_) : p.cursor;
+  const bool sweeping = channel.sweeping();
+  const int owner = channel.owner();
+  const bool foreignSweep = sweeping && owner != controller && owner < GroovePuterMidi::kControllerCount;
+  const char* ownerName = kControllers[foreignSweep ? owner : controller].name;
+  const uint32_t curve = sweeping ? channel.curve() : 0;
+  const int duration = GroovePuterMidi::kDurations[channel.durationIndex()];
+  const int bars = curve ? int((curve >> 15) & 63) : duration;
+  const int target = GroovePuterMidi::clampForController(controller, target_);
+  char info[32];
+  std::snprintf(info, sizeof(info), "SWEEP  %s  CC%02u", kControllers[controller].name,
+                unsigned(kControllers[controller].number));
+  gfx.setTextColor(accent);
+  gfx.drawText(5, 20, info);
+  if (sweeping)
+    std::snprintf(info, sizeof(info), "%s %d/%d BAR%s", ownerName, channel.barsElapsed(), bars,
+                  bars == 1 ? "" : "S");
+  else if (value >= 0) std::snprintf(info, sizeof(info), "FROM %d", value);
+  else std::snprintf(info, sizeof(info), "NO VALUE");
+  gfx.setTextColor(p.text);
+  gfx.drawText(235 - gfx.textWidth(info), 20, info);
+
+  auto field = [&](int row, const char* label, const char* text) {
+    const int cx = 40 + (row - 1) * 80;
+    const int w = gfx.textWidth(label);
+    if (focus_ == row) gfx.fillRect(cx - w/2 - 4, 34, w + 8, 11, accent);
+    gfx.setTextColor(focus_ == row ? p.background : p.secondary);
+    gfx.drawText(cx - w/2, 36, label);
+    gfx.setTextColor(p.text);
+    gfx.drawText(cx - gfx.textWidth(text)/2, 49, text);
+  };
+  field(1, sweeping ? "NEXT SHAPE" : "SHAPE", channel.returning() ? "RETURN" : "RAMP");
+  std::snprintf(info, sizeof(info), "%d", target);
+  field(2, sweeping ? "NEXT TARGET" : "TARGET", info);
+  std::snprintf(info, sizeof(info), "%d BAR%s", duration, duration == 1 ? "" : "S");
+  field(3, sweeping ? "NEXT TIME" : "TIME", info);
+
+  // Keep the running sweep's shape and endpoints intact when editing the next one.
+  if (value >= 0 || curve) {
+    const int start = curve ? int(curve & 127) : value;
     const int end = curve ? int((curve >> 7) & 127) : target;
     const bool back = curve ? (curve & 16384u) != 0 : channel.returning();
-    if (known || curve) {
-      const int ticks = bars > 8 ? 8 : bars;
-      for (int k=0;k<=ticks;++k)
-        for (int y=49;y<=72;y+=5) gfx.drawPixel(99+134*k/ticks,y,p.rule);
-      auto height = [&](int t) {
-        if (start == end) return 60;
-        const int q = back ? (t < 67 ? 2*t : 268-2*t) : t;
-        return 69 - (end > start ? q : 134-q)*18/134;
-      };
-      const int pos = int(curve >> 21)*134/128;
-      for (int i=1;i<=134;++i)
-        gfx.drawLine(98+i,height(i-1),99+i,height(i),curve && i>pos ? p.secondary : p.ink);
-      if (curve) gfx.fillRect(97+pos,height(pos)-2,5,5,p.ink);
-    } else centered(166,58,"SET A VALUE",p.secondary);
-    if (focus_ == 1) {
-      std::snprintf(info,sizeof(info),"STOPS %s",ownerName);
-      UI::publishShellInfo(foreignSweep ? "ENT REPLACE" : sweeping ? "ENT CANCEL" : "ENT START",
-                           foreignSweep ? info : sweeping ? (channel.returning() ? "NEXT RETURN" : "NEXT RAMP") : "L/R SHAPE");
-    } else UI::publishShellInfo(focus_ == 2 ? "L/R TARGET" : "L/R TIME","ESC KNOBS");
+    const int ticks = bars > 8 ? 8 : bars;
+    for (int k = 0; k <= ticks; ++k)
+      for (int y = 66; y <= 101; y += 5) gfx.drawPixel(8 + 224*k/ticks, y, p.rule);
+    auto height = [&](int t) {
+      const int pos = back ? (t < 112 ? 2*t : 448-2*t) : t;
+      return 100 - (start * (224-pos) + end * pos) * 34 / (127*224);
+    };
+    const int pos = int(curve >> 21) * 224 / 128;
+    for (int i = 1; i <= 224; ++i)
+      gfx.drawLine(7+i, height(i-1), 8+i, height(i), curve && i > pos ? p.secondary : accent);
+    if (curve) gfx.fillRect(6+pos, height(pos)-2, 5, 5, p.text);
+  } else {
+    gfx.setTextColor(p.secondary);
+    gfx.drawText(87, 77, "SET A VALUE");
   }
-  if (popup_.isOpen()) {
-    const char* names[GroovePuterMidi::kControllerCount + 1]{};
-    int count = 0;
-    for (int i = 0; i < GroovePuterMidi::kControllerCount; ++i) {
-      if (controllerOffered(i)) names[count++] = GroovePuterMidi::kControllers[i].name;
-    }
-    if (remoteOffered()) names[count] = "SEQTRAK MELODY";
-    popup_.draw(gfx, names);
-  }
+  std::snprintf(info, sizeof(info), "STOPS %s", ownerName);
+  UI::publishShellInfo(foreignSweep ? "ENT REPLACE" : sweeping ? "ENT STOP" : "ENT START",
+                       foreignSweep ? info : "ESC BACK");
 }
 
-bool SynthMidiPage::handleEvent(UIEvent& ui_event) {
-  if (voice_index_ == 2) {
-    if (ui_event.event_type != GROOVEPUTER_KEY_DOWN || ui_event.alt || ui_event.ctrl ||
-        ui_event.meta) return false;
-    const bool memory = ui_event.key == 'm' || ui_event.key == 'M' || ui_event.scancode == GROOVEPUTER_M;
-    const bool timing = ui_event.key == 'd' || ui_event.key == 'D' || ui_event.scancode == GROOVEPUTER_D;
-    const bool profile = ui_event.key == 'p' || ui_event.key == 'P' || ui_event.scancode == GROOVEPUTER_P;
-    const bool kit = ui_event.key == 'k' || ui_event.key == 'K' || ui_event.scancode == GROOVEPUTER_K;
-    const bool cores = ui_event.key == 'c' || ui_event.key == 'C' || ui_event.scancode == GROOVEPUTER_C;
-    const bool jobs = ui_event.key == 'j' || ui_event.key == 'J' || ui_event.scancode == GROOVEPUTER_J;
-    const bool clock = ui_event.key == 't' || ui_event.key == 'T' || ui_event.scancode == GROOVEPUTER_T;
-    if (dxView_ == DxView::Cores && (ui_event.key == '\r' || ui_event.key == '\n')) {
-      if (ui_event.repeat) return true;
-      if (mini_acid_.isPlaying()) {
-        UI::showToast("STOP FIRST", 900);
-        return true;
-      }
-      const auto mode = mini_acid_.renderMode();
-      const auto next = mode == RenderMode::Detail ? RenderMode::Serial :
-                        mode == RenderMode::Serial && mini_acid_.dualAvailable() ?
-                        RenderMode::Dual : RenderMode::Detail;
-      auto select = [&] { mini_acid_.setRenderMode(next); };
-      if (audio_guard_) audio_guard_(select); else select();
+bool SynthMidiPage::handleDxKey(const UIEvent& event) {
+  if (dxView_ == DxView::Cores && UIInput::isConfirm(event)) {
+    if (event.repeat) return true;
+    if (mini_acid_.isPlaying()) {
+      UI::showToast("STOP FIRST", 900);
       return true;
     }
-    if (!memory && !timing && !profile && !kit && !cores && !jobs && !clock) return false;
-    const auto next = memory ? DxView::Memory : timing ? DxView::Timing :
-                      kit ? DxView::Kit : cores ? DxView::Cores :
-                      jobs ? DxView::Jobs : clock ? DxView::Clock : DxView::Profile;
-    if (!ui_event.repeat) dxView_ = dxView_ == next ? DxView::Output : next;
+    const auto mode = mini_acid_.renderMode();
+    const auto next = mode == RenderMode::Detail ? RenderMode::Serial :
+                      mode == RenderMode::Serial && mini_acid_.dualAvailable() ?
+                      RenderMode::Dual : RenderMode::Detail;
+    auto select = [&] { mini_acid_.setRenderMode(next); };
+    if (audio_guard_) audio_guard_(select); else select();
     return true;
   }
-  if (popup_.isOpen()) {
-    // SDL reports Escape by scancode, Cardputer by character.
-    if (ui_event.event_type == GROOVEPUTER_KEY_DOWN && ui_event.scancode == GROOVEPUTER_ESCAPE) {
-      popup_.close();
-      return true;
-    }
-    const auto result = popup_.handleEvent(ui_event);
-    if (result == UI::SelectionPopupResult::Confirmed) {
-#if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC)
-      if (remoteOffered() && popup_.selectedIndex() == offeredCount()) {
-        if (mini_acid_.isPlaying()) UI::showToast("STOP FIRST", 900);
-        else seqtrak::editor().enter(mini_acid_,audio_guard_,voice_index_);
-        return true;
-      }
-#endif
-      selectController(static_cast<uint8_t>(offeredIndex(popup_.selectedIndex())));
+  DxView next;
+  switch (letter(event)) {
+    case 'o': next = DxView::Output; break;
+    case 'm': next = DxView::Memory; break;
+    case 'd': next = DxView::Timing; break;
+    case 'p': next = DxView::Profile; break;
+    case 'k': next = DxView::Kit; break;
+    case 'c': next = DxView::Cores; break;
+    case 'j': next = DxView::Jobs; break;
+    case 't': next = DxView::Clock; break;
+    default: return false;
+  }
+  if (event.repeat) return true;
+  if (next == DxView::Output) {
+    fromOutput_ = dxView_ != DxView::Output;
+    dxView_ = fromOutput_ ? DxView::Output : DxView::Controls;
+  } else {
+    dxView_ = dxView_ != next ? next : fromOutput_ ? DxView::Output : DxView::Controls;
+  }
+  return true;
+}
+
+bool SynthMidiPage::handleEvent(UIEvent& event) {
+  if (event.event_type != GROOVEPUTER_KEY_DOWN || event.alt || event.meta) return false;
+  if (!event.ctrl && (UIInput::isBack(event) || event.key == 0x7f ||
+                      event.scancode == GROOVEPUTER_ESCAPE) && inDetail()) {
+    if (!event.repeat) closeDetail();
+    return true;
+  }
+  if (UIInput::isGlobalNav(event)) return false;
+  if (voice_index_ == 2 && !event.ctrl && handleDxKey(event)) return true;
+  if (dxView_ != DxView::Controls) return false;
+  if (voice_index_ != 2 && !event.ctrl && letter(event) == 'r' &&
+      GroovePuterUi::ExternalDeviceStudio::offered()) {
+    if (!event.repeat) GroovePuterUi::ExternalDeviceStudio::enterMelody(mini_acid_, audio_guard_, voice_index_);
+    return true;
+  }
+
+  const int controller = selectedController();
+  const int nav = UIInput::navCode(event);
+  if (nav == GROOVEPUTER_LEFT || nav == GROOVEPUTER_RIGHT) {
+    const int direction = nav == GROOVEPUTER_LEFT ? -1 : 1;
+    if (focus_) {
+      focus_ = 1 + (focus_ - 1 + direction + 3) % 3;
+    } else {
+      // Never post kSelectController just to move the cursor. It could replace
+      // an edit still in transit in the single-word dispatcher mailbox.
+      const ControllerBank bank(controller);
+      selected_ = bank.ids[(bank.selected + direction + bank.count) % bank.count];
+      requested_ = -1;
     }
     return true;
   }
-  if (focus_ && ui_event.event_type == GROOVEPUTER_KEY_DOWN &&
-      (ui_event.scancode == GROOVEPUTER_ESCAPE || ui_event.key == 27)) {
-    focus_ = 0;
+  const bool reset = event.ctrl && (letter(event) == 'a' || letter(event) == 'r');
+  const bool confirm = !event.ctrl && UIInput::isConfirm(event);
+  if (!reset && !confirm && nav != GROOVEPUTER_UP && nav != GROOVEPUTER_DOWN) return false;
+  if (event.repeat && (confirm || reset)) return true;
+  const int route = routeFor(voice_index_);
+  if (route < 0) {
+    if (!event.repeat) UI::showToast(route == kMidiOff ? "MIDI OFF" : "NO ROUTE  O OUTPUT", 900);
     return true;
   }
-  if (UIInput::isGlobalNav(ui_event)) return false;
-  const int nav = UIInput::navCode(ui_event);
-  const bool fine = ui_event.ctrl;
-  switch (nav) {
-    case GROOVEPUTER_UP:
-      focus_ = focus_ > 0 ? focus_ - 1 : kFocusableRows - 1;
-      return true;
-    case GROOVEPUTER_DOWN:
-      focus_ = focus_ < kFocusableRows - 1 ? focus_ + 1 : 0;
-      return true;
-    case GROOVEPUTER_LEFT:
-      if (focus_ == 1) toggleShape();
-      else if (focus_ == 3) adjustLength(-1);
-      else adjust(-1, fine);
-      return true;
-    case GROOVEPUTER_RIGHT:
-      if (focus_ == 1) toggleShape();
-      else if (focus_ == 3) adjustLength(1);
-      else adjust(1, fine);
-      return true;
-    default:
-      break;
-  }
-  if (!ui_event.alt && !ui_event.meta && (ui_event.key == '\n' || ui_event.key == '\r')) {
-    if (focus_ == 0 && !ui_event.ctrl) { openControllerList(); return true; }
-    if (focus_ == 1 && !ui_event.ctrl) { toggleSweep(); return true; }
-  }
-  // Ctrl+A returns the focused value to its standard setting, as the TB303 knobs do.
-  const char key = ui_event.ctrl && ui_event.key >= 1 && ui_event.key <= 26
-      ? static_cast<char>('a' + ui_event.key - 1)
-      : ui_event.key;
-  if (ui_event.ctrl && !ui_event.alt && !ui_event.meta && (key == 'a' || key == 'A')) {
-    if (focus_ == 0) {
-      const uint8_t controller = GroovePuterMidi::gCutoffControl[voice_index_].controller();
-      const int neutral = neutralFor(controller);
-      requested_ = neutral;
-      GroovePuterMidi::gCutoffControl[voice_index_].request(Request::kManual,
-          static_cast<uint8_t>(neutral), controller);
-      return true;
-    }
-    if (focus_ == 2) {
-      target_ = kStandardTarget;
-      return true;
-    }
-    return false;
-  }
-  return false;
-}
-
-void SynthMidiPage::openControllerList() {
-  const uint8_t current = GroovePuterMidi::gCutoffControl[voice_index_].controller();
-  popup_.open("CONTROLLER", offeredCount() + int(remoteOffered()),
-              controllerOffered(current) ? offeredPosition(current) : 0);
-}
-
-void SynthMidiPage::selectController(uint8_t index) {
-  requested_ = -1;
-  GroovePuterMidi::gCutoffControl[voice_index_].request(Request::kSelectController, 0, index);
-}
-
-void SynthMidiPage::adjustLength(int direction) {
   auto& channel = GroovePuterMidi::gCutoffControl[voice_index_];
-  int next = channel.durationIndex() + direction;
-  if (next < 0) next = 0;
-  if (next >= GroovePuterMidi::kDurationCount) next = GroovePuterMidi::kDurationCount - 1;
-  channel.request(Request::kSetDuration, static_cast<uint8_t>(next));
-}
-
-void SynthMidiPage::toggleShape() {
-  const bool returning = GroovePuterMidi::gCutoffControl[voice_index_].returning();
-  GroovePuterMidi::gCutoffControl[voice_index_].request(Request::kSetShape, returning ? 0 : 1);
-}
-
-void SynthMidiPage::adjust(int direction, bool fine) {
-  const int step = fine ? kStepFine : kStepCoarse;
-  auto& channel = GroovePuterMidi::gCutoffControl[voice_index_];
-  if (focus_ == 0) {
-    // Step from the last value this page requested, not from the published one: the
-    // dispatcher publishes once per pass, so two quick presses would otherwise step
-    // from the same base and add only one step.
-    const int base = requested_ >= 0 ? requested_
-                   : channel.known() ? channel.value() : neutralFor(channel.controller());
-    int next = base + direction * step;
-    next = next < 0 ? 0 : next > 127 ? 127 : next;
-    // Clamp as the dispatcher will (PAN starts at 1), or the published value never
-    // equals the request and later steps keep starting from a stale base.
-    next = GroovePuterMidi::clampForController(channel.controller(), static_cast<uint8_t>(next));
-    requested_ = next;
-    channel.request(Request::kManual, static_cast<uint8_t>(next), channel.controller());
-    return;
+  if (reset) {
+    if (!focus_) setValue(controller, kControllers[controller].neutral);
+    else if (focus_ == 1) channel.request(Request::kSetShape, 0);
+    else if (focus_ == 2) target_ = kStandardTarget;
+    else channel.request(Request::kSetDuration, GroovePuterMidi::kDefaultDurationIndex);
+    return true;
   }
-  if (focus_ == 2) {
-    const auto cc = channel.controller();
-    const int next = GroovePuterMidi::clampForController(cc, target_) + direction * step;
-    target_ = GroovePuterMidi::clampForController(cc, next < 0 ? 0 : next > 127 ? 127 : next);
+  if (confirm) {
+    if (!focus_) focus_ = 1;
+    else toggleSweep(controller);
+    return true;
   }
+
+  const int direction = nav == GROOVEPUTER_UP ? 1 : -1;
+  const int delta = direction * (event.ctrl ? kStepFine : kStepCoarse);
+  if (!focus_) {
+    int value = valueFor(controller);
+    if (value < 0) value = kControllers[controller].neutral;
+    setValue(controller, value + delta);
+  } else if (focus_ == 1) {
+    if (!event.repeat) channel.request(Request::kSetShape, channel.returning() ? 0 : 1);
+  } else if (focus_ == 2) {
+    const int next = GroovePuterMidi::clampForController(controller, target_) + delta;
+    target_ = GroovePuterMidi::clampForController(controller, next < 0 ? 0 : next > 127 ? 127 : next);
+  } else {
+    const int next = channel.durationIndex() + direction;
+    if (next >= 0 && next < GroovePuterMidi::kDurationCount)
+      channel.request(Request::kSetDuration, static_cast<uint8_t>(next));
+  }
+  return true;
 }
 
-void SynthMidiPage::toggleSweep() {
+void SynthMidiPage::setValue(int controller, int value) {
+  requestedFor_ = controller;
+  requested_ = GroovePuterMidi::clampForController(controller, value < 0 ? 0 : value > 127 ? 127 : value);
+  GroovePuterMidi::gCutoffControl[voice_index_].request(Request::kManual, requested_, controller);
+}
+
+void SynthMidiPage::toggleSweep(int controller) {
   auto& channel = GroovePuterMidi::gCutoffControl[voice_index_];
-  // Enter cancels the sweep of the controller on screen. A sweep on another
-  // controller is not this row's to cancel: Enter starts one here, which takes over.
-  if (channel.sweeping() && channel.owner() == channel.controller()) {
+  if (channel.sweeping() && channel.owner() == controller) {
     channel.request(Request::kCancelSweep, 0);
     UI::showToast("SWEEP STOPPED", 900);
     return;
   }
-  if (!channel.known()) {
+  // An unacknowledged edit is not a start point. Replacing it here would
+  // discard the user's first value before the dispatcher could hold it.
+  if (requested_ >= 0 && requestedFor_ == controller) {
+    UI::showToast("WAIT FOR VALUE", 900);
+    return;
+  }
+  if (valueFor(controller) < 0) {
     UI::showToast("SET THE VALUE FIRST", 1200);
     return;
   }
-  // The sweep is musical: it needs the transport running and never arms itself.
   if (!mini_acid_.isPlaying()) {
     UI::showToast("PLAY FIRST", 1000);
     return;
   }
-  channel.request(Request::kStartSweep, GroovePuterMidi::clampForController(channel.controller(), target_), channel.controller());
+  channel.request(Request::kStartSweep, GroovePuterMidi::clampForController(controller, target_), controller);
   char toast[32];
-  std::snprintf(toast, sizeof(toast), "SWEEP %s %d BARS",
-                channel.returning() ? "RETURN" : "RAMP",
-                GroovePuterMidi::kDurations[channel.durationIndex()]);
+  const int bars = GroovePuterMidi::kDurations[channel.durationIndex()];
+  std::snprintf(toast, sizeof(toast), "SWEEP %s %d BAR%s",
+                channel.returning() ? "RETURN" : "RAMP", bars, bars == 1 ? "" : "S");
   UI::showToast(toast, 900);
 }
 
-// The MIDI tab is read-only. Report the actual applied route and
-// endpoint health separately so a disconnected cable never hides the binding.
+// O opens live port diagnostics without replacing the CC editor.
 void SynthMidiPage::drawDxOutput(IGfx& gfx) {
   const auto p = UI::themePalette();
   auto text = [&](int x, int y, IGfxColor color, const char* value) {
@@ -623,7 +571,7 @@ void SynthMidiPage::drawDxOutput(IGfx& gfx) {
     text(8, 49, p.text, "RAM COUNTERS ON CARDPUTER ONLY");
     text(8, 68, p.secondary, "HOST SIMULATION");
 #endif
-    UI::publishShellInfo("M BACK", "TAB NOTES");
+    UI::publishShellInfo("M BACK", "O OUTPUT");
     return;
   }
   const auto ports = snapshotCardputerUsbMidiStatus();
@@ -636,9 +584,9 @@ void SynthMidiPage::drawDxOutput(IGfx& gfx) {
   text(92, 40, ports.dxCheckOutput ? p.danger : p.text, ports.dxCheckOutput
        ? "CHECK OUTPUT" : ports.dxBenchActive ? "DIN10 USB3" : "BENCH OFF");
 #else
-  const int ch = GroovePuterUi::editorPatternRoutes().dxChannel;
+  const int ch = routeFor(voice_index_);
   text(92, 40, ch < 0 ? p.danger : p.text,
-       ch == 9 ? "SEQTRAK CH10" : ch == 2 ? "REAPER CH3" : "NO ROUTE");
+       ch == kMidiOff ? "MIDI OFF" : ch == 9 ? "SEQTRAK CH10" : ch == 2 ? "REAPER CH3" : "NO ROUTE");
 #endif
   text(6, 55, p.secondary, "USB");
   text(92, 55, ports.usbOutputEnabled ? p.text : p.secondary,
@@ -655,5 +603,5 @@ void SynthMidiPage::drawDxOutput(IGfx& gfx) {
     std::snprintf(label, sizeof label, "NEXT %s", midiOutDestinationName(requested));
     text(92, 85, p.active, label);
   }
-  UI::publishShellInfo("M MEM  D TIME  C CORES", "T CLOCK");
+  UI::publishShellInfo("O BACK  D TIMING", "M MEM  C CORES");
 }

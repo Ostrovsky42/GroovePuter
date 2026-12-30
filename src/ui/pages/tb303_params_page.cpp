@@ -1,4 +1,3 @@
-#include "../components/dial_math.h"
 #include "src/state/scene_revision.h"
 #include "src/state/undo_receipts.h"
 #include "src/state/undo_owner.h"
@@ -12,7 +11,8 @@
 #include "src/dsp/dual_osc_presets.h"
 #include "../arrangement_style.h"
 #include "../ui_common.h"
-#include "../ui_theme.h"
+#include "../components/synth_focus.h"
+#include "src/output/output_ownership.h"
 #include "../phrase_source_toggle.h"
 #include "../ui_utils.h"
 #include "../../debug_log.h"
@@ -24,85 +24,15 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
-#include <functional>
 #include <string>
 #include <vector>
 
-#include "../help_dialog_frames.h"
 #include "../layout_manager.h"
 #include "../screen_geometry.h"
-#include "../ui_colors.h"
-#include "../ui_input.h"
 
 namespace {
-constexpr int kMainKnobCenterY = 55;
-constexpr int kMainKnobRadius = 18;
-constexpr int kMainKnobOuterRadius = 25;
-constexpr int kMainKeyHintY = kMainKnobCenterY + 14;
-constexpr int kMainSummaryY = 5;
-constexpr int kMainSummaryH = 8;
-constexpr int kMoreRowY = 20;
-constexpr int kMoreRowHeight = 9;
-constexpr int kMoreRowGap = 1;
-constexpr int kMoreRowCount = 7;
-
-static_assert(Layout::CONTENT.y + kMainSummaryY + kMainSummaryH <=
-                  Layout::PERFORMANCE_HUD.y,
-              "synth summary must stay above the performance HUD");
-static_assert(Layout::CONTENT.y + kMainKnobCenterY + 23 + 11 <=
-                  Layout::PERFORMANCE_HUD.y,
-              "synth knob labels must stay above the performance HUD");
-static_assert(Layout::CONTENT.y + kMoreRowY +
-                      (kMoreRowCount - 1) * (kMoreRowHeight + kMoreRowGap) +
-                      kMoreRowHeight <=
-                  Layout::PERFORMANCE_HUD.y,
-              "synth MORE rows must stay above the performance HUD");
-
 inline constexpr int kKnobStepCoarse = 5;
 inline constexpr int kKnobStepFine = 1;
-
-inline std::string upperCopy(const std::string& s) {
-  std::string out = s;
-  for (char& c : out) {
-    c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-  }
-  return out;
-}
-
-inline bool isDisabledSynthEngine(const std::string& value) {
-  const std::string upper = upperCopy(value);
-  return upper == "OPL2" || upper == "YM3812";
-}
-
-inline void removeDisabledSynthEngines(std::vector<std::string>& options) {
-  options.erase(std::remove_if(options.begin(), options.end(), isDisabledSynthEngine),
-                options.end());
-}
-
-inline int findEngineIndex(const std::vector<std::string>& options,
-                           const std::string& current) {
-  if (options.empty()) return -1;
-  const std::string target = upperCopy(current);
-  for (int i = 0; i < static_cast<int>(options.size()); ++i) {
-    if (upperCopy(options[i]) == target) return i;
-  }
-  return -1;
-}
-
-inline void appendEngineIfMissing(std::vector<std::string>& options,
-                                  const char* engine) {
-  if (!engine || findEngineIndex(options, engine) >= 0) return;
-  options.emplace_back(engine);
-}
-
-std::vector<std::string> availableSynthEngines(MiniAcid& engine) {
-  std::vector<std::string> options = engine.getAvailableSynthEngines();
-  removeDisabledSynthEngines(options);
-  if (options.empty()) options = {"TB303", "SID", "AY", "SH101", "SN76489"};
-  appendEngineIfMissing(options, "SH101");
-  appendEngineIfMissing(options, "SN76489");
-  return options;
-}
 
 void formatParameterValue(const Parameter& parameter,
                           char* destination,
@@ -131,323 +61,67 @@ void formatParameterValue(const Parameter& parameter,
   }
 }
 
-const char* modeLabel(GrooveboxMode mode) {
-  switch (mode) {
-    case GrooveboxMode::Acid: return "ACID";
-    case GrooveboxMode::Breaks: return "BRK";
-    case GrooveboxMode::Dub: return "DUB";
-    case GrooveboxMode::Electro: return "ELC";
-    default: return "MIN";
-  }
-}
-
 void upperCase(char* text) {
   for (; *text; ++text) {
     *text = static_cast<char>(std::toupper(static_cast<unsigned char>(*text)));
   }
 }
 
-using UI::dialSine;
 
-void drawDial(IGfx& gfx, int cx, int cy, const Parameter& parameter, bool focused) {
-  const auto p = UI::arrangementStyle();
-  const bool cyber = UI::currentStyle == VisualStyle::RETRO_CLASSIC;
-  const IGfxColor ink = focused ? p.cursor : p.ink;
-  const float level = std::clamp(parameter.normalized(), 0.0f, 1.0f) * 96.0f;
-
-  char value[24];
-  formatParameterValue(parameter, value, sizeof(value));
-  if (parameter.hasOptions()) upperCase(value);
-  gfx.setTextColor(focused ? p.cursor : p.text);
-  gfx.drawText(cx - gfx.textWidth(value) / 2, cy - 36, value);
-
-  // The arc runs clockwise from 135 to 405 degrees. Every fourth segment
-  // carries a tick, every fourth tick is a long one.
-  constexpr int start = 48;
-  auto x = [cx](int t, int r) { return cx + ((dialSine(start + t + 32) * r + 8192) >> 14); };
-  auto y = [cy](int t, int r) { return cy + ((dialSine(start + t) * r + 8192) >> 14); };
-  for (int t = 0; t <= 96; t += 4) {
-    const bool major = t % 16 == 0;
-    const int outer = major ? kMainKnobOuterRadius : 23;
-    gfx.drawLine(x(t, 21), y(t, 21), x(t, outer), y(t, outer),
-                 t <= level ? ink : (major ? p.secondary : p.rule));
-  }
-  auto segment = [&](int t, int radius, IGfxColor color) {
-    gfx.drawLine(x(t - 1, radius), y(t - 1, radius), x(t, radius), y(t, radius), color);
-  };
-  for (int t = 1; t <= 96; ++t) {
-    if (!cyber || t % 4 != 0) {
-      segment(t, kMainKnobRadius + 1, t <= level ? ink : (focused ? p.secondary : p.rule));
-    }
-    if (t <= level) segment(t, kMainKnobRadius, ink);
-  }
-
-  // Interpolate between the two nearest marks for fine parameter changes.
-  const int step = static_cast<int>(level);
-  auto needle = [&](int phase) {
-    const int a = dialSine(phase + step);
-    const int b = dialSine(phase + step + 1);
-    return static_cast<int>(roundf((a + (b - a) * (level - step)) * (15.0f / 16384)));
-  };
-  gfx.drawLine(cx, cy, cx + needle(start + 32), cy + needle(start), ink);
-  gfx.fillRect(cx - 1, cy - 1, 3, 3, ink);
-
-  char label[10];
-  std::snprintf(label, sizeof(label), "%s", parameter.label() ? parameter.label() : "");
-  upperCase(label);
-  const int width = gfx.textWidth(label);
-  if (focused) gfx.fillRect(cx - width / 2 - 3, cy + 23, width + 6, 11, p.cursor);
-  gfx.setTextColor(focused ? p.background : p.text);
-  gfx.drawText(cx - width / 2, cy + 25, label);
+const std::vector<std::string>& engineOptions(const MiniAcid& engine) {
+  // The catalog depends on the build flags only. Avoid a vector per redraw.
+  static const auto options = engine.getAvailableSynthEngines();
+  return options;
 }
-} // namespace
 
-class TB303ParamsPage::KnobComponent : public FocusableComponent {
- public:
-  KnobComponent(TB303ParamsPage& page, int knob_index)
-      : page_(page), knob_index_(knob_index) {}
+int engineIndex(const MiniAcid& engine, int voice) {
+  const auto& options = engineOptions(engine);
+  auto it = std::find(options.begin(), options.end(), engine.currentSynthEngineName(voice));
+  return it == options.end() ? -1 : int(it - options.begin());
+}
 
-  void setValue(int direction) {
-    auto& engine = page_.mini_acid_;
-    if (page_.isDx()) {
-      const auto* knob = engine.dxKnob(knob_index_);
-      if (!knob) return;
-      const float before = knob->value();
-      page_.audio_guard_([&] { engine.adjustDxKnob(knob_index_, direction); });
-      if (knob->value() == before) return;
-    } else {
-      engine.adjustSynthParameter(page_.voice_index_, knob_index_, direction);
-    }
-    GroovePuterState::markSceneMutated();
+int choiceLevel(int index, int count) {
+  return index < 0 || count < 2 ? -1 : 1000 * index / (count - 1);
+}
+
+void fillParameter(UI::SynthFocus& view, int slot, const Parameter* parameter,
+                   const char* label = nullptr) {
+  const char* name = label ? label : parameter ? parameter->label() : nullptr;
+  std::snprintf(view.labels[slot], sizeof(view.labels[slot]), "%s", name ? name : "--");
+  upperCase(view.labels[slot]);
+  if (!parameter) {
+    std::strcpy(view.values[slot], "--");
+    return;
   }
+  formatParameterValue(*parameter, view.values[slot], sizeof(view.values[slot]));
+  if (view.selected == slot) view.level = int(parameter->normalized() * 1000.f + 0.5f);
+}
+}  // namespace
 
-  bool handleEvent(UIEvent& ui_event) override {
-    if (ui_event.event_type == GROOVEPUTER_MOUSE_DOWN) {
-      if (ui_event.button != MOUSE_BUTTON_LEFT) return false;
-      if (!contains(ui_event.x, ui_event.y)) return false;
-      dragging_ = true;
-      last_drag_y_ = ui_event.y;
-      drag_accum_ = 0;
-      return true;
-    }
-
-    if (ui_event.event_type == GROOVEPUTER_MOUSE_UP) {
-      if (!dragging_) return false;
-      dragging_ = false;
-      drag_accum_ = 0;
-      return true;
-    }
-
-    if (ui_event.event_type == GROOVEPUTER_MOUSE_DRAG) {
-      if (!dragging_) return false;
-      int delta = ui_event.dy;
-      if (delta == 0) delta = ui_event.y - last_drag_y_;
-      last_drag_y_ = ui_event.y;
-      drag_accum_ += delta;
-      constexpr int kPixelsPerStep = 4;
-      while (drag_accum_ <= -kPixelsPerStep) {
-        setValue(1);
-        drag_accum_ += kPixelsPerStep;
-      }
-      while (drag_accum_ >= kPixelsPerStep) {
-        setValue(-1);
-        drag_accum_ -= kPixelsPerStep;
-      }
-      return true;
-    }
-
-    if (ui_event.event_type == GROOVEPUTER_MOUSE_SCROLL) {
-      if (!contains(ui_event.x, ui_event.y)) return false;
-      if (ui_event.wheel_dy > 0) {
-        setValue(1);
-        return true;
-      }
-      if (ui_event.wheel_dy < 0) {
-        setValue(-1);
-        return true;
-      }
-    }
-
-    return false;
-  }
-
-  void draw(IGfx& gfx) override {
-    const Rect& bounds = getBoundaries();
-    if (bounds.w <= 0 || bounds.h <= 0) return;
-
-    const int cx = bounds.x + bounds.w / 2;
-    const int cy = bounds.y + bounds.h / 2;
-    const auto& engine = page_.mini_acid_;
-    const Parameter* knob = page_.isDx() ? engine.dxKnob(knob_index_)
-        : &engine.synthParameter(page_.voice_index_, knob_index_);
-    if (knob) drawDial(gfx, cx, cy, *knob, isFocused());
-
-    if (UI::isHintOverlayActive()) {
-      const auto p = UI::arrangementStyle();
-      const auto& content = Layout::CONTENT;
-      const int keyY = content.y + kMainKeyHintY;
-      const char* keyHints[4] = {"A/Z", "S/X", "D/C", "F/V"};
-      const char* hint = keyHints[knob_index_];
-      const int tw = gfx.textWidth(hint);
-      gfx.fillRect(cx - tw / 2 - 2, keyY - 1, tw + 4, 9, p.cursor);
-      gfx.setTextColor(p.background);
-      gfx.drawText(cx - tw / 2, keyY, hint);
-    }
-  }
-
- private:
-  TB303ParamsPage& page_;
-  int knob_index_;
-  bool dragging_ = false;
-  int last_drag_y_ = 0;
-  int drag_accum_ = 0;
-};
-
-class TB303ParamsPage::LabelValueComponent : public FocusableComponent {
- public:
-  enum class Style : uint8_t {
-    Stepper,
-    Toggle,
-  };
-
-  LabelValueComponent(const char* label, Style style)
-      : label_(label ? label : ""), style_(style) {}
-
-  void setLabel(const char* label) { label_ = label ? label : ""; }
-  void setValue(const char* value) { value_ = value ? value : ""; }
-  const char* value() const { return value_.c_str(); }
-  void setToggle(bool enabled) { toggled_ = enabled; }
-  void setEnabled(bool enabled) { enabled_ = enabled; }
-  bool enabled() const { return enabled_; }
-
-  void draw(IGfx& gfx) override {
-    const Rect& row = getBoundaries();
-    if (row.w <= 0 || row.h <= 0) return;
-
-    const auto p = UI::arrangementStyle();
-    const bool focused = isFocused() && enabled_;
-    const int textY = row.y + 1;
-    constexpr int valueX = 98;
-    gfx.setTextColor(focused ? p.text : p.secondary);
-    Widgets::drawClippedText(gfx, row.x, textY, valueX - row.x - 6, label_.c_str());
-
-    if (!enabled_) {
-      // Unavailable is distinct from an available OFF toggle: no track or thumb.
-      gfx.drawText(valueX + (gfx.textWidth("OFF") - gfx.textWidth("--")) / 2, textY, "--");
-      return;
-    }
-
-    const int maxWidth = row.x + row.w - valueX - 3;
-    if (focused) {
-      const int width = std::min(gfx.textWidth(value()), maxWidth);
-      const Rect bounds{valueX - 3, row.y, width + 5, row.h};
-      const auto focus_color_ = p.cursor;
-      gfx.fillRect(bounds.x, bounds.y, bounds.w, bounds.h, focus_color_);
-    }
-    gfx.setTextColor(focused ? p.background : p.ink);
-    if (style_ == Style::Stepper) {
-      // Match the dial summary's waveform and filter names without changing units.
-      char option[24];
-      const char* text = value();
-      if (label_ == "OSC" || label_ == "FLT") {
-        std::snprintf(option, sizeof(option), "%s", text);
-        upperCase(option);
-        text = option;
-      }
-      Widgets::drawClippedText(gfx, valueX, textY, maxWidth, text);
-      return;
-    }
-
-    gfx.drawText(valueX, textY, value());
-    constexpr int kTrackWidth = 30;
-    constexpr int kTrackHeight = 7;
-    const int trackX = row.x + row.w - kTrackWidth;
-    const int trackY = row.y + (row.h - kTrackHeight) / 2;
-    const IGfxColor switchColor = toggled_ ? p.ink : p.secondary;
-    if (toggled_) {
-      gfx.fillRect(trackX, trackY, kTrackWidth, kTrackHeight, switchColor);
-    } else {
-      gfx.drawRect(trackX, trackY, kTrackWidth, kTrackHeight, switchColor);
-    }
-    const int knobX = toggled_ ? trackX + kTrackWidth - 5 : trackX + 5;
-    gfx.fillCircle(knobX, trackY + kTrackHeight / 2, 2,
-                   toggled_ ? p.background : switchColor);
-  }
-
- private:
-  std::string label_;
-  std::string value_;
-  Style style_;
-  bool toggled_{false};
-  bool enabled_{true};
-};
-
-TB303ParamsPage::TB303ParamsPage(IGfx& gfx,
+TB303ParamsPage::TB303ParamsPage(IGfx&,
                                  MiniAcid& mini_acid,
                                  AudioGuard audio_guard,
                                  int voice_index)
-    : gfx_(gfx),
-      mini_acid_(mini_acid),
+    : mini_acid_(mini_acid),
       audio_guard_(audio_guard),
       voice_index_(voice_index) {
-  title_ = isDx() ? "DX KNOBS" : (voice_index_ == 0) ? "SYNTH A PARAMS" : "SYNTH B PARAMS";
+  title_ = isDx() ? "DX LOCAL" : (voice_index_ == 0) ? "SYNTH A PARAMS" : "SYNTH B PARAMS";
 }
 
-void TB303ParamsPage::setBoundaries(const Rect& rect) {
-  Frame::setBoundaries(rect);
-  if (!initialized_) initComponents();
+void TB303ParamsPage::onExit() {
+  pending_index_ = -1;
+  sound_open_ = sound_naming_ = dragging_ = glide_info_ = false;
+  accelerator_.reset();
 }
 
-void TB303ParamsPage::initComponents() {
-  cutoff_knob_ = std::make_shared<KnobComponent>(*this, 0);
-  resonance_knob_ = std::make_shared<KnobComponent>(*this, 1);
-  env_amount_knob_ = std::make_shared<KnobComponent>(*this, 2);
-  env_decay_knob_ = std::make_shared<KnobComponent>(*this, 3);
-
-  addChild(cutoff_knob_);
-  addChild(resonance_knob_);
-  addChild(env_amount_knob_);
-  addChild(env_decay_knob_);
-  // DX has its own fixed 303. Engine selection, sound banks and post-FX belong to A/B.
-  if (isDx()) {
-    initialized_ = true;
-    return;
-  }
-
-  engine_type_control_ = std::make_shared<LabelValueComponent>("TYPE", LabelValueComponent::Style::Stepper);
-  osc_control_ = std::make_shared<LabelValueComponent>("OSC", LabelValueComponent::Style::Stepper);
-  filter_control_ = std::make_shared<LabelValueComponent>("FLT", LabelValueComponent::Style::Stepper);
-  distortion_control_ = std::make_shared<LabelValueComponent>("DST", LabelValueComponent::Style::Toggle);
-  delay_control_ = std::make_shared<LabelValueComponent>("DLY", LabelValueComponent::Style::Toggle);
-  preset_control_ = std::make_shared<LabelValueComponent>("PRESET", LabelValueComponent::Style::Stepper);
-  make_phrase_control_ = std::make_shared<LabelValueComponent>("MAKE MELODY", LabelValueComponent::Style::Stepper);
-
-  addChild(engine_type_control_);
-  addChild(osc_control_);
-  addChild(filter_control_);
-  addChild(distortion_control_);
-  addChild(delay_control_);
-  addChild(preset_control_);
-  addChild(make_phrase_control_);
-
-  initialized_ = true;
+void TB303ParamsPage::showMoreTab(bool more) {
+  onExit();
+  more_tab_ = more && !isDx();
+  if (more_tab_ && !moreAvailable(more_focus_slot_)) more_focus_slot_ = Type;
 }
 
 bool TB303ParamsPage::isTb303Engine() const {
-  return upperCopy(mini_acid_.currentSynthEngineName(voice_index_)) == "TB303";
-}
-
-void TB303ParamsPage::cycleEngine(int direction) {
-  std::vector<std::string> options = availableSynthEngines(mini_acid_);
-  if (options.empty()) return;
-
-  int index = findEngineIndex(options, mini_acid_.currentSynthEngineName(voice_index_));
-  if (index < 0) index = 0;
-  index = (index + (direction >= 0 ? 1 : -1)) % static_cast<int>(options.size());
-  if (index < 0) index += static_cast<int>(options.size());
-
-  const std::string selected = options[index];
-  applyEngine(selected);
+  return isDx() || mini_acid_.currentSynthEngineName(voice_index_) == "TB303";
 }
 
 void TB303ParamsPage::applyEngine(const std::string& selected) {
@@ -460,488 +134,341 @@ void TB303ParamsPage::applyEngine(const std::string& selected) {
   UI::showToast(toast, 800);
 }
 
-void TB303ParamsPage::adjustGenericParameter(int parameterIndex,
-                                             int direction,
-                                             bool fine) {
-  if (parameterIndex < 0 ||
-      parameterIndex >= static_cast<int>(mini_acid_.synthParameterCount(voice_index_))) {
+bool TB303ParamsPage::hasSoundPresets() const {
+  const auto name = mini_acid_.currentSynthEngineName(voice_index_);
+  return name == "TB303" || name == "WAVEMORPH" || name == "DUAL OSC";
+}
+bool TB303ParamsPage::isDualOsc() const {
+  return !isDx() && mini_acid_.currentSynthEngineName(voice_index_) == "DUAL OSC";
+}
+int TB303ParamsPage::presetCount() const {
+  return isDualOsc() ? kDualOscPresetCount : 3;
+}
+int TB303ParamsPage::currentPresetIndex() const {
+  // DUAL OSC: its Preset parameter (index 0) is always one of the 13, so there is no CUSTOM state
+  if (isDualOsc()) return mini_acid_.synthParameter(voice_index_, 0).optionIndex();
+  return mini_acid_.soundQualityPresetIndex(voice_index_);
+}
+void TB303ParamsPage::applyPreset(int index) {
+  if (!hasSoundPresets()) return;
+  if (isDualOsc()) {
+    // the Preset parameter moves by steps of 1; the difference to the target index is the number of steps
+    const int steps = index - currentPresetIndex();
+    if (steps != 0) withAudioGuard([&]() { mini_acid_.adjustSynthParameter(voice_index_, 0, steps); });
     return;
   }
-
-  const Parameter& parameter = mini_acid_.synthParameter(voice_index_, parameterIndex);
-  const int magnitude = (fine || parameter.hasOptions()) ? 1 : kKnobStepCoarse;
-  withAudioGuard([&]() {
-    mini_acid_.adjustSynthParameter(voice_index_, parameterIndex,
-                                    direction * magnitude);
-  });
+  withAudioGuard([&]() { mini_acid_.applySoundQualityPreset(voice_index_, index); });
 }
 
-void TB303ParamsPage::layoutKnobs() {
-  const auto& content = Layout::CONTENT;
-  const int x0 = content.x + Layout::CONTENT_PAD_X;
-  const int width = content.w - Layout::CONTENT_PAD_X * 2;
-  const int knobRowY = content.y + kMainKnobCenterY;
-  const int spacing = width / 4;
-  KnobComponent* knobs[] = {cutoff_knob_.get(), resonance_knob_.get(),
-                            env_amount_knob_.get(), env_decay_knob_.get()};
-  for (int i = 0; i < 4; ++i) {
-    const int cx = x0 + spacing * i + spacing / 2;
-    constexpr int r = kMainKnobOuterRadius;
-    knobs[i]->setBoundaries(Rect{cx - r, knobRowY - r, 2 * r + 1, 2 * r + 1});
+const Parameter* TB303ParamsPage::parameter(int index) const {
+  if (index < 0) return nullptr;
+  if (isDx()) return mini_acid_.dxKnob(index);
+  if (index >= 4 && isTb303Engine()) {
+    return &mini_acid_.parameter303(index == 4 ? TB303ParamId::Oscillator
+                                               : TB303ParamId::FilterType, voice_index_);
+  }
+  return index < mini_acid_.synthParameterCount(voice_index_)
+      ? &mini_acid_.synthParameter(voice_index_, index) : nullptr;
+}
+
+int TB303ParamsPage::focusedParameter() const {
+  if (!more_tab_) return main_focus_slot_;
+  if (more_focus_slot_ == Extra1) return 4;
+  if (more_focus_slot_ == Extra2) return 5;
+  return -1;
+}
+
+bool TB303ParamsPage::moreAvailable(int slot) const {
+  switch (slot) {
+    case Extra1: return parameter(4);
+    case Extra2: return parameter(5);
+    case Preset: return hasSoundPresets();
+    case MakeMelody:
+      return mini_acid_.currentSequencedSource(voice_index_) != MiniAcid::SequencedSource::Phrase;
+    default: return true;
   }
 }
 
-void TB303ParamsPage::layoutComponents() {
-  const auto& content = Layout::CONTENT;
-  const int x0 = content.x + Layout::CONTENT_PAD_X;
-  const int width = content.w - Layout::CONTENT_PAD_X * 2;
-
-  // Clear every inactive row, including PRESET and MAKE MELODY after MORE.
-  for (const auto& child : getChildren()) child->setBoundaries(Rect{});
-
-  const std::string engineName = mini_acid_.currentSynthEngineName(voice_index_);
-  const bool tb303 = isTb303Engine();
-  const int parameterCount = mini_acid_.synthParameterCount(voice_index_);
-
-  engine_type_control_->setLabel("TYPE");
-  engine_type_control_->setValue(engineName.c_str());
-  engine_type_control_->setEnabled(true);
-
-  const bool oscAvailable = tb303 || parameterCount > 4;
-  const bool filterAvailable = tb303 || parameterCount > 5;
-  char value[24]{};
-  std::string label;
-
-  if (tb303) {
-    const Parameter& oscillator = mini_acid_.parameter303(TB303ParamId::Oscillator, voice_index_);
-    const Parameter& filter = mini_acid_.parameter303(TB303ParamId::FilterType, voice_index_);
-    osc_control_->setLabel("OSC");
-    osc_control_->setValue(oscillator.optionLabel());
-    filter_control_->setLabel("FLT");
-    filter_control_->setValue(filter.optionLabel());
+void TB303ParamsPage::moveFocus(int direction) {
+  pending_index_ = -1;
+  accelerator_.reset();
+  if (more_tab_) {
+    do {
+      more_focus_slot_ = (more_focus_slot_ + direction + MoreCount) % MoreCount;
+    } while (!moreAvailable(more_focus_slot_));
   } else {
-    if (oscAvailable) {
-      const Parameter& parameter = mini_acid_.synthParameter(voice_index_, 4);
-      label = parameter.label() ? parameter.label() : "P5";
-      formatParameterValue(parameter, value, sizeof(value));
-      osc_control_->setLabel(label.c_str());
-      osc_control_->setValue(value);
-    } else {
-      osc_control_->setLabel("P5");
-      osc_control_->setValue("--");
-    }
-
-    if (filterAvailable) {
-      const Parameter& parameter = mini_acid_.synthParameter(voice_index_, 5);
-      label = parameter.label() ? parameter.label() : "P6";
-      formatParameterValue(parameter, value, sizeof(value));
-      filter_control_->setLabel(label.c_str());
-      filter_control_->setValue(value);
-    } else {
-      filter_control_->setLabel("P6");
-      filter_control_->setValue("--");
-    }
+    main_focus_slot_ = (main_focus_slot_ + direction + 4) % 4;
   }
-  osc_control_->setEnabled(oscAvailable);
-  filter_control_->setEnabled(filterAvailable);
+}
 
-  const bool distortionEnabled = mini_acid_.is303DistortionEnabled(voice_index_);
-  distortion_control_->setLabel("DST");
-  distortion_control_->setValue(distortionEnabled ? "ON" : "OFF");
-  distortion_control_->setToggle(distortionEnabled);
-
-  const bool delayEnabled = mini_acid_.is303DelayEnabled(voice_index_);
-  delay_control_->setLabel("DLY");
-  delay_control_->setValue(delayEnabled ? "ON" : "OFF");
-  delay_control_->setToggle(delayEnabled);
-
-  // Both effects are per-voice post-engine stages in MiniAcid, so they are
-  // available for every currently selectable synth engine.
-  const bool onPhrase = mini_acid_.currentSequencedSource(voice_index_) ==
-                        MiniAcid::SequencedSource::Phrase;
-  preset_control_->setLabel("PRESET");
-  const int preset = currentPresetIndex();
-  preset_control_->setValue(!hasSoundPresets() ? "--" : preset < 0 ? "CUSTOM" :
-      isDualOsc() ? kDualOscPresetNames[preset] :
-      isTb303Engine() ? SoundQualityPresets::tb303[preset].name :
-                       SoundQualityPresets::waveMorph[preset].name);
-  preset_control_->setEnabled(hasSoundPresets());
-  make_phrase_control_->setLabel("MAKE MELODY");
-  make_phrase_control_->setValue("L/R");
-  make_phrase_control_->setEnabled(!onPhrase);
-
-  distortion_control_->setEnabled(true);
-  delay_control_->setEnabled(true);
-
-  if (!more_tab_) {
-    layoutKnobs();
+void TB303ParamsPage::adjustParameter(int index, int direction, bool fine) {
+  const auto* control = parameter(index);
+  if (!control) return;
+  // Options, including the DUAL OSC preset, advance one item per press.
+  const int step = fine || control->hasOptions() ? kKnobStepFine : kKnobStepCoarse;
+  if (isDx()) {
+    const float before = control->value();
+    const auto apply = [&] { mini_acid_.adjustDxKnob(index, direction * step); };
+    if (audio_guard_) audio_guard_(apply);
+    else apply();
+    if (before != control->value()) GroovePuterState::markSceneMutated();
+  } else if (index >= 4 && isTb303Engine()) {
+    const auto id = index == 4 ? TB303ParamId::Oscillator : TB303ParamId::FilterType;
+    withAudioGuard([&] { mini_acid_.adjust303Parameter(id, direction, voice_index_); });
   } else {
-    LabelValueComponent* rows[kMoreRowCount] = {
-        engine_type_control_.get(),
-        osc_control_.get(),
-        filter_control_.get(),
-        distortion_control_.get(),
-        delay_control_.get(),
-        preset_control_.get(),
-        make_phrase_control_.get(),
-    };
-    for (int i = 0; i < kMoreRowCount; ++i) {
-      rows[i]->setBoundaries(Rect{x0 + 4,
-                                  content.y + kMoreRowY + i * (kMoreRowHeight + kMoreRowGap),
-                                  width - 8,
-                                  kMoreRowHeight});
-    }
-  }
-
-  updateTabFocusability();
-  if (focusedChild() && !focusedChild()->isFocusable()) {
-    restoreFocusedSlot();
+    withAudioGuard([&] { mini_acid_.adjustSynthParameter(voice_index_, index, direction * step); });
   }
 }
 
-void TB303ParamsPage::focusComponent(Component* component) {
-  if (!component || !component->isFocusable()) return;
-  const int limit = static_cast<int>(getChildren().size()) + 1;
-  for (int i = 0; i < limit; ++i) {
-    if (focusedChild() == component) return;
-    focusNext();
+void TB303ParamsPage::previewChoice(int direction) {
+  const bool type = more_focus_slot_ == Type;
+  const int count = type ? int(engineOptions(mini_acid_).size()) : presetCount();
+  if (!count || !moreAvailable(more_focus_slot_)) return;
+  if (pending_index_ < 0) {
+    pending_engine_ = mini_acid_.currentSynthEngineName(voice_index_);
+    pending_index_ = type ? engineIndex(mini_acid_, voice_index_) : currentPresetIndex();
   }
-}
-
-void TB303ParamsPage::rememberFocusedSlot() {
-  Component* focused = focusedChild();
-  Component* mainControls[4] = {
-      cutoff_knob_.get(),
-      resonance_knob_.get(),
-      env_amount_knob_.get(),
-      env_decay_knob_.get(),
-  };
-  Component* moreControls[kMoreRowCount] = {
-      engine_type_control_.get(),
-      osc_control_.get(),
-      filter_control_.get(),
-      distortion_control_.get(),
-      delay_control_.get(),
-      preset_control_.get(),
-      make_phrase_control_.get(),
-  };
-
-  if (!more_tab_) {
-    for (uint8_t i = 0; i < 4; ++i) {
-      if (focused == mainControls[i]) {
-        main_focus_slot_ = i;
-        return;
-      }
-    }
-    return;
-  }
-
-  for (uint8_t i = 0; i < kMoreRowCount; ++i) {
-    if (focused == moreControls[i]) {
-      more_focus_slot_ = i;
-      return;
-    }
-  }
-}
-
-void TB303ParamsPage::restoreFocusedSlot() {
-  Component* mainControls[4] = {
-      cutoff_knob_.get(),
-      resonance_knob_.get(),
-      env_amount_knob_.get(),
-      env_decay_knob_.get(),
-  };
-  Component* moreControls[kMoreRowCount] = {
-      engine_type_control_.get(),
-      osc_control_.get(),
-      filter_control_.get(),
-      distortion_control_.get(),
-      delay_control_.get(),
-      preset_control_.get(),
-      make_phrase_control_.get(),
-  };
-
-  if (!more_tab_) {
-    const uint8_t slot = std::min<uint8_t>(main_focus_slot_, 3);
-    focusComponent(mainControls[slot]);
-    return;
-  }
-
-  const uint8_t slot = std::min<uint8_t>(more_focus_slot_, kMoreRowCount - 1);
-  Component* target = moreControls[slot];
-  if (!target->isFocusable()) {
-    target = nullptr;
-    for (Component* candidate : moreControls) {
-      if (candidate->isFocusable()) {
-        target = candidate;
-        break;
-      }
-    }
-  }
-  focusComponent(target);
-}
-
-void TB303ParamsPage::updateTabFocusability() {
-  // Components exist only after setBoundaries() -> initComponents();
-  // layoutComponents() applies the tab on every draw after that.
-  if (!initialized_) return;
-  const bool main = !more_tab_;
-  cutoff_knob_->setFocusable(main);
-  resonance_knob_->setFocusable(main);
-  env_amount_knob_->setFocusable(main);
-  env_decay_knob_->setFocusable(main);
-
-  engine_type_control_->setFocusable(more_tab_ && engine_type_control_->enabled());
-  osc_control_->setFocusable(more_tab_ && osc_control_->enabled());
-  filter_control_->setFocusable(more_tab_ && filter_control_->enabled());
-  distortion_control_->setFocusable(more_tab_ && distortion_control_->enabled());
-  delay_control_->setFocusable(more_tab_ && delay_control_->enabled());
-  preset_control_->setFocusable(more_tab_ && preset_control_->enabled());
-  make_phrase_control_->setFocusable(more_tab_ &&
-                                     make_phrase_control_->enabled());
-}
-
-void TB303ParamsPage::setActiveTab(bool more) {
-  if (isDx()) return;
-  if (!more) sound_open_=sound_naming_=false;
-  if (more_tab_ == more) return;
-  // 0.9.19 S1 (coredump 2026-10-10, StoreProhibited at 0x18): a recreated
-  // Synth page restores its remembered MORE tab in restoreViewContinuity(),
-  // before setBoundaries() has created any component. Only remember the tab.
-  if (!initialized_) {
-    more_tab_ = more;
-    return;
-  }
-  rememberFocusedSlot();
-  more_tab_ = more;
-  updateTabFocusability();
-  restoreFocusedSlot();
-}
-
-void TB303ParamsPage::drawMainSummary(IGfx& gfx, const Rect& content) {
-  const auto p = UI::arrangementStyle();
-  const int y = content.y + kMainSummaryY;
-  const char* engine = engine_type_control_->value();
-  char first[24], second[24];
-  std::snprintf(first, sizeof(first), "%s", osc_control_->value());
-  std::snprintf(second, sizeof(second), "%s", filter_control_->value());
-  if (isTb303Engine()) {
-    upperCase(first);
-    upperCase(second);
-    using WaveMark = UI::UiFooterModel::WaveMark;
-    if (std::strcmp(first, "SAW") == 0) UI::publishKnobWave(WaveMark::Saw);
-    if (std::strcmp(first, "SQR") == 0) UI::publishKnobWave(WaveMark::Square);
-    if (std::strcmp(first, "PULSE") == 0) UI::publishKnobWave(WaveMark::Pulse);
-  }
-
-  // Keep the TB303 anchors stable, expanding for longer engine names and units.
-  const int engineX = content.x + Layout::CONTENT_PAD_X;
-  const int firstX = std::max(content.x + 46, engineX + gfx.textWidth(engine) + 6);
-  const int secondX = std::max(content.x + 72, firstX + gfx.textWidth(first) + 6);
-  const int modeX = std::max(content.x + 123, secondX + gfx.textWidth(second) + 6);
-  gfx.setTextColor(p.text);
-  gfx.drawText(engineX, y, engine);
-  gfx.setTextColor(p.secondary);
-  gfx.drawText(firstX, y, first);
-  gfx.drawText(secondX, y, second);
-  gfx.drawText(modeX, y, modeLabel(mini_acid_.grooveboxMode()));
+  // CUSTOM has no index. Its first step selects the nearest end of the list.
+  pending_index_ = pending_index_ < 0 ? (direction < 0 ? count - 1 : 0)
+                                     : (pending_index_ + direction + count) % count;
 }
 
 void TB303ParamsPage::adjustFocusedElement(int direction, bool fine) {
-  const int step = fine ? kKnobStepFine : kKnobStepCoarse;
+  const int index = focusedParameter();
+  if (index >= 0) {
+    const auto* control = parameter(index);
+    if (!fine && control && !control->hasOptions()) direction *= accelerator_.multiplier(direction);
+    else accelerator_.reset();
+    adjustParameter(index, direction, fine);
+    return;
+  }
+  switch (more_focus_slot_) {
+    case Type:
+    case Preset:
+      previewChoice(direction);
+      break;
+    case Distortion:
+      if (mini_acid_.is303DistortionEnabled(voice_index_) != (direction > 0))
+        withAudioGuard([&] { mini_acid_.toggleDistortion303(voice_index_); });
+      break;
+    case Delay:
+      if (mini_acid_.is303DelayEnabled(voice_index_) != (direction > 0))
+        withAudioGuard([&] { mini_acid_.toggleDelay303(voice_index_); });
+      break;
+    default: break;  // Actions require Enter.
+  }
+}
 
-  if (cutoff_knob_ && cutoff_knob_->isFocused()) {
-    // DUAL OSC: this knob is its Preset (a list of 13): one preset per key, not a coarse step of 5
-    cutoff_knob_->setValue(direction * (isDualOsc() ? 1 : step));
-    return;
-  }
-  if (resonance_knob_ && resonance_knob_->isFocused()) {
-    resonance_knob_->setValue(direction * step);
-    return;
-  }
-  if (env_amount_knob_ && env_amount_knob_->isFocused()) {
-    env_amount_knob_->setValue(direction * step);
-    return;
-  }
-  if (env_decay_knob_ && env_decay_knob_->isFocused()) {
-    env_decay_knob_->setValue(direction * step);
-    return;
-  }
-  if (preset_control_ && preset_control_->isFocused()) {
-    const int current = currentPresetIndex();
-    const int n = presetCount();
-    applyPreset(current < 0 ? (direction > 0 ? 0 : n - 1) : (current + direction + n) % n);
-    return;
-  }
-  if (make_phrase_control_ && make_phrase_control_->isFocused()) {
+void TB303ParamsPage::openSoundBank() {
+  sound_open_ = true;
+  const int bound = mini_acid_.boundSound(voice_index_);
+  if (bound >= 0) sound_slot_ = uint8_t(bound);
+}
+
+void TB303ParamsPage::confirmMore() {
+  if (more_focus_slot_ == Type || more_focus_slot_ == Preset) {
+    if (pending_index_ < 0) {
+      previewChoice(0);
+      return;
+    }
+    const int index = pending_index_;
+    pending_index_ = -1;
+    // A song or scene change must not apply a stale preset to another engine.
+    if (pending_engine_ != mini_acid_.currentSynthEngineName(voice_index_)) return;
+    if (more_focus_slot_ == Type) applyEngine(engineOptions(mini_acid_)[index]);
+    else applyPreset(index);
+  } else if (more_focus_slot_ == Sound) {
+    openSoundBank();
+  } else if (more_focus_slot_ == MakeMelody && moreAvailable(MakeMelody)) {
     if (mini_acid_.hasUnsavedWorkingMelody(voice_index_)) {
       UI::showToast("ALT+R RETURN TO DRAFT", 1400);
       return;
     }
-    // This is a Working edit. The parameter wrapper also marks the scene
-    // persistent, which expires the runtime Undo receipt just created here.
+    // This is a Working edit. A scene revision would expire its Undo receipt.
     const bool made = PhraseSourceToggle::makePhrase(mini_acid_, audio_guard_, voice_index_);
     UI::showToast(made ? "MELODY MADE" : "MAKE MELODY FAILED", 1000);
-    return;
-  }
-  if (engine_type_control_ && engine_type_control_->isFocused()) {
-    cycleEngine(direction);
-    return;
-  }
-  if (osc_control_ && osc_control_->isFocused()) {
-    if (isTb303Engine()) {
-      withAudioGuard([&]() {
-        mini_acid_.adjust303Parameter(TB303ParamId::Oscillator, direction, voice_index_);
-      });
-    } else {
-      adjustGenericParameter(4, direction, fine);
-    }
-    return;
-  }
-  if (filter_control_ && filter_control_->isFocused()) {
-    if (isTb303Engine()) {
-      withAudioGuard([&]() {
-        mini_acid_.adjust303Parameter(TB303ParamId::FilterType, direction, voice_index_);
-      });
-    } else {
-      adjustGenericParameter(5, direction, fine);
-    }
-    return;
-  }
-  if (distortion_control_ && distortion_control_->isFocused()) {
-    const bool enabled = mini_acid_.is303DistortionEnabled(voice_index_);
-    if ((direction > 0 && !enabled) || (direction < 0 && enabled)) {
-      withAudioGuard([&]() { mini_acid_.toggleDistortion303(voice_index_); });
-    }
-    return;
-  }
-  if (delay_control_ && delay_control_->isFocused()) {
-    const bool enabled = mini_acid_.is303DelayEnabled(voice_index_);
-    if ((direction > 0 && !enabled) || (direction < 0 && enabled)) {
-      withAudioGuard([&]() { mini_acid_.toggleDelay303(voice_index_); });
-    }
+    if (made) moveFocus(1);
   }
 }
 
 #include "tb303_sound.inc"
 
-void TB303ParamsPage::draw(IGfx& gfx) {
-  if (!initialized_) initComponents();
+void TB303ParamsPage::fillMore(UI::SynthFocus& view) const {
+  const int group = more_focus_slot_ / 4;
+  view.selected = more_focus_slot_ % 4;
+  const bool melody = mini_acid_.currentSequencedSource(voice_index_) == MiniAcid::SequencedSource::Phrase;
+  std::snprintf(view.status, sizeof(view.status), "%s  %d/2  ESC BACK",
+                melody ? "MELODY" : "STEPS", group + 1);
+  auto field = [&](int slot, const char* label, const char* value, int level = -1) {
+    std::snprintf(view.labels[slot], sizeof(view.labels[slot]), "%s", label);
+    std::snprintf(view.values[slot], sizeof(view.values[slot]), "%s", value);
+    if (slot == view.selected) view.level = level;
+  };
+  if (group == 0) {
+    const auto& options = engineOptions(mini_acid_);
+    const int type = pending_index_ >= 0 ? pending_index_ : engineIndex(mini_acid_, voice_index_);
+    field(0, "TYPE", type >= 0 ? options[type].c_str() : "--", choiceLevel(type, options.size()));
+    const bool tb303 = isTb303Engine();
+    fillParameter(view, 1, parameter(4), tb303 ? "OSC" : nullptr);
+    fillParameter(view, 2, parameter(5), tb303 ? "FILTER" : nullptr);
+    const bool distortion = mini_acid_.is303DistortionEnabled(voice_index_);
+    field(3, "DISTORT", distortion ? "ON" : "OFF", distortion ? 1000 : 0);
+  } else {
+    const bool delay = mini_acid_.is303DelayEnabled(voice_index_);
+    field(0, "DELAY", delay ? "ON" : "OFF", delay ? 1000 : 0);
+    if (hasSoundPresets()) {
+      const int preset = pending_index_ >= 0 ? pending_index_ : currentPresetIndex();
+      const char* name = preset < 0 ? "CUSTOM" : isDualOsc() ? kDualOscPresetNames[preset]
+          : isTb303Engine() ? SoundQualityPresets::tb303[preset].name
+                           : SoundQualityPresets::waveMorph[preset].name;
+      field(1, "PRESET", name, choiceLevel(preset, presetCount()));
+    } else {
+      field(1, "PRESET", "--");
+    }
+    field(2, "MELODY", moreAvailable(MakeMelody) ? "MAKE" : "--");
+    field(3, "SOUND", "BANK");
+  }
 
+  if (pending_index_ >= 0) {
+    std::strcpy(view.status, "PENDING");
+    view.help = "U/D VALUE  ESC CANCEL";
+    view.hint = "ENT APPLY";
+  } else if (more_focus_slot_ == MakeMelody || more_focus_slot_ == Sound) {
+    view.help = "L/R SELECT";
+    view.hint = more_focus_slot_ == Sound ? "ENT OPEN" : "ENT MAKE";
+  } else if (UI::isHintOverlayActive()) {
+    view.help = "S SOUND  ALT+R SOURCE";
+    view.hint = "ESC BACK";
+  } else if (more_focus_slot_ == Type || more_focus_slot_ == Preset) {
+    view.hint = "ENT EDIT";
+  } else if (more_focus_slot_ == Delay || more_focus_slot_ == Distortion) {
+    view.hint = "S SOUND";
+  }
+}
+
+void TB303ParamsPage::draw(IGfx& gfx) {
   UI::drawStandardHeader(gfx, mini_acid_, title_.c_str());
   const auto& content = Layout::CONTENT;
-  const Rect contentRect{content.x, content.y, content.w, content.h};
   gfx.fillRect(content.x, content.y, content.w, content.h, UI::arrangementStyle().background);
-  if (isDx()) {
-    const auto p = UI::arrangementStyle();
-    const int y = content.y + kMainSummaryY;
-    gfx.setTextColor(p.synth(voice_index_));
-    gfx.drawText(Layout::CONTENT_PAD_X, y, "TB303");
-    gfx.setTextColor(p.text);
-    const bool ready = mini_acid_.dxKnob(0) != nullptr;
-    gfx.drawText(46, y, !ready ? "NO MEMORY" : mini_acid_.dxLocalEnabled() ? "LOCAL ON" : "LOCAL OFF");
-    gfx.setTextColor(p.secondary);
-    gfx.drawText(123, y, "ALT+O");
-    if (ready) {
-      layoutKnobs();
-      Container::draw(gfx_);
-    }
-    UI::publishShellInfo("A/Z S/X D/C F/V", "TAB MIDI");
-    UI::drawStandardFooter(gfx, "[L/R]FOCUS [U/D]VAL", "[CTRL]FINE");
-    return;
-  }
   if (sound_open_) { drawSoundBank(gfx); return; }
-  layoutComponents();
 
+  UI::SynthFocus view;
+  const std::string engine = isDx() ? "TB303" : mini_acid_.currentSynthEngineName(voice_index_);
+  std::snprintf(view.title, sizeof(view.title), "%s  %s", more_tab_ ? "MORE" : "LOCAL", engine.c_str());
+  char glideMode[24], glideTime[16];
   if (more_tab_) {
-    UI::publishPanel(UI::Panel::More);
-    const auto p = UI::arrangementStyle();
-    const int y = content.y + 5;
-    const int inset = Layout::CONTENT_PAD_X + 4;
-    const bool melody = mini_acid_.currentSequencedSource(voice_index_) ==
-                        MiniAcid::SequencedSource::Phrase;
-    gfx.setTextColor(p.secondary);
-    gfx.drawText(content.x + inset, y, "SOURCE");
-    gfx.drawText(123, y, modeLabel(mini_acid_.grooveboxMode()));
-    gfx.setTextColor(p.ink);
-    gfx.drawText(50, y, melody ? "MELODY" : "STEPS");
-    gfx.drawLine(content.x + inset, y + 10, content.x + content.w - inset - 1, y + 10, p.rule);
+    if (pending_index_ >= 0 && pending_engine_ != engine) pending_index_ = -1;
+    if (!moreAvailable(more_focus_slot_)) more_focus_slot_ = Type;
+    fillMore(view);
   } else {
-    drawMainSummary(gfx, contentRect);
-  }
-  Container::draw(gfx_);
+    view.selected = main_focus_slot_;
+    for (int i = 0; i < 4; ++i) fillParameter(view, i, parameter(i));
+    if (isDx()) {
+      std::strcpy(view.status, !parameter(0) ? "NO MEMORY" :
+                  mini_acid_.dxLocalEnabled() ? "ON  ALT+O" : "OFF  ALT+O");
+    } else {
+      using namespace GroovePuterOutput;
+      const Track track = voice_index_ == 0 ? Track::SynthA : Track::SynthB;
+      if (mode(track) == Mode::Midi) std::strcpy(view.status, "OFF  ALT+O");
+      else std::snprintf(view.status, sizeof(view.status), "%c%d  ENT MORE",
+                         'A' + mini_acid_.current303BankIndex(voice_index_),
+                         mini_acid_.current303PatternIndex(voice_index_) + 1);
+    }
 
-  if (!more_tab_) {
-    if (isTb303Engine()) {
+    if (UI::isHintOverlayActive()) {
+      view.help = "A/Z  S/X  D/C  F/V";
+      view.hint = isDx() ? "ALT+O" : "ENT MORE";
+    } else if (glide_info_ && !isDx() && isTb303Engine()) {
       const auto& glide = mini_acid_.sceneManager().currentScene().tbGlide[voice_index_];
-      char status[32];
-      std::snprintf(status,sizeof(status),"L GLIDE %s",glide.label());
-      char time[20];
-      std::snprintf(time,sizeof(time),"J/K %ums",unsigned(glide.ms));
-      UI::publishShellInfo(status,time);
-    } else UI::publishShellInfo(mini_acid_.is303DistortionEnabled(voice_index_) ? "DST ON" : "DST OFF",
-                         mini_acid_.is303DelayEnabled(voice_index_) ? "DLY ON" : "DLY OFF");
-    UI::drawStandardFooter(gfx,
-                           "[TAB]M [L/R]FOCUS [U/D]VAL",
-                           "HOLD:ACCEL [CTRL]FINE");
-  } else {
-    char synthInfo[64];
-    std::snprintf(synthInfo, sizeof(synthInfo), "%s: %s",
-                  voice_index_ == 0 ? "SYNTH-A" : "SYNTH-B", engine_type_control_->value());
-    UI::publishShellInfo(synthInfo, "[S] SOUND");
-    UI::drawStandardFooter(gfx,
-                           "[TAB]N [U/D]ROW [L/R]CHANGE",
-                           "[S]SOUND [ENT]LIST");
+      std::snprintf(glideMode, sizeof(glideMode), "L GLIDE %s", glide.label());
+      std::snprintf(glideTime, sizeof(glideTime), "J/K %ums", unsigned(glide.ms));
+      view.help = glideMode;
+      view.hint = glideTime;
+    }
   }
-  if (engine_popup_ && preset_popup_.isOpen()) {
-    const auto options = availableSynthEngines(mini_acid_);
-    std::vector<const char*> labels;
-    labels.reserve(options.size());
-    for (const auto& option : options) labels.push_back(option.c_str());
-    preset_popup_.draw(gfx, labels.data());
-  } else {
-    const int n = presetCount();
-    const char* labels[kDualOscPresetCount];
-    for (int i = 0; i < n; ++i) labels[i] = isDualOsc() ? kDualOscPresetNames[i]
-        : isTb303Engine() ? SoundQualityPresets::tb303[i].name : SoundQualityPresets::waveMorph[i].name;
-    preset_popup_.draw(gfx, labels);
-  }
+  UI::drawSynthFocus(gfx, voice_index_, view);
 }
 
 const std::string& TB303ParamsPage::getTitle() const {
   return title_;
 }
 
-bool TB303ParamsPage::handleEvent(UIEvent& ui_event) {
-  if (ui_event.event_type != GROOVEPUTER_KEY_DOWN) {
-    return Container::handleEvent(ui_event);
-  }
-
-  if (sound_open_) return handleSoundBank(ui_event);
-  if (more_tab_ && !preset_popup_.isOpen() && !ui_event.ctrl && !ui_event.alt && !ui_event.meta &&
-      (ui_event.key=='s' || ui_event.key=='S')) {
-    sound_open_=true;
-    const int bound=mini_acid_.boundSound(voice_index_);
-    if (bound>=0) sound_slot_=uint8_t(bound);
+bool TB303ParamsPage::handlePointer(const UIEvent& e) {
+  if (e.event_type == GROOVEPUTER_MOUSE_UP && dragging_) {
+    dragging_ = false;
     return true;
   }
-  if (preset_popup_.isOpen()) {
-    const auto result = preset_popup_.handleEvent(ui_event);
-    if (result == UI::SelectionPopupResult::Confirmed) {
-      const int index = preset_popup_.selectedIndex();
-      if (engine_popup_) {
-        const auto options = availableSynthEngines(mini_acid_);
-        if (index < static_cast<int>(options.size())) applyEngine(options[index]);
-      } else {
-        applyPreset(index);
-      }
+  if (e.event_type == GROOVEPUTER_MOUSE_DRAG && dragging_) {
+    drag_accum_ += e.dy ? e.dy : e.y - last_drag_y_;
+    last_drag_y_ = e.y;
+    while (std::abs(drag_accum_) >= 4) {
+      const int direction = drag_accum_ < 0 ? 1 : -1;
+      adjustFocusedElement(direction, true);
+      drag_accum_ += direction * 4;
     }
     return true;
   }
-  if (!ui_event.alt && !ui_event.ctrl && !ui_event.meta &&
-      (ui_event.key == '\n' || ui_event.key == '\r') &&
-      engine_type_control_ && engine_type_control_->isFocused()) {
-    openEnginePopup(); return true;
+  const bool scroll = e.event_type == GROOVEPUTER_MOUSE_SCROLL && e.wheel_dy;
+  if (!scroll && (e.event_type != GROOVEPUTER_MOUSE_DOWN || e.button != MOUSE_BUTTON_LEFT))
+    return false;
+  if (e.x < 0 || e.x >= Layout::SCREEN_W || e.y < 30 || e.y >= Layout::PERFORMANCE_HUD.y)
+    return false;
+  if (e.y < 56) {
+    const int slot = 4 * e.x / Layout::SCREEN_W;
+    if (more_tab_) {
+      const int item = (more_focus_slot_ / 4) * 4 + slot;
+      if (!moreAvailable(item)) return true;
+      if (item != more_focus_slot_) pending_index_ = -1;
+      more_focus_slot_ = item;
+    } else main_focus_slot_ = slot;
+  }
+  glide_info_ = false;
+  if (scroll) adjustFocusedElement(e.wheel_dy > 0 ? 1 : -1, true);
+  else {
+    dragging_ = true;
+    drag_accum_ = 0;
+    last_drag_y_ = e.y;
+  }
+  return true;
+}
+
+bool TB303ParamsPage::handleEvent(UIEvent& ui_event) {
+  if (ui_event.event_type != GROOVEPUTER_KEY_DOWN)
+    return !sound_open_ && handlePointer(ui_event);
+  if (sound_open_) return handleSoundBank(ui_event);
+  glide_info_ = dragging_ = false;
+  if (pending_index_ >= 0 && pending_engine_ != mini_acid_.currentSynthEngineName(voice_index_)) {
+    pending_index_ = -1;
+    return true;
+  }
+  if (pending_index_ >= 0 && (UIInput::isBack(ui_event) || ui_event.key == 127 ||
+      ui_event.key == 96 || ui_event.scancode == GROOVEPUTER_ESCAPE)) {
+    pending_index_ = -1;
+    return true;
+  }
+  if (UIInput::isGlobalNav(ui_event)) return false;
+  const int nav = UIInput::navCode(ui_event);
+  const bool fine = ui_event.ctrl;
+  if (nav == GROOVEPUTER_LEFT || nav == GROOVEPUTER_RIGHT) {
+    moveFocus(nav == GROOVEPUTER_RIGHT ? 1 : -1);
+    return true;
+  }
+  if (nav == GROOVEPUTER_UP || nav == GROOVEPUTER_DOWN) {
+    if (!ui_event.repeat) accelerator_.reset();
+    adjustFocusedElement(nav == GROOVEPUTER_UP ? 1 : -1, fine);
+    return true;
+  }
+  accelerator_.reset();
+  if (more_tab_ && !ui_event.ctrl && !ui_event.alt && !ui_event.meta &&
+      UIInput::isConfirm(ui_event)) {
+    if (!ui_event.repeat) confirmMore();
+    return true;
+  }
+  if (pending_index_ >= 0) return true;
+  if (more_tab_ && !ui_event.ctrl && !ui_event.alt && !ui_event.meta &&
+      (ui_event.key == 's' || ui_event.key == 'S')) {
+    if (!ui_event.repeat) openSoundBank();
+    return true;
   }
   if (!isDx() && ui_event.alt && !ui_event.ctrl && !ui_event.meta &&
       (ui_event.key == 'r' || ui_event.key == 'R' || ui_event.scancode == GROOVEPUTER_R)) {
@@ -953,94 +480,29 @@ bool TB303ParamsPage::handleEvent(UIEvent& ui_event) {
                            ? "SOURCE: MELODY" : "SOURCE: STEPS", 1000);
     return true;
   }
-  if (!ui_event.alt && !ui_event.ctrl && !ui_event.meta &&
-      (ui_event.key == '\n' || ui_event.key == '\r') &&
-      ((preset_control_ && preset_control_->isFocused()) ||
-       (isDualOsc() && cutoff_knob_ && cutoff_knob_->isFocused()))) {
-    openPresetPopup(); return true;
-  }
-
-  static UIInput::HoldAccelerator knobAccelerator;
-
-  // Ctrl+R resets the focused continuous engine parameter without changing
-  // TYPE, PRESET, waveform lists, post-engine toggles, or another synth voice.
+  if (ui_event.alt || ui_event.meta) return false;
   if (GroovePuterLiveControl::resetFocusedParameterChord(ui_event)) {
-    knobAccelerator.reset();
-    int parameterIndex = -1;
-    if (!more_tab_) {
-      if (cutoff_knob_ && cutoff_knob_->isFocused()) parameterIndex = 0;
-      else if (resonance_knob_ && resonance_knob_->isFocused()) parameterIndex = 1;
-      else if (env_amount_knob_ && env_amount_knob_->isFocused()) parameterIndex = 2;
-      else if (env_decay_knob_ && env_decay_knob_->isFocused()) parameterIndex = 3;
-    } else if (!isTb303Engine()) {
-      if (osc_control_ && osc_control_->isFocused()) parameterIndex = 4;
-      else if (filter_control_ && filter_control_->isFocused()) parameterIndex = 5;
-    }
-    if (isDx()) {
-      const auto* knob = mini_acid_.dxKnob(parameterIndex);
-      if (!knob) return true;
-      const float before = knob->value();
-      audio_guard_([&] { mini_acid_.resetDxKnob(parameterIndex); });
-      if (knob->value() != before) GroovePuterState::markSceneMutated();
-      UI::showToast("DX KNOB RESET", 800);
-      return true;
-    }
-    if (parameterIndex < 0 ||
-        parameterIndex >= mini_acid_.synthParameterCount(voice_index_)) {
-      UI::showToast("RESET: CONTINUOUS KNOBS", 1000);
-      return true;
-    }
-    const Parameter& parameter = mini_acid_.synthParameter(voice_index_, parameterIndex);
-    if (parameter.hasOptions() || parameter.max() <= parameter.min()) {
+    const int parameterIndex = focusedParameter();
+    const auto* p = parameter(parameterIndex);
+    if (!p || p->hasOptions() || p->max() <= p->min()) {
       UI::showToast("RESET: CONTINUOUS KNOBS", 1000);
       return true;
     }
     char toast[32];
-    std::snprintf(toast, sizeof(toast), "RESET: %s", parameter.label());
+    std::snprintf(toast, sizeof(toast), "RESET: %s", p->label());
     bool changed = false;
-    const auto reset = [&]() {
-      changed = mini_acid_.resetSynthParameter(voice_index_, parameterIndex);
+    const auto reset = [&] {
+      if (isDx()) {
+        const float before = p->value();
+        mini_acid_.resetDxKnob(parameterIndex);
+        changed = p->value() != before;
+      } else changed = mini_acid_.resetSynthParameter(voice_index_, parameterIndex);
     };
-    // The generic withAudioGuard wrapper marks even no-ops as dirty. For
-    // this reset we publish a scene revision only if its actual value moved.
     if (audio_guard_) audio_guard_(reset);
     else reset();
     if (changed) GroovePuterState::markSceneMutated();
     UI::showToast(changed ? toast : "RESET: ALREADY DEFAULT", 1000);
     return true;
-  }
-
-  if (UIInput::isGlobalNav(ui_event)) return false;
-  const int nav = UIInput::navCode(ui_event);
-  const bool fine = ui_event.ctrl;
-  if (more_tab_) {
-    // MORE is a vertical list: Up/Down selects a row and Left/Right edits it.
-    switch (nav) {
-      case GROOVEPUTER_UP: knobAccelerator.reset(); focusPrev(); return true;
-      case GROOVEPUTER_DOWN: knobAccelerator.reset(); focusNext(); return true;
-      case GROOVEPUTER_LEFT: knobAccelerator.reset(); adjustFocusedElement(-1, fine); return true;
-      case GROOVEPUTER_RIGHT: knobAccelerator.reset(); adjustFocusedElement(1, fine); return true;
-      default: break;
-    }
-  } else {
-    // MAIN is a horizontal row of knobs: Left/Right selects and Up/Down edits.
-    switch (nav) {
-      case GROOVEPUTER_LEFT: knobAccelerator.reset(); focusPrev(); return true;
-      case GROOVEPUTER_RIGHT: knobAccelerator.reset(); focusNext(); return true;
-      case GROOVEPUTER_UP: {
-        const int multiplier = fine ? 1 : knobAccelerator.multiplier(1);
-        if (fine) knobAccelerator.reset();
-        adjustFocusedElement(multiplier, fine);
-        return true;
-      }
-      case GROOVEPUTER_DOWN: {
-        const int multiplier = fine ? 1 : knobAccelerator.multiplier(-1);
-        if (fine) knobAccelerator.reset();
-        adjustFocusedElement(-multiplier, fine);
-        return true;
-      }
-      default: break;
-    }
   }
 
   char key = ui_event.key;
@@ -1049,7 +511,6 @@ bool TB303ParamsPage::handleEvent(UIEvent& ui_event) {
     if (value >= 1 && value <= 26)
       key = static_cast<char>('a' + value - 1);
   }
-  knobAccelerator.reset();
   const char lowerKey = key
       ? static_cast<char>(std::tolower(static_cast<unsigned char>(key)))
       : 0;
@@ -1060,6 +521,7 @@ bool TB303ParamsPage::handleEvent(UIEvent& ui_event) {
   }
   if (!ui_event.ctrl && !ui_event.alt && !ui_event.meta) {
     if (isTb303Engine() && (lowerKey == 'l' || lowerKey == 'j' || lowerKey == 'k')) {
+      glide_info_ = true;
       auto& glide = mini_acid_.sceneManager().currentScene().tbGlide[voice_index_];
       if (lowerKey == 'l') {
         if (ui_event.repeat) return true;
@@ -1074,14 +536,6 @@ bool TB303ParamsPage::handleEvent(UIEvent& ui_event) {
       char message[42];
       std::snprintf(message,sizeof(message),"GLIDE %s %ums",glide.label(),unsigned(glide.ms));
       UI::showToast(message,750);
-      return true;
-    }
-    if (key == '[' || key == '{') {
-      cycleEngine(-1);
-      return true;
-    }
-    if (key == ']' || key == '}') {
-      cycleEngine(1);
       return true;
     }
   }
@@ -1106,20 +560,12 @@ bool TB303ParamsPage::handleEvent(UIEvent& ui_event) {
     if (lowerKey == 'v' || ui_event.scancode == GROOVEPUTER_V) { withAudioGuard([&]() { mini_acid_.set303Parameter(TB303ParamId::EnvDecay, 420.0f, voice_index_); mini_acid_.markSoundManual(voice_index_,3); }); return true; }
   }
 
-  if (!key) return Container::handleEvent(ui_event);
+  if (!key) return false;
 
   if (ui_event.ctrl && !ui_event.alt && key >= '1' && key <= '2') {
     const int bankIndex = key - '1';
     withAudioGuard([&]() { mini_acid_.set303BankIndex(voice_index_, bankIndex); });
     UI::showToast(bankIndex == 0 ? "Bank: A" : "Bank: B", 800);
-    return true;
-  }
-
-  const bool mainKnobKey = lowerKey == 'a' || lowerKey == 'z' ||
-      lowerKey == 's' || lowerKey == 'x' ||
-      lowerKey == 'd' || lowerKey == 'c' ||
-      lowerKey == 'f' || lowerKey == 'v';
-  if (more_tab_ && !ui_event.ctrl && !ui_event.alt && !ui_event.meta && mainKnobKey) {
     return true;
   }
 
@@ -1138,28 +584,9 @@ bool TB303ParamsPage::handleEvent(UIEvent& ui_event) {
 
   if (handleKnobKey(lowerKey, fine)) return true;
   switch (lowerKey) {
-    case 't':
-      if (isTb303Engine()) {
-        withAudioGuard([&]() { mini_acid_.adjust303Parameter(TB303ParamId::Oscillator, 1, voice_index_); });
-      } else {
-        adjustGenericParameter(4, 1, fine);
-      }
-      return true;
-    case 'g':
-      if (isTb303Engine()) {
-        withAudioGuard([&]() { mini_acid_.adjust303Parameter(TB303ParamId::Oscillator, -1, voice_index_); });
-      } else {
-        adjustGenericParameter(4, -1, fine);
-      }
-      return true;
-    case 'y':
-      if (isTb303Engine()) {
-        withAudioGuard([&]() { mini_acid_.adjust303Parameter(TB303ParamId::FilterType, 1, voice_index_); });
-      } else {
-        adjustGenericParameter(5, 1, fine);
-      }
-      return true;
-
+    case 't': adjustParameter(4, 1, fine); return true;
+    case 'g': adjustParameter(4, -1, fine); return true;
+    case 'y': adjustParameter(5, 1, fine); return true;
     case 'n':
       withAudioGuard([&]() { mini_acid_.toggleDistortion303(voice_index_); });
       return true;
@@ -1170,68 +597,18 @@ bool TB303ParamsPage::handleEvent(UIEvent& ui_event) {
       break;
   }
 
-  return Container::handleEvent(ui_event);
+  return false;
 }
 
 bool TB303ParamsPage::handleKnobKey(char key, bool fine) {
-  const int directKnobStep = fine ? kKnobStepFine : kKnobStepCoarse;
-  switch (key) {
-    case 'a': if (cutoff_knob_) cutoff_knob_->setValue(isDualOsc() ? 1 : directKnobStep); return true;
-    case 'z': if (cutoff_knob_) cutoff_knob_->setValue(isDualOsc() ? -1 : -directKnobStep); return true;
-    case 's': if (resonance_knob_) resonance_knob_->setValue(directKnobStep); return true;
-    case 'x': if (resonance_knob_) resonance_knob_->setValue(-directKnobStep); return true;
-    case 'd': if (env_amount_knob_) env_amount_knob_->setValue(directKnobStep); return true;
-    case 'c': if (env_amount_knob_) env_amount_knob_->setValue(-directKnobStep); return true;
-    case 'f': if (env_decay_knob_) env_decay_knob_->setValue(directKnobStep); return true;
-    case 'v': if (env_decay_knob_) env_decay_knob_->setValue(-directKnobStep); return true;
-    default: return false;
-  }
-}
-
-bool TB303ParamsPage::hasSoundPresets() const {
-  const auto name = mini_acid_.currentSynthEngineName(voice_index_);
-  return name == "TB303" || name == "WAVEMORPH" || name == "DUAL OSC";
-}
-bool TB303ParamsPage::isDualOsc() const {
-  return !isDx() && mini_acid_.currentSynthEngineName(voice_index_) == "DUAL OSC";
-}
-int TB303ParamsPage::presetCount() const {
-  return isDualOsc() ? kDualOscPresetCount : 3;
-}
-int TB303ParamsPage::currentPresetIndex() const {
-  // DUAL OSC: its Preset parameter (index 0) is always one of the 13, so there is no CUSTOM state
-  if (isDualOsc()) return mini_acid_.synthParameter(voice_index_, 0).optionIndex();
-  return mini_acid_.soundQualityPresetIndex(voice_index_);
-}
-void TB303ParamsPage::openPresetPopup() {
-  if (!hasSoundPresets()) return;
-  engine_popup_ = false;
-  const int index = currentPresetIndex();
-  preset_popup_.open(isDualOsc() ? "DUAL OSC PRESET" : "SOUND PRESET", presetCount(), index < 0 ? 0 : index);
-}
-void TB303ParamsPage::openEnginePopup() {
-  const auto options = availableSynthEngines(mini_acid_);
-  if (options.empty()) return;
-  const int index = findEngineIndex(options, mini_acid_.currentSynthEngineName(voice_index_));
-  engine_popup_ = true;
-  preset_popup_.open("SYNTH TYPE", static_cast<uint8_t>(options.size()), index < 0 ? 0 : index);
-}
-void TB303ParamsPage::applyPreset(int index) {
-  if (!hasSoundPresets()) return;
-  if (isDualOsc()) {
-    // the Preset parameter moves by steps of 1; the difference to the target index is the number of steps
-    const int steps = index - currentPresetIndex();
-    if (steps != 0) withAudioGuard([&]() { mini_acid_.adjustSynthParameter(voice_index_, 0, steps); });
-    return;
-  }
-  withAudioGuard([&]() { mini_acid_.applySoundQualityPreset(voice_index_, index); });
-}
-
-void TB303ParamsPage::loadModePreset(int index) {
-  withAudioGuard([&]() {
-    mini_acid_.modeManager().apply303Preset(voice_index_, index);
-    current_preset_index_ = index;
-  });
+  constexpr char keys[] = "azsxdcfv";
+  const char* hit = key ? std::strchr(keys, key) : nullptr;
+  if (!hit) return false;
+  if (more_tab_) return true;
+  const int offset = int(hit - keys);
+  main_focus_slot_ = offset / 2;
+  adjustParameter(main_focus_slot_, offset % 2 ? -1 : 1, fine);
+  return true;
 }
 
 std::unique_ptr<MultiPageHelpDialog> TB303ParamsPage::getHelpDialog() {

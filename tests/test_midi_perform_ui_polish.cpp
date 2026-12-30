@@ -8,10 +8,12 @@
 #include "src/platform/cardputer_usb_role_runtime.h"
 #include "src/input/performance_keyboard.h"
 #include "src/ui/midi_device_profile_ui.h"
+#include "src/ui/external_device_studio.h"
 #include "src/ui/pages/project_page.h"
 #include "src/ui/pages/perform_page.h"
 #include "src/ui/pages/synth_midi_page.h"
 #include "src/midi/cutoff_sweep.h"
+#include "src/midi/pattern_route_view.h"
 #include "src/ui/ui_common.h"
 
 SerialMock Serial;
@@ -138,63 +140,212 @@ int main() {
   // the SEQTRAK default channels.
   SynthMidiPage synthA(gfx, engine, AudioGuard{}, 0);
   SynthMidiPage synthB(gfx, engine, AudioGuard{}, 1);
-  const auto checkMidiRouteLabels = [&] (
-      GroovePuterMidi::MidiDeviceProfile profile,
-      const char* synthALabel, const char* synthBLabel) {
-    GroovePuterMidi::midiDeviceProfileRuntime().initialize(
-        GroovePuterMidi::makeDefaultMidiOutputSettings(profile));
+  SynthMidiPage dx(gfx, engine, AudioGuard{}, 2);
+  using GroovePuterMidi::MidiDeviceProfile;
+  using MidiRequest = GroovePuterMidi::CutoffRequest;
+  const auto draw = [&](SynthMidiPage& page) {
     gfx.texts.clear();
-    synthA.draw(gfx);
-    assert(gfx.has(synthALabel));
-    gfx.bodyFits();
-    gfx.texts.clear();
-    synthB.draw(gfx);
-    assert(gfx.has(synthBLabel));
+    page.draw(gfx);
     gfx.bodyFits();
   };
-  checkMidiRouteLabels(GroovePuterMidi::MidiDeviceProfile::SeqtrakNative,
-                       "SEQTRAK CH08", "SEQTRAK CH09");
-  checkMidiRouteLabels(GroovePuterMidi::MidiDeviceProfile::GeneralMidi,
-                       "GM CH01", "GM CH02");
-  checkMidiRouteLabels(GroovePuterMidi::MidiDeviceProfile::GenericMidi,
-                       "GENERIC CH01", "GENERIC CH02");
-  checkMidiRouteLabels(GroovePuterMidi::MidiDeviceProfile::Custom,
-                       "CUSTOM CH08", "CUSTOM CH09");
-  GroovePuterMidi::midiDeviceProfileRuntime().initialize(
-      GroovePuterMidi::makeDefaultMidiOutputSettings(
-          GroovePuterMidi::MidiDeviceProfile::SeqtrakNative));
-  gfx.texts.clear();
+  const auto checkMidiRouteLabels = [&] (
+      MidiDeviceProfile profile, const char* name,
+      const char* synthALabel, const char* synthBLabel, const char* dxLabel) {
+    auto settings = GroovePuterMidi::makeDefaultMidiOutputSettings(profile);
+    settings.enabled = true;
+    GroovePuterMidi::midiDeviceProfileRuntime().initialize(settings);
+    draw(synthA);
+    assert(gfx.has(name) && gfx.has(synthALabel));
+    draw(synthB);
+    assert(gfx.has(name) && gfx.has(synthBLabel));
+    draw(dx);
+    assert(gfx.has(name) && gfx.has(dxLabel));
+  };
+  checkMidiRouteLabels(MidiDeviceProfile::GeneralMidi, "GM", "CH01", "CH02", "NO ROUTE");
+  checkMidiRouteLabels(MidiDeviceProfile::GenericMidi, "GENERIC", "CH01", "CH02", "NO ROUTE");
+  auto left = scan(GROOVEPUTER_LEFT);
+  assert(synthA.handleEvent(left));
+  draw(synthA);
+  assert(gfx.has("CC11") && !gfx.has("EQ HI") && !gfx.has("EQ LO"));
+  checkMidiRouteLabels(MidiDeviceProfile::Custom, "CUSTOM", "CH08", "CH09", "NO ROUTE");
+  checkMidiRouteLabels(MidiDeviceProfile::Reaper, "REAPER", "CH02", "CH04", "CH03");
+  checkMidiRouteLabels(MidiDeviceProfile::SeqtrakNative, "SEQTRAK", "CH08", "CH09", "CH10");
+
+  // The studio shortcut must honour the original stop guard and voice.
+  auto remote = key('r');
+  assert(!dx.handleEvent(remote));
+  if (GroovePuterUi::ExternalDeviceStudio::offered()) {
+    engine.start();
+    assert(synthA.handleEvent(remote));
+    assert(!GroovePuterUi::ExternalDeviceStudio::melodyOpen());
+    engine.stop();
+    int voice = 0;
+    for (auto* page : {&synthA, &synthB}) {
+      draw(*page);
+      assert(gfx.has("R REMOTE"));
+      assert(page->handleEvent(remote));
+      assert(GroovePuterUi::ExternalDeviceStudio::melodyOpen());
+#if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC)
+      assert(seqtrak::editor().ownerVoice() == voice);
+#endif
+      ++voice;
+      GroovePuterUi::ExternalDeviceStudio::close();
+    }
+  } else {
+    assert(!synthA.handleEvent(remote));
+    assert(!synthB.handleEvent(remote));
+  }
 
   auto& midi = GroovePuterMidi::gCutoffControl[0];
-  const auto midiDraw = [&] {
-    gfx.texts.clear();
-    synthA.draw(gfx);
-    gfx.bodyFits();
-  };
   const auto midiKey = [&](UIEvent e) { assert(synthA.handleEvent(e)); };
-  midiDraw();
+  draw(synthA);
   assert(gfx.has("CUTOFF") && gfx.has("RESO") && gfx.has("DELAY") && gfx.has("REVERB"));
   assert(gfx.has("--") && gfx.has("CC74"));
-  midiKey(scan(GROOVEPUTER_DOWN));
-  midiDraw();
+  midiKey(key('\n'));
+  draw(synthA);
   assert(gfx.has("SET A VALUE") && gfx.has("TARGET") && gfx.has("TIME"));
+  assert(!gfx.has("CONTROLLER"));
   midi.publish(46, true, 2, true, 3, false, 2, 0);
-  midiDraw();
+  draw(synthA);
   assert(gfx.has("CUTOFF") && gfx.has("RESO") && gfx.has("2/4 BARS"));
   assert(std::strstr(UI::publishedShellInfoRight(), "STOPS CUTOFF"));
   midiKey(scan(GROOVEPUTER_ESCAPE));
-  midiDraw();
+  draw(synthA);
   assert(gfx.has("46") && gfx.has("CC71") && !gfx.has("TARGET"));
-  midiKey(key('\n'));
-  assert(synthA.popupOpen());
-  midiKey(scan(GROOVEPUTER_ESCAPE));
-  assert(!synthA.popupOpen());
-  midiKey(scan(GROOVEPUTER_RIGHT));
-  assert(GroovePuterMidi::CutoffRequest::controller(midi.loadRequest()) == 3);
-  assert(GroovePuterMidi::CutoffRequest::value(midi.loadRequest()) == 51);
+  midiKey(scan(GROOVEPUTER_UP));
+  assert(MidiRequest::controller(midi.loadRequest()) == 3);
+  assert(MidiRequest::value(midi.loadRequest()) == 51);
   midi.publish(127, false, 0, true, 8, false);
-  midiDraw();
+  draw(synthA);
   assert(gfx.has("EXPR") && gfx.has("127"));
+
+  // Identical navigation on all three lanes. Browsing never posts a request,
+  // including when a manual edit has not reached the dispatcher yet.
+  SynthMidiPage* pages[] = {&synthA, &synthB, &dx};
+  for (int v = 0; v < 3; ++v) {
+    auto& lane = GroovePuterMidi::gCutoffControl[v];
+    lane.publish(64, false, 0, true, 0, false);
+    auto& page = *pages[v];
+    const auto send = [&](UIEvent e, bool ctrl = false) {
+      e.ctrl = ctrl;
+      assert(page.handleEvent(e));
+    };
+    draw(page);
+    assert(gfx.has("CC74"));
+    assert(std::strcmp(UI::publishedShellInfoRight(), "CTRL FINE") == 0);
+    const auto before = lane.loadRequest();
+    for (const char* cc : {"CC71", "CC91", "CC94", "CC07", "CC73", "CC75",
+                           "CC10", "CC11", "CC20", "CC21", "CC74"}) {
+      send(scan(GROOVEPUTER_RIGHT));
+      draw(page);
+      assert(gfx.has(cc) && !gfx.has("CONTROLLER"));
+      assert(lane.loadRequest() == before);
+    }
+    send(scan(GROOVEPUTER_RIGHT));
+    send(scan(GROOVEPUTER_UP));
+    send(scan(GROOVEPUTER_UP), true);
+    const auto edited = lane.loadRequest();
+    assert(MidiRequest::op(edited) == MidiRequest::kManual);
+    assert(MidiRequest::controller(edited) == 3 && MidiRequest::value(edited) == 70);
+    // Enter opens the editor. A second Enter before the first dispatcher
+    // pass must not lose the pending manual level.
+    engine.start();
+    send(key('\n'));
+    send(key('\n'));
+    send(scan(GROOVEPUTER_ESCAPE));
+    engine.stop();
+    assert(lane.loadRequest() == edited);
+    send(scan(GROOVEPUTER_RIGHT));
+    assert(lane.loadRequest() == edited);
+    send(scan(GROOVEPUTER_DOWN));
+    assert(MidiRequest::controller(lane.loadRequest()) == 1 && MidiRequest::value(lane.loadRequest()) == 0);
+    send(scan(GROOVEPUTER_LEFT));
+    send(key('r'), true);
+    assert(MidiRequest::controller(lane.loadRequest()) == 3 && MidiRequest::value(lane.loadRequest()) == 64);
+    send(key(1), true); // Cardputer Ctrl+A must not alias the DOWN scancode.
+    assert(MidiRequest::value(lane.loadRequest()) == 64);
+    lane.publish(64, false, 0, true, 3, false);
+    send(key('\n'));
+    draw(page);
+    assert(gfx.has("SHAPE") && gfx.has("TARGET") && gfx.has("TIME"));
+    send(scan(GROOVEPUTER_UP));
+    assert(MidiRequest::op(lane.loadRequest()) == MidiRequest::kSetShape);
+    send(scan(GROOVEPUTER_RIGHT));
+    send(scan(GROOVEPUTER_DOWN));
+    draw(page);
+    assert(gfx.has("105"));
+    send(scan(GROOVEPUTER_RIGHT));
+    send(scan(GROOVEPUTER_DOWN));
+    assert(MidiRequest::op(lane.loadRequest()) == MidiRequest::kSetDuration);
+    engine.start();
+    send(key('\n'));
+    assert(MidiRequest::op(lane.loadRequest()) == MidiRequest::kStartSweep);
+    assert(MidiRequest::controller(lane.loadRequest()) == 3 && MidiRequest::value(lane.loadRequest()) == 105);
+    lane.publish(64, true, 1, true, 3, true);
+    send(key('\n'));
+    assert(MidiRequest::op(lane.loadRequest()) == MidiRequest::kCancelSweep);
+    engine.stop();
+    send(scan(GROOVEPUTER_ESCAPE));
+    draw(page);
+    assert(gfx.has("CC71") && !gfx.has("TARGET"));
+
+    // Simulate a dispatcher pass for each request. Returning to the previous
+    // control must read its own held level even after editing a second one.
+    GroovePuterMidi::CutoffVoiceControl state{};
+    const auto dispatch = [&] {
+      state.apply(lane.loadRequest(), {});
+      lane.publishKnobs(state.control);
+      lane.publish(state.control.value(), false, 0, state.control.known(),
+                   state.control.selected(), state.returning, state.durationIndex);
+    };
+    send(scan(GROOVEPUTER_UP));
+    dispatch();
+    send(scan(GROOVEPUTER_RIGHT));
+    send(scan(GROOVEPUTER_UP));
+    dispatch();
+    send(scan(GROOVEPUTER_LEFT));
+    draw(page);
+    assert(gfx.has("CC71") && gfx.has("69"));
+    send(scan(GROOVEPUTER_DOWN), true);
+    assert(MidiRequest::controller(lane.loadRequest()) == 3 &&
+           MidiRequest::value(lane.loadRequest()) == 68);
+    dispatch();
+  }
+
+  // Master output disables all three editors. The PERFORM switch alone
+  // cannot disable the sequenced DX output.
+  auto out = GroovePuterMidi::makeDefaultMidiOutputSettings(MidiDeviceProfile::SeqtrakNative);
+  out.enabled = false;
+  GroovePuterMidi::midiDeviceProfileRuntime().initialize(out);
+  for (int v = 0; v < 3; ++v) {
+    auto& lane = GroovePuterMidi::gCutoffControl[v];
+    const auto before = lane.loadRequest();
+    draw(*pages[v]);
+    assert(gfx.has("MIDI OFF"));
+    auto up = scan(GROOVEPUTER_UP);
+    assert(pages[v]->handleEvent(up) && lane.loadRequest() == before);
+  }
+  out.enabled = true;
+  out.liveEnabled = false;
+  GroovePuterMidi::midiDeviceProfileRuntime().initialize(out);
+  draw(dx);
+  assert(gfx.has("CH10"));
+  auto editDx = scan(GROOVEPUTER_UP);
+  assert(dx.handleEvent(editDx));
+  assert(MidiRequest::value(GroovePuterMidi::gCutoffControl[2].loadRequest()) == 73);
+  out.liveEnabled = true;
+  GroovePuterMidi::midiDeviceProfileRuntime().initialize(out);
+
+  // The DX page follows the applied pattern route and never falls back to B.
+  const auto dxBefore = GroovePuterMidi::gCutoffControl[2].loadRequest();
+  const auto bBefore = GroovePuterMidi::gCutoffControl[1].loadRequest();
+  GroovePuterMidi::publishPatternRouteView({});
+  draw(dx);
+  assert(gfx.has("NO ROUTE"));
+  auto dxUp = scan(GROOVEPUTER_UP);
+  assert(dx.handleEvent(dxUp));
+  assert(GroovePuterMidi::gCutoffControl[2].loadRequest() == dxBefore);
+  assert(GroovePuterMidi::gCutoffControl[1].loadRequest() == bBefore);
   gfx.texts.clear();
 
   MusicalEventRouter router;
