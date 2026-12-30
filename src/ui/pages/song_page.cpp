@@ -10,6 +10,7 @@
 #include "../ui_common.h"
 #include "../ui_theme.h"
 #include "../arrangement_style.h"
+#include "../project_mute_keys.h"
 #include "../pattern_matrix_navigation.h"
 #include "../../dsp/atlas_runtime.h"
 #include "../retro_widgets.h"
@@ -125,7 +126,20 @@ inline void drawQuarterStrip(IGfx& gfx, int x, int y, int height, int activeQuar
 constexpr uint32_t kCtrlRRepeatGapMs = 220;
 constexpr uint32_t kCtrlRLongPressMs = 650;
 constexpr bool kVoiceLaneInSongEditor = false;
+// Visual columns only. Keep the stored Drums and Voice pattern IDs unchanged.
+constexpr SongLane kSongColumns[] = {
+    {SongTrack::SynthA, false}, {SongTrack::SynthB, false},
+    {SongTrack::SynthA, true},  // DX references live outside patterns[].
+    {SongTrack::Drums, false}, {SongTrack::Voice, false}};
+constexpr int kSongColumnCount = sizeof(kSongColumns) / sizeof(kSongColumns[0]);
+constexpr int kDxColumn = 2;
+static_assert(kSongColumns[kDxColumn].dx, "DX must precede drums");
 constexpr int kSongSlotCount = 2;
+
+inline IGfxColor songLaneInk(const UI::ArrangementStyle& p, SongLane lane) {
+  if (lane.dx) return p.track(GroovePuterUi::kDxMuteTrack);
+  return lane.track == SongTrack::Voice ? p.text : p.track(static_cast<int>(lane.track));
+}
 
 inline IGfxColor colorForSongTrack(SongLane lane) {
   if (lane.dx) return COLOR_WHITE;
@@ -249,7 +263,7 @@ bool SongPage::cursorOnPlayheadLabel() const {
 }
 
 int SongPage::logicalTrackCount() const {
-  return kVoiceLaneInSongEditor ? 5 : 4;
+  return kVoiceLaneInSongEditor ? kSongColumnCount : kSongColumnCount - 1;
 }
 
 int SongPage::visibleTrackCount() const {
@@ -316,13 +330,11 @@ const char* SongPage::trackHeaderLabel(int col) const {
 int SongPage::visibleColumnForTrack(SongTrack track) const {
   switch (lane_focus_mode_) {
     case LaneFocusMode::AllTracks:
-      switch (track) {
-        case SongTrack::SynthA: return 0;
-        case SongTrack::SynthB: return 1;
-        case SongTrack::Drums: return 2;
-        case SongTrack::Voice: return kVoiceLaneInSongEditor ? 3 : -1;
-        default: return -1;
+      for (int col = 0; col < logicalTrackCount(); ++col) {
+        const auto lane = kSongColumns[col];
+        if (!lane.dx && lane.track == track) return col;
       }
+      return -1;
     case LaneFocusMode::SynthPair:
       if (track == SongTrack::SynthA) return 0;
       if (track == SongTrack::SynthB) return 1;
@@ -612,7 +624,7 @@ void SongPage::syncSongPositionToCursor() {
 }
 
 bool SongPage::isDxColumn(int col) const {
-  return lane_focus_mode_ == LaneFocusMode::AllTracks && col == logicalTrackCount() - 1;
+  return lane_focus_mode_ == LaneFocusMode::AllTracks && col == kDxColumn;
 }
 
 SongLane SongPage::laneForColumn(int col, bool& valid) const {
@@ -627,16 +639,8 @@ SongTrack SongPage::trackForColumn(int col, bool& valid) const {
   valid = true;
   switch (lane_focus_mode_) {
     case LaneFocusMode::AllTracks:
-      switch (col) {
-        case 0: return SongTrack::SynthA;
-        case 1: return SongTrack::SynthB;
-        case 2: return SongTrack::Drums;
-        case 3:
-          if (kVoiceLaneInSongEditor) return SongTrack::Voice;
-          valid = false;
-          return SongTrack::SynthA;
-        default: valid = false; return SongTrack::SynthA;
-      }
+      valid = col >= 0 && col < logicalTrackCount() && !kSongColumns[col].dx;
+      return valid ? kSongColumns[col].track : SongTrack::SynthA;
     case LaneFocusMode::SynthPair:
       switch (col) {
         case 0: return SongTrack::SynthA;
@@ -2448,12 +2452,16 @@ void SongPage::drawRetroClassicStyle(IGfx &gfx) {
     const int usableW = paneW - 2;
     // A page address needs four glyphs in split view. The two-digit DX
     // reference can use a narrower cell without truncating the other lanes.
-    const bool compactDx = split_compare_ && isDxColumn(trackCount - 1);
+    const bool hasDx = lane_focus_mode_ == LaneFocusMode::AllTracks;
+    const bool compactDx = split_compare_ && hasDx;
     const int fullW = compactDx ? (usableW - barW - 16) / (trackCount - 1)
                                 : (usableW - barW) / trackCount;
-    auto cellWidth = [&](int col) {
-      return isDxColumn(col) ? usableW - barW - col * fullW : fullW;
+    const int dxW = usableW - barW - (trackCount - 1) * fullW;
+    auto cellX = [&](int col) {
+      const int afterDx = hasDx && col > kDxColumn ? dxW - fullW : 0;
+      return paneX + barW + col * fullW + afterDx;
     };
+    auto cellWidth = [&](int col) { return isDxColumn(col) ? dxW : fullW; };
     const char paneLabel[] = {static_cast<char>('A' + paneSlot), '\0'};
     gfx.fillRect(paneX + 6, gridTop, 13, 9, editable ? p.chip : p.cellOff);
     gfx.setTextColor(editable ? p.chipText : p.secondary);
@@ -2461,12 +2469,11 @@ void SongPage::drawRetroClassicStyle(IGfx &gfx) {
 
     for (int t = 0; t < trackCount; ++t) {
       const char* label = trackHeaderLabel(t);
-      const int tx = paneX + barW + t * fullW;
+      const int tx = cellX(t);
       const int cellW = cellWidth(t);
       bool valid = false;
       const auto lane = laneForColumn(t, valid);
-      gfx.setTextColor(!editable || !valid ? p.secondary :
-                       lane.dx ? p.text : p.track(static_cast<int>(lane.track)));
+      gfx.setTextColor(!editable || !valid ? p.secondary : songLaneInk(p, lane));
       gfx.drawText(tx + (cellW - gfx.textWidth(label)) / 2, gridTop + 1, label);
     }
 
@@ -2499,7 +2506,7 @@ void SongPage::drawRetroClassicStyle(IGfx &gfx) {
         const auto lane = laneForColumn(t, valid);
         const int pattern =
             valid ? gridPatternAt(mini_acid_, paneSlot, row, lane) : -1;
-        const int tx = paneX + barW + t * fullW;
+        const int tx = cellX(t);
         const int cellW = cellWidth(t);
         const bool selected =
             editable &&
@@ -2520,7 +2527,7 @@ void SongPage::drawRetroClassicStyle(IGfx &gfx) {
         }
         if (selected) gfx.fillRect(tx, ry, cellW - 1, rowH, p.cursor);
         const auto ink = editable && (!loop || inLoop)
-            ? (lane.dx ? p.text : p.track(static_cast<int>(lane.track))) : p.secondary;
+            ? songLaneInk(p, lane) : p.secondary;
         gfx.setTextColor(selected ? p.background : pattern == -2 ? p.warning :
                          pattern < 0 ? p.rule : ink);
         gfx.drawText(tx + (cellW - gfx.textWidth(value)) / 2, ry + 1, value);

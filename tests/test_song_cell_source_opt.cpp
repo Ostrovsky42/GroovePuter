@@ -236,7 +236,7 @@ int main() {
   assert(a.length == 3 && fill.groove.swing == 0.48f && roll.hit && altBass.velocity == 72);
   assert(page.undoPreparedSongState());
 
-  page.cursor_track_ = 2;
+  page.cursor_track_ = page.visibleColumnForTrack(SongTrack::Drums);
   press(0x15, true);
   const int isolated = a.positions[0].patterns[2];
   assert(isolated > 1 && a.length == 2 && a.positions[1].patterns[2] == 0);

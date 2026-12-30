@@ -206,6 +206,7 @@ class SynthSequencerPage : public MultiPage, public IMultiHelpFramesProvider {
   uint32_t last_tab_switch_ms_ = 0;
   SynthTab synth_tab_ = SynthTab::Notes;
   PhraseNotesCursor::State phrase_cursor_{};
+  uint8_t first_note_pitch_;  // Empty roll preview only. Enter creates the event.
   // The selected sound, shared by both views of the melody. The cursor above
   // keeps the grid and the insert position; this keeps which sound is being
   // edited, so switching view cannot change it.

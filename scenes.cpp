@@ -205,6 +205,18 @@ bool decodeDxValue(DxTrack& dx, int& step, int index, int value) {
   return true;
 }
 
+// The project stores the four controls in native units so editing and
+// reloading a patch never quantizes it to MIDI resolution.
+bool decodeDxKnob(Scene& scene, size_t index, double value) {
+  constexpr float low[] = {60.f, 0.f, 0.f, 20.f};
+  constexpr float high[] = {2500.f, 0.85f, 2000.f, 2200.f};
+  if (index >= scene.dxKnobs.size() || !(value >= 0 && value <= 2500)) return false;
+  const float raw = static_cast<float>(value);
+  if (raw < low[index] || raw > high[index]) return false;
+  scene.dxKnobs[index] = raw;
+  return true;
+}
+
 bool completeDxValues(int count) {
   return count >= 2 && (count - 2) % 4 == 0;
 }
@@ -217,6 +229,7 @@ void clearCustomPhrases(Scene& scene) {
 
 void clearSceneData(Scene& scene) {
   scene.dx = DxTrack{};
+  scene.dxKnobs = Scene::kDefaultDxKnobs;
   scene.dxMelodies = {};
   scene.songExportMap = {};
   for (int b = 0; b < kBankCount; ++b) {
@@ -746,8 +759,8 @@ bool SceneJsonObserver::drumToneField() const {
 bool SceneJsonObserver::dxField() const {
   if (!stackSize_) return false;
   const auto path = stack_[stackSize_ - 1].path;
-  return path == Path::DxBank || path == Path::DxMelodies ||
-         (path == Path::Root && (lastKey_ == "dx1" || lastKey_ == "dxm1")) ||
+  return path == Path::DxBank || path == Path::DxMelodies || path == Path::DxKnobs ||
+         (path == Path::Root && (lastKey_ == "dx1" || lastKey_ == "dxm1" || lastKey_ == "dxk1")) ||
          (path == Path::SongPosition && lastKey_ == "dx");
 }
 
@@ -932,6 +945,12 @@ void SceneJsonObserver::onArrayStart() {
   if (error_) return;
   if (songExportMapField() || drumToneField()) { error_ = true; return; }
   if (dxField()) {
+    if (stack_[stackSize_ - 1].path == Path::Root && lastKey_ == "dxk1") {
+      if (dxKnobsSeen_) { error_ = true; return; }
+      dxKnobsSeen_ = true;
+      pushContext(Context::Type::Array, Path::DxKnobs);
+      return;
+    }
     if (stack_[stackSize_ - 1].path == Path::Root && lastKey_ == "dxm1") {
       if (dxMelodiesSeen_) { error_ = true; return; }
       dxMelodiesSeen_ = true;
@@ -1014,6 +1033,11 @@ void SceneJsonObserver::onArrayStart() {
 
 void SceneJsonObserver::onArrayEnd() {
   if (error_) return;
+  if (stackSize_ && stack_[stackSize_ - 1].path == Path::DxKnobs &&
+      stack_[stackSize_ - 1].index != int(target_.dxKnobs.size())) {
+    error_ = true;
+    return;
+  }
   if (stackSize_ && stack_[stackSize_ - 1].path == Path::DxBank &&
       !completeDxValues(stack_[stackSize_ - 1].index)) {
     error_ = true;
@@ -1040,6 +1064,10 @@ void SceneJsonObserver::handlePrimitiveNumber(double value, bool isInteger) {
     auto& set = target_.drumBanks[bank].patterns[pattern];
     if (lastKey_ == "cym") set.setCymbalMask(static_cast<uint16_t>(value));
     else set.setRimChoiceMask(static_cast<uint16_t>(value));
+    return;
+  }
+  if (path == Path::DxKnobs) {
+    error_ = !decodeDxKnob(target_, stack_[stackSize_ - 1].index, value);
     return;
   }
   if (dxField()) {
@@ -1891,6 +1919,7 @@ SceneManager::SceneManager() : scene_(&g_mainScene) {
 void SceneManager::loadDefaultScene() {
   markSceneReplaced();
   scene_->dx = DxTrack{};
+  scene_->dxKnobs = Scene::kDefaultDxKnobs;
   scene_->songExportMap = {};
   drumPatternIndex_ = 0;
   drumBankIndex_ = 0;
@@ -2116,6 +2145,7 @@ void SceneManager::publishBlankScene(SceneManager&& candidate) {
 
 void SceneManager::resetBlankSceneState() {
   scene_->dx = DxTrack{};
+  scene_->dxKnobs = Scene::kDefaultDxKnobs;
   scene_->songExportMap = {};
   // New/Clear starts with no Melody payloads. Clear their descriptors
   // and identities as well, so the saved blank page has no dangling material.
@@ -2762,6 +2792,10 @@ bool SceneManager::buildSceneDocument(ArduinoJson::JsonDocument& doc) const {
     if (dx.isNull()) dx = root["dx1"].to<ArduinoJson::JsonArray>();
     return dx.add(value);
   });
+  if (scene_->dxKnobs != Scene::kDefaultDxKnobs) {
+    auto knobs = root["dxk1"].to<ArduinoJson::JsonArray>();
+    for (float value : scene_->dxKnobs) if (!knobs.add(value)) return false;
+  }
   ArduinoJson::JsonArray melodies;
   for (int slot = 0; slot < 16; ++slot) {
     if (!scene_->dxMelodies.slots[slot]) continue;
@@ -2955,6 +2989,14 @@ bool SceneManager::applySceneDocument(const ArduinoJson::JsonDocument& doc) {
     if (!decodeSongExportMap(encoded.c_str(), encoded.size(), loaded->songExportMap)) return false;
   }
 
+  if (!obj["dxk1"].isUnbound()) {
+    const auto values = obj["dxk1"].as<ArduinoJson::JsonArrayConst>();
+    if (values.size() != loaded->dxKnobs.size()) return false;
+    size_t i = 0;
+    for (ArduinoJson::JsonVariantConst value : values) {
+      if (!value.is<double>() || !decodeDxKnob(*loaded, i++, value.as<double>())) return false;
+    }
+  }
   if (!obj["dxm1"].isUnbound()) {
     const auto values = obj["dxm1"].as<ArduinoJson::JsonArrayConst>();
     if (values.isNull()) return false;

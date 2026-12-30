@@ -256,7 +256,12 @@ constexpr const char* kSynthBLines[] = {
 constexpr const char* kDxLines[] = {
     "=== DX ===",
     "Alt+O       Toggle local TB-303",
-    "Tab         Notes / MIDI",
+    "Tab         Notes / Knobs / MIDI",
+    "Alt+Tab     MIDI / Knobs",
+    "Knobs       A/Z Cutoff  S/X Reso",
+    "            D/C Env     F/V Decay",
+    "L/R focus   U/D adjust  Ctrl fine",
+    "Ctrl+R      Reset focused knob",
     "M on MIDI   Memory / route status",
     "A1..B8      Same slots on every page",
     "Enter       Toggle step",

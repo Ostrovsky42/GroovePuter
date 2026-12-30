@@ -61,10 +61,11 @@ int main() {
   };
   renderUntil(SAMPLE_RATE);  // Half a bar at 120 BPM.
   assert(ticks == std::vector<int>{0});
-  // SONG opens on Synth A. Move through Synth B to DRUMS.
+  // SONG opens on Synth A. Move through Synth B and DX to DRUMS.
   UIEvent right{};
   right.event_type = GROOVEPUTER_KEY_DOWN;
   right.scancode = GROOVEPUTER_RIGHT;
+  assert(page.handleEvent(right));
   assert(page.handleEvent(right));
   assert(page.handleEvent(right));
   UIEvent erase{};

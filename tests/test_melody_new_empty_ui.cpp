@@ -17,6 +17,7 @@
 #include "src/input/performance_keyboard.h"
 #include "src/platform/cardputer_material_publication_session.h"
 #include "src/ui/miniacid_display.h"
+#include "src/ui/components/melody_roll_geometry.h"
 #include "src/ui/ui_common.h"
 #include "src/ui/workflow_mode.h"
 #include "src/phrase/runtime_phrase_edit.h"
@@ -34,6 +35,13 @@ namespace {
 class NullGfx : public IGfx {
  public:
   std::vector<std::string> texts;
+  static constexpr int stepWidth = MelodyRollGeometry::kGridWidth / MelodyRollGeometry::kStepsPerBar;
+  int rows = 0, previewX = -1, previewY = -1;
+  void resetFrame() {
+    texts.clear();
+    rows = 0;
+    previewX = previewY = -1;
+  }
   bool has(const char* v) const {
     for (const auto& t : texts) if (t.find(v) != std::string::npos) return true;
     return false;
@@ -43,12 +51,19 @@ class NullGfx : public IGfx {
   void drawPixel(int, int, IGfxColor) override {}
   void drawText(int, int, const char* s) override { if (s && *s) texts.push_back(s); }
   void drawImage(int, int, const uint16_t*, int, int) override {}
-  void drawRect(int, int, int, int, IGfxColor) override {}
+  void drawRect(int x, int y, int w, int h, IGfxColor) override {
+    if (x >= MelodyRollGeometry::kGridX && w == stepWidth && h == 5) {
+      previewX = x;
+      previewY = y;
+    }
+  }
   void drawCircle(int, int, int, IGfxColor) override {}
   void drawKnobFace(int, int, int, IGfxColor, IGfxColor) override {}
   void fillRect(int, int, int, int, IGfxColor) override {}
   void fillCircle(int, int, int, IGfxColor) override {}
-  void drawLine(int32_t, int32_t, int32_t, int32_t, IGfxColor) override {}
+  void drawLine(int32_t x0, int32_t y0, int32_t x1, int32_t y1, IGfxColor) override {
+    if (x0 == MelodyRollGeometry::kGridX && x1 == 239 && y0 == y1) ++rows;
+  }
   void setRotation(int) override {}
   void setTextColor(IGfxColor) override {}
   void setTextColor(uint16_t) override {}
@@ -126,6 +141,8 @@ int main() {
   display.update();
   assert(gfx.has("MEL A4*"));
   assert(gfx.has("S-A MEL "));
+  assert(gfx.rows >= 10 && gfx.previewX == MelodyRollGeometry::kGridX);
+  assert(gfx.has("EMPTY") && gfx.has("STEP 01") && gfx.has("C4") && gfx.has("ENTER ADD"));
   assert(!gfx.has("MATERIAL"));
 
   // Held Alt+Up/Down scrolls the Melody roll, so it repeats here; elsewhere
@@ -502,5 +519,40 @@ int main() {
   display.handleEvent(prevPage);
   assert(display.currentPageIndex() == WorkflowPages::kPhrase);
 
+  // B and DX expose the same roll as A. Choosing a step and pitch is
+  // only a preview until Enter, and a single undo restores the empty grid.
+  for (auto page : {WorkflowPages::kSynthB, WorkflowPages::kDx}) {
+    display.goToPage(page);
+    assert(display.handleEvent(altN));
+    const auto& scene = engine.sceneManager().currentScene();
+    const auto current = [&]() -> const auto& {
+      if (page == WorkflowPages::kDx) return *scene.dxMelodies.active(scene.dx.selected);
+      return engine.currentPhraseBuffer(1);
+    };
+    assert(current().count == 0);
+    gfx.resetFrame();
+    display.update();
+    assert(gfx.rows >= 10 && gfx.previewX == MelodyRollGeometry::kGridX);
+    const int firstY = gfx.previewY;
+    auto move = scan(GROOVEPUTER_RIGHT);
+    auto raise = scan(GROOVEPUTER_UP);
+    assert(display.handleEvent(move));
+    assert(display.handleEvent(raise));
+    assert(current().count == 0);
+    gfx.resetFrame();
+    display.update();
+    assert(gfx.previewX == MelodyRollGeometry::kGridX + NullGfx::stepWidth && gfx.previewY < firstY);
+    assert(gfx.has("STEP 02") && gfx.has("D4"));
+    assert(display.handleEvent(enter));
+    assert(current().count == 1 && current().events[0].startTick == 24);
+    assert(current().events[0].note == 62);
+    auto undoFirst = key('z');
+    undoFirst.ctrl = true;
+    assert(display.handleEvent(undoFirst));
+    assert(current().count == 0);
+    gfx.resetFrame();
+    display.update();
+    assert(gfx.rows >= 10 && gfx.has("ENTER ADD"));
+  }
   return 0;
 }

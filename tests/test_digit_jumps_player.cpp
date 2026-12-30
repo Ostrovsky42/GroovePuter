@@ -217,6 +217,11 @@ int main() {
     CHECK(ui.handleEvent(keyDown('\t')));
     gfx.frameText.clear();
     ui.update();
+    CHECK(gfx.frameText.find("CUTOFF") != std::string::npos);
+    CHECK(gfx.frameText.find("DX MIDI OUT") == std::string::npos);
+    CHECK(ui.handleEvent(keyDown('\t')));
+    gfx.frameText.clear();
+    ui.update();
     CHECK(gfx.frameText.find("DX MIDI OUT") != std::string::npos);
     CHECK(ui.handleEvent(alt('y')) && overlayOpen());
     CHECK(ui.handleEvent(alt('y')) && !overlayOpen());

@@ -419,7 +419,7 @@ void SynthMidiPage::toggleSweep() {
   UI::showToast(toast, 900);
 }
 
-// DX owns no local synth controllers. Report the actual applied route and
+// The MIDI tab is read-only. Report the actual applied route and
 // endpoint health separately so a disconnected cable never hides the binding.
 void SynthMidiPage::drawDxOutput(IGfx& gfx) {
   const auto p = UI::themePalette();

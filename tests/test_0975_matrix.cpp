@@ -56,6 +56,7 @@ int main() {
   e.setLoopRange(0,9);
   e.setLoopMode(false);
   auto& scene=e.sceneManager().currentScene();
+  scene.songs[e.songPlaybackSlot()].positions[0].dx = 16;
   scene.feel.patternBars=1;
   auto tick=[&](int n) { while(n-->0) {++e.currentTick_; e.advanceTick();} };
   SongPage page(screen,e,{});
@@ -75,7 +76,9 @@ int main() {
   UI::beginShellFrameModel(model); page.draw(screen); UI::endShellFrameModel();
   LayoutManager::drawHeader(screen,"LIVE",120,"SONG",false);
   LayoutManager::drawFooter(screen,model.footer.left,model.footer.right);
-  assert(screen.labels.find("VOICE")!=std::string::npos && screen.labels.find("BAR")!=std::string::npos);
+  assert(screen.labels.find("A B DX DRUMS VOICE ")!=std::string::npos);
+  assert(screen.labels.find("01 01 - 16 01 - ")!=std::string::npos);
+  assert(screen.labels.find("BAR")!=std::string::npos);
   screen.capture();
   tick(383); assert(e.currentSongPosition()==1);
   tick(1); assert(e.currentSongPosition()==3 && e.liveQueuedRow()<0);

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ui_theme.h"
+#include "project_mute_keys.h"
 #include "ui_status_chrome.h"
 
 namespace UI {
@@ -22,7 +23,16 @@ struct ArrangementStyle {
     IGfxColor background, text, secondary, rule, divider, cursor, ink, warning;
     IGfxColor voiceA, voiceB, drums, live, chip, chipText, cellOff, cellBeat;
 
-    IGfxColor track(int i) const { return i == 0 ? voiceA : i == 1 ? voiceB : drums; }
+    IGfxColor track(int i) const {
+        if (i == GroovePuterUi::kDxMuteTrack && currentStyle == VisualStyle::RETRO_CLASSIC)
+            return IGfxColor(RetroTheme::DX_PURPLE);
+        return i == 0 ? voiceA : i == 1 ? voiceB : drums;
+    }
+
+    // The synth editor numbers DX as voice 2. Mixer track 2 is the kick.
+    IGfxColor synth(int voice) const {
+        return track(voice == 2 ? GroovePuterUi::kDxMuteTrack : voice);
+    }
 };
 
 inline ArrangementStyle arrangementStyle() {

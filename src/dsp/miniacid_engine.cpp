@@ -3197,6 +3197,24 @@ void MiniAcid::setDxMelodyActive(bool enable) {
   scene.dxMelodies.enabled ^= 1u << slot;
 }
 
+const Parameter* MiniAcid::dxKnob(int index) const {
+  if (!dxVoice_ || index < 0 || index >= int(Scene::kDefaultDxKnobs.size())) return nullptr;
+  return &dxVoice_->getParameter(static_cast<uint8_t>(index));
+}
+
+void MiniAcid::adjustDxKnob(int index, int steps) {
+  const auto* knob = dxKnob(index);
+  if (!knob) return;
+  dxVoice_->adjustParameter(static_cast<TB303ParamId>(index), steps);
+  sceneManager_.currentScene().dxKnobs[index] = knob->value();
+}
+
+void MiniAcid::resetDxKnob(int index) {
+  if (!dxKnob(index)) return;
+  dxVoice_->setParameter(static_cast<TB303ParamId>(index), Scene::kDefaultDxKnobs[index]);
+  sceneManager_.currentScene().dxKnobs[index] = Scene::kDefaultDxKnobs[index];
+}
+
 void MiniAcid::setDxLocalEnabled(bool enabled) {
   dxLocalEnabled_ = enabled && dxVoice_ != nullptr;
   if (!dxLocalEnabled_) {
@@ -4783,6 +4801,12 @@ void MiniAcid::applySceneStateFromManager() {
   delay3032Enabled = sceneManager_.getSynthDelayEnabled(1);
 
   LOG_PRINTLN("  - MiniAcid::applySceneStateFromManager: setting voice params...");
+  if (dxVoice_) {
+    const auto& knobs = sceneManager_.currentScene().dxKnobs;
+    for (size_t i = 0; i < knobs.size(); ++i) {
+      dxVoice_->setParameter(static_cast<TB303ParamId>(i), knobs[i]);
+    }
+  }
   auto clamp01 = [](float v) -> float {
     if (v < 0.0f) return 0.0f;
     if (v > 1.0f) return 1.0f;

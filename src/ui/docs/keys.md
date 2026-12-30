@@ -1,4 +1,4 @@
-# GroovePuter Key Map — Cardputer ADV · v0.9.78-dx.13
+# GroovePuter Key Map — Cardputer ADV · v0.9.78-dx.14
 
 This key map covers the DX hardware candidate. Press `Alt+H` for help on the current page.
 
@@ -20,13 +20,17 @@ Open DX with `Fn+3` or `Alt+3`. You can edit, save and export without a MIDI rou
 | `G` | Fill an empty STEPS slot with one bar in the project’s genre and key, or generate a Melody in MELODY |
 | `Opt` / `Alt+R`, `Alt+N` | Switch STEPS ↔ MELODY or start a fresh Melody |
 | `Enter`, `Alt+E`, `Alt+Left/Right` in MELODY | Insert a note, edit its settings or change its length |
-| `Tab` / `Alt+Tab` | Switch NOTES ↔ MIDI. On MIDI, `M` shows memory use |
+| `Tab` / `Alt+Tab` | Cycle NOTES → KNOBS → MIDI. Alt+Tab goes directly to MIDI or back to KNOBS. On MIDI, `M` shows memory use |
+| `A/Z`, `S/X`, `D/C`, `F/V` on KNOBS | Adjust local DX cutoff, resonance, envelope amount and decay. Left/right select, up/down adjust, Ctrl makes fine changes, Ctrl+R resets the selected knob. Save the project to keep the tone. Knobs do not switch local playback on or send MIDI CC |
+| Arrows on an empty MELODY | Left/right choose the step, up/down choose pitch. The outlined note is a preview until Enter |
 | `D`, `P`, `C` on the MIDI tab | Timing, audio breakdown or core usage. On C, press `Enter` while stopped to change SERIAL / DUAL / DETAIL |
 | `J`, `K`, `T` on the MIDI tab | DUAL timings, individual drum timings in DETAIL or outgoing Clock |
 | `3` | Mute or unmute DX |
 | `Alt+M` | Switch PATTERN/SONG playback |
 
-Press `Fn+6` for [SONG](#song). In ALL view, select the DX column and use `B` and `Q..I` to link a slot. Backspace unlinks it. `Enter` opens the assigned slot or, on a blank cell, the current DX slot.
+In HUB (`Fn+5`), select DX and press `Q W E R T Y U I` for slots 1–8. `B` changes bank. In pattern playback the new slot starts on the next bar.
+
+Press `Fn+6` for [SONG](#song). In ALL view (A, B, DX, DR), select the DX column and use `B` and `Q..I` to link a slot. Backspace unlinks it. `Enter` opens the assigned slot or, on a blank cell, the current DX slot.
 
 The MIDI tab shows the destination or `NO ROUTE`. Check the [port status](../../../docs/user/MIDI_SETUP.md#dx-output-status) there. `USB OFFLINE` means USB output is unavailable. `DIN OPEN` confirms only that the local port is open. `NEXT` marks a pending MIDI OUT change.
 

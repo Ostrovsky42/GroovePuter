@@ -63,7 +63,6 @@ int main() {
   auto undo = [&] { app(GROOVEPUTER_APP_EVENT_UNDO); };
   auto toDx = [&] {
     arrow(GROOVEPUTER_RIGHT);  // B
-    arrow(GROOVEPUTER_RIGHT);  // drums
     arrow(GROOVEPUTER_RIGHT);  // DX
   };
   toDx();
@@ -79,7 +78,7 @@ int main() {
     assert(hint.find("D LINK") != std::string::npos && hint.find("UNIQUE") == std::string::npos);
     std::istringstream labels(screen.text);
     std::string text;
-    int dxColumns = 0;
+    int dxColumns = 0, drumColumns = 0;
     int dxX[2]{};
     bool have16 = false, have7 = false, focused = false;
     for (size_t i = 0; i < screen.boxes.size(); ++i) {
@@ -94,6 +93,10 @@ int main() {
         assert(dxColumns < 2);
         dxX[dxColumns++] = box.x;
       }
+      if (text == "DR") {
+        assert(dxColumns == drumColumns + 1 && box.x > dxX[drumColumns]);
+        ++drumColumns;
+      }
       if (dxColumns && text == "16" && box.x == dxX[0]) {
         have16 = true;
         for (const auto& fill : screen.fills)
@@ -103,7 +106,7 @@ int main() {
       }
       if (dxColumns == 2 && text == "07" && box.x == dxX[1]) have7 = true;
     }
-    assert(dxColumns == panes);
+    assert(dxColumns == panes && drumColumns == panes);
     assert(focused && have16 && have7 == (panes == 2));
     if (std::getenv("GP_DX_SHOTS")) screen.capture(name);
   };
@@ -161,7 +164,12 @@ int main() {
   assert(GroovePuterUndo::sameSong(a, initialA));
 
   app(GROOVEPUTER_APP_EVENT_COPY);
-  arrow(GROOVEPUTER_RIGHT);  // only after DX do we cross to B
+  arrow(GROOVEPUTER_RIGHT);  // DR follows DX in the same song.
+  assert(engine.activeSongSlot() == 0);
+  key('\r');
+  assert(page.getRequestedPage() == WorkflowPages::kDrums);
+  page.clearPageRequest();
+  arrow(GROOVEPUTER_RIGHT);  // Only after DR do we cross to B.
   assert(engine.activeSongSlot() == 1);
   toDx();
   app(GROOVEPUTER_APP_EVENT_PASTE);
@@ -179,8 +187,9 @@ int main() {
   undo();
   assert(b.length == 3 && b.positions[2].dx == 7);
 
-  // Fill, move and clear one mixed DR+DX rectangle without affecting A/B.
+  // Fill, move and clear one mixed DX+DR rectangle without affecting A/B.
   arrow(GROOVEPUTER_UP);
+  arrow(GROOVEPUTER_RIGHT);  // DR
   arrow(GROOVEPUTER_LEFT, true);
   arrow(GROOVEPUTER_UP, true);
   key('w');
@@ -211,6 +220,7 @@ int main() {
   arrow(GROOVEPUTER_LEFT);
   arrow(GROOVEPUTER_LEFT);
   assert(engine.activeSongSlot() == 0);
+  arrow(GROOVEPUTER_LEFT);  // Entered A at DR, move to DX.
   a.positions[0].patterns[3] = -1;
   key('u', true);
   assert(a.length == 2 && a.positions[0].dx == 16);
@@ -227,7 +237,7 @@ int main() {
   assert(a.positions[1].patterns[0] == 8 && a.positions[1].dx == 16);
   key('v');  // DR
   key('v');  // ALL preserves the drum focus
-  arrow(GROOVEPUTER_RIGHT);
+  arrow(GROOVEPUTER_LEFT);
   key('q');
   assert(a.positions[1].dx == 9 && a.positions[1].patterns[0] == 8);
   std::puts("SONG DX editing, selection, clipboard, undo and row operations PASS");

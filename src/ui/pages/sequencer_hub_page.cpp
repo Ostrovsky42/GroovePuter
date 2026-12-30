@@ -14,6 +14,7 @@
 #include "../ui_clipboard.h"
 #include "../../debug_log.h"
 #include "../key_normalize.h"
+#include "../dx_slot_selection.h"
 #include "../project_mute_keys.h"
 #include "../drum_lanes.h"
 #include "../drum_clipboard.h"
@@ -166,7 +167,13 @@ void SequencerHubPage::draw(IGfx& gfx) {
             drawRetroClassicStyle(gfx);
             break;
     }
-    if (mode_ == Mode::OVERVIEW) {
+    if (mode_ == Mode::OVERVIEW && selectedTrack_ == 2) {
+        const int slot = mini_acid_.sceneManager().currentScene().dx.selected;
+        char hint[32];
+        std::snprintf(hint, sizeof(hint), "DX %c%d  Q-I PAT  B BANK",
+                      'A' + songPatternBank(slot), 1 + songPatternIndexInBank(slot));
+        UI::publishShellInfo(hint, "ENT OPEN");
+    } else if (mode_ == Mode::OVERVIEW) {
         const bool drum = isDrumTrack(selectedTrack_);
         UI::publishShellInfo(drum ? "X HIT  A ACC  FN+3 DX" : "U/D TRK  L/R STEP  FN+3 DX", "ENT OPEN");
     }
@@ -949,8 +956,32 @@ bool SequencerHubPage::handleEvent(UIEvent& e) {
     if (UIInput::isGlobalNav(e)) return false;
 
     if (handleModeSwitch(e)) return true;
-    // DX owns a separate bank and editor. Never pass its row to A/B or drums.
-    if (selectedTrack_ == 2 && e.key != ' ') return handleNavigation(e);
+    // DX has its own bank. Keep unrelated quick edits out of A/B and drums.
+    if (selectedTrack_ == 2 && e.key != ' ') {
+        const bool plain = !e.alt && !e.meta && !e.ctrl;
+        const char lower = asciiLower(e.key);
+        int pattern = qwertyToPatternIndex(lower);
+        if (pattern < 0) pattern = scancodeToPatternIndex(e.scancode);
+        const bool cycleBank = plain && (lower == 'b' || e.scancode == GROOVEPUTER_B);
+        const bool setBank = e.ctrl && !e.meta && !e.alt && (e.key == '1' || e.key == '2');
+        if (!cycleBank && !setBank && !(plain && pattern >= 0)) return handleNavigation(e);
+        if (e.repeat) return true;
+        const int current = mini_acid_.sceneManager().currentScene().dx.selected;
+        int bank = songPatternBank(current);
+        if (cycleBank || setBank) {
+            bank = setBank ? e.key - '1' : (bank + 1) % kBankCount;
+            pattern = songPatternIndexInBank(current);
+        }
+        const int slot = songPatternFromBank(bank, pattern);
+        if (slot != current) {
+            withAudioGuard([&] { GroovePuterUi::selectDxSlot(mini_acid_, slot); });
+        }
+        char msg[24];
+        std::snprintf(msg, sizeof(msg), mini_acid_.songModeEnabled() ? "DX EDIT %c%d  SONG" : "DX %c%d",
+                      'A' + bank, pattern + 1);
+        UI::showToast(msg, 800);
+        return true;
+    }
     // B: switch the bank of the selected track (303 A/B or drums), from the hub.
     if (!e.alt && !e.ctrl && !e.meta && !mini_acid_.songModeEnabled() &&
         ((e.key == 'b' || e.key == 'B') || e.scancode == GROOVEPUTER_B)) {

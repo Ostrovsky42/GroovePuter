@@ -20,7 +20,8 @@ inline void drawTrackSelector(IGfx& gfx, BankSelectionBarComponent& banks,
                   Bank<DrumPatternSet>::kPatterns == 8, "track selector geometry");
     publishPanel(Panel::Steps);
     const auto p = arrangementStyle();
-    const bool voiceChip = currentStyle == VisualStyle::RETRO_CLASSIC && track < 2;
+    const bool voiceChip = currentStyle == VisualStyle::RETRO_CLASSIC &&
+                           (track < 2 || track == GroovePuterUi::kDxMuteTrack);
     const auto chip = voiceChip ? p.track(track) : p.chip;
     const auto chipText = voiceChip ? p.background : p.chipText;
     gfx.setTextColor(p.secondary);

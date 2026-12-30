@@ -13,6 +13,7 @@
 #include "src/platform/cardputer_usb_role_runtime.h"
 #include "src/ui/miniacid_display.h"
 #include "src/ui/ui_common.h"
+#include "src/ui/arrangement_style.h"
 #include "src/ui/screen_geometry.h"
 #include "src/ui/workflow_mode.h"
 
@@ -50,7 +51,7 @@ int main() {
   auto openMidi = [&]() {
     press('3',true);
     assert(ui.dxEditorVisible());
-    press('\t');
+    alt('\t');
   };
   auto capture=[&](const char* name,const char* label){
     UI::showToast("",0);
@@ -163,6 +164,41 @@ int main() {
   press('3',true);
   assert(ui.dxEditorVisible());
   capture("steps","MIDI ONLY  NO ROUTE");
+  UI::currentStyle = VisualStyle::RETRO_CLASSIC;
+  const auto palette = UI::arrangementStyle();
+  assert(palette.track(GroovePuterUi::projectMuteTrack('3')).color24()==RetroTheme::DX_PURPLE);
+  assert(palette.synth(2).color24()!=palette.track(GroovePuterUi::projectMuteTrack('4')).color24());
+  press('\t');
+  capture("knobs","LOCAL OFF");
+  for (const char* label : {"CUTOFF", "RESO", "ENV", "DECAY", "ALT+O"})
+    assert(screen.text.find(label)!=std::string::npos);
+  assert(!e.dxLocalEnabled());
+  const auto dxBefore = scene.dxKnobs;
+  float abBefore[2][4]{};
+  for (int voice=0;voice<2;++voice) for (int i=0;i<4;++i)
+    abBefore[voice][i]=e.synthParameter(voice,i).value();
+  for (int i=0;i<4;++i) {
+    press("asdf"[i]);
+    assert(e.dxKnob(i)->value()>dxBefore[i]);
+  }
+  alt('o'); assert(e.dxLocalEnabled());
+  capture("knobs-on","LOCAL ON");
+  for (int i=0;i<4;++i) {
+    press("zxcv"[i]);
+    press(0,false,false,GROOVEPUTER_UP);
+    assert(e.dxKnob(i)->value()>dxBefore[i]);
+    press('r',false,true,GROOVEPUTER_R);
+    assert(e.dxKnob(i)->value()==dxBefore[i]);
+    press(0,false,false,GROOVEPUTER_RIGHT);
+  }
+  assert(scene.dxKnobs==dxBefore);
+  for (int voice=0;voice<2;++voice) for (int i=0;i<4;++i)
+    assert(abBefore[voice][i]==e.synthParameter(voice,i).value());
+  alt('o'); assert(!e.dxLocalEnabled());
+  press('\t'); capture("midi-after-knobs","DX MIDI OUT");
+  press('\b'); capture("knobs-back","CUTOFF");
+  press('\b'); capture("steps-back","MIDI ONLY  NO ROUTE");
+  UI::currentStyle = VisualStyle::MINIMAL;
   press('l'); assert(e.pairPlayActive(2));
   capture("pair","2BAR");
   press('1',true); press('3',true);
@@ -232,6 +268,7 @@ int main() {
   assert(melody().count + 1 >= generatedCount);
   press('q'); alt('r');
   press('w'); assert(scene.dxMelodyActive() && dx.selected==1);
+  press('\t'); capture("knobs-melody","CUTOFF");
   press('\t');
   output("midi-offline","NO ROUTE","USB OFFLINE","DIN OPEN");
   press('m'); capture("memory","DX MEMORY"); press('m');

@@ -30,6 +30,7 @@
 #include "../material_accept_ux.h"
 #include "../material_development_ux.h"
 #include "../key_normalize.h"
+#include "../dx_slot_selection.h"
 #include "../undo_ux.h"
 #include "src/dsp/generated_melody.h"
 #include "../live_control_editor_keys.h"
@@ -142,12 +143,7 @@ void PatternEditPage::selectDxSlot(int bank, int index) {
   const int slot = songPatternFromBank(bank, index);
   if (slot < 0 || slot >= 16) return;
   if (slot != track.selected) {
-    withAudioGuard([&] {
-      const bool pairing = mini_acid_.pairPlayActive(voice_index_);
-      if (pairing) mini_acid_.cancelPairPlay(voice_index_, "DX slot");
-      track.selected = static_cast<uint8_t>(slot);
-      if (pairing) mini_acid_.togglePairPlay(voice_index_);
-    });
+    withAudioGuard([&] { GroovePuterUi::selectDxSlot(mini_acid_, slot); });
     cursor_next_ = false;
     GroovePuterState::markSceneMutated();
     resetNoteHoldTracking();

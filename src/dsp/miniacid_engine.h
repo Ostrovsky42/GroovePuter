@@ -849,6 +849,10 @@ public:
   uint8_t dxPlayingPattern() const { return dxPattern_.load(std::memory_order_relaxed); }
   bool dxLocalEnabled() const { return dxLocalEnabled_; }
   void setDxLocalEnabled(bool enabled);
+  // Like the other voice edits, call mutations under the UI's AudioGuard.
+  const Parameter* dxKnob(int index) const;
+  void adjustDxKnob(int index, int steps);
+  void resetDxKnob(int index);
   bool dxAudible() const { return !playbackTrackMuted_(10, !isTrackActive(10)); }
   void setDxMelodyActive(bool enable);
   // Same index as isTrackActive (0 SYN-A, 1 SYN-B, 2..9 drums, 10 DX); goes

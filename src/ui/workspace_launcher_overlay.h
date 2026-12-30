@@ -350,7 +350,7 @@ private:
                 return;
             case WorkflowPages::kDx:
                 line1 = "steps / melody";
-                line2 = "TAB MIDI output";
+                line2 = "TAB knobs / MIDI";
                 return;
             case WorkflowPages::kDrums:
                 line1 = "pattern / sound / auto";

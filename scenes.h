@@ -1,6 +1,7 @@
 #ifndef SCENES_H
 #define SCENES_H
 
+#include <array>
 #include <functional>
 #include <memory>
 #include "scene_storage.h"
@@ -512,6 +513,10 @@ public:
 
 struct Scene {
   DxTrack dx{};
+  // Native TB303 units: cutoff, resonance, envelope amount and decay.
+  // Enabling the local voice stays a device-session choice.
+  static constexpr std::array<float, 4> kDefaultDxKnobs{800.f, 0.f, 400.f, 420.f};
+  std::array<float, 4> dxKnobs = kDefaultDxKnobs;
   DxMelodyBank dxMelodies{};
   bool dxMelodyActive() const { return dxMelodies.active(dx.selected) != nullptr; }
   Bank<DrumPatternSet> drumBanks[kBankCount];
@@ -744,6 +749,7 @@ private:
     SongPositions,
     SongPosition,
     DxBank,
+    DxKnobs,
     DxMelodies,
     PhraseCore,
     CustomPhrases,
@@ -799,6 +805,7 @@ private:
   int dxStep_ = -1;
   bool dxMelodiesSeen_ = false;
   bool dxSeen_ = false;
+  bool dxKnobsSeen_ = false;
   bool hasSong_ = false;
   bool songMode_ = false;
   int songPosition_ = 0;
@@ -1034,9 +1041,9 @@ bool SceneManager::writeSceneJson(TWriter&& writer) const {
     if (written < 0 || written >= static_cast<int>(sizeof(buffer))) return false;
     return writeChunk(buffer, static_cast<size_t>(written));
   };
-  auto writeFloat = [&](float value) -> bool {
+  auto writeFloat = [&](float value, bool exact = false) -> bool {
     char buffer[24];
-    int written = std::snprintf(buffer, sizeof(buffer), "%.6g", static_cast<double>(value));
+    int written = std::snprintf(buffer, sizeof(buffer), exact ? "%.9g" : "%.6g", static_cast<double>(value));
     if (written < 0 || written >= static_cast<int>(sizeof(buffer))) return false;
     return writeChunk(buffer, static_cast<size_t>(written));
   };
@@ -1248,6 +1255,13 @@ bool SceneManager::writeSceneJson(TWriter&& writer) const {
         return writeInt(value);
       })) return false;
   if (dxStarted && !writeChar(']')) return false;
+  if (scene_->dxKnobs != Scene::kDefaultDxKnobs) {
+    if (!writeLiteral(",\"dxk1\":[")) return false;
+    for (size_t i = 0; i < scene_->dxKnobs.size(); ++i) {
+      if ((i && !writeChar(',')) || !writeFloat(scene_->dxKnobs[i], true)) return false;
+    }
+    if (!writeChar(']')) return false;
+  }
   bool hasMelody = false;
   for (int slot = 0; slot < 16; ++slot) {
     if (!scene_->dxMelodies.slots[slot]) continue;

@@ -18,6 +18,7 @@ constexpr uint32_t NEON_MAGENTA   = 0xFF5CCF;
 constexpr uint32_t NEON_YELLOW    = 0xFFE66D;
 constexpr uint32_t NEON_GREEN     = 0x72F1A7;
 constexpr uint32_t NEON_PURPLE    = 0xA78BFA;
+constexpr uint32_t DX_PURPLE      = 0xD778FF;
 constexpr uint32_t NEON_ORANGE    = 0xFF9F43;
 
 // ═══════════════════════════════════════════════════════════

@@ -1339,7 +1339,8 @@ void PatternEditPage::drawMinimalStyle(IGfx& gfx) {
   const bool stepFocus = !patternFocus && !bankFocus;
   UI::drawTrackSelector(gfx, *bank_bar_, *pattern_bar_, bank_index_, selectedPattern,
                         bankFocus ? activeBankCursor() : -1,
-                        patternFocus ? activePatternCursor() : -1, songMode, voice_index_);
+                        patternFocus ? activePatternCursor() : -1, songMode,
+                        isDx() ? GroovePuterUi::kDxMuteTrack : voice_index_);
 
   const SynthPattern* nextPattern = nullptr;
   if (pair_view_ && nextSlotAvailable()) {
@@ -1374,7 +1375,7 @@ void PatternEditPage::drawMinimalStyle(IGfx& gfx) {
       const int y = gridTop + slot * (slotH + 4) + row * (cellH + row_spacing);
       drawSynthStepCell(gfx, p, Rect{x, y, 27, cellH}, shown ? &shown->steps[i] : nullptr,
                         editing && i == pattern_edit_cursor_, editing && isStepSelected(i),
-                        slot == playSlot && i == playing, p.track(voice_index_),
+                        slot == playSlot && i == playing, p.synth(voice_index_),
                         dx && shown && dx[slot].steps[i].gate != DxStep{}.gate);
     }
   }

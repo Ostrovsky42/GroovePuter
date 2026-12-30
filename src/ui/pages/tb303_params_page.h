@@ -34,6 +34,9 @@ class TB303ParamsPage : public IPage, public IMultiHelpFramesProvider {
       GroovePuterState::markSceneMutated();
   }
 
+  bool isDx() const { return voice_index_ == 2; }
+  void layoutKnobs();
+  bool handleKnobKey(char key, bool fine);
   bool isTb303Engine() const;
   bool hasSoundPresets() const;
   bool isDualOsc() const;

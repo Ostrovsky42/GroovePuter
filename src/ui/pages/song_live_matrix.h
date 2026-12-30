@@ -71,7 +71,8 @@ void SongPage::drawLiveMatrix(IGfx& gfx) {
   matrixView_.normalize(mini_acid_.sceneManager().songLengthAtSlot(song));
   matrixCursor_ = std::min(matrixCursor_,int(matrixView_.count)-1);
   const int width = 198 / matrixView_.count;
-  const char* labels[] = {"A","B","DRUMS","VOICE"};
+  constexpr const char* labels[kSongColumnCount] = {"A","B","DX","DRUMS","VOICE"};
+  auto laneY = [](int lane) { return 46 + 9 * lane; };
   char text[32];
   gfx.setTextColor(p.ink);
   std::snprintf(text,sizeof(text),"LIVE %c",int('A'+song));
@@ -90,9 +91,9 @@ void SongPage::drawLiveMatrix(IGfx& gfx) {
   gfx.setTextColor(p.ink);
   gfx.drawText(235-gfx.textWidth(boundary),18,boundary);
   gfx.drawLine(4,29,235,29,p.rule);
-  for (int i=0;i<4;++i) {
-    gfx.setTextColor(i<3 ? p.track(i) : p.text);
-    gfx.drawText(4,47+12*i,labels[i]);
+  for (int i=0;i<kSongColumnCount;++i) {
+    gfx.setTextColor(songLaneInk(p, kSongColumns[i]));
+    gfx.drawText(4,laneY(i),labels[i]);
   }
   for (int i=0;i<matrixView_.count;++i) {
     const int row = matrixView_.first + i;
@@ -106,12 +107,13 @@ void SongPage::drawLiveMatrix(IGfx& gfx) {
     gfx.drawText(x+(width-2-gfx.textWidth(text))/2,34,text);
     if (row == active) gfx.fillRect(x,43,width-2,2,p.live);
     if (row == queued) gfx.fillRect(x,92,width-2,2,p.warning);
-    for (int t=0;t<4;++t) {
-      const int pat = mini_acid_.songPatternAtSlot(song,row,SongTrack(t));
+    for (int t=0;t<kSongColumnCount;++t) {
+      const auto lane = kSongColumns[t];
+      const int pat = gridPatternAt(mini_acid_, song, row, lane);
       if (pat >= 0) std::snprintf(text,sizeof(text),"%02d",pat+1);
-      gfx.setTextColor(pat < 0 ? p.secondary : t < 3 ? p.track(t) : p.text);
+      gfx.setTextColor(pat < 0 ? p.secondary : songLaneInk(p, lane));
       const char* label = pat == -2 ? "P" : pat < 0 ? "-" : text;
-      gfx.drawText(x+(width-2-gfx.textWidth(label))/2,47+12*t,label);
+      gfx.drawText(x+(width-2-gfx.textWidth(label))/2,laneY(t),label);
     }
   }
   gfx.setTextColor(p.secondary);
