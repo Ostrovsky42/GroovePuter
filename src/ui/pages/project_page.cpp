@@ -296,6 +296,8 @@ void ProjectPage::openMidiAdvanceDialog() {
   }
 
   midi_selected_path_ = selectedPath;
+  midi_target_ = MidiTarget::Manual;
+  midi_confirm_bars_ = 0;
   midi_advance_focus_ = MidiAdvanceFocus::Mode;
   midi_adv_scroll_ = 0;
 
@@ -362,6 +364,7 @@ bool ProjectPage::handleMidiImportTracks(UIEvent& ui_event) {
     return true;
   }
   if (key == '\n' || key == '\r') {
+    if (ui_event.repeat) return true;
     const char clash = MidiImportScreen::clashSynth(st);
     if (clash == 'A') { UI::showToast("IMPORT: TWO TRACKS ON A", 1200); return true; }
     if (clash == 'B') { UI::showToast("IMPORT: TWO TRACKS ON B", 1200); return true; }
@@ -752,52 +755,46 @@ bool ProjectPage::importMidiAtSelection() {
   const std::string path = midi_selected_path_;
   Serial.printf("[ProjectPage] Import MIDI: %s\n", path.c_str());
 
-  MidiImporter::ImportSettings settings;
-  if (midi_import_start_pattern_ < 0) midi_import_start_pattern_ = 0;
-  if (midi_import_start_pattern_ >= kMaxPatterns) {
-    midi_import_start_pattern_ = kMaxPatterns - 1;
+  if (midi_target_ == MidiTarget::Blocked) {
+    UI::showToast("Find again or edit Target");
+    return true;
   }
-  if (midi_import_from_bar_ < 0) midi_import_from_bar_ = 0;
-  if (midi_import_from_bar_ > 511) midi_import_from_bar_ = 511;
-  if (midi_import_length_bars_ < 0) midi_import_length_bars_ = 0;
-  if (midi_import_length_bars_ > 256) midi_import_length_bars_ = 256;
-
-  settings.targetPatternIndex = midi_import_start_pattern_;
-  settings.startStepOffset = 0;
-  settings.sourceStartBar = midi_import_from_bar_;
-  settings.sourceLengthBars = midi_import_length_bars_;
-  settings.overwrite = true;
-  settings.loudMode = (midi_import_profile_ == MidiImportProfile::Loud);
-  settings.synthAMask = midi_mask_a_;
-  settings.synthBMask = midi_mask_b_;
-  settings.drumMask = midi_mask_d_;
+  auto settings = midiImportSettings();
+  settings.requireEmpty = midi_target_ != MidiTarget::Confirm;
+  if (!settings.requireEmpty) {
+    settings.confirmedBars = midi_confirm_bars_;
+    midi_target_ = MidiTarget::Manual;
+    midi_confirm_bars_ = 0;
+  }
 
   MidiImporter importer(mini_acid_);
   MidiImporter::Error err = MidiImporter::Error::ReadError;
   bool persisted = false;
 
   UI::showToast("Importing MIDI...");
-  withAudioGuard([&]() {
+  audio_guard_([&]() {
     const bool wasPlaying = mini_acid_.isPlaying();
     if (wasPlaying) mini_acid_.stop();
 
-    std::string lowerPath = path;
-    std::transform(lowerPath.begin(), lowerPath.end(), lowerPath.begin(),
-                   [](unsigned char ch) {
-                     return static_cast<char>(std::tolower(ch));
-                   });
-    if (lowerPath.find("disco") != std::string::npos ||
-        lowerPath.find("perturbator") != std::string::npos ||
-        lowerPath.find("909") != std::string::npos) {
-      mini_acid_.setDrumEngine("909");
-    } else if (lowerPath.find("808") != std::string::npos ||
-               lowerPath.find("trap") != std::string::npos ||
-               lowerPath.find("hiphop") != std::string::npos) {
-      mini_acid_.setDrumEngine("808");
-    }
-
     err = importer.importFile(path, settings);
     if (err == MidiImporter::Error::None) {
+      if (importer.hasMaterial(SongTrack::Drums)) {
+        std::string lowerPath = path;
+        std::transform(lowerPath.begin(), lowerPath.end(), lowerPath.begin(),
+                       [](unsigned char ch) {
+                         return static_cast<char>(std::tolower(ch));
+                       });
+        if (lowerPath.find("disco") != std::string::npos ||
+            lowerPath.find("perturbator") != std::string::npos ||
+            lowerPath.find("909") != std::string::npos) {
+          mini_acid_.setDrumEngine("909");
+        } else if (lowerPath.find("808") != std::string::npos ||
+                   lowerPath.find("trap") != std::string::npos ||
+                   lowerPath.find("hiphop") != std::string::npos) {
+          mini_acid_.setDrumEngine("808");
+        }
+
+      }
       auto clampf = [](float value, float lo, float hi) {
         if (value < lo) return lo;
         if (value > hi) return hi;
@@ -806,6 +803,7 @@ bool ProjectPage::importMidiAtSelection() {
 
       auto& sm = mini_acid_.sceneManager();
       for (int voice = 0; voice < 2; ++voice) {
+        if (!importer.hasMaterial(voice == 0 ? SongTrack::SynthA : SongTrack::SynthB)) continue;
         SynthParameters params = sm.getSynthParameters(voice);
         if (midi_import_profile_ == MidiImportProfile::Loud) {
           params.resonance = clampf(params.resonance, 0.05f, 0.46f);
@@ -836,8 +834,9 @@ bool ProjectPage::importMidiAtSelection() {
       // imported bars audible at once: Song rows, slot selection, pending
       // activation and the runtime event bank (as scene load does).
       if (!mini_acid_.publishMidiImport(startPattern, importedBars,
-                                        midi_mask_a_ != 0, midi_mask_b_ != 0,
-                                        midi_mask_d_ != 0,
+                                        importer.hasMaterial(SongTrack::SynthA),
+                                        importer.hasMaterial(SongTrack::SynthB),
+                                        importer.hasMaterial(SongTrack::Drums),
                                         midi_import_append_)) {
         Serial.println("[ProjectPage] MIDI import: runtime bank rebuild failed");
       }
@@ -851,15 +850,39 @@ bool ProjectPage::importMidiAtSelection() {
   Serial.printf("[ProjectPage] MIDI import result=%d saved=%d\n",
                 static_cast<int>(err), persisted ? 1 : 0);
   if (err == MidiImporter::Error::None) {
+    GroovePuterState::markSceneMutated();
     if (persisted) GroovePuterState::markSceneSaveSucceeded();
     UI::showToast(persisted
         ? "MIDI imported and saved"
         : "MIDI imported; save failed");
     closeDialog();
+  } else if (err == MidiImporter::Error::TargetOccupied && midi_target_ == MidiTarget::Manual) {
+    // A repeated Enter must never accept a destructive replacement.
+    midi_import_screen_.reset();
+    midi_target_ = MidiTarget::Confirm;
+    midi_confirm_bars_ = static_cast<uint16_t>(importer.plannedBars());
+    dialog_type_ = DialogType::MidiAdvance;
+    midi_advance_focus_ = MidiAdvanceFocus::Import;
+    UI::showToast("Occupied. R replaces, Esc cancels");
   } else {
+    if (midi_target_ == MidiTarget::Found) midi_target_ = MidiTarget::Blocked;
     UI::showToast(importer.getErrorString(err).c_str());
   }
   return true;
+}
+
+MidiImporter::ImportSettings ProjectPage::midiImportSettings() const {
+  MidiImporter::ImportSettings settings;
+  settings.targetPatternIndex = midi_import_start_pattern_;
+  settings.startStepOffset = 0;
+  settings.sourceStartBar = midi_import_from_bar_;
+  settings.sourceLengthBars = midi_import_length_bars_;
+  settings.overwrite = true;
+  settings.loudMode = (midi_import_profile_ == MidiImportProfile::Loud);
+  settings.synthAMask = midi_mask_a_;
+  settings.synthBMask = midi_mask_b_;
+  settings.drumMask = midi_mask_d_;
+  return settings;
 }
 
 bool ProjectPage::openExportMap() {
@@ -1312,7 +1335,8 @@ void ProjectPage::drawMidiAdvanceDialog(IGfx& gfx) {
                 label = "Length:";
                 break;
             case MidiAdvanceFocus::Import:
-                label = ">> EXECUTE <<"; buf[0] = 0;
+                label = midi_target_ == MidiTarget::Confirm ? "R REPLACE?" : ">> EXECUTE <<";
+                buf[0] = 0;
                 break;
             case MidiAdvanceFocus::Cancel:
                 label = "<< CANCEL >>"; buf[0] = 0;
@@ -1325,8 +1349,14 @@ void ProjectPage::drawMidiAdvanceDialog(IGfx& gfx) {
 
     // General Info (Bottom Left)
     float bpm = mini_acid_.bpm();
-    int barsVal = (midi_import_length_bars_ > 0) ? midi_import_length_bars_ : 16;
-    std::snprintf(buf, sizeof(buf), "%d Bars @ %.0f BPM", barsVal, bpm);
+    if (midi_target_ == MidiTarget::Confirm) {
+        std::snprintf(buf, sizeof(buf), "0x%02X-0x%02X", midi_import_start_pattern_,
+                      midi_import_start_pattern_ + midi_confirm_bars_ - 1);
+    } else if (midi_import_length_bars_ > 0) {
+        std::snprintf(buf, sizeof(buf), "%d Bars @ %.0f BPM", midi_import_length_bars_, bpm);
+    } else {
+        std::snprintf(buf, sizeof(buf), "AUTO @ %.0f BPM", bpm);
+    }
     gfx.setTextColor(skin.secondary);
     gfx.drawText(x + 4, y + h - 12, buf);
 
@@ -1616,6 +1646,13 @@ bool ProjectPage::handleEvent(UIEvent& ui_event) {
     }
 
     if (dialog_type_ == DialogType::MidiAdvance) {
+        if (midi_target_ == MidiTarget::Confirm) {
+            if (ui_event.repeat) return true;
+            if (midi_advance_focus_ == MidiAdvanceFocus::Import &&
+                (ui_event.key == 'r' || ui_event.key == 'R')) return importMidiAtSelection();
+            midi_target_ = MidiTarget::Manual;
+            midi_confirm_bars_ = 0;
+        }
         if (ui_event.scancode == GROOVEPUTER_ESCAPE) {
             returnToMidiBrowser();
             return true;
@@ -1693,7 +1730,10 @@ bool ProjectPage::handleEvent(UIEvent& ui_event) {
 
         char key = ui_event.key;
         if (key == '\r' || key == '\n') {
-            if (midi_advance_focus_ == MidiAdvanceFocus::Import) return importMidiAtSelection();
+            if (midi_advance_focus_ == MidiAdvanceFocus::Import) {
+                if (!ui_event.repeat) return importMidiAtSelection();
+                return true;
+            }
             if (midi_advance_focus_ == MidiAdvanceFocus::Cancel) { returnToMidiBrowser(); return true; }
             
             if (midi_advance_focus_ == MidiAdvanceFocus::TrackMap) {
@@ -1737,9 +1777,11 @@ bool ProjectPage::handleEvent(UIEvent& ui_event) {
                 break;
             case MidiAdvanceFocus::StartPattern:
                 if (delta != 0) {
+                    const int oldTarget = midi_import_start_pattern_;
                     midi_import_start_pattern_ += delta;
                     if (midi_import_start_pattern_ < 0) midi_import_start_pattern_ = 0;
                     if (midi_import_start_pattern_ >= kMaxPatterns) midi_import_start_pattern_ = kMaxPatterns - 1;
+                    if (oldTarget != midi_import_start_pattern_) midi_target_ = MidiTarget::Manual;
                     return true;
                 }
                 break;
@@ -1766,21 +1808,22 @@ bool ProjectPage::handleEvent(UIEvent& ui_event) {
         }
 
         if (midi_advance_focus_ == MidiAdvanceFocus::AutoFind && (key == 'f' || key == 'F' || (key == '\r' || key == '\n'))) {
-                int patternsNeeded = midi_import_length_bars_;
-                if (patternsNeeded <= 0) patternsNeeded = 16;
-                SongTrack track = SongTrack::SynthA;
-                if (midi_mask_a_ == 0) {
-                    if (midi_mask_b_ != 0) track = SongTrack::SynthB;
-                    else if (midi_mask_d_ != 0) track = SongTrack::Drums;
-                }
-                int freeIdx = mini_acid_.sceneManager().findFirstFreePattern(midi_import_start_pattern_, track, patternsNeeded);
-                if (freeIdx >= 0) {
-                    midi_import_start_pattern_ = freeIdx;
-                    UI::showToast("Found free block");
-                } else {
-                    UI::showToast("No free space");
-                }
-                return true;
+            if (ui_event.repeat) return true;
+            MidiImporter importer(mini_acid_);
+            int first = -1;
+            MidiImporter::Error err = MidiImporter::Error::ReadError;
+            audio_guard_([&]() {
+                err = importer.findFreeBlock(midi_selected_path_, midiImportSettings(), first);
+            });
+            if (err == MidiImporter::Error::None) {
+                midi_import_start_pattern_ = first;
+                midi_target_ = MidiTarget::Found;
+                UI::showToast("Found free block");
+            } else {
+                midi_target_ = MidiTarget::Blocked;
+                UI::showToast(importer.getErrorString(err).c_str());
+            }
+            return true;
         }
 
         return true; // Consume all keys in advanced dialog

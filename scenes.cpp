@@ -2,6 +2,7 @@
 #include "scenes.h"
 #include "src/debug_log.h"
 #include "src/audio/pattern_paging.h"
+#include "src/audio/pattern_placement.h"
 #include "src/storage/data_root.h"
 #include "src/phrase/phrase_core.h"
 #include "src/state/generated_phrase_product_state.h"
@@ -2192,24 +2193,10 @@ void SceneManager::wipeToZero() {
 Scene& SceneManager::currentScene() { return *scene_; }
 
 int SceneManager::findFirstFreePattern(int startIdx, SongTrack track, int length) const {
-  if (startIdx < 0) startIdx = 0;
-  if (length <= 0) length = 1;
-
-  for (int i = startIdx; i <= kMaxPatterns - length; ++i) {
-    bool blockEmpty = true;
-    for (int j = 0; j < length; ++j) {
-      int idx = i + j;
-      if (track == SongTrack::SynthA) {
-        if (!getSynthPattern(0, idx).isEmpty()) { blockEmpty = false; break; }
-      } else if (track == SongTrack::SynthB) {
-        if (!getSynthPattern(1, idx).isEmpty()) { blockEmpty = false; break; }
-      } else if (track == SongTrack::Drums) {
-        if (!getDrumPatternSet(idx).isEmpty()) { blockEmpty = false; break; }
-      }
-    }
-    if (blockEmpty) return i;
-  }
-  return -1;
+  int first = -1;
+  PatternPlacement::inspect(*this, startIdx, length,
+                            SongPatternMaterializer::maskForTrack(track), true, first);
+  return first;
 }
 
 void SceneManager::setPage(int pageIndex) {

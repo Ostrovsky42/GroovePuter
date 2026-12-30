@@ -43,7 +43,8 @@ class ProjectPage : public IPage, public IMultiHelpFramesProvider {
   enum class DialogType : uint8_t { None = 0, Load, SaveAs, ImportMidi, MidiImportTracks, MidiAdvance, ConfirmClear, ConfirmNew, ConfirmLoad, Rename, NewProject, ExportMap };
   enum class DialogFocus : uint8_t { List = 0, Cancel };
   enum class SaveDialogFocus : uint8_t { Input = 0, Randomize, Save, Cancel, Replace };
-  enum class MidiImportProfile { Clean = 0, Loud };
+  enum class MidiImportProfile : uint8_t { Clean = 0, Loud };
+  enum class MidiTarget : uint8_t { Manual, Found, Blocked, Confirm };
   enum class MidiAdvanceFocus : uint8_t {
       Mode = 0,
       StartPattern, AutoFind,
@@ -74,6 +75,7 @@ class ProjectPage : public IPage, public IMultiHelpFramesProvider {
   void openMidiAdvanceDialog();
   void returnToMidiBrowser();
   bool importMidiAtSelection();
+  MidiImporter::ImportSettings midiImportSettings() const;
   bool exportMidiAtSelection();
   bool openExportMap();
   bool handleExportMap(const UIEvent& event);
@@ -137,6 +139,8 @@ class ProjectPage : public IPage, public IMultiHelpFramesProvider {
   int midi_import_from_bar_ = 0;
   int midi_import_length_bars_ = 16;
   MidiImportProfile midi_import_profile_ = MidiImportProfile::Loud;
+  MidiTarget midi_target_ = MidiTarget::Manual;
+  uint16_t midi_confirm_bars_ = 0;
 
   // Matrix Routing Masks
   // Heap while the IMPORT track list is open (page must stay <= 256 bytes).

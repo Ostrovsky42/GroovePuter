@@ -20,15 +20,18 @@ public:
         InvalidFormat,
         UnsupportedType, // Only Type 0 and 1 supported
         ReadError,
-        NoNotesFound    // No compatible notes found
+        NoNotesFound,   // No compatible notes found
+        InvalidRange,
+        NoFreeSpace,
+        TargetOccupied
     };
 
     struct ImportSettings {
         int targetPatternIndex = 0;   // Starting pattern index to fill
         int startStepOffset = 0;      // Skip this many steps before importing (16 steps per pattern)
         int sourceStartBar = 0;       // Slice start in bars (relative to first routed note)
-        int sourceLengthBars = 0;     // Slice length in bars; <=0 means unlimited
-        bool overwrite = true;        // Overwrite existing patterns (ignored if target is occupied and we find free block)
+        int sourceLengthBars = 0;     // 0 = AUTO, through the last compatible note
+        bool overwrite = true;        // Replace routed steps in the selected range
         
         uint16_t drumMask = 0;    ///< Bitmask of channels routing to Drums (bit 0 = Ch1)
         uint16_t synthAMask = 0;  ///< Bitmask of channels routing to Synth A (Internal Voice 0)
@@ -36,6 +39,8 @@ public:
         
         bool quantize = true;         // Always true for now as engine is step-based
         bool loudMode = true;         // true=LOUD profile, false=CLEAN profile
+        bool requireEmpty = false;    // Revalidate an AutoFind or unconfirmed UI target
+        int confirmedBars = 0;        // Scope of a manual UI replacement, if confirmed
     };
 
     /// Per-channel statistics collected by scanFile()
@@ -71,6 +76,11 @@ public:
      */
     Error importFile(const std::string& path, const ImportSettings& settings);
 
+    // Use the same source slice, routes and page inspection as importFile.
+    Error findFreeBlock(const std::string& path, const ImportSettings& settings, int& first);
+    int plannedBars() const { return plannedBars_; }
+    bool hasMaterial(SongTrack track) const;
+
     /**
      * @brief Scan a MIDI file and return per-channel statistics without importing.
      * @param path Full path to the .mid file.
@@ -93,6 +103,8 @@ private:
     MiniAcid& engine_;
     int cachedPageIndex_ = -1;
     int lastImportedPatternIdx_ = -1;
+    int plannedBars_ = 0;
+    uint8_t materialTracks_ = 0;
 
     struct MidiHeader {
         uint16_t format;      // 0, 1, or 2
@@ -100,13 +112,12 @@ private:
         uint16_t division;    // Ticks per quarter note
     };
 
-    Error parseFile(File& file, const ImportSettings& settings);
+    Error processFile(const std::string& path, const ImportSettings& settings, int* first);
+    Error parseFile(File& file, const ImportSettings& settings, int* first);
+    bool clearRange(const ImportSettings& settings);
 
     bool loadPageToCache(int pageIndex);
     bool saveCacheToPage();
-    
-    SynthPattern& getSynthPattern(int synthIdx, int patternIdx);
-    DrumPatternSet& getDrumPatternSet(int patternIdx);
 
     bool readU8(File& file, uint8_t& out);
     bool readVarLen(File& file, uint32_t& value, uint32_t& bytesRead);

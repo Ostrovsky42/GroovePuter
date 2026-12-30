@@ -1,4 +1,5 @@
 #include "midi_importer.h"
+#include "pattern_placement.h"
 #include <Arduino.h>
 #include "../../scenes.h"
 #include <SD.h>
@@ -22,12 +23,54 @@ static inline uint8_t normalizeDrumVelocity(uint8_t midiVelocity, bool loudMode)
     if (loudMode) return static_cast<uint8_t>(40 + ((v * 85) / 127)); // ~40..125
     return static_cast<uint8_t>(30 + ((v * 70) / 127));               // ~30..100
 }
+// A drum route is compatible only if the event maps to a playable voice.
+// The same decision drives origin, length, destination clearing and writing.
+int importedDrumVoice(uint8_t note) {
+    switch (note) {
+        case 35: case 36: return 0; // Kick
+        case 38: case 40: return 1; // Snare
+        case 42: case 44: case 54: return 2; // CHat / tambourine
+        case 46: case 49: case 57: case 51: case 53: case 59: return 3; // OHat / cymbals
+        case 41: case 43: case 50: return 4; // MTom
+        case 45: case 47: case 48: return 5; // HTom
+        case 37: case 56: return 6; // Rim / cowbell
+        case 39: return 7; // Clap
+        default: return -1;
+    }
+}
+
+uint8_t routeBits(bool a, bool b, bool drums) {
+    using namespace SongPatternMaterializer;
+    return (a ? kSynthAMask : 0) | (b ? kSynthBMask : 0) | (drums ? kDrumsMask : 0);
+}
 } // namespace
 
 MidiImporter::MidiImporter(MiniAcid& engine) : engine_(engine) {}
 
-MidiImporter::Error MidiImporter::importFile(const std::string& path, const MidiImporter::ImportSettings& settings) {
+bool MidiImporter::hasMaterial(SongTrack track) const {
+    return (materialTracks_ & SongPatternMaterializer::maskForTrack(track)) != 0;
+}
+
+MidiImporter::Error MidiImporter::findFreeBlock(const std::string& path, const ImportSettings& settings, int& first) {
+    first = -1;
+    return processFile(path, settings, &first);
+}
+
+MidiImporter::Error MidiImporter::importFile(const std::string& path, const ImportSettings& settings) {
     Serial.printf("[MidiImporter] importFile: %s\n", path.c_str());
+    return processFile(path, settings, nullptr);
+}
+
+MidiImporter::Error MidiImporter::processFile(const std::string& path, const ImportSettings& settings, int* first) {
+    cachedPageIndex_ = -1;
+    lastImportedPatternIdx_ = -1;
+    plannedBars_ = 0;
+    materialTracks_ = 0;
+    if (settings.targetPatternIndex < 0 || settings.targetPatternIndex >= kMaxPatterns ||
+        settings.sourceStartBar < 0 || settings.sourceLengthBars < 0 ||
+        settings.sourceLengthBars > kMaxPatterns || settings.startStepOffset < 0) {
+        return Error::InvalidRange;
+    }
     if (!SD.exists(path.c_str())) return Error::FileNotFound;
 
     File file = SD.open(path.c_str(), FILE_READ);
@@ -35,10 +78,7 @@ MidiImporter::Error MidiImporter::importFile(const std::string& path, const Midi
 
     auto& sceneManager = engine_.sceneManager();
     const int originalPageIndex = sceneManager.currentPageIndex();
-    cachedPageIndex_ = -1;
-    lastImportedPatternIdx_ = -1;
-
-    Error err = parseFile(file, settings);
+    Error err = parseFile(file, settings, first);
     const bool finalPageSaved = saveCacheToPage();
 
     bool originalPageRestored = true;
@@ -212,11 +252,14 @@ std::string MidiImporter::getErrorString(Error error) const {
         case Error::UnsupportedType: return "Unsupported MIDI type (use 0 or 1)";
         case Error::ReadError: return "Read or save error";
         case Error::NoNotesFound: return "No compatible routed notes";
+        case Error::InvalidRange: return "Range does not fit";
+        case Error::NoFreeSpace: return "No free space";
+        case Error::TargetOccupied: return "Target occupied";
         default: return "Unknown error";
     }
 }
 
-MidiImporter::Error MidiImporter::parseFile(File& file, const MidiImporter::ImportSettings& settings) {
+MidiImporter::Error MidiImporter::parseFile(File& file, const ImportSettings& settings, int* first) {
     if ((settings.synthAMask | settings.synthBMask | settings.drumMask) == 0) {
         return Error::NoNotesFound;
     }
@@ -244,52 +287,64 @@ MidiImporter::Error MidiImporter::parseFile(File& file, const MidiImporter::Impo
     uint32_t fileSize = file.size();
     if (headerSize > 6) {
         uint32_t skip = headerSize - 6;
-        uint32_t newPos = file.position() + skip;
-        if (newPos > fileSize) return Error::ReadError;
-        file.seek(newPos);
+        if (skip > fileSize - file.position() || !file.seek(file.position() + skip)) return Error::ReadError;
     }
 
-    int notesImported = 0;
-    // Using global constants from scenes.h: kPatternsPerPage, kMaxPages, kMaxPatterns
     bool importRegionCleared = false;
-    int firstRoutedStep = -1;
-    int sourceStartSteps = settings.sourceStartBar * 16;
-    if (sourceStartSteps < 0) sourceStartSteps = 0;
-    int sourceLengthSteps = 0;
-    if (settings.sourceLengthBars > 0) {
-        sourceLengthSteps = settings.sourceLengthBars * 16;
-        if (sourceLengthSteps < 1) sourceLengthSteps = 1;
-    }
-
-    double ticksPerStep = static_cast<double>(header.division) / 4.0; // fixed 1/16 grid
+    bool notesImported = false;
+    int64_t firstRoutedStep = -1;
+    const int64_t sourceStartSteps = static_cast<int64_t>(settings.sourceStartBar) * 16 +
+                                     settings.startStepOffset;
+    const int sourceLengthSteps = settings.sourceLengthBars * 16;
+    double ticksPerStep = static_cast<double>(header.division) / 4.0;
     if (ticksPerStep < 1.0) ticksPerStep = 1.0;
 
-    int tracksParsed = 0;
-    // Pass 0 finds the global first routed step over all tracks (tracks are
-    // not bar-aligned); pass 1 imports with that start floored to a bar.
+    // Streaming passes keep RAM independent of song length. Tracks need not
+    // start together. Find the global origin, measure the exact compatible
+    // slice, then replay only after validating every destination page.
+    enum class Pass { Origin, Measure, Write };
     const uint32_t firstTrackPos = file.position();
-    for (int pass = 0; pass < 2; ++pass) {
-    if (pass == 1) {
+    for (Pass pass : {Pass::Origin, Pass::Measure, Pass::Write}) {
+    if (pass == Pass::Measure) {
         if (firstRoutedStep < 0) return Error::NoNotesFound;
         firstRoutedStep -= firstRoutedStep % 16;
-        file.seek(firstTrackPos);
-        tracksParsed = 0;
     }
-    while (file.position() + 8 <= fileSize) {
+    if (pass == Pass::Write) {
+        if (!materialTracks_) return Error::NoNotesFound;
+        if (settings.sourceLengthBars) plannedBars_ = settings.sourceLengthBars;
+        if (plannedBars_ > kMaxPatterns - settings.targetPatternIndex ||
+            (settings.confirmedBars && settings.confirmedBars != plannedBars_)) {
+            return Error::InvalidRange;
+        }
+        const auto tracks = routeBits(settings.synthAMask, settings.synthBMask, settings.drumMask);
+        int freeSlot = -1;
+        if (!PatternPlacement::inspect(engine_.sceneManager(), settings.targetPatternIndex,
+                                       plannedBars_, tracks, first != nullptr, freeSlot)) {
+            return Error::ReadError;
+        }
+        if (first) {
+            *first = freeSlot;
+            return freeSlot >= 0 ? Error::None : Error::NoFreeSpace;
+        }
+        if (settings.requireEmpty && freeSlot < 0) return Error::TargetOccupied;
+    }
+    if (pass != Pass::Origin && !file.seek(firstTrackPos)) return Error::ReadError;
+    int tracksParsed = 0;
+    while (file.position() <= fileSize && fileSize - file.position() >= 8) {
         if (file.readBytes(magic, 4) != 4) return Error::ReadError;
 
         uint32_t chunkSize = 0;
         if (!readBE32(file, chunkSize)) return Error::ReadError;
+        if (chunkSize > fileSize - file.position()) return Error::InvalidFormat;
         uint32_t chunkEnd = file.position() + chunkSize;
-        if (chunkEnd > fileSize) return Error::InvalidFormat;
 
         if (memcmp(magic, "MTrk", 4) != 0) {
             // Tolerate non-track chunks between tracks.
-            file.seek(chunkEnd);
+            if (!file.seek(chunkEnd)) return Error::ReadError;
             continue;
         }
         tracksParsed++;
-        if (tracksParsed > 128) break;
+        if (tracksParsed > header.numTracks) return Error::InvalidFormat;
 
         uint32_t trackEnd = chunkEnd;
         uint32_t absoluteTicks = 0;
@@ -300,7 +355,7 @@ MidiImporter::Error MidiImporter::parseFile(File& file, const MidiImporter::Impo
             uint32_t bytesRead = 0;
             uint32_t deltaTime = 0;
             if (!readVarLen(file, deltaTime, bytesRead)) return Error::ReadError;
-            if (file.position() > trackEnd) return Error::InvalidFormat;
+            if (file.position() > trackEnd || deltaTime > UINT32_MAX - absoluteTicks) return Error::InvalidFormat;
             absoluteTicks += deltaTime;
 
             int status = file.read();
@@ -310,7 +365,7 @@ MidiImporter::Error MidiImporter::parseFile(File& file, const MidiImporter::Impo
             if (!(status & 0x80)) {
                 // Running status
                 if (lastStatus < 0x80 || lastStatus >= 0xF0) return Error::InvalidFormat;
-                file.seek(file.position() - 1);
+                if (!file.seek(file.position() - 1)) return Error::ReadError;
                 status = lastStatus;
             } else {
                 // Running status is valid only for channel voice messages.
@@ -327,80 +382,44 @@ MidiImporter::Error MidiImporter::parseFile(File& file, const MidiImporter::Impo
                 uint8_t velocity = 0;
                 if (!readU8(file, note)) return Error::ReadError;
                 if (!readU8(file, velocity)) return Error::ReadError;
-                bool isNoteOn = (msgType == 0x90 && velocity > 0);
+                if (note >= 128 || velocity >= 128) return Error::InvalidFormat;
+                if (msgType == 0x90 && velocity > 0) {
+                    const int64_t stepIdx = static_cast<int64_t>(
+                        (static_cast<double>(absoluteTicks) + ticksPerStep * 0.5) / ticksPerStep);
+                    const uint16_t mask = 1u << (channel - 1);
+                    const bool toA = (settings.synthAMask & mask) != 0;
+                    const bool toB = (settings.synthBMask & mask) != 0;
+                    const int drumVoice = (settings.drumMask & mask) ? importedDrumVoice(note) : -1;
+                    const uint8_t routes = routeBits(toA, toB, drumVoice >= 0);
+                    if (!routes) continue;
 
-                if (isNoteOn) {
-                    // Quantize to fixed 1/16 grid.
-                    int stepIdx = static_cast<int>((static_cast<double>(absoluteTicks) + (ticksPerStep * 0.5)) / ticksPerStep);
-
-                    bool toA = (settings.synthAMask >> (channel - 1)) & 1;
-                    bool toB = (settings.synthBMask >> (channel - 1)) & 1;
-                    bool toD = (settings.drumMask >> (channel - 1)) & 1;
-
-                    if (!toA && !toB && !toD) continue; // Skip if not routed
-
-                    if (pass == 0) {
-                        if (firstRoutedStep < 0 || stepIdx < firstRoutedStep) {
-                            firstRoutedStep = stepIdx;
-                        }
+                    if (pass == Pass::Origin) {
+                        if (firstRoutedStep < 0 || stepIdx < firstRoutedStep) firstRoutedStep = stepIdx;
                         continue;
                     }
-
-                    int adjustedStep = stepIdx - firstRoutedStep - settings.startStepOffset - sourceStartSteps;
-                    if (adjustedStep < 0) {
+                    const int64_t adjustedStep = stepIdx - firstRoutedStep - sourceStartSteps;
+                    if (adjustedStep < 0 || (sourceLengthSteps && adjustedStep >= sourceLengthSteps)) continue;
+                    if (adjustedStep >= kMaxPatterns * 16) return Error::InvalidRange;
+                    const int bar = static_cast<int>(adjustedStep / 16);
+                    if (pass == Pass::Measure) {
+                        if (bar >= plannedBars_) plannedBars_ = bar + 1;
+                        materialTracks_ |= routes;
                         continue;
                     }
-                    if (sourceLengthSteps > 0 && adjustedStep >= sourceLengthSteps) {
-                        continue;
-                    }
-                    int patternIdx = adjustedStep / 16 + settings.targetPatternIndex;
-                    int stepInPattern = adjustedStep % 16;
-                    if (patternIdx < 0 || patternIdx >= kMaxPatterns) {
-                        continue;
-                    }
-
+                    if (bar >= plannedBars_ || (routes & ~materialTracks_)) return Error::InvalidRange;
                     if (settings.overwrite && !importRegionCleared) {
-                        int clearFrom = settings.targetPatternIndex;
-                        if (clearFrom < 0) clearFrom = 0;
-                        if (clearFrom > kMaxPatterns) clearFrom = kMaxPatterns;
-                        int clearTo = kMaxPatterns;
-                        if (sourceLengthSteps > 0) {
-                            clearTo = clearFrom + ((sourceLengthSteps + 15) / 16);
-                            if (clearTo < clearFrom) clearTo = clearFrom;
-                            if (clearTo > kMaxPatterns) clearTo = kMaxPatterns;
-                        }
-                        for (int p = clearFrom; p < clearTo; ++p) {
-                            if (settings.synthAMask != 0) {
-                                SynthPattern& synthA = getSynthPattern(0, p);
-                                for (int i = 0; i < SynthPattern::kSteps; ++i) {
-                                    synthA.steps[i] = SynthStep{};
-                                    synthA.steps[i].note = -1;
-                                }
-                            }
-                            if (settings.synthBMask != 0) {
-                                SynthPattern& synthB = getSynthPattern(1, p);
-                                for (int i = 0; i < SynthPattern::kSteps; ++i) {
-                                    synthB.steps[i] = SynthStep{};
-                                    synthB.steps[i].note = -1;
-                                }
-                            }
-                            if (settings.drumMask != 0) {
-                                DrumPatternSet& drums = getDrumPatternSet(p);
-                                for (int v = 0; v < DrumPatternSet::kVoices; ++v) {
-                                    for (int i = 0; i < DrumPattern::kSteps; ++i) {
-                                        drums.voices[v].steps[i] = DrumStep{};
-                                    }
-                                }
-                            }
-                        }
+                        if (!clearRange(settings)) return Error::ReadError;
                         importRegionCleared = true;
                     }
 
+                    const int patternIdx = settings.targetPatternIndex + bar;
+                    if (!loadPageToCache(songPatternPage(patternIdx))) return Error::ReadError;
+                    const int stepInPattern = static_cast<int>(adjustedStep % 16);
+                    const int local = patternIdx % kPatternsPerPage;
+                    auto& scene = engine_.sceneManager().currentScene();
                     bool importedThisNote = false;
-
-                    // Import to destinations.
-                    auto importSynth = [&](int destFuncIdx) -> bool {
-                        SynthPattern& pat = getSynthPattern(destFuncIdx, patternIdx);
+                    auto importSynth = [&](SongTrack track) -> bool {
+                        SynthPattern& pat = SongPatternMaterializer::synthPatternAtLocalSlot(scene, track, local);
                         if (!settings.overwrite && pat.steps[stepInPattern].note >= 0) {
                             return true; // Compatible routed note, intentionally preserved.
                         }
@@ -423,39 +442,20 @@ MidiImporter::Error MidiImporter::parseFile(File& file, const MidiImporter::Impo
                         return true;
                     };
 
-                    if (toA) importedThisNote = importSynth(0) || importedThisNote;
-                    if (toB) importedThisNote = importSynth(1) || importedThisNote;
-
-                    if (toD) {
-                        int drumVoice = -1;
-                        switch(note) {
-                            case 35: case 36: drumVoice = 0; break; // Kick
-                            case 38: case 40: drumVoice = 1; break; // Snare
-                            case 42: case 44: drumVoice = 2; break; // CHat
-                            case 46: drumVoice = 3; break;           // OHat
-                            case 49: case 57: drumVoice = 3; break;  // Crash (mapped to OHat)
-                            case 51: case 53: case 59: drumVoice = 3; break; // Ride (mapped to OHat)
-                            case 54:          drumVoice = 2; break;  // Tambourine (mapped to CHat)
-                            case 56:          drumVoice = 6; break;  // Cowbell (mapped to Rim)
-                            case 41: case 43: case 50: drumVoice = 4; break; // MTom
-                            case 45: case 47: case 48: drumVoice = 5; break; // HTom
-                            case 37: drumVoice = 6; break;           // Rim
-                            case 39: drumVoice = 7; break;           // Clap
+                    if (toA) importedThisNote = importSynth(SongTrack::SynthA) || importedThisNote;
+                    if (toB) importedThisNote = importSynth(SongTrack::SynthB) || importedThisNote;
+                    if (drumVoice >= 0) {
+                        auto& drums = SongPatternMaterializer::drumPatternAtLocalSlot(scene, local);
+                        auto& step = drums.voices[drumVoice].steps[stepInPattern];
+                        if (settings.overwrite || !step.hit) {
+                            step.hit = true;
+                            step.velocity = normalizeDrumVelocity(velocity, settings.loudMode);
                         }
-                        if (drumVoice >= 0) {
-                            DrumPatternSet& patSet = getDrumPatternSet(patternIdx);
-                            auto& step = patSet.voices[drumVoice].steps[stepInPattern];
-                            if (settings.overwrite || !step.hit) {
-                                uint8_t safeVel = normalizeDrumVelocity(velocity, settings.loudMode);
-                                step.hit = true;
-                                step.velocity = safeVel;
-                            }
-                            importedThisNote = true;
-                        }
+                        importedThisNote = true;
                     }
 
                     if (importedThisNote) {
-                        notesImported++;
+                        notesImported = true;
                         if (patternIdx > lastImportedPatternIdx_) lastImportedPatternIdx_ = patternIdx;
                     }
                 }
@@ -475,24 +475,13 @@ MidiImporter::Error MidiImporter::parseFile(File& file, const MidiImporter::Impo
                 if (!readU8(file, metaType)) return Error::ReadError;
                 uint32_t metaLen = 0;
                 if (!readVarLen(file, metaLen, bytesRead)) return Error::ReadError;
-                if (metaType == 0x2F) { // End of Track
-                    // Be tolerant: some files may carry non-zero payload here.
-                    uint32_t newPos = file.position() + metaLen;
-                    if (newPos > trackEnd) return Error::InvalidFormat;
-                    file.seek(newPos);
-                    file.seek(trackEnd);
-                    break;
-                }
-                uint32_t newPos = file.position() + metaLen;
-                if (newPos > trackEnd) return Error::InvalidFormat;
-                file.seek(newPos);
+                if (file.position() > trackEnd || metaLen > trackEnd - file.position()) return Error::InvalidFormat;
+                if (!file.seek(metaType == 0x2F ? trackEnd : file.position() + metaLen)) return Error::ReadError;
             } else if (status == 0xF0 || status == 0xF7) {
-                // SysEx
                 uint32_t sysexLen = 0;
                 if (!readVarLen(file, sysexLen, bytesRead)) return Error::ReadError;
-                uint32_t newPos = file.position() + sysexLen;
-                if (newPos > trackEnd) return Error::InvalidFormat;
-                file.seek(newPos);
+                if (file.position() > trackEnd || sysexLen > trackEnd - file.position()) return Error::InvalidFormat;
+                if (!file.seek(file.position() + sysexLen)) return Error::ReadError;
             } else if (status == 0xF1 || status == 0xF3) {
                 if (file.position() + 1 > trackEnd) return Error::InvalidFormat;
                 uint8_t tmp = 0;
@@ -509,15 +498,11 @@ MidiImporter::Error MidiImporter::parseFile(File& file, const MidiImporter::Impo
             }
         }
 
-        // Ensure parser is aligned to the next chunk boundary.
-        if (file.position() != trackEnd) {
-            file.seek(trackEnd);
-        }
+        if (file.position() != trackEnd) return Error::InvalidFormat;
     }
+    if (tracksParsed != header.numTracks || file.position() != fileSize) return Error::InvalidFormat;
     }
-    if (tracksParsed == 0) return Error::InvalidFormat;
-
-    if (notesImported == 0) return Error::NoNotesFound;
+    if (!notesImported) return Error::NoNotesFound;
 
     return Error::None;
 }
@@ -563,34 +548,24 @@ bool MidiImporter::readBE16(File& file, uint16_t& out) {
     return true;
 }
 
-SynthPattern& MidiImporter::getSynthPattern(int synthIdx, int patternIdx) {
-    static constexpr int kPatternsPerPage = kBankCount * Bank<SynthPattern>::kPatterns; // 16
-    int safePattern = (patternIdx < 0) ? 0 : patternIdx;
-    int pageIdx = safePattern / kPatternsPerPage;
-    int localIdx = safePattern % kPatternsPerPage;
-
-    loadPageToCache(pageIdx);
-
-    int bankIdx = localIdx / Bank<SynthPattern>::kPatterns;
-    int slotIdx = localIdx % Bank<SynthPattern>::kPatterns;
-    auto& scene = engine_.sceneManager().currentScene();
-    return (synthIdx == 0)
-        ? scene.synthABanks[bankIdx].patterns[slotIdx]
-        : scene.synthBBanks[bankIdx].patterns[slotIdx];
-}
-
-DrumPatternSet& MidiImporter::getDrumPatternSet(int patternIdx) {
-    static constexpr int kPatternsPerPage = kBankCount * Bank<SynthPattern>::kPatterns; // 16
-    int safePattern = (patternIdx < 0) ? 0 : patternIdx;
-    int pageIdx = safePattern / kPatternsPerPage;
-    int localIdx = safePattern % kPatternsPerPage;
-
-    loadPageToCache(pageIdx);
-
-    int bankIdx = localIdx / Bank<SynthPattern>::kPatterns;
-    int slotIdx = localIdx % Bank<SynthPattern>::kPatterns;
-    auto& scene = engine_.sceneManager().currentScene();
-    return scene.drumBanks[bankIdx].patterns[slotIdx];
+bool MidiImporter::clearRange(const ImportSettings& settings) {
+    using namespace SongPatternMaterializer;
+    for (int bar = 0; bar < plannedBars_; ++bar) {
+        const int global = settings.targetPatternIndex + bar;
+        if (!loadPageToCache(songPatternPage(global))) return false;
+        const int local = global % kPatternsPerPage;
+        auto& scene = engine_.sceneManager().currentScene();
+        for (SongTrack track : {SongTrack::SynthA, SongTrack::SynthB}) {
+            if (!hasMaterial(track)) continue;
+            for (auto& step : synthPatternAtLocalSlot(scene, track, local).steps) step = SynthStep{};
+        }
+        if (hasMaterial(SongTrack::Drums)) {
+            for (auto& voice : drumPatternAtLocalSlot(scene, local).voices) {
+                for (auto& step : voice.steps) step = DrumStep{};
+            }
+        }
+    }
+    return true;
 }
 
 bool MidiImporter::loadPageToCache(int pageIndex) {

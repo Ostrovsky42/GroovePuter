@@ -14,7 +14,7 @@ cases=(tempo_sync_ui dx_editor dx_steps_shared dx_midi_track dx_engine_switch dx
        drum_lanes drum_tone_storage drum_step_timbre drum_sound_groove 0_9_14_pml_e_ui 0_9_14_pml_c_reuse 0_9_9_phw_p1_placement
        h5_sdl_process_restart project_new_dialog g6_failed_save 0975_matrix 0978_mute_hud 0980_song_drum_boundary
        project_protection project_melody_copy project_melody_reload g6_selection_rollback
-       project_usb_role_ui 0_9_14_save_keeps_undo hgs_song_storage
+       project_usb_role_ui 0_9_14_save_keeps_undo hgs_song_storage midi_import_ranges
        u4b6_make_phrase_entry looper_melody_undo)
 make -s -C platform_sdl -j"${JOBS:-3}" -f - OUT="$out" SEQTRAK_FLAGS= CASES="${cases[*]}" polish <<'MAKE'
 include ../tests/seqtrak_sdl.mk
