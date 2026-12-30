@@ -1,12 +1,25 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Keep release, nightly and standalone runs on their original compiler path.
+# Several contracts call g++ directly, others use ${CXX:-g++}.
+if [[ "${GITHUB_WORKFLOW:-}/${GITHUB_JOB:-}" == Core/host || "${GP_FAST_HOST:-0}" == 1 ]]; then
+  python3 scripts/ci/test_host_cxx.py
+  GP_REAL_GXX="$(type -P g++)"
+  GP_HOST_OBJECTS="$(mktemp -d "${TMPDIR:-/tmp}/gp-host.XXXXXXXX")"
+  trap 'rm -rf -- "$GP_HOST_OBJECTS"' EXIT
+  ln -s "$PWD/scripts/ci/host_cxx.py" "$GP_HOST_OBJECTS/g++"
+  export GP_HOST_OBJECTS GP_REAL_GXX PATH="$GP_HOST_OBJECTS:$PATH"
+  echo "Core host: parallel g++ with run-local object reuse"
+fi
+
 run() {
-  local name="$1"
+  local name="$1" start=$SECONDS
   shift
   echo "::group::${name}"
   "$@"
   echo "::endgroup::"
+  echo "Core timing: ${name} $((SECONDS - start))s"
 }
 
 run "CI surface" python3 scripts/ci/check_workflow_surface.py
