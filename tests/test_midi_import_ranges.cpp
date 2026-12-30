@@ -146,6 +146,12 @@ bool run(const Case& test) {
     CHECK(PatternPagingService::pageExists(1));
   }
   CHECK(writeFile(test.secondKick, test.unroutedTail));
+  // A single note at tick zero occupies one bar. The first tick of the
+  // following bar must extend the selectable slice before AutoFind.
+  const auto scan = MidiImporter(engine).scanFile("input.mid");
+  CHECK(scan.valid);
+  CHECK(scan.estimatedBars == (test.unroutedTail ? 3 : test.secondKick ? 2 : 1));
+  CHECK(scan.channels[9].barMask == (test.secondKick ? 3u : 1u));
   NullGfx gfx;
   ProjectPage page(gfx, engine, AudioGuard{});
   page.dialog_type_ = ProjectPage::DialogType::MidiAdvance;

@@ -39,6 +39,13 @@ int importedDrumVoice(uint8_t note) {
     }
 }
 
+// Use exactly the same nearest sixteenth for the track preview and import.
+// A note right on bar 2 (or rounded onto it) must be selectable in the UI.
+uint32_t importStep(uint32_t ticks, uint16_t division) {
+    const uint32_t ppq = division < 4 ? 4u : division;
+    return static_cast<uint32_t>((uint64_t(ticks) * 4u + ppq / 2u) / ppq);
+}
+
 uint8_t routeBits(bool a, bool b, bool drums) {
     using namespace SongPatternMaterializer;
     return (a ? kSynthAMask : 0) | (b ? kSynthBMask : 0) | (drums ? kDrumsMask : 0);
@@ -102,7 +109,6 @@ MidiImporter::Error MidiImporter::processFile(const std::string& path, const Imp
 // ---------------------------------------------------------------------------
 MidiImporter::ScanResult MidiImporter::scanFile(const std::string& path) {
     ScanResult result;
-#ifdef ARDUINO
     File file = SD.open(path.c_str(), FILE_READ);
     if (!file) return result;
 
@@ -122,7 +128,6 @@ MidiImporter::ScanResult MidiImporter::scanFile(const std::string& path) {
     }
 
     uint32_t fileSize = file.size();
-    uint32_t maxAbsoluteTicks = 0;
     int currentTrackChannel = -1; // for track name→channel mapping
 
     int tracksParsed = 0;
@@ -148,6 +153,7 @@ MidiImporter::ScanResult MidiImporter::scanFile(const std::string& path) {
             uint32_t bytesRead = 0;
             uint32_t deltaTime = 0;
             if (!readVarLen(file, deltaTime, bytesRead)) break;
+            if (deltaTime > UINT32_MAX - absoluteTicks) return ScanResult{};
             absoluteTicks += deltaTime;
 
             int status = file.read();
@@ -174,12 +180,13 @@ MidiImporter::ScanResult MidiImporter::scanFile(const std::string& path) {
                     if (note < ci.minNote) ci.minNote = note;
                     if (note > ci.maxNote) ci.maxNote = note;
                     {
-                        const uint32_t barIdx =
-                            absoluteTicks / (static_cast<uint32_t>(result.division) * 4u);
+                        const uint32_t barIdx = importStep(absoluteTicks, result.division) / 16u;
                         if (barIdx < 32u) ci.barMask |= (1u << barIdx);
+                        if (static_cast<int>(barIdx) >= result.estimatedBars) {
+                            result.estimatedBars = static_cast<int>(barIdx) + 1;
+                        }
                     }
                     result.totalNotes++;
-                    if (absoluteTicks > maxAbsoluteTicks) maxAbsoluteTicks = absoluteTicks;
                     if (currentTrackChannel < 0) currentTrackChannel = channel;
                 }
             } else if (msgType == 0xC0) {
@@ -235,12 +242,7 @@ MidiImporter::ScanResult MidiImporter::scanFile(const std::string& path) {
     for (int i = 0; i < 16; i++) {
         if (result.channels[i].used()) result.usedChannels++;
     }
-    if (result.division > 0 && maxAbsoluteTicks > 0) {
-        uint32_t ticksPerBar = result.division * 4; // 4/4 assumed
-        result.estimatedBars = (int)((maxAbsoluteTicks + ticksPerBar - 1) / ticksPerBar);
-    }
     result.valid = (tracksParsed > 0 && result.totalNotes > 0);
-#endif
     return result;
 }
 
@@ -296,8 +298,6 @@ MidiImporter::Error MidiImporter::parseFile(File& file, const ImportSettings& se
     const int64_t sourceStartSteps = static_cast<int64_t>(settings.sourceStartBar) * 16 +
                                      settings.startStepOffset;
     const int sourceLengthSteps = settings.sourceLengthBars * 16;
-    double ticksPerStep = static_cast<double>(header.division) / 4.0;
-    if (ticksPerStep < 1.0) ticksPerStep = 1.0;
 
     // Streaming passes keep RAM independent of song length. Tracks need not
     // start together. Find the global origin, measure the exact compatible
@@ -384,8 +384,7 @@ MidiImporter::Error MidiImporter::parseFile(File& file, const ImportSettings& se
                 if (!readU8(file, velocity)) return Error::ReadError;
                 if (note >= 128 || velocity >= 128) return Error::InvalidFormat;
                 if (msgType == 0x90 && velocity > 0) {
-                    const int64_t stepIdx = static_cast<int64_t>(
-                        (static_cast<double>(absoluteTicks) + ticksPerStep * 0.5) / ticksPerStep);
+                    const int64_t stepIdx = importStep(absoluteTicks, header.division);
                     const uint16_t mask = 1u << (channel - 1);
                     const bool toA = (settings.synthAMask & mask) != 0;
                     const bool toB = (settings.synthBMask & mask) != 0;
