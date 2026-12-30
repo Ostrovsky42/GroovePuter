@@ -1,8 +1,12 @@
 # GroovePuter Documentation
 
+## DX hardware candidate · v0.9.78-dx.13
+
+This checkout includes the DX track, seven drum lanes and MIDI import checks. See the [current manual](../MANUAL.md), [key map](../src/ui/docs/keys.md) and [Cardputer ADV acceptance steps in Russian](testing/DX_MIDI_11.ru.md). Hardware verification is pending. Use a spare microSD and copies of your projects.
+
 ## Instrument Polish · v0.9.78-dev
 
-This pre-release is for M5Stack Cardputer ADV. The firmware package includes PDF manuals in English and Russian. The [online manual](../MANUAL.md) and both quick starts cover the same version. Screenshots come from the SDL simulator. [Hardware checks for this build](releases/INSTRUMENT_POLISH.md#one-hour-physical-acceptance) are still pending.
+This pre-release is for M5Stack Cardputer ADV. The firmware package includes PDF manuals in English and Russian. Both quick starts and their original SDL captures cover this earlier preview. The online manual now covers the DX branch. [Hardware checks for this build](releases/INSTRUMENT_POLISH.md#one-hour-physical-acceptance) are still pending.
 
 **Using the stable [v0.9.38 release](https://github.com/Ostrovsky42/GroovePuter/releases/tag/v0.9.38)?** Open its [manual](https://github.com/Ostrovsky42/GroovePuter/blob/v0.9.38/MANUAL.md), [first-session guide](https://github.com/Ostrovsky42/GroovePuter/blob/v0.9.38/docs/user/QUICKSTART.md) or [installation and SD migration notes](releases/0_9_38_RELEASE.md). Back up the entire card before upgrading. A card set up for v0.9.38 already uses the current folder layout.
 

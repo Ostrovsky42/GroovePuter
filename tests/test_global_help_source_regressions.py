@@ -4,8 +4,12 @@ import re
 import struct
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.9.78-dev"
-SCREENSHOTS = ROOT / "docs/screenshots" / VERSION
+VERSION = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+assert re.fullmatch(r"0\.9\.78-dx\.[1-9][0-9]*", VERSION)
+# The published Instrument Polish guide and original captures retain their
+# actual version. The current DX manual, key map and build use VERSION.
+PREVIEW = "0.9.78-dev"
+SCREENSHOTS = ROOT / "docs/screenshots" / PREVIEW
 
 help_content = (ROOT / "src/ui/global_help_content.h").read_text()
 overlay = (ROOT / "src/ui/global_help_overlay.h").read_text()
@@ -84,7 +88,12 @@ assert '"GEN 2/3"' in genre_page
 # Keep the Instrument Polish pre-release distinct from the stable package.
 assert readme.startswith("# GroovePuter\n")
 assert "M5Stack Cardputer ADV" in readme
-assert VERSION in readme
+assert f"Experimental MIDI branch · {VERSION}" in readme
+assert f"## Build and test {VERSION}" in readme
+assert 'export GROOVEPUTER_BUILD_VERSION="$(cat VERSION)"' in readme
+assert f"Instrument Polish · {PREVIEW}" in readme
+assert f"Project DX · {VERSION}" in (ROOT / "keys_sheet.md").read_text()
+assert f"## {VERSION} " in (ROOT / "docs/testing/DX_MIDI_11.ru.md").read_text()
 assert "docs/releases/INSTRUMENT_POLISH.md" in readme
 assert "v0.9.16" in readme
 assert "v0.9.38" in readme
@@ -108,7 +117,7 @@ quickstart_ru = quickstart_ru_path.read_text()
 assert quickstart.startswith("# GroovePuter — First Five Minutes")
 assert "(QUICKSTART.ru.md)" in quickstart and "(QUICKSTART.md)" in quickstart_ru
 for guide in (quickstart, quickstart_ru):
-    assert f"v{VERSION}" in guide and "(../../MANUAL.md)" in guide
+    assert f"v{PREVIEW}" in guide and "(../../MANUAL.md)" in guide
     for action in ("Space", "Fn+M", "G", "D", "Ctrl+Z", "Alt+H", "Alt+V", "Alt+0", "Alt+Enter"):
         assert f"`{action}`" in guide, action
     for internal_term in ("provenance", "lineage", "MaterialVersion", "ReferenceRole"):
@@ -124,7 +133,8 @@ assert "`Alt+V` opens GENRE" in quickstart
 assert "middle **GEN** panel" in quickstart
 assert "You do not need this panel for" in quickstart
 
-assert f"v{VERSION}" in docs_index and "PDF" in docs_index
+assert f"DX hardware candidate · v{VERSION}" in docs_index
+assert f"v{PREVIEW}" in docs_index and "PDF" in docs_index
 for target in ("user/QUICKSTART.md", "user/QUICKSTART.ru.md", "../MANUAL.md",
                "../src/ui/docs/keys.md", "releases/INSTRUMENT_POLISH.md"):
     assert f"({target})" in docs_index and (ROOT / "docs" / target).is_file(), target
@@ -185,6 +195,10 @@ assert "`Alt+X` is reserved globally for LiveMix" in keys
 # Canonical key map: current version plus beginner constitution and full expert reference.
 assert keys.startswith(f"# GroovePuter Key Map — Cardputer ADV · v{VERSION}\n")
 assert "HIT TIMING READ ONLY" in keys and "TIMING (starts ON)" not in keys
+for current in (manual, keys):
+    assert "`Alt+O`" in current and "local TB-303" in current
+    assert "DX has no local audio" not in current
+    assert "Length" in current and "AUTO" in current and "`R` on Execute" in current
 assert "## First Five Minutes" in keys
 for expected in (
     "`Space`",

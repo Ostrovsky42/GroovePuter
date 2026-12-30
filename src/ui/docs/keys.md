@@ -1,10 +1,10 @@
-# GroovePuter Key Map — Cardputer ADV · v0.9.78-dx.3
+# GroovePuter Key Map — Cardputer ADV · v0.9.78-dx.13
 
-This key map covers the Instrument Polish pre-release. Press `Alt+H` for help on the current page.
+This key map covers the DX hardware candidate. Press `Alt+H` for help on the current page.
 
 ### DX track
 
-Open DX with `Fn+3` or `Alt+3`. You can edit, save and export without a MIDI route. For live playback, enable INT + MIDI with SEQTRAK (CH10) or REAPER (CH3). DX has no local audio. Its 16 slots are shared across all pattern pages.
+Open DX with `Fn+3` or `Alt+3`. You can edit, save and export without a MIDI route. For live playback, enable INT + MIDI with SEQTRAK (CH10) or REAPER (CH3). DX has 16 slots shared across all pattern pages. Press `Alt+O` on DX to toggle the local TB-303. After a reboot the local voice is off. It plays the highest chord note while MIDI carries the whole chord.
 
 | In DX | Action |
 | --- | --- |
@@ -21,6 +21,8 @@ Open DX with `Fn+3` or `Alt+3`. You can edit, save and export without a MIDI rou
 | `Opt` / `Alt+R`, `Alt+N` | Switch STEPS ↔ MELODY or start a fresh Melody |
 | `Enter`, `Alt+E`, `Alt+Left/Right` in MELODY | Insert a note, edit its settings or change its length |
 | `Tab` / `Alt+Tab` | Switch NOTES ↔ MIDI. On MIDI, `M` shows memory use |
+| `D`, `P`, `C` on the MIDI tab | Timing, audio breakdown or core usage. On C, press `Enter` while stopped to change SERIAL / DUAL / DETAIL |
+| `J`, `K`, `T` on the MIDI tab | DUAL timings, individual drum timings in DETAIL or outgoing Clock |
 | `3` | Mute or unmute DX |
 | `Alt+M` | Switch PATTERN/SONG playback |
 
@@ -821,8 +823,13 @@ MIDI import (PROJECT > Import MIDI, pick a file): the IMPORT track list shows on
 per channel (#, NAME, CH, N notes, RANGE, per-bar strip, TARGET).
 `Up/Down` track, `T` target (A, B, DRUMS, SKIP), `Left/Right` bar cursor,
 `S`/`E` range start/end at the bar cursor, `Enter` import, `Esc` back,
-`Tab` old settings dialog (profile, start pattern, APPEND). Two tracks on A (or B)
+`Tab` advanced settings (profile, start pattern, APPEND). Two tracks on A (or B)
 refuse the import.
+
+On Method, `F` or `Enter` searches all selected tracks for the same free block.
+Length AUTO ends at the last compatible note. Check the target, then use
+`Enter` on Execute. A replacement warning requires `R` on Execute to replace
+occupied data. `Esc` cancels. See [MIDI import](../../../MANUAL.md#import-a-midi-file).
 
 Load list: `Up` on the first item goes to the last and `Down` on the last goes
 to the first. `Enter` loads. `R` renames the selected project (name editor,

@@ -255,7 +255,7 @@ constexpr const char* kSynthBLines[] = {
 
 constexpr const char* kDxLines[] = {
     "=== DX ===",
-    "External MIDI only",
+    "Alt+O       Toggle local TB-303",
     "Tab         Notes / MIDI",
     "M on MIDI   Memory / route status",
     "A1..B8      Same slots on every page",
@@ -490,7 +490,7 @@ constexpr const char* kHubLines[] = {
     "* on notes  Notes cross an edge",
     "Enter, 1..9 Mute / unmute layer",
     "0           Restore all tracks",
-    "Left/Right  Edit saved per-file route",
+    "Left/Right  Change output",
     "Fn+L/R      Track level",
     "O           SEQTRAK outputs",
     "H / Esc     Return from HUB MIDI",
@@ -524,6 +524,9 @@ constexpr const char* kProjectLines[] = {
     "New         Name it, Enter creates",
     "R           Rename (Load list)",
     "Import: Tab Open MIDI matrix",
+    "Method: F   Find free block",
+    "R replaces only after warning",
+    "Esc cancels replacement",
     "MIDI OUT    USB / DIN / USB+DIN",
     "  R/Enter next, L back; saved",
     "  Wire on in PLAY: clock at Start",

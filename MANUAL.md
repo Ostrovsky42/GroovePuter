@@ -1,4 +1,4 @@
-# GroovePuter Manual — v0.9.78-dx.12
+# GroovePuter Manual — v0.9.78-dx.13
 
 **Instrument Polish · M5Stack Cardputer ADV**
 
@@ -912,6 +912,14 @@ The DX column above applies to the PERFORM keyboard. DX patterns in PATTERN and 
 - **MIDI Player** has its own routing choice. `M` switches between RAW and SEQTRAK. `H` opens HUB MIDI to inspect and adjust layers. Changing the project profile does not add another Player routing mode.
 
 For the actions that write immediately, the meaning of `CUT`, and how to read back a partial paste, see [SEQTRAK write safety](docs/testing/SEQTRAK_WRITE_SAFETY.md).
+
+### Import a MIDI file
+
+Use Save As to make a working copy. A successful import saves the project. Open **PROJECT → Import MIDI**, choose a file and use `T` to assign each row to A, B, DRUMS or SKIP. Mark the first and last source bars with `S` and `E`.
+
+Press `Tab` for the advanced settings. With Length set to AUTO, the range ends at the last compatible note on a selected route. On Method, press `F` or `Enter` to find a contiguous block free on all selected tracks. Even a percussion step with a selected sound and no hit can occupy a slot. If the search fails, change Target or repeat the search before using Execute.
+
+Check Target and Length and press `Enter` on Execute. If the chosen block contains data, review the replacement warning. Press `R` on Execute only to replace those slots deliberately. Press `Esc` to cancel. Changing the settings cancels the pending confirmation. APPEND controls how rows are added to SONG. It does not protect an occupied destination from an explicit replacement.
 
 ## 11. Save and Undo
 

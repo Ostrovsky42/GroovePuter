@@ -2,6 +2,8 @@
 """Build identity header stays deterministic and rejects incomplete provenance."""
 
 from pathlib import Path
+import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -32,9 +34,56 @@ def run_generator(output: Path, version: str, source_sha: str, source_state: str
     )
 
 
+def check_staged_versions(root: Path) -> None:
+    # Exercise the real build script and identity writer on a small source
+    # copy. Stand-ins for rsync and the compiler require no Arduino toolchain.
+    project = root / "project"
+    scripts = project / "scripts"
+    scripts.mkdir(parents=True)
+    shutil.copy(ROOT / "scripts/build.sh", scripts)
+    shutil.copy(GENERATOR, scripts)
+    stage = root / "rsync"
+    stage.write_text(
+        '#!/usr/bin/env bash\nset -eu\ncp -R "${@: -2:1}." "${@: -1}"\n'
+    )
+    stage.chmod(0o755)
+    probe = root / "probe"
+    probe.write_text(
+        '#!/usr/bin/env bash\nset -eu\ncat "${@: -1}/src/build_identity_generated.h"\n'
+    )
+    probe.chmod(0o755)
+    env = dict(os.environ, PATH=f"{root}:{os.environ['PATH']}", SOURCE_DATE_EPOCH="1",
+               BUILD_PATH=str(root / "build"), ARDUINO_CLI=str(probe),
+               ARDUINO_BUILD_PATH=str(root / "cache"), GROOVEPUTER_NIMBLE_PATH="")
+    env.pop("GROOVEPUTER_BUILD_VERSION", None)
+    version_file = project / "VERSION"
+
+    def build() -> subprocess.CompletedProcess:
+        return subprocess.run(["bash", str(scripts / "build.sh")], env=env,
+                              capture_output=True, text=True, check=False)
+
+    for source_version, override, expected in (
+        (None, "", "0.0.0-dev"),
+        ("0.9.78-dx.13", "", "0.9.78-dx.13"),
+        ("0.9.78-dx.13", "0.9.85.2-rc1", "0.9.85.2-rc1"),
+    ):
+        if source_version:
+            version_file.write_text(source_version + "\n", encoding="utf-8")
+        env["GROOVEPUTER_BUILD_VERSION"] = override
+        result = build()
+        assert result.returncode == 0, result.stderr
+        assert f'kVersion[] = "{expected}"' in result.stdout, result.stdout
+
+    del env["GROOVEPUTER_BUILD_VERSION"]
+    version_file.write_text("unversioned\n", encoding="utf-8")
+    rejected = build()
+    assert rejected.returncode != 0 and "version must be" in rejected.stderr
+
+
 def main() -> None:
     with tempfile.TemporaryDirectory(prefix="gp-build-identity-") as temp:
         root = Path(temp)
+        check_staged_versions(root)
         first = root / "first.h"
         second = root / "second.h"
 

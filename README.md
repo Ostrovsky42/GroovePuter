@@ -2,7 +2,9 @@
 
 **A pocket groovebox for the M5Stack Cardputer ADV.** Jam with three synth tracks (A, B and DX) and seven drum lanes. DX can also drive a local TB-303. Lift a melody from a MIDI file and export your song to a DAW.
 
-**Experimental MIDI branch · 0.9.78-dx.12** · Open [DX](MANUAL.md#dx-midi-track) with `Fn+3` or `Alt+3`. Edit STEPS or MELODY and [export the Song](MANUAL.md#12-export-midi) even with MIDI output disabled. On DX, press `Alt+O` to toggle the local TB-303. On the DX MIDI tab, press `D` for timing, `P` for the audio breakdown or `C` for core usage. Cardputer starts in DUAL if available. Press `Enter` on C while stopped to compare SERIAL, DUAL and DETAIL. Use `J` for DUAL timings and `T` for outgoing Clock counts. To play an external instrument, choose SEQTRAK (CH10) or REAPER (CH3) and enable INT + MIDI. In `Alt+Y` choose INTERNAL, USB or DIN for clock. Older external-clock settings load as USB. DIN users need to select DIN once.
+**Experimental MIDI branch · 0.9.78-dx.13** · Open [DX](MANUAL.md#dx-midi-track) with `Fn+3` or `Alt+3`. Edit STEPS or MELODY and [export the Song](MANUAL.md#12-export-midi) even with MIDI output disabled. On DX, press `Alt+O` to toggle the local TB-303. On the DX MIDI tab, press `D` for timing, `P` for the audio breakdown or `C` for core usage. Cardputer starts in DUAL if available. Press `Enter` on C while stopped to compare SERIAL, DUAL and DETAIL. Use `J` for DUAL timings and `T` for outgoing Clock counts. To play an external instrument, choose SEQTRAK (CH10) or REAPER (CH3) and enable INT + MIDI. In `Alt+Y` choose INTERNAL, USB or DIN for clock. Older external-clock settings load as USB. DIN users need to select DIN once.
+
+**Before importing MIDI**, make a copy with Save As. Press `Tab` in the track list and use `F` on Method to search for a block free on every selected track. Check the destination before executing. [Import and replacement controls](MANUAL.md#import-a-midi-file)
 
 **Try different engines on A and B.** Open either synth, choose MORE → TYPE and press `Enter`. You can switch during playback. The two sounds overlap for 10 ms, so a switch briefly costs more CPU. All seven engines and all 49 A/B pairings were tested on desktop. Timing on Cardputer ADV still needs a hardware check.
 
@@ -151,24 +153,28 @@ GENERATE has two workflow pages, **GENRE** and **FEEL**. GEN is the optional mid
 
 For M5Launcher, choose **`GroovePuter-0.9.38.bin`**. The full `.merged.bin` image overwrites the first 4 MB, including M5Launcher and your saved USB role. If upgrading from v0.9.24 or earlier, move `scenes`, `patterns`, `projects` and `midi` under `/grooveputer/` after making a backup.
 
-## Build and test 0.9.78-dev
+## Build and test 0.9.78-dx.13
 
 Use Arduino CLI for the Cardputer ADV build. The installer pins the M5Stack board package and libraries, including NimBLE-Arduino 2.6.0. If your Arduino libraries are outside the default sketchbook, point `GROOVEPUTER_NIMBLE_PATH` at the NimBLE-Arduino 2.6.0 library directory. These commands build the firmware without flashing the device.
 
 ```bash
 bash scripts/install_arduino_deps.sh
 export FQBN="m5stack:esp32:m5stack_cardputer:PSRAM=disabled,PartitionScheme=huge_app,USBMode=default,CDCOnBoot=default,UploadMode=cdc"
-export GROOVEPUTER_BUILD_VERSION=0.9.78-dev
+export GROOVEPUTER_BUILD_VERSION="$(cat VERSION)"
 export GROOVEPUTER_BUILD_EXTRA_CPP_FLAGS="-DGROOVEPUTER_TILT=1"
-export BUILD_PATH="$PWD/build/polish-adv"
+export BUILD_PATH="$PWD/build/cardputer-adv-dynbuffers"
 bash scripts/build_cardputer_dynbuffers.sh --jobs 3
 ```
 
-With a C++17 compiler, Make, SDL2, SDL2_gfx and Python 3 installed, run both host suites on the same checkout.
+With a C++17 compiler, Make, SDL2, SDL2_gfx and Python 3 installed, run these host checks on the same checkout.
 
 ```bash
 bash tests/run_instrument_polish.sh
 bash tests/run_seqtrak.sh
+bash tests/run_drum_parallel.sh
+bash tests/run_genre_development_tests.sh
+bash tests/run_rhythm_stage5_tests.sh
+bash tests/run_smart_play_tests.sh cr_phase8
 ```
 
 The [Instrument Polish instructions](docs/releases/INSTRUMENT_POLISH.md) explain how to identify the exact build and check a one-hour session on hardware. See [Live MIDI](docs/user/LIVE_MIDI_075.md) for BLE, MIDI Learn and per-channel routing.
