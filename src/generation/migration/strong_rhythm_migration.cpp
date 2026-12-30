@@ -1447,7 +1447,10 @@ StrongRhythmMigrationResult migrateStrongRhythmMaterial(
     idiom.generativeMode = settings.generativeMode;
     idiom.recipe = settings.recipe;
     idiom.draftReroll = context.draftVariation != DraftVariation::None;
-    idiom.realizationDepth = static_cast<uint8_t>(context.level);
+    // Pitch redistribution without tonal context must keep the projected
+    // attacks and ties. Only tonal generation owns new P2/P3 responses.
+    idiom.realizationDepth = context.tonalMaterializationEnabled
+        ? static_cast<uint8_t>(context.level) : 0;
     idiom.barFunction = result.phraseBarFunction;
     if (context.tonalMaterializationEnabled) {
       idiom.rootPitchClass = context.rootPitchClass;
