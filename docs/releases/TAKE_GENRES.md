@@ -6,7 +6,7 @@ Unpublished integration candidate. Use the source commit printed at boot to iden
 | --- | --- | --- |
 | Packaged | v0.9.38 | Existing published release |
 | Main at the start of this work | fe374e3c | 0.9.39 |
-| SEQTRAK + TAKE | #536, 2869e6c4 | 0.9.58-dev with the JAM grid, updated MIDI help checks and memory instrumentation |
+| SEQTRAK + TAKE | #536, 3eb4ef47 | 0.9.58-dev with the JAM grid, updated help, Melody, browser and JAM checks, and memory instrumentation |
 | Genre development | 2bc1464f on ce48e432 | 0.9.65-dev generation, GENRE controls and regression fixtures |
 | This candidate | [VERSION](../../VERSION) | TAKE plus the genre changes, pending integration tests |
 
@@ -22,6 +22,12 @@ The two source lines diverged at ce48e432. Build this branch directly. The patch
 ## Build identity
 
 The standard Cardputer build reads the default version from the root VERSION file. An explicit GROOVEPUTER_BUILD_VERSION takes precedence for packaging and diagnostics. Keep the source SHA and dirty flag with every test log. A direct Arduino IDE build without the staging script retains the unknown development fallback.
+
+## Integration checks
+
+- With no tonal context, pitch redistribution preserves the projected attacks and tied cells. P2 and P3 may add genre responses in tonal generation.
+- In Smart Play, House and the Techno ostinato use the supplied step chords, or the tonic without a progression. Only an Idiom origin can provide a template for chord lookahead.
+- The local comparison against the original 0.9.65 fixtures matched 1,588 bars. The UI tests exercised 354 GENRE frames, JAM, placement and undo with a headless display. These checks do not establish device acceptance.
 
 ## Verification before promotion
 
