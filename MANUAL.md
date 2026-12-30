@@ -1,4 +1,4 @@
-# GroovePuter Manual — v0.9.78-dx.13
+# GroovePuter Manual — v0.9.78-dx.14
 
 **Instrument Polish · M5Stack Cardputer ADV**
 
@@ -60,7 +60,7 @@ SETTINGS: PROJECT / SETUP
 
 ### Screens and themes
 
-Press `Alt+\` or choose **PROJECT → DEVICE → Theme**. CLEAN highlights the selection in orange. CYBER uses cyan and pink. These emulator captures predate the DX column. In SONG, look for DX to the right of DR in ALL view.
+Press `Alt+\` or choose **PROJECT → DEVICE → Theme**. CLEAN highlights the selection in orange. CYBER uses cyan for A, pink for B, purple for DX and yellow for drums. These emulator captures predate the DX column. In SONG, look for DX between B and DR in ALL view.
 
 | SONG in CLEAN | The same arrangement in CYBER |
 | --- | --- |
@@ -496,10 +496,16 @@ Open **DX** with `Fn+3` or `Alt+3`. DX has 16 slots shared across all pattern pa
 1. In STEPS, use `B` to choose bank A (01–08) or B (09–16), then `Q` through `I` to choose a slot. `Ctrl+1` and `Ctrl+2` select the banks directly. The arrows move through two rows of eight steps. `Enter` toggles a note. Outside NOTE ENTRY, `P` cycles generation styles and `G` fills an empty slot with one bar in the project’s genre and key.
 2. Press `N` for NOTE ENTRY. Play a pitch with `A..L` or `Q..P` and press `Enter` to advance. `-` and `=` change octave. Press `N` again to return to editing. `A/Z` change pitch by a semitone and `S/X` by an octave.
 3. Press `Alt+E` for velocity (1–127) and gate (1–24 ticks). Use up/down to choose a field and left/right to change it. `Backspace` resets the field. `Enter` or `Esc` closes the window. To edit several steps together, select them first with `Ctrl` and the arrows. `Ctrl+C` copies the selection and `Ctrl+V` pastes it. `Ctrl+Z` toggles the last edit.
-4. For chords or longer notes, use `Opt` or `Alt+R` to switch to MELODY. `Alt+N` starts a fresh Melody. Use `Enter` to insert a note, `Alt+E` to edit its settings, `Alt+Left/Right` to change length and `G` to generate a Melody. `V` switches between the roll and list.
+4. For chords or longer notes, use `Opt` or `Alt+R` to switch to MELODY. `Alt+N` starts a fresh Melody. On an empty grid in A, B or DX, use left/right to choose a step and up/down to choose a pitch. The outline shows where the first note will go. Use `Enter` to insert a note, `Alt+E` to edit its settings, `Alt+Left/Right` to change length and `G` to generate a Melody. `V` switches between the roll and list.
 5. Press `Fn+6` for SONG. Press `V` until ALL is visible, move right to **DX** and choose a row. Use `B` and `Q..I` to assign the slot. For example, bank B and `I` give you 16. `Backspace` unlinks the cell and leaves the slot intact. `Enter` opens the linked slot, or the current slot if the cell is blank.
 
-Use `Alt+M` to switch between the selected pattern and the Song. Press `3` to mute or restore DX. Hold `Fn` first and press `3` to open the editor. On DX, `Tab` or `Alt+Tab` switches between NOTES and MIDI. On MIDI, check the [route and ports](docs/user/MIDI_SETUP.md#dx-output-status) or press `M` to inspect memory. Press `D` for audio and interface timing, `P` for the audio breakdown, `C` for core usage, `J` for DUAL timings or `T` for outgoing MIDI Clock counts. Stop keeps the readings until the next run.
+Use `Alt+M` to switch between the selected pattern and the Song. Press `3` to mute or restore DX. Hold `Fn` first and press `3` to open the editor. From NOTES, press `Tab` for KNOBS, then `Tab` again for MIDI. Use `Alt+Tab` to jump from NOTES to MIDI.
+
+On KNOBS, use `A/Z`, `S/X`, `D/C` and `F/V` for cutoff, resonance, envelope amount and decay. You can also select a knob with left/right and turn it with up/down. Hold `Ctrl` for fine changes or press `Ctrl+R` to reset the selected knob. Save the project to keep the settings. These knobs affect only the local DX voice. They leave MIDI CC and the local on/off switch alone.
+
+In HUB (`Fn+5`), select the DX row. Choose a slot with `Q W E R T Y U I` and switch banks with `B`. During PATTERN playback the new slot starts at the next bar.
+
+On MIDI, check the [route and ports](docs/user/MIDI_SETUP.md#dx-output-status) or press `M` to inspect memory. Press `D` for audio and interface timing, `P` for the audio breakdown, `C` for core usage, `J` for DUAL timings or `T` for outgoing MIDI Clock counts. Stop keeps the readings until the next run.
 
 On `C`, press `Enter` while stopped to choose the next run. Cardputer starts in DUAL when the second task is ready, otherwise in SERIAL. DUAL runs drums and their bus effects on core 0 alongside the synths on core 1. DETAIL enables individual drum timings on `K` with one audio core. The choice lasts until you change it or restart the device. LAST RUN identifies the measurements even after you change NEXT PLAY. If the worker is unavailable, DUAL is skipped. See [DX output status](docs/user/MIDI_SETUP.md#dx-output-status) for the counters.
 
@@ -628,7 +634,7 @@ Use one row at a time. Finish any working synth edits and load the source page f
 Important controls include:
 
 - `Up/Down`: Song row;
-- `Left/Right` moves across Synth A → Synth B → Drums → DX in the ALL view.
+- `Left/Right` moves across Synth A → Synth B → DX → Drums in the ALL view.
 - `Q..I`: assign an existing slot;
 - `G`: generate safe material and assign the selected cell;
 - double `G`: materialize Synth A + Synth B + Drums for the current row;
@@ -882,7 +888,7 @@ Changing a layer’s route drops queued events for its old destination and relea
 
 **PROJECT → MIDI → MIDI OUT** selects `USB`, `DIN` through the Grove port, or `USB+DIN`. `Right` or `Enter` moves forward and `Left` moves back. New and cleared projects default to `USB+DIN`, as do older files without this setting. Save the project to keep the choice. MIDI input and incoming clock have separate controls.
 
-In `USB+DIN`, both ports carry the same notes on the same channels. Open DX with `Fn+3` and press `Tab` for [port status](docs/user/MIDI_SETUP.md#dx-output-status). `USB OFFLINE` means USB output is unavailable. `DIN OPEN` confirms only that the local port is open. `NEXT` shows a requested change until it takes effect.
+In `USB+DIN`, both ports carry the same notes on the same channels. Open DX with `Fn+3` and press `Alt+Tab` for [port status](docs/user/MIDI_SETUP.md#dx-output-status). `USB OFFLINE` means USB output is unavailable. `DIN OPEN` confirms only that the local port is open. `NEXT` shows a requested change until it takes effect.
 
 Enabled outputs carry notes and Pitch Bend on the routed channels, plus clock and transport messages supported by the profile. When you switch a port off, GroovePuter requests Stop and All Notes Off (CC123) on all 16 channels. A disconnected receiver can miss both. Reconnect, select the correct output and use `Alt+Space` if notes are still sounding. If needed, release the notes on the receiver.
 

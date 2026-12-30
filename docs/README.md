@@ -1,6 +1,6 @@
 # GroovePuter Documentation
 
-## DX hardware candidate · v0.9.78-dx.13
+## DX hardware candidate · v0.9.78-dx.14
 
 This checkout includes the DX track, seven drum lanes and MIDI import checks. See the [current manual](../MANUAL.md), [key map](../src/ui/docs/keys.md) and [Cardputer ADV acceptance steps in Russian](testing/DX_MIDI_11.ru.md). Hardware verification is pending. Use a spare microSD and copies of your projects.
 

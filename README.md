@@ -2,13 +2,13 @@
 
 **A pocket groovebox for the M5Stack Cardputer ADV.** Jam with three synth tracks (A, B and DX) and seven drum lanes. DX can also drive a local TB-303. Lift a melody from a MIDI file and export your song to a DAW.
 
-**Experimental MIDI branch · 0.9.78-dx.13** · Open [DX](MANUAL.md#dx-midi-track) with `Fn+3` or `Alt+3`. Edit STEPS or MELODY and [export the Song](MANUAL.md#12-export-midi) even with MIDI output disabled. On DX, press `Alt+O` to toggle the local TB-303. On the DX MIDI tab, press `D` for timing, `P` for the audio breakdown or `C` for core usage. Cardputer starts in DUAL if available. Press `Enter` on C while stopped to compare SERIAL, DUAL and DETAIL. Use `J` for DUAL timings and `T` for outgoing Clock counts. To play an external instrument, choose SEQTRAK (CH10) or REAPER (CH3) and enable INT + MIDI. In `Alt+Y` choose INTERNAL, USB or DIN for clock. Older external-clock settings load as USB. DIN users need to select DIN once.
+**Experimental MIDI branch · 0.9.78-dx.14** · Open [DX](MANUAL.md#dx-midi-track) with `Fn+3` or `Alt+3`. Edit STEPS or MELODY and [export the Song](MANUAL.md#12-export-midi) even with MIDI output disabled. On DX, press `Alt+O` to toggle the local TB-303. From NOTES, press `Tab` for its four knobs or `Alt+Tab` for MIDI. On the DX MIDI tab, press `D` for timing, `P` for the audio breakdown or `C` for core usage. Cardputer starts in DUAL if available. Press `Enter` on C while stopped to compare SERIAL, DUAL and DETAIL. Use `J` for DUAL timings and `T` for outgoing Clock counts. To play an external instrument, choose SEQTRAK (CH10) or REAPER (CH3) and enable INT + MIDI. In `Alt+Y` choose INTERNAL, USB or DIN for clock. Older external-clock settings load as USB. DIN users need to select DIN once.
 
 **Before importing MIDI**, make a copy with Save As. Press `Tab` in the track list and use `F` on Method to search for a block free on every selected track. Check the destination before executing. [Import and replacement controls](MANUAL.md#import-a-midi-file)
 
 **Try different engines on A and B.** Open either synth, choose MORE → TYPE and press `Enter`. You can switch during playback. The two sounds overlap for 10 ms, so a switch briefly costs more CPU. All seven engines and all 49 A/B pairings were tested on desktop. Timing on Cardputer ADV still needs a hardware check.
 
-**If the beat slows down or keys lag**, try the busiest part of your song with the same sounds and effects. After Stop, open `Fn+3 → Tab → D` to see how often audio ran late. Press `P` to see which parts took the most time in the slowest block. If you use external DX, turning off its local voice with `Alt+O` keeps the MIDI part playing. [How to compare runs at 97 BPM](docs/testing/DX_MIDI_11.ru.md).
+**If the beat slows down or keys lag**, try the busiest part of your song with the same sounds and effects. After Stop, open `Fn+3 → Alt+Tab → D` to see how often audio ran late. Press `P` to see which parts took the most time in the slowest block. If you use external DX, turning off its local voice with `Alt+O` keeps the MIDI part playing. [How to compare runs at 97 BPM](docs/testing/DX_MIDI_11.ru.md).
 
 **Project mutes.** In HUB OVERVIEW (`Fn+5`), tap `1` for A, `2` for B or `3` for DX. The drum keys are `4` Kick, `5` Snare, `6` Clap, `7` Hat 1, `8` Hat 2, `9` Perc 1 and `0` Perc 2. Tap again to unmute. `-` and `=` adjust the selected level where available.
 
@@ -153,7 +153,7 @@ GENERATE has two workflow pages, **GENRE** and **FEEL**. GEN is the optional mid
 
 For M5Launcher, choose **`GroovePuter-0.9.38.bin`**. The full `.merged.bin` image overwrites the first 4 MB, including M5Launcher and your saved USB role. If upgrading from v0.9.24 or earlier, move `scenes`, `patterns`, `projects` and `midi` under `/grooveputer/` after making a backup.
 
-## Build and test 0.9.78-dx.13
+## Build and test 0.9.78-dx.14
 
 Use Arduino CLI for the Cardputer ADV build. The installer pins the M5Stack board package and libraries, including NimBLE-Arduino 2.6.0. If your Arduino libraries are outside the default sketchbook, point `GROOVEPUTER_NIMBLE_PATH` at the NimBLE-Arduino 2.6.0 library directory. These commands build the firmware without flashing the device.
 
