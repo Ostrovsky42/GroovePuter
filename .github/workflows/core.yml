@@ -44,6 +44,25 @@ jobs:
       - name: Run current core contracts
         run: bash scripts/ci/run_core.sh
 
+  dx:
+    name: DX / ${{ matrix.suite }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [instrument_polish, drum_parallel, seqtrak]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+      - name: Install DX host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential libsdl2-dev libsdl2-gfx-dev
+      - name: Run DX host suite in an isolated checkout
+        run: bash "tests/run_${{ matrix.suite }}.sh"
+
   smart-play:
     # Smart Play / looper contracts and looper-to-Melody. Not part of
     # run_host_tests.sh; a separate job keeps the PR gate wall time unchanged.

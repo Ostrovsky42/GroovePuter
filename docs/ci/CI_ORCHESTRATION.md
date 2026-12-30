@@ -60,3 +60,11 @@ A musical/runtime/test contract belongs in `tests/` or `scripts/`.
 A GitHub workflow is only an orchestration entry point.
 
 Do not create a new workflow for a checkpoint. Add the verification command to the appropriate runner or research suite instead.
+
+### DX stabilization
+
+Core runs the Instrument Polish, Drum Parallel and SEQTRAK suites in three
+independent jobs with fail-fast disabled. Their SDL object trees use different
+compiler flags. Do not share object directories across these jobs. The
+Instrument Polish suite includes the MIDI import range and reload regressions.
+The regular Core host, Smart Play, SDL, firmware and memory gates remain active.
