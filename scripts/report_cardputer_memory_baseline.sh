@@ -144,7 +144,9 @@ print_matches() {
 
 print_matches "Scene transaction scratch" "s_tempLoadScene"
 print_matches "Active Scene" "g_mainScene"
-print_matches "Wavetable static arrays" \
+# sineTable_ moved to flash rodata (WavetableRom::kSine), so it is expected to
+# report "not found" in .bss; the others must stay absent (closed-form).
+print_matches "Wavetable static arrays (sine is flash rodata)" \
   "sineTable_" "squareTable_" "triangleTable_" "sawTable_"
 print_matches "SMF player runtime" "g_smfPlayer"
 print_matches "MiniAcid engine" "g_miniAcidInstance"

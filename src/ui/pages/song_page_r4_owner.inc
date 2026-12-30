@@ -27,8 +27,10 @@ bool SongPage::undoPreparedSongState() {
   using GroovePuterUndo::UndoResult;
   auto& owner = GroovePuterUndo::undoOwner();
   if (owner.hasUndo() && owner.kind() == UndoKind::Generation && materialTakeUndoOwned()) {
-    // A take written from SONG FORM (T) is undone here, through the same owner MATERIAL uses.
-    const UndoResult result = undoLastMaterialTake(mini_acid_, audio_guard_);
+    // GRAPH lookup and retirement are outside the publication guard.
+    const UndoResult result = TakeUi::prepareTakeEdit(mini_acid_, [&] {
+      return undoLastMaterialTake(mini_acid_, audio_guard_);
+    });
     if (result == UndoResult::Restored) {
       showToast("UNDO: TAKE", 900);
       return true;
@@ -46,6 +48,19 @@ bool SongPage::undoPreparedSongState() {
   }
 
   const bool redo = owner.nextIsRedo();
+  std::unique_ptr<SongRowCopy> material;
+  const bool inserted = retained.before.length != mini_acid_.songLength();
+  if (retained.copy.active()) {
+    if (retained.songSlot != mini_acid_.activeSongSlot()) return false;
+    if (retained.copy.tracks) {
+      if (mini_acid_.isPlaying()) { showToast("STOP FIRST", 900); return true; }
+      material.reset(new (std::nothrow) SongRowCopy{});
+      if (!material || !material->prepareToggle(mini_acid_, retained, redo)) {
+        showToast("SLOTS BUSY", 900);
+        return true;
+      }
+    }
+  }
   const uint32_t receiptRevision = owner.committedRevision();
   const bool pending =
       GroovePuterRhythm::LiveSongArrangementDetail::
@@ -72,13 +87,24 @@ bool SongPage::undoPreparedSongState() {
                   mini_acid_, receiptRevision);
         }
         const auto exchange = [&]() {
+          if (material) material->publish(mini_acid_, !redo);
+          const int start = mini_acid_.loopStartRow(), end = mini_acid_.loopEndRow();
           GroovePuterUndo::exchangeSongUndo(
               mini_acid_.sceneManager(), receipt);
+          if (receipt.copy.active() && receipt.before.length != mini_acid_.songLength() &&
+              receipt.songSlot == mini_acid_.songPlaybackSlot()) {
+            mini_acid_.setLoopRange(receipt.copy.loopStart, receipt.copy.loopEnd);
+            receipt.copy.loopStart = start;
+            receipt.copy.loopEnd = end;
+          }
         };
         if (audio_guard_) audio_guard_(exchange);
         else exchange();
       });
   if (result == UndoResult::Restored) {
+    if (retained.copy.active()) {
+      moveCursorToRow(retained.copy.row - (inserted && !redo));
+    }
     showToast(redo ? "REDO: SONG" : "UNDO: SONG", 900);
     return true;
   }
@@ -91,6 +117,15 @@ bool SongPage::undoPreparedSongState() {
 
 bool SongPage::handleEvent(UIEvent& ui_event) {
   using namespace GroovePuterUndo;
+
+  if (TakeUi::grid.placing) return handlePlacement(ui_event);
+  if (preview_.active) {
+    if (ui_event.event_type == GROOVEPUTER_KEY_DOWN && !ui_event.repeat &&
+        (ui_event.key == ' ' || ui_event.key == '`' || ui_event.key == 27 ||
+         ui_event.key == 'k' || ui_event.key == 'K' || ui_event.scancode == GROOVEPUTER_ESCAPE))
+      endTransition();
+    return true;
+  }
 
   if (ui_event.event_type == GROOVEPUTER_KEY_DOWN && !ui_event.alt &&
       !ui_event.ctrl && !ui_event.meta &&
@@ -205,15 +240,15 @@ bool SongPage::handleEvent(UIEvent& ui_event) {
           if (minTrack > maxTrack) return false;
           g_song_area_clipboard.rows = maxRow - minRow + 1;
           g_song_area_clipboard.tracks = maxTrack - minTrack + 1;
-          g_song_area_clipboard.pattern_indices.clear();
-          g_song_area_clipboard.pattern_indices.reserve(
+          g_song_area_clipboard.cells.clear();
+          g_song_area_clipboard.cells.reserve(
               g_song_area_clipboard.rows * g_song_area_clipboard.tracks);
           for (int row = minRow; row <= maxRow; ++row) {
             for (int col = minTrack; col <= maxTrack; ++col) {
               bool valid = false;
               const SongTrack track = trackForColumn(col, valid);
-              g_song_area_clipboard.pattern_indices.push_back(
-                  valid ? SongEdit::patternAt(source, row, track) : -1);
+              g_song_area_clipboard.cells.push_back(
+                  valid ? SongCellLink::from(source, row, track) : SongCellLink{});
             }
           }
           g_song_area_clipboard.has_area = true;
@@ -229,8 +264,8 @@ bool SongPage::handleEvent(UIEvent& ui_event) {
           });
           return true;
         }
-        g_song_pattern_clipboard.pattern_index =
-            SongEdit::patternAt(source, cursorRow(), focusedTrack);
+        g_song_pattern_clipboard.cell =
+            SongCellLink::from(source, cursorRow(), focusedTrack);
         g_song_pattern_clipboard.has_pattern = true;
         g_song_area_clipboard.has_area = false;
         commitSongMutation([&](Song& song) {
@@ -272,7 +307,7 @@ bool SongPage::handleEvent(UIEvent& ui_event) {
         if (startTrack < 0) startTrack = 0;
         pasteTracks = std::min(pasteTracks, maxCol - startTrack + 1);
         if (pasteTracks <= 0) return false;
-        commitSongMutation([&](Song& song) {
+        const bool pasted = commitSongMutation([&](Song& song) {
           for (int rowOffset = 0; rowOffset < sourceRows; ++rowOffset) {
             for (int trackOffset = 0; trackOffset < pasteTracks; ++trackOffset) {
               const int row = startRow + rowOffset;
@@ -280,17 +315,15 @@ bool SongPage::handleEvent(UIEvent& ui_event) {
               const int sourceIndex = rowOffset * sourceTracks + trackOffset;
               if (row < 0 || row >= Song::kMaxPositions ||
                   sourceIndex < 0 || sourceIndex >= static_cast<int>(
-                      g_song_area_clipboard.pattern_indices.size())) continue;
+                      g_song_area_clipboard.cells.size())) continue;
               bool valid = false;
               const SongTrack track = trackForColumn(col, valid);
               if (!valid) continue;
-              SongEdit::setPattern(
-                  song, row, track,
-                  g_song_area_clipboard.pattern_indices[sourceIndex]);
+              g_song_area_clipboard.cells[sourceIndex].paste(song, row, track);
             }
           }
         });
-        showToast("PASTED AREA  CTRL+Z UNDO", 1000);
+        if (pasted) showToast("LINKED AREA  CTRL+Z UNDO", 1000);
         if (has_selection_) clearSelection();
         return true;
       }
@@ -298,11 +331,9 @@ bool SongPage::handleEvent(UIEvent& ui_event) {
         showToast("CLIPBOARD EMPTY", 900);
         return true;
       }
-      const int pattern = g_song_pattern_clipboard.pattern_index;
-      commitSongMutation([&](Song& song) {
-        SongEdit::setPattern(song, cursorRow(), focusedTrack, pattern);
-      });
-      showToast("PASTED CELL", 800);
+      if (commitSongMutation([&](Song& song) {
+            g_song_pattern_clipboard.cell.paste(song, cursorRow(), focusedTrack);
+          })) showToast("LINKED CELL  CTRL+Z UNDO", 900);
       if (has_selection_) clearSelection();
       return true;
     }
@@ -316,7 +347,7 @@ bool SongPage::handleEvent(UIEvent& ui_event) {
 
   if (!ui_event.ctrl && !ui_event.alt && !ui_event.meta) {
     if (UIInput::isTab(ui_event)) {
-      showToast("ALT+J: MATERIAL AT THIS ROW", 900);
+      showToast("ALT+J: TAKE AT THIS ROW", 900);
       return true;
     }
     if (ui_event.key == '[' || ui_event.key == ']') return true;
@@ -369,6 +400,20 @@ bool SongPage::handleEvent(UIEvent& ui_event) {
   }
 
   const char lowerKey = normalizedSongR4Key(ui_event);
+  if (!ui_event.alt && !ui_event.meta &&
+      !UIInput::isArrowCode(ui_event.scancode) &&
+      (lowerKey == 'd' || (ui_event.ctrl && lowerKey == 'u'))) {
+    if (ui_event.repeat) return true;
+    return copySongRow(ui_event.ctrl, lowerKey == 'u');
+  }
+  if (!ui_event.ctrl && !ui_event.alt && !ui_event.meta &&
+      (lowerKey == 'j' || lowerKey == 'k' || lowerKey == 'l')) {
+    if (ui_event.repeat) return true;
+    if (lowerKey == 'l') return toggleLoopMode(true);
+    if (lowerKey == 'k') return startTransition();
+    if (canRehearse()) requestPageTransition(WorkflowPages::kGenre, TakeUi::kJamContext + cursorRow());
+    return true;
+  }
   const bool keyB = lowerKey == 'b' || ui_event.scancode == GROOVEPUTER_B;
   const bool keyM = lowerKey == 'm' || ui_event.scancode == GROOVEPUTER_M;
   const bool keyN = lowerKey == 'n' || ui_event.scancode == GROOVEPUTER_N;

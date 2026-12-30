@@ -20,6 +20,17 @@ int main() {
   using namespace GroovePuterInput;
 
   FakeKeysState empty{};
+  FakeKeysState altT{};
+  altT.alt=true;
+  altT.word={'t'};
+  assert(altTWordOnly(altT,'t') && altTWordOnly(altT,'T'));
+  assert(!altTWordOnly(altT,'r'));
+  altT.hid_keys={0x17};
+  assert(shouldDispatchHid(altT,empty,true,0x17) && !altTWordOnly(altT,'t'));
+  assert(!shouldDispatchHid(altT,altT,true,0x17));
+  altT.ctrl=true;
+  altT.hid_keys.clear();
+  assert(!altTWordOnly(altT,'T'));
   FakeKeysState fnD{};
   fnD.fn = true;
   fnD.hid_keys = {0x07};

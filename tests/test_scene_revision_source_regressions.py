@@ -25,8 +25,6 @@ def main() -> None:
     voice_source = (ROOT / "src/ui/pages/voice_page.cpp").read_text(encoding="utf-8")
     sampler_source = (ROOT / "src/ui/pages/sampler_page.cpp").read_text(encoding="utf-8")
     drum_source = (ROOT / "src/ui/pages/drum_sequencer_page_legacy.h").read_text(encoding="utf-8")
-    automation_source = (ROOT / "src/ui/pages/drum_automation_page.cpp").read_text(encoding="utf-8")
-    tape_source = (ROOT / "src/ui/pages/tape_page.cpp").read_text(encoding="utf-8")
 
     require(not (ROOT / "src/ui/pages/texture_page.h").exists(),
             "removed TEXTURE page header must not return")
@@ -78,7 +76,8 @@ def main() -> None:
     owner_commit = undo_owner[owner_commit_start:owner_commit_end]
     require("undoOwner().commitPrepared" in pattern_commit and
             "markSceneMutated" not in pattern_commit and
-            "GroovePuterState::markSceneMutated();" in owner_commit,
+            "completePersistentMutation();" in undo_owner and
+            "GroovePuterState::markSceneMutated();" in undo_owner,
             "step editor mutations must reach the tracker through canonical Undo ownership")
     require("markSceneMutated();" in feel_header,
             "FEEL timing/velocity mutations must reach the tracker")
@@ -97,7 +96,7 @@ def main() -> None:
     require("undoOwner().commitPrepared" in song_commit and
             "UndoKind::Song" in song_commit and
             "markSceneMutated" not in song_commit and
-            "GroovePuterState::markSceneMutated();" in owner_commit,
+            "completePersistentMutation();" in undo_owner,
             "Song arrangement mutations must reach revision through canonical Undo ownership")
     require("markSceneMutated" not in song_guard,
             "Song audio guard must remain runtime-only after R4")
@@ -149,16 +148,12 @@ def main() -> None:
 
     require("if (changed) GroovePuterState::markSceneMutated();" in drum_source,
             "Global Drum FX must mark actual persistent changes")
-    require("GroovePuterState::markSceneMutated();" in automation_source,
-            "Drum Automation edits must reach the revision tracker")
-    require("Runtime-only stutter" not in tape_source,
-            "source comments must not replace executable Tape boundaries")
-    require(tape_source.count("GroovePuterState::markSceneMutated();") >= 10,
-            "persisted Tape controls are missing revision boundaries")
-    stutter_pos = tape_source.index("case '\\n': // Enter = stutter toggle")
-    runtime_end = tape_source.index("case '\\b': // Backspace/Del = eject", stutter_pos)
-    require("markSceneMutated" not in tape_source[stutter_pos:runtime_end],
-            "Tape stutter must remain runtime-only")
+    require("GroovePuterState::markSceneMutated();" in drum_source,
+            "DRUM SOUND groove edits must reach the revision tracker")
+    require(not (ROOT / "src/ui/pages/tape_page.cpp").exists(),
+            "dead TAPE page source must not return (engine Tape stays)")
+    require(not (ROOT / "src/ui/pages/tape_page.h").exists(),
+            "dead TAPE page header must not return (engine Tape stays)")
 
     transport_start = display.index("// Pages get first refusal on Space")
     transport_end = display.index("if (event.event_type == GROOVEPUTER_KEY_DOWN &&\n        !event.alt", transport_start)

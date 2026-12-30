@@ -7,6 +7,7 @@
 
 #include "src/ui/pages/synth_sequencer_page.h"
 #include "src/ui/ui_common.h"
+#include "src/ui/components/track_selector.h"
 
 SerialMock Serial;
 SDMock SD;
@@ -94,6 +95,35 @@ void setNote(MiniAcid& engine, int slot, int step, int note) {
       static_cast<int8_t>(note);
 }
 
+void checkTrackSelector() {
+  RecordingGfx gfx;
+  BankSelectionBarComponent banks("BANK", "AB");
+  PatternSelectionBarComponent patterns("PATTERNS");
+  int bank = -1;
+  int slot = -1;
+  banks.setCallbacks({[&](int i) { bank = i; }});
+  patterns.setCallbacks({[&](int i) { slot = i; }});
+  UIEvent click{};
+  click.event_type = GROOVEPUTER_MOUSE_DOWN;
+  click.button = MOUSE_BUTTON_LEFT;
+  click.y = 24;
+  UI::drawTrackSelector(gfx, banks, patterns, 0, 3, 1, -1, false);
+  for (int i = 0; i < 8; ++i) {
+    click.x = 73 + 14 * i;
+    expect(patterns.handleEvent(click) && slot == i, "pattern click follows the number");
+    expect(!banks.handleEvent(click), "pattern click cannot change the bank");
+  }
+  for (int i = 0; i < 2; ++i) {
+    click.x = 39 + 14 * i;
+    expect(banks.handleEvent(click) && bank == i, "bank click follows the letter");
+    expect(!patterns.handleEvent(click), "bank click cannot change the slot");
+  }
+  UI::drawTrackSelector(gfx, banks, patterns, 0, 3, -1, -1, true);
+  expect(!banks.handleEvent(click), "song bank is read-only");
+  click.x = 73;
+  expect(!patterns.handleEvent(click), "song slot is read-only");
+}
+
 void runStyle(VisualStyle style, const char* name) {
   UI::currentStyle = style;
   MiniAcid engine(44100.0f, nullptr);
@@ -111,17 +141,30 @@ void runStyle(VisualStyle style, const char* name) {
 
   gfx.text.clear();
   page.draw(gfx);
-  expect(hasText(gfx, "303 A"), name);
-  expect(!hasText(gfx, "A 1+2"), "no pair title before L");
+  auto single = [&] {
+    return style == VisualStyle::AMBER ? hasText(gfx, "303 A")
+        : std::strncmp(UI::publishedShellInfoLeft(), "TB303  ", 7) == 0;
+  };
+  auto pair = [&] {
+    return style == VisualStyle::AMBER ? hasText(gfx, "A 1+2")
+        : std::strcmp(UI::publishedShellInfoLeft(), "PAIR  1A1 + 1A2") == 0;
+  };
+  expect(single(), name);
+  expect(!pair(), "no pair title before L");
 
   press(page, 'l', GROOVEPUTER_L);
   gfx.text.clear();
   page.draw(gfx);
-  expect(hasText(gfx, "A 1+2"), "pair header A 1+2 after L");
+  expect(pair(), "pair shows both addresses after L");
 
   // Down twice: row 3, step 0 -> slot N+1 step 0.
   pressDown(page);
   pressDown(page);
+  if (style != VisualStyle::AMBER) {
+    page.draw(gfx);
+    expect(std::strcmp(UI::publishedShellInfoRight(), "EDIT 1A2  STEP 01") == 0,
+           "pair footer follows the actual edit slot");
+  }
   press(page, 'a', GROOVEPUTER_A);
   expect(noteAt(engine, n + 1, 0) == 41, "A on row 3 raises slot N+1 step 0");
   expect(noteAt(engine, n, 0) == 50, "slot N step 0 untouched by the row 3 edit");
@@ -147,7 +190,7 @@ void runStyle(VisualStyle style, const char* name) {
   press(page, 'l', GROOVEPUTER_L);
   gfx.text.clear();
   page.draw(gfx);
-  expect(hasText(gfx, "303 A"), "title back to 303 A after L L");
+  expect(single(), "back to engine display after L L");
 }
 
 void runLastSlot() {
@@ -167,7 +210,7 @@ void runLastSlot() {
   press(page, 'l', GROOVEPUTER_L);
   gfx.text.clear();
   page.draw(gfx);
-  expect(hasText(gfx, "A 8+-"), "slot 8 header has no N+1");
+  expect(std::strcmp(UI::publishedShellInfoLeft(), "PAIR  1A8 + ---") == 0, "slot 8 has no N+1");
 
   // Three downs: row 2 is the last reachable row (slot 8 steps 9-16).
   pressDown(page);
@@ -196,13 +239,15 @@ void runNoteEntryKeepsLAsPitch() {
   press(page, 'l', GROOVEPUTER_L);
   gfx.text.clear();
   page.draw(gfx);
-  expect(!hasText(gfx, "A 1+2"), "L in NOTE ENTRY does not open the pair view");
+  expect(std::strstr(UI::publishedShellInfoRight(), "ENTRY") != nullptr,
+         "L in NOTE ENTRY does not open the pair view");
   expect(noteAt(engine, n, 0) >= 0, "L in NOTE ENTRY is a pitch");
 }
 
 }  // namespace
 
 int main() {
+  checkTrackSelector();
   runStyle(VisualStyle::RETRO_CLASSIC, "CYBER");
   runStyle(VisualStyle::AMBER, "AMBER");
   runStyle(VisualStyle::MINIMAL, "CLEAN");

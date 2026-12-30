@@ -27,6 +27,11 @@ enum class MidiDeviceProfile : uint8_t {
     // not an alias for GeneralMidi: generic MIDI must not imply a GM drum map.
     // No runtime/UI selection path is introduced by R2.
     GenericMidi = 3,
+    Reaper = 4,
+    Fm1 = 5,
+    RolandS1 = 6,
+    RolandP6 = 7,
+    CircuitTracks = 8,
 };
 
 enum class MidiLiveTarget : uint8_t {

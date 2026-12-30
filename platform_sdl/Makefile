@@ -110,6 +110,7 @@ SOURCES := \
 	../src/ui/midi_file_manager.cpp \
 	../src/platform/cardputer_ui_session.cpp \
 	../src/platform/cardputer_material_publication_session.cpp \
+	../src/platform/gp_breadcrumb.cpp \
 	../src/platform/cardputer_usb_role_runtime.cpp \
 	../src/platform/cardputer_usb_host_midi.cpp \
 	../src/platform/cardputer_midi_song_export.cpp \
@@ -123,7 +124,6 @@ SOURCES := \
 	../src/ui/pages/pattern_edit_page.cpp \
 	../src/ui/pages/synth_sequencer_page.cpp \
 	../src/ui/pages/drum_sequencer_page.cpp \
-	../src/ui/pages/drum_automation_page.cpp \
 	../src/ui/pages/song_page.cpp \
 	../src/ui/pages/phrase_page.cpp \
 	../src/ui/pages/project_page.cpp \
@@ -135,7 +135,6 @@ SOURCES := \
 	../src/ui/pages/sequencer_hub_page_midi.cpp \
 	../src/ui/pages/feel_page.cpp \
 	../src/ui/pages/sampler_page.cpp \
-	../src/ui/pages/tape_page.cpp \
 	../src/ui/components/pattern_selection_bar.cpp \
 	../src/ui/components/bank_selection_bar.cpp \
 	../src/ui/components/label_option.cpp \

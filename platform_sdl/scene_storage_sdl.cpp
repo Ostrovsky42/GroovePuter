@@ -10,6 +10,8 @@
 
 #include "scenes.h"
 #include "../src/audio/pattern_paging.h"
+#include "../src/storage/clear_scene_files.h"
+#include "arduino_compat.h"
 #include "../src/output/output_scene_persistence.h"
 
 #ifdef __EMSCRIPTEN__
@@ -77,6 +79,24 @@ EM_JS(int, wasm_write_current_scene_name, (const char* name), {
   }
 });
 
+EM_JS(int, wasm_scene_name_taken, (const char* base), {
+  const name = UTF8ToString(base).toLowerCase();
+  const key = 'grooveputer:scene:' + name;
+  try {
+    for (let i = 0; i < localStorage.length; ++i) {
+      const entry = localStorage.key(i)?.toLowerCase();
+      if (entry === key || entry === key + ':auto' ||
+          (name === 'grooveputer_scene' &&
+           (entry === 'grooveputer:scene' || entry === 'grooveputer:scene:auto'))) {
+        return 1;
+      }
+    }
+    return 0;
+  } catch (e) {
+    return 1;
+  }
+});
+
 EM_JS(int, wasm_list_scene_names, (char* out, int maxLen), {
   const names = [];
   const prefix = 'grooveputer:scene';
@@ -104,6 +124,7 @@ SceneStorageSdl::SceneStorageSdl() : currentSceneName_(kDefaultSceneName) {}
 
 void SceneStorageSdl::initializeStorage() {
   loadStoredSceneName();
+  if (!PatternPagingService::recoverClear(*this)) return;
   PatternPagingService::setProjectName(currentSceneName_);
 }
 
@@ -244,6 +265,7 @@ bool SceneStorageSdl::writeScene(const SceneManager& manager) {
   if (!GroovePuterOutput::injectOutputModesIntoScene(base, persisted)) {
     return false;
   }
+  if (manager.isBlankSceneCandidate()) return writeSceneData(persisted, true);
   return writeScene(persisted);
 }
 
@@ -259,16 +281,30 @@ bool SceneStorageSdl::readScene(SceneManager& manager, const SceneSynthPreparati
 }
 
 bool SceneStorageSdl::writeScene(const std::string& data) {
-  if (!persistCurrentSceneName()) return false;
+  return writeSceneData(data, false);
+}
+
+bool SceneStorageSdl::writeSceneData(const std::string& data, bool newProject) {
 #ifdef __EMSCRIPTEN__
-  std::string key = sceneKeyForStorage(currentSceneName_);
-  return wasm_write_scene(key.c_str(), data.c_str()) > 0;
+  const std::string key = sceneKeyForStorage(currentSceneName_);
+  if (wasm_write_scene(key.c_str(), data.c_str()) <= 0) return false;
+  if (clearingCurrent_ || persistCurrentSceneName()) return true;
+  if (newProject) wasm_remove_scene(key.c_str());
 #else
-  std::ofstream file(sceneFilePath(), std::ios::out | std::ios::trunc);
+  const std::string path = sceneFilePath();
+  std::ofstream file(path, std::ios::out | std::ios::trunc);
   if (!file.is_open()) return false;
   file << data;
-  return file.good();
+  file.close();
+  if (!file.fail() && (clearingCurrent_ || persistCurrentSceneName())) return true;
+
+  // Only an admitted New owns the file outright, even after a short write.
+  if (newProject) {
+    std::error_code error;
+    std::filesystem::remove(path, error);
+  }
 #endif
+  return false;
 }
 
 std::vector<std::string> SceneStorageSdl::findSceneNamesOnDisk() const {
@@ -318,6 +354,38 @@ std::vector<std::string> SceneStorageSdl::findSceneNamesLocalStorage() const {
 #endif
 }
 
+// The host file system may be case-sensitive; the device's FAT is not. Compare the
+// file names of the working directory case-insensitively, uncapped, and include the
+// backup and auto files so a name that exists only as a .bak is still taken.
+bool SceneStorageSdl::sceneNameTaken(const std::string& name) const {
+  const std::string base = normalizeSceneName(name);
+  if (sameSceneName(base, currentSceneName_) ||
+      PatternPagingService::projectSidecarsExist(base)) return true;
+#ifdef __EMSCRIPTEN__
+  return wasm_scene_name_taken(base.c_str()) != 0;
+#else
+  const std::string taken[] = {
+      base + kSceneExtension,
+      base + kSceneExtension + ".bak",
+      base + kSceneExtension + ".tmp",
+      base + kAutoSceneExtension,
+      base + kAutoSceneExtension + ".bak",
+      base + kAutoSceneExtension + ".tmp",
+  };
+  namespace fs = std::filesystem;
+  std::error_code ec;
+  fs::directory_iterator end;
+  for (fs::directory_iterator it(fs::current_path(), ec); !ec && it != end;
+       it.increment(ec)) {
+    const std::string filename = it->path().filename().string();
+    for (const std::string& candidate : taken) {
+      if (sameSceneName(filename, candidate)) return true;
+    }
+  }
+  return static_cast<bool>(ec);
+#endif
+}
+
 std::vector<std::string> SceneStorageSdl::getAvailableSceneNames() const {
 #ifdef __EMSCRIPTEN__
   std::vector<std::string> names = findSceneNamesLocalStorage();
@@ -354,7 +422,8 @@ bool SceneStorageSdl::setCurrentSceneName(const std::string& name) {
 bool SceneStorageSdl::beginSceneLoad(const std::string& name) {
   const std::string previous = currentSceneName_;
   currentSceneName_ = normalizeSceneName(name);
-  if (!PatternPagingService::setProjectName(currentSceneName_)) {
+  if (!PatternPagingService::recoverClear(*this) ||
+      !PatternPagingService::setProjectName(currentSceneName_)) {
     currentSceneName_ = previous;
     PatternPagingService::restoreProjectNameInMemory(previous);
     return false;
@@ -416,6 +485,37 @@ bool SceneStorageSdl::hasSceneAuto() const {
   return wasm_read_scene(key.c_str(), nullptr, 0) > 0;
 #else
   return std::filesystem::exists(autoSceneFilePath());
+#endif
+}
+
+bool SceneStorageSdl::clearSceneFiles(ClearPhase phase) {
+#ifdef __EMSCRIPTEN__
+  // LocalStorage has no rename. Retain both snapshots until the SD stage
+  // succeeds, then either restore the original values or drop the copies.
+  for (const auto& key : {sceneKeyForStorage(currentSceneName_), autoSceneKeyForStorage()}) {
+    const auto saved = "gp-clear:" + key;
+    if (phase == ClearPhase::Retire || phase == ClearPhase::RetireSave) {
+      if (wasm_remove_scene(saved.c_str()) <= 0) return false;
+      continue;
+    }
+    if (phase == ClearPhase::DiscardNew) {
+      if (wasm_remove_scene(key.c_str()) <= 0) return false;
+      continue;
+    }
+    const bool stage = phase == ClearPhase::Stage;
+    const auto& from = stage ? key : saved;
+    const auto& to = stage ? saved : key;
+    const int size = wasm_read_scene(from.c_str(), nullptr, 0);
+    if (size <= 0) continue;
+    std::vector<char> value(size);
+    if (wasm_read_scene(from.c_str(), value.data(), size) < 0 ||
+        wasm_write_scene(to.c_str(), value.data()) <= 0 ||
+        wasm_remove_scene(from.c_str()) <= 0) return false;
+  }
+  return true;
+#else
+  SDMock files;  // native SDL scene files are relative to the working directory
+  return GroovePuterStorage::clearSceneFiles(files, phase, sceneFilePath(), autoSceneFilePath());
 #endif
 }
 

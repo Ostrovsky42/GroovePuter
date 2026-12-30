@@ -23,14 +23,15 @@ def main() -> None:
     require("midiVisualTimeline_.queue" in service and
             "snapshot_.midiVisual" in service,
             "SMF service must publish actual accepted NoteOn activity")
-    require("drawMidiWaveOverlay" in page and
-            page.index("MusicVisuals::drawProgressBar") < page.index("drawMidiWaveOverlay"),
-            "wave overlay must be drawn over the current MIDI progress track")
+    playing = page[page.index("void SmfPlayerPage::drawNowPlaying("):
+                   page.index("void SmfPlayerPage::drawMuteMixer(")]
+    require("drawMidiWaveOverlay" in playing and "state.currentTick" in playing
+            and "state.endTick" in playing and "wave.y + wave.h" in playing,
+            "MIDI activity and elapsed ticks must have separate visible regions")
     require("midiWaveEnvelope_" in header and "midiWavePhase_" in header,
             "animation state must stay local to the UI page")
-    require("LayoutManager::lineY(3) + 1" in page and
-            "Layout::CONTENT.w - 16, 9" in page,
-            "MIDI progress wave must use the full nine-pixel progress region")
+    require("region.y + region.h - 1" in page and "std::clamp(midY" in page,
+            "loud NoteOn accents must stay inside the wave area")
     require("std::max<uint8_t>(64, visual.velocity)" in page and
             "midiWaveEnvelope_ - 5u" in page,
             "MIDI wave needs visible attack and a readable decay tail")

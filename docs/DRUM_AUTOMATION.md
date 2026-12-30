@@ -4,8 +4,12 @@ Source:
 - `scenes.h`
 - `scenes.cpp`
 - `src/dsp/miniacid_engine.cpp`
-- `src/ui/pages/drum_automation_page.cpp`
+- `src/ui/pages/drum_sequencer_page_legacy.h` (the SOUND page: groove rows)
 - `src/ui/pages/drum_sequencer_page.cpp`
+
+The DRUMS AUTO sub-page (`drum_automation_page.cpp`) was removed. Its groove rows
+moved to SOUND; there is no editor for lanes any more. Lanes already stored in a
+project still load, play and save unchanged.
 
 ## Purpose
 This feature adds per-pattern drum automation lanes and per-pattern groove overrides:

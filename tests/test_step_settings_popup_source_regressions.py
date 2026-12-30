@@ -70,8 +70,8 @@ MARKS = (ROOT / "src/state/step_setting_marks.h").read_text(encoding="utf-8")
 DRUMLEG = (ROOT / "src/ui/pages/drum_sequencer_page_legacy.h").read_text(encoding="utf-8")
 hint = re.search(r'kStepSettingsHint = "([^"]*)"', MARKS).group(1)
 require(hint == "UP/DN FIELD  L/R VALUE  ENT/ESC CLOSE" and len(hint) <= 38, "shared hint text")
-require("kStepSettingsHint" in LEGACY and "kStepSettingsHint" in DRUMLEG,
-        "both windows use the shared hint")
+require("kStepSettingsHint" in LEGACY and "kStepSettingsHint" not in DRUMLEG,
+        "synth keeps the popup hint, drums uses the shell")
 require("effectiveChancePercent" in LEGACY, "CHANCE row shows the PROB x CHANCE product")
 require("resetStepSetting(ui_event.ctrl ? -1 : step_settings_field_)" in handler,
         "Backspace resets a field, Ctrl+Backspace all")

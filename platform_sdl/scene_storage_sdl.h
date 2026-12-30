@@ -15,8 +15,10 @@ public:
   bool readSceneAuto(SceneManager& manager, const SceneSynthPreparation& prepare = {}, bool publishSelection = false) override;
   bool hasSceneAuto() const override;
   bool clearSceneAuto() override;
+  bool clearSceneFiles(ClearPhase phase) override;
   void initializeStorage() override;
   std::vector<std::string> getAvailableSceneNames() const override;
+  bool sceneNameTaken(const std::string& name) const override;
   std::string getCurrentSceneName() const override;
   bool setCurrentSceneName(const std::string& name) override;
   bool beginSceneLoad(const std::string& name) override;
@@ -34,6 +36,7 @@ private:
   std::string autoSceneKeyForStorage() const;
   void loadStoredSceneName();
   bool persistCurrentSceneName() const;
+  bool writeSceneData(const std::string& data, bool newProject);
   template <typename ReadState>
   bool finishSceneRead(ReadState& readState, bool publishSelection) {
     if (publishSelection && !persistCurrentSceneName()) return false;

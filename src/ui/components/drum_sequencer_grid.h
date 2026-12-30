@@ -27,7 +27,10 @@ class DrumSequencerGridComponent : public Component {
 
   bool handleEvent(UIEvent& ui_event) override;
   void draw(IGfx& gfx) override;
-  void setStyle(GrooveboxStyle style) { style_ = style; }
+  void setStyle(GrooveboxStyle style) {
+    view_ = style == GrooveboxStyle::AMBER ? View::Amber : View::Uniform;
+  }
+  void useEditorLayout() { view_ = View::Editor; }
 
  private:
   struct GridLayout {
@@ -53,7 +56,8 @@ class DrumSequencerGridComponent : public Component {
 
   MiniAcid& mini_acid_;
   Callbacks callbacks_;
-  GrooveboxStyle style_ = GrooveboxStyle::MINIMAL;
+  enum class View : uint8_t { Uniform, Amber, Editor };
+  View view_ = View::Uniform;
 };
 
 // Lane label with its direct mute key ("3KIK" ... "0CLP"; SP12 and 606 follow

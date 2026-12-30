@@ -97,5 +97,44 @@ int main() {
     expectRoundTripProfile(GroovePuterMidi::MidiDeviceProfile::GenericMidi);
     expectRoundTripProfile(GroovePuterMidi::MidiDeviceProfile::SeqtrakNative);
     expectRoundTripProfile(GroovePuterMidi::MidiDeviceProfile::Custom);
+    expectRoundTripProfile(GroovePuterMidi::MidiDeviceProfile::Reaper);
+    expectRoundTripProfile(GroovePuterMidi::MidiDeviceProfile::Fm1);
+    expectRoundTripProfile(GroovePuterMidi::MidiDeviceProfile::RolandS1);
+    expectRoundTripProfile(GroovePuterMidi::MidiDeviceProfile::RolandP6);
+    expectRoundTripProfile(GroovePuterMidi::MidiDeviceProfile::CircuitTracks);
+
+    // Verify composeNextBootMidiOutputSettings handles Reaper and Fm1 while
+    // preserving active transport ownership.
+    {
+        using namespace GroovePuterMidi;
+        MidiOutputSettings active =
+            makeDefaultMidiOutputSettings(MidiDeviceProfile::SeqtrakNative);
+        active.transportClockSource = TransportClockSource::SeqtrakExternal;
+        active.externalFollowEnabled = false;
+
+        const MidiOutputSettings reaper = composeNextBootMidiOutputSettings(
+            active, MidiDeviceProfile::Reaper, true);
+        assert(reaper.profile == MidiDeviceProfile::Reaper);
+        assert(reaper.synthAChannel == 1);
+        assert(reaper.synthBChannel == 3);
+        assert(reaper.drumRoutes[0].enabled);
+        assert(reaper.drumRoutes[0].channel == 0);
+        assert(reaper.drumRoutes[0].note == 36);
+        assert(reaper.transportClockSource ==
+               TransportClockSource::SeqtrakExternal);
+        assert(!reaper.externalFollowEnabled);
+
+        const MidiOutputSettings fm1 = composeNextBootMidiOutputSettings(
+            active, MidiDeviceProfile::Fm1, false);
+        assert(fm1.profile == MidiDeviceProfile::Fm1);
+        assert(!fm1.enabled);
+        assert(fm1.synthAChannel == 0);
+        assert(fm1.synthBChannel == 1);
+        assert(!fm1.drumRoutes[0].enabled);
+        assert(fm1.transportClockSource ==
+               TransportClockSource::SeqtrakExternal);
+        assert(!fm1.externalFollowEnabled);
+    }
+
     return 0;
 }

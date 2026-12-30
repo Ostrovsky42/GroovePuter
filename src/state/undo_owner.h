@@ -81,9 +81,29 @@ class UndoOwner {
     if (!slot_.publish(kind, before, revision_before)) return false;
 
     std::forward<ApplyFn>(apply)();
-    GroovePuterState::markSceneMutated();
-    committed_revision_ =
-        GroovePuterState::sceneRevisionSnapshot().currentRevision;
+    completePersistentMutation();
+    return true;
+  }
+
+  // Extend the current persistent edit without replacing its original receipt.
+  // The caller must have completed all fallible preparation before this call.
+  template <typename Payload, typename ApplyFn>
+  bool amendPrepared(UndoKind expected_kind, ApplyFn&& apply) {
+    static_assert(std::is_trivially_copyable<Payload>::value,
+                  "Undo payloads must remain trivially copyable fixed values");
+    if (expected_kind == UndoKind::None || !slot_.hasUndo() ||
+        slot_.kind() != expected_kind || slot_.payloadSize() != sizeof(Payload) ||
+        sizeof(Payload) > kUndoPayloadBytes) return false;
+
+    const GroovePuterState::SceneRevisionState current =
+        GroovePuterState::sceneRevisionSnapshot();
+    if (committed_revision_ == 0 ||
+        current.currentRevision != committed_revision_) return false;
+    Payload retained{};
+    if (!slot_.read(expected_kind, retained)) return false;
+
+    std::forward<ApplyFn>(apply)();
+    completePersistentMutation();
     return true;
   }
 
@@ -155,7 +175,7 @@ class UndoOwner {
     // Save does not change currentRevision. If the committed edit itself became
     // the persisted baseline after this receipt was published, Undo restores
     // the older data but must remain dirty relative to that newer saved state.
-    if (current.persistedRevision == committed_revision_) {
+    if (current.persistedRevision != revision_before.persistedRevision) {
       restored_revision.persistedRevision = current.persistedRevision;
     }
     GroovePuterState::restoreSceneRevision(restored_revision);
@@ -256,6 +276,12 @@ class UndoOwner {
   }
 
  private:
+  void completePersistentMutation() {
+    GroovePuterState::markSceneMutated();
+    committed_revision_ =
+        GroovePuterState::sceneRevisionSnapshot().currentRevision;
+  }
+
   BoundedUndoSlot<kUndoPayloadBytes> slot_{};
   uint32_t committed_revision_{0};
 };

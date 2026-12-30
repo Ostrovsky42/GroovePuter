@@ -167,9 +167,11 @@ def main() -> None:
     require("fullRedraw" not in tools and "toolsSelectionDirty_" not in tools,
             "tools surface must not gate label/tab drawing behind dirtiness flags")
     tabs = block(page, "void PerformPage::drawToolTabs", "void PerformPage::drawToolsLayer")
-    require("fillRect(x - 1, y - 1, len * charW + 2" in tabs and
-            "x += (len + 1) * charW;" in tabs,
-            "compact context chips must keep stable label positions and a clear active state")
+    require("offset = -1; offset <= 1" in tabs and
+            "(current + offset + count) % count" in tabs and
+            "if (offset == 0) gfx.drawLine" in tabs and
+            '"%d/%d", current + 1, count' in tabs,
+            "show the real previous/current/next tabs, underline the current one and show its position")
     require("selectedRowHint()" in tools,
             "tools surface must show what -/+ and Enter do for the selected row")
     require("uint8_t selectedRow_[static_cast<int>(PerformanceToolContext::Count)]" in header,

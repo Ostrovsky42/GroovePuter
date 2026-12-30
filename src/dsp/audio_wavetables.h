@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <cmath>
+#include "wavetable_sine_table.h"
 
 // Wavetable lookup for fast oscillator generation
 // Replaces expensive sinf() calls with O(1) table lookup
@@ -18,7 +19,7 @@ public:
   // Phase range: 0x00000000 to 0xFFFFFFFF maps to 0.0 to 1.0
   static inline float lookupSine(uint32_t phase) {
     uint32_t index = (phase >> 22) & kWavetableMask;
-    return sineTable_[index];
+    return WavetableRom::kSine[index];  // flash table, see wavetable_sine_table.h
   }
   
   // Saw and square are closed-form in the table index, so they own no table
@@ -39,5 +40,4 @@ public:
 
 private:
   static bool initialized_;
-  static float sineTable_[kWavetableSize];
 };

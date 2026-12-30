@@ -173,7 +173,7 @@ def test_alt_o_ui_uses_existing_audio_guards_and_dirty_state() -> None:
     output_key = drum.index("if (isDrumOutputCycleKey(ui_event))")
     active_tab_gate = drum.index("if (activePageIndex() != 0")
     require(output_key < active_tab_gate,
-            "Drums Alt+O must work from GRID/FEEL/AUTO/SAMPLES, not only main grid")
+            "Drums Alt+O must work from GRID/SOUND/SAMPLES, not only main grid")
     require("Mode::Layer" in drum and "hasExplicitMode(track)" in drum,
             "first Drums Alt+O on legacy state must canonicalize to LAYER")
     require("withAudioGuard" in drum[output_key:active_tab_gate] and
@@ -232,6 +232,20 @@ def test_no_new_routing_framework() -> None:
             "local output ownership must stay independent from physical USB routing")
 
 
+def test_audio_task_honours_the_audition_transport_hold() -> None:
+    sketch = (ROOT / "GroovePuter.ino").read_text(encoding="utf-8")
+    call = sketch.index("beginMidiRenderBlock(")
+    block = sketch[call:sketch.index(");", call)]
+    require("GroovePuterMidi::publishesOutboundTransport(" in block and
+            "transportClockSourcePublishesOutboundClock(clockSource)" in block,
+            "the audio task must pass the clock-source rule through publishesOutboundTransport")
+    runtime = (ROOT / "src/midi/transport_clock_runtime.h").read_text(encoding="utf-8")
+    require("outboundTransportSuppressed" in runtime and "publishesOutboundTransport" in runtime,
+            "the transport runtime owns the audition hold")
+    owner = (ROOT / "src/output/output_ownership.h").read_text(encoding="utf-8")
+    require("auditionExternalOnly" in owner, "the output owner has the internal-only override")
+
+
 if __name__ == "__main__":
     test_pattern_drums_split_local_and_midi()
     test_sampler_is_internal_source_layer_not_output_owner()
@@ -242,4 +256,5 @@ if __name__ == "__main__":
     test_status_chrome_exposes_compact_track_output()
     test_sampler_layer_label_remains_source_layer()
     test_no_new_routing_framework()
+    test_audio_task_honours_the_audition_transport_hold()
     print("Output ownership source contract: PASS")

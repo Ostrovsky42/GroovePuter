@@ -1,4 +1,6 @@
 #pragma once
+#ifndef GROOVEPUTER_EXTERNAL_MIDI_CLOCK_TRACKER_H
+#define GROOVEPUTER_EXTERNAL_MIDI_CLOCK_TRACKER_H
 
 #include <algorithm>
 #include <array>
@@ -374,3 +376,5 @@ inline constexpr const char* externalClockLockStateName(
 }
 
 }  // namespace GroovePuterMidi
+
+#endif  // GROOVEPUTER_EXTERNAL_MIDI_CLOCK_TRACKER_H

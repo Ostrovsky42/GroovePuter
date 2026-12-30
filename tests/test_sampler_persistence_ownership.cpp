@@ -262,6 +262,15 @@ void testMissingStableRefDegradesSilentAndSurvivesResave() {
   assert(loadedMissing.find("\"ref\":\"" + persistedRef + "\"") !=
          std::string::npos);
 
+  // A staged New writes empty pads before the live scene's refs are replaced.
+  const std::string emptyPad = onePadScene(0);
+  StringWriter newScene;
+  GroovePuterSampler::SamplerSceneWriteFilter<StringWriter> newWriter(
+      newScene, &missingIndex, false);
+  assert(newWriter.write(emptyPad.data(), emptyPad.size()) == emptyPad.size());
+  assert(newWriter.finish());
+  assert(newScene.data.find("\"ref\"") == std::string::npos);
+
   // SceneManager only retains runtime id=0. The control-side unresolved-ref
   // sidecar must keep the physical identity alive across a later Save.
   std::string resavedMissing;

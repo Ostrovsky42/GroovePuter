@@ -30,39 +30,75 @@ struct SmfEffectiveRoute {
     bool overridden{false};   // a per-track choice, not AUTO
 };
 
-inline SmfEffectiveRoute effectiveSmfTrackRoute(bool rawRouting,
-                                                const SmfTrackInfoSnapshot* info,
-                                                int8_t destinationOverride) {
+inline constexpr SmfEffectiveRoute resolveSmfEffectiveRouteWithMap(
+        bool rawRouting,
+        const SmfProfileMap& map,
+        int8_t primaryChannel,
+        bool multiChannel,
+        int8_t destinationOverride) {
     SmfEffectiveRoute route{};
-    const int primary = info ? info->primaryChannel() : -1;
-    const bool multi = info && info->usesMultipleChannels();
     if (rawRouting) {
         route.kind = SmfEffectiveRouteKind::Raw;
-        route.rawChannel = static_cast<int8_t>(primary);
+        route.rawChannel = primaryChannel;
         return route;
     }
+    const uint8_t maxOverrideCount =
+        map.drumKind == SmfDrumTargetKind::SeqtrakFixedChannels
+            ? kSmfSeqtrakOutputChannelCount
+            : (map.destinationCount > 16u ? 16u : map.destinationCount);
     if (destinationOverride >= 0 &&
-        destinationOverride < static_cast<int8_t>(kSmfSeqtrakOutputChannelCount)) {
+        static_cast<uint8_t>(destinationOverride) < maxOverrideCount) {
         route.kind = SmfEffectiveRouteKind::Output;
         route.output = destinationOverride;
         route.overridden = true;
         return route;
     }
-    if (multi) {
+    if (multiChannel) {
         route.kind = SmfEffectiveRouteKind::Multi;
         return route;
     }
-    if (primary < 0) return route;
-    if (primary == 9) {
+    if (primaryChannel < 0 || primaryChannel > 15) return route;
+    if (primaryChannel == 9 &&
+        map.drumKind == SmfDrumTargetKind::SeqtrakFixedChannels) {
         route.kind = SmfEffectiveRouteKind::DrumSplit;
         return route;
     }
-    const SmfRoutedNote routed =
-        routeSmfNote(SmfRoutingMode::Seqtrak, static_cast<uint8_t>(primary), 60);
+    const SmfRoutedNote routed = routeSmfNoteWithMap(
+        SmfRoutingMode::Seqtrak,
+        map,
+        static_cast<uint8_t>(primaryChannel),
+        60);
     if (!routed.mapped) return route;
     route.kind = SmfEffectiveRouteKind::Output;
     route.output = static_cast<int8_t>(routed.channel);
     return route;
+}
+
+inline SmfEffectiveRoute resolveSmfEffectiveRouteWithMap(
+        bool rawRouting,
+        const SmfProfileMap& map,
+        const SmfTrackInfoSnapshot* info,
+        int8_t destinationOverride) {
+    const int8_t primary =
+        info ? static_cast<int8_t>(info->primaryChannel()) : -1;
+    const bool multi = info && info->usesMultipleChannels();
+    return resolveSmfEffectiveRouteWithMap(
+        rawRouting, map, primary, multi, destinationOverride);
+}
+
+inline SmfEffectiveRoute effectiveSmfTrackRoute(bool rawRouting,
+                                                const SmfProfileMap& map,
+                                                const SmfTrackInfoSnapshot* info,
+                                                int8_t destinationOverride) {
+    return resolveSmfEffectiveRouteWithMap(
+        rawRouting, map, info, destinationOverride);
+}
+
+inline SmfEffectiveRoute effectiveSmfTrackRoute(bool rawRouting,
+                                                const SmfTrackInfoSnapshot* info,
+                                                int8_t destinationOverride) {
+    return resolveSmfEffectiveRouteWithMap(
+        rawRouting, seqtrakSmfProfileMap(), info, destinationOverride);
 }
 
 inline const char* seqtrakOutputName(int8_t output) {
@@ -102,10 +138,59 @@ inline void formatEffectiveSmfRoute(const SmfEffectiveRoute& route,
     }
 }
 
+inline void formatEffectiveSmfRoute(const SmfEffectiveRoute& route,
+                                    const SmfProfileMap& map,
+                                    char* output,
+                                    std::size_t outputSize) {
+    if (!output || outputSize == 0u) return;
+    if (route.kind == SmfEffectiveRouteKind::Output) {
+        if (route.output < 0 || route.output >= 16) {
+            std::snprintf(output, outputSize, "?");
+            return;
+        }
+        const char* label = smfDestinationLabelForMap(
+            map, static_cast<uint8_t>(route.output));
+        if (label) {
+            std::snprintf(output, outputSize, "%s", label);
+        } else {
+            std::snprintf(output, outputSize, "C%02d", route.output + 1);
+        }
+        return;
+    }
+    formatEffectiveSmfRoute(route, output, outputSize);
+}
+
+inline void formatEffectiveSmfRouteWithMap(const SmfEffectiveRoute& route,
+                                           const SmfProfileMap& map,
+                                           char* output,
+                                           std::size_t outputSize) {
+    formatEffectiveSmfRoute(route, map, output, outputSize);
+}
+
 // SYN1/SYN2/DX play one part each: two unmuted tracks on one of them mix two
 // parts into one instrument, which is what used to be found by ear.
 inline bool smfOutputIsMelodic(int8_t output) {
     return output >= 7 && output <= 9;
+}
+
+inline constexpr bool smfOutputIsMelodic(const SmfProfileMap& map,
+                                         int8_t output) {
+    if (output < 0 || output >= 16) return false;
+    const uint8_t ch = static_cast<uint8_t>(output);
+    switch (map.drumKind) {
+        case SmfDrumTargetKind::SeqtrakFixedChannels:
+            return ch == map.synth1Channel ||
+                   ch == map.synth2Channel ||
+                   ch == map.dxChannel;
+        case SmfDrumTargetKind::GeneralMidiCh10:
+            return ch != 9u;
+        case SmfDrumTargetKind::SingleChannelNotes:
+            return ch != map.drumChannel;
+        case SmfDrumTargetKind::None:
+            return true;
+        default:
+            return false;
+    }
 }
 
 }  // namespace GroovePuterMidi

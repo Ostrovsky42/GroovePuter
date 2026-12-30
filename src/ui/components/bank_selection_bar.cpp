@@ -47,11 +47,12 @@ bool BankSelectionBarComponent::computeLayout(IGfx& gfx, Layout& layout) const {
   int bank_count = state_.bank_count;
   if (bank_count < 1) bank_count = 1;
 
-  layout.label_w = textWidth(gfx, label_.c_str());
-  int total_w = layout.label_w + layout.spacing + (layout.box_size + layout.spacing) * bank_count -
+  const int label_w = textWidth(gfx, label_.c_str());
+  int total_w = label_w + layout.spacing + (layout.box_size + layout.spacing) * bank_count -
                 layout.spacing;
   layout.bank_x = layout.bounds_x + layout.bounds_w - total_w;
   layout.bank_y = layout.bounds_y;
+  layout.first_box_x = layout.bank_x + label_w + layout.spacing;
   return true;
 }
 
@@ -76,7 +77,7 @@ bool BankSelectionBarComponent::handleEvent(UIEvent& ui_event) {
 
   int bank_count = state_.bank_count;
   if (bank_count < 1) return false;
-  int box_x = layout.bank_x + layout.label_w + layout.spacing;
+  int box_x = layout.first_box_x;
   int rel_x = ui_event.x - box_x;
   if (rel_x < 0) return false;
   int stride = layout.box_size + layout.spacing;
@@ -105,7 +106,7 @@ void BankSelectionBarComponent::draw(IGfx& gfx) {
   gfx.setTextColor(palette.muted);
   gfx.drawText(layout.bank_x, layout.label_y, label_.c_str());
 
-  int box_x = layout.bank_x + layout.label_w + layout.spacing;
+  int box_x = layout.first_box_x;
   for (int i = 0; i < bank_count; ++i) {
     int cell_x = box_x + i * (layout.box_size + layout.spacing);
     IGfxColor bg = songMode ? palette.muted : palette.panel;

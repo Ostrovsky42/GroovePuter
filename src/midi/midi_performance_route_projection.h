@@ -7,6 +7,7 @@
 #include <cstdint>
 
 #include "midi_device_capabilities.h"
+#include "midi_device_profile_descriptor.h"
 #include "midi_output_route_projection.h"
 
 namespace GroovePuterMidi {
@@ -82,6 +83,26 @@ inline MidiPerformanceRouteProjection projectMidiPerformanceRoutes(
                 route = DrumMidiRoute{false, 0, 60};
             }
             break;
+        case MidiDeviceProfile::Reaper:
+        case MidiDeviceProfile::Fm1:
+        case MidiDeviceProfile::RolandS1:
+        case MidiDeviceProfile::RolandP6:
+        case MidiDeviceProfile::CircuitTracks: {
+            const DeviceProfileDescriptor& descriptor =
+                deviceProfileDescriptor(settings.profile);
+            projection.synthA = {projection.enabled, descriptor.synthAChannel};
+            projection.synthB = {projection.enabled, descriptor.synthBChannel};
+            projection.dx = {projection.enabled, descriptor.dxChannel};
+            for (uint8_t lane = 0; lane < kPerformanceDrumLaneCount; ++lane) {
+                const DrumMidiRoute& route = descriptor.drumRoutes[lane];
+                projection.drums[lane] = DrumMidiRoute{
+                    projection.enabled && settings.drumsEnabled && route.enabled,
+                    route.channel,
+                    route.note,
+                };
+            }
+            break;
+        }
         case MidiDeviceProfile::Custom:
             break;
     }

@@ -446,7 +446,8 @@ def test_enter_applies_selected_recipe() -> None:
     require("cycleApplyMode" not in command_block,
             "Enter/G generation commands must not cycle the apply mode")
 
-    footer_start = page.index("UI::drawStandardFooter(gfx",
+    # Anchor on the normal GENRE footer ("[TAB]GEN ..."); draw() also has the TAKE grid footer first.
+    footer_start = page.index('UI::drawStandardFooter(gfx, "[TAB]GEN U/D:FIELD L/R:CHANGE"',
                               page.index("void GenrePage::draw(IGfx& gfx)"))
     footer_end = page.index(");", footer_start)
     footer_block = page[footer_start:footer_end]
@@ -560,10 +561,15 @@ def test_cardputer_smf_source_has_no_embedded_nul() -> None:
 
 def test_splash_closes_display_transaction() -> None:
     display = (ROOT / "src/ui/miniacid_display.cpp").read_text(encoding="utf-8")
-    splash_start = display.index("if (splash_active_)")
-    splash_end = display.index("// Draw background", splash_start)
-    block = display[splash_start:splash_end]
-    require("gfx_.flush();\n            gfx_.endWrite();\n            return;" in block,
+    update = display.index("void MiniAcidDisplay::update(")
+    splash_start = display.index("if (splash_active_)", update)
+    require("gfx_.startWrite();" in display[update:splash_start],
+            "display transaction must start before the splash")
+    # Only the splash's first early return counts. A later page flush
+    # must not satisfy this check.
+    splash_end = display.index("\n    }", splash_start)
+    before_return, early_return, _ = display[splash_start:splash_end].partition("return;")
+    require(early_return and "".join(before_return.split()).endswith("gfx_.flush();gfx_.endWrite();"),
             "splash early return must balance startWrite/endWrite")
 
 
@@ -626,10 +632,10 @@ def test_project_midi_import_and_persistence_contracts() -> None:
     require("midi_import_start_pattern_ >= kMaxPatterns" in project,
             "MIDI target selection must support the complete pattern range")
 
-    new_start = engine.index("bool MiniAcid::createNewSceneWithName")
-    new_end = engine.index("void MiniAcid::loadSceneFromStorage", new_start)
+    new_start = engine.index("MiniAcid::NewProjectResult MiniAcid::createBlankProject")
+    new_end = engine.index("bool MiniAcid::createNewSceneWithName", new_start)
     new_block = engine[new_start:new_end]
-    require("sceneManager_.wipeToZero();" in new_block,
+    require("SceneManager::prepareBlankScene()" in new_block,
             "New must create a blank scene instead of the Mario demo")
     require("loadDefaultScene" not in new_block,
             "the demo fallback must not be reused for user-created projects")

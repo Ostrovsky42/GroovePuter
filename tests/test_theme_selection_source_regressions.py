@@ -64,9 +64,8 @@ def test_theme_selection() -> None:
     require('#include "../ui_theme.h"' in visuals and
             "UI::themePalette()" in visuals,
             "PERFORM and MIDI Player visuals must consume the shared semantic palette")
-    for role in ("palette.panel", "palette.text", "palette.accent2",
-                 "palette.focus", "palette.active", "palette.dim",
-                 "palette.invert"):
+    for role in ("palette.panel", "palette.text", "UI::themePalette().accent2",
+                 "UI::arrangementStyle()", "p.live", "p.ink", "palette.dim", "palette.invert"):
         require(role in visuals,
                 f"music visuals must use semantic theme role: {role}")
     require("COLOR_ACCENT" not in visuals and "COLOR_INFO" not in visuals and

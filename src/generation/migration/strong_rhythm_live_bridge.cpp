@@ -7,6 +7,8 @@
 #include "../materialization/pattern_materializer.h"
 #include "../phrase/phrase_evolution.h"
 #include "../rhythm/reference_phrase_vocabulary.h"
+#include <memory>
+#include <new>
 
 #if defined(ARDUINO_M5STACK_CARDPUTER)
 #include <Arduino.h>
@@ -36,7 +38,7 @@ constexpr RhythmArchetypeId kSubtractiveProbeIds[] = {
 
 // Phrase audition is synchronous and guarded by the existing UI audio-mutation
 // boundary. Keep its rollback/control storage out of the constrained Cardputer
-// UI stack: it is fixed-capacity scratch, not a persistent phrase cache.
+// UI stack and allocate it only for the lifetime of the audition.
 struct PhraseAuditionScratch {
   DrumPatternSet selectionDrums{};
   StrongRhythmFrozenSelection frozenSelection{};
@@ -47,8 +49,6 @@ struct PhraseAuditionScratch {
   SynthPattern sparseControl{};
   SynthPattern sparseControlA{};
 };
-
-PhraseAuditionScratch g_phraseAuditionScratch{};
 
 StrongRhythmMigrationContext liveMigrationContext(MiniAcid& engine) {
   StrongRhythmMigrationContext context{};
@@ -338,12 +338,11 @@ const char* phraseAuditionStatusName(PhraseAuditionStatus status) {
 
 PhraseAuditionResult regeneratePhraseAuditionWithProbe(
     MiniAcid& engine, PhraseAuditionListeningCase listeningCase) {
-  PhraseAuditionScratch& scratch = g_phraseAuditionScratch;
-  scratch.selectionDrums = DrumPatternSet{};
-  scratch.frozenSelection = StrongRhythmFrozenSelection{};
-  scratch.phrase = PhraseEvolutionResult{};
   PhraseAuditionResult result{};
   result.listeningCase = listeningCase;
+  std::unique_ptr<PhraseAuditionScratch> storage(new (std::nothrow) PhraseAuditionScratch{});
+  if (!storage) return result;
+  PhraseAuditionScratch& scratch = *storage;
 #if defined(ARDUINO_M5STACK_CARDPUTER)
   captureProbeBefore(result.probe);
   const uint32_t commandStarted = micros();

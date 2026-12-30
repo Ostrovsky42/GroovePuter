@@ -17,6 +17,7 @@ SOURCES=(
   "${ROOT}/src/generation/rhythm/reference_vocabulary.cpp"
   "${ROOT}/src/generation/rhythm/relationship_resolver.cpp"
   "${ROOT}/src/generation/rhythm/rhythm_realizer.cpp"
+  "${ROOT}/src/generation/rhythm/rhythm_realizer_evolution.cpp"
   "${ROOT}/src/generation/materialization/pattern_materializer.cpp"
   "${ROOT}/src/generation/roles/semantic_pattern_projector.cpp"
   "${ROOT}/src/generation/roles/bass_rhythm.cpp"

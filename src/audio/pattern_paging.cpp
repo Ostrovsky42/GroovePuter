@@ -1,4 +1,5 @@
 #include "pattern_paging.h"
+#include "src/platform/gp_breadcrumb.h"
 
 #if defined(ARDUINO)
 #include <Arduino.h>
@@ -7,6 +8,7 @@
 #include "../../platform_sdl/arduino_compat.h"
 #endif
 
+#include <atomic>
 #include <cctype>
 #include <algorithm>
 #include <cstddef>
@@ -17,7 +19,7 @@
 #include "../platform/cardputer_material_publication_session.h"
 #include "../platform/log.h"
 #include "../storage/data_root.h"
-#include "../storage/data_root.h"
+#include "../../scene_storage.h"
 
 namespace {
 
@@ -76,13 +78,21 @@ constexpr size_t kMaterialKindsSize = sizeof(uint8_t) * kMaterialSlotCount;
 constexpr size_t kMaterialIdsSize =
     sizeof(GroovePuterMaterial::MaterialId) * kMaterialSlotCount;
 
+std::atomic<uint32_t> stagedTicket{0};
+uint32_t nextTicket = 0;
+Scene* stagedScene = nullptr;
+int stagedIndex = -1;
+uint32_t stagedHash = 0;
+int residentIndex = -1;
+uint32_t residentHash = 0;
+
 std::string& activeProjectNameStorage() {
     static std::string projectName = kDefaultProjectName;
     return projectName;
 }
 
-int& activePageIndexStorage() {
-    static int pageIndex = 0;
+std::atomic<int>& activePageIndexStorage() {
+    static std::atomic<int> pageIndex{0};
     return pageIndex;
 }
 
@@ -237,6 +247,7 @@ bool copySongHarmonicFiles(const std::string& sourceProject,
     bool ok = true;
     for (File entry = directory.openNextFile(); entry;
          entry = directory.openNextFile()) {
+        GP_PROGRESS(FileOp, GroovePuterCrash::FileOpSite::CopyHarmonic);
         const char* rawName = entry.name();
         const char* baseName = rawName;
         for (const char* p = rawName; *p; ++p) {
@@ -265,6 +276,7 @@ bool clearSongHarmonicFilesFor(const std::string& projectName) {
     bool ok = true;
     for (File entry = directory.openNextFile(); entry;
          entry = directory.openNextFile()) {
+        GP_PROGRESS(FileOp, GroovePuterCrash::FileOpSite::ClearHarmonic);
         const char* rawName = entry.name();
         const char* baseName = rawName;
         for (const char* p = rawName; *p; ++p) {
@@ -321,6 +333,7 @@ bool copyFile(const std::string& sourcePath, const std::string& targetPath) {
 
     uint8_t buffer[512];
     bool ok = true;
+    uint32_t bytesSinceProgress = 0;
     while (source.available()) {
         const size_t readCount = source.read(buffer, sizeof(buffer));
         if (readCount == 0) {
@@ -330,6 +343,12 @@ bool copyFile(const std::string& sourcePath, const std::string& targetPath) {
         if (target.write(buffer, readCount) != readCount) {
             ok = false;
             break;
+        }
+        // Bounded copy: a progress mark and watchdog feed every 8 KB.
+        bytesSinceProgress += static_cast<uint32_t>(readCount);
+        if (bytesSinceProgress >= 8192u) {
+            bytesSinceProgress = 0;
+            GP_PROGRESS(FileOp, GroovePuterCrash::FileOpSite::CopyBlock);
         }
     }
     target.flush();
@@ -353,6 +372,7 @@ bool clearProjectMelodiesFor(const std::string& projectName) {
     bool ok = true;
     for (File entry = directory.openNextFile(); entry;
          entry = directory.openNextFile()) {
+        GP_PROGRESS(FileOp, GroovePuterCrash::FileOpSite::ClearMelody);
         const bool nested = entry.isDirectory();
         std::string leaf = entry.name();
         leaf = leaf.substr(leaf.find_last_of('/') + 1);
@@ -377,6 +397,7 @@ bool copyProjectMelodies(const std::string& sourceProject,
     bool ok = true;
     for (File entry = directory.openNextFile(); entry;
          entry = directory.openNextFile()) {
+        GP_PROGRESS(FileOp, GroovePuterCrash::FileOpSite::CopyMelody);
         const bool nested = entry.isDirectory();
         std::string leaf = entry.name();
         leaf = leaf.substr(leaf.find_last_of('/') + 1);
@@ -396,6 +417,7 @@ bool copyProjectMelodies(const std::string& sourceProject,
 bool clearProjectPagesFor(const std::string& projectName) {
     bool ok = true;
     for (int page = 0; page < kMaxPages; ++page) {
+        GP_PROGRESS(FileOp, GroovePuterCrash::FileOpSite::ClearPages);
         const std::string mainPath = pagePathFor(projectName, page);
         ok = removeIfExists(mainPath) && ok;
         ok = removeIfExists(mainPath + ".tmp") && ok;
@@ -429,6 +451,7 @@ bool migrateLegacyPages(const std::string& targetProject) {
 
     bool hasLegacy = false;
     for (int page = 0; page < kMaxPages; ++page) {
+        GP_PROGRESS(FileOp, GroovePuterCrash::FileOpSite::MigrateLegacy);
         const std::string legacyMain = legacyPagePath(page);
         if (SD.exists(legacyMain.c_str()) ||
             SD.exists((legacyMain + ".bak").c_str()) ||
@@ -441,6 +464,7 @@ bool migrateLegacyPages(const std::string& targetProject) {
     if (!ensureProjectDirectory(targetProject)) return false;
 
     for (int page = 0; page < kMaxPages; ++page) {
+        GP_PROGRESS(FileOp, GroovePuterCrash::FileOpSite::MigrateLegacy);
         const std::string legacyMain = legacyPagePath(page);
         const std::string targetMain = pagePathFor(targetProject, page);
         if (SD.exists(legacyMain.c_str()) &&
@@ -457,6 +481,7 @@ bool migrateLegacyPages(const std::string& targetProject) {
 
     bool removed = true;
     for (int page = 0; page < kMaxPages; ++page) {
+        GP_PROGRESS(FileOp, GroovePuterCrash::FileOpSite::MigrateLegacy);
         const std::string legacyMain = legacyPagePath(page);
         removed = removeIfExists(legacyMain) && removed;
         removed = removeIfExists(legacyMain + ".tmp") && removed;
@@ -942,6 +967,7 @@ bool PatternPagingService::validPageIndex(int pageIndex) {
 }
 
 bool PatternPagingService::setProjectName(const std::string& projectName) {
+    invalidateResidentPage();
     const std::string normalized = normalizeProjectName(projectName);
     std::string& active = activeProjectNameStorage();
     const std::string previous = active;
@@ -959,10 +985,12 @@ const std::string& PatternPagingService::currentProjectName() {
 }
 
 void PatternPagingService::restoreProjectNameInMemory(const std::string& projectName) {
+    invalidateResidentPage();
     activeProjectNameStorage() = normalizeProjectName(projectName);
 }
 
 void PatternPagingService::resetLoadedPageIndex() {
+    invalidateResidentPage();
     activePageIndexStorage() = 0;
 }
 
@@ -1083,21 +1111,46 @@ GroovePuterMaterial::PublicationSlot PatternPagingService::activePublicationSlot
 }
 
 bool PatternPagingService::savePage(int pageIndex, const Scene& scene) {
+    return writePage(pageIndex, scene, false);
+}
+
+bool PatternPagingService::savePageSnapshot(int pageIndex, const Scene& scene,
+                                            uint32_t previousGeneration) {
+    return writePage(pageIndex, scene, false, false, previousGeneration + 1, true);
+}
+
+bool PatternPagingService::saveInitialProjectPage(const Scene& scene) {
+    return writePage(0, scene, true);
+}
+
+void PatternPagingService::discardInitialProjectPage() {
+    invalidateResidentPage();
+    SD.remove(pagePath(0).c_str());
+}
+
+bool PatternPagingService::writePage(int pageIndex, const Scene& scene, bool newProject,
+                                     bool deferPublication, uint32_t initialGeneration, bool generationKnown) {
+    invalidateResidentPage();
     if (!validPageIndex(pageIndex) || !ensureDirectory()) return false;
 
     const std::string& proj = activeProjectNameStorage();
     const std::string mainPath = pagePath(pageIndex);
     const std::string temporaryPath = tempPath(pageIndex);
     const std::string oldBackupPath = backupPath(pageIndex);
-    SD.remove(temporaryPath.c_str());
+    if (newProject) {
+        if (pageExists(pageIndex) || SD.exists(temporaryPath.c_str())) return false;
+    } else {
+        SD.remove(temporaryPath.c_str());
+    }
 
     uint8_t kinds[kMaterialSlotCount]{};
     GroovePuterMaterial::MaterialId ids[kMaterialSlotCount]{};
     collectMaterialKinds(scene, kinds);
     collectMaterialIds(scene, ids);
 
-    uint32_t curGen = activeStorageGeneration(pageIndex);
-    uint32_t nextGen = curGen + 1;
+    // A new scene is already in the transaction scratch. Avoid looking for
+    // a previous generation, which can read slot files into that same buffer.
+    const uint32_t nextGen = (newProject || generationKnown) ? initialGeneration : activeStorageGeneration(pageIndex) + 1;
 
     const PageFileHeader header = makeHeader(scene, nextGen);
     File file = SD.open(temporaryPath.c_str(), FILE_WRITE);
@@ -1119,6 +1172,16 @@ bool PatternPagingService::savePage(int pageIndex, const Scene& scene) {
         return false;
     }
 
+    if (newProject) {
+        if (SD.exists(mainPath.c_str()) ||
+            !SD.rename(temporaryPath.c_str(), mainPath.c_str())) {
+            SD.remove(temporaryPath.c_str());
+            return false;
+        }
+        if (!deferPublication) GroovePuterPlatform::clearMaterialPublication(proj, pageIndex);
+        return true;
+    }
+
     if (!commitTemporaryPage(mainPath, temporaryPath, oldBackupPath)) {
         return false;
     }
@@ -1130,6 +1193,8 @@ bool PatternPagingService::savePage(int pageIndex, const Scene& scene) {
     GroovePuterPlatform::clearMaterialPublication(proj, pageIndex);
 
     activePageIndexStorage() = pageIndex;
+    residentIndex = pageIndex;
+    residentHash = header.payloadCrc32;
     return true;
 }
 
@@ -1143,28 +1208,73 @@ bool PatternPagingService::readPageMaterialDescriptors(int pageIndex, PageMateri
     return true;
 }
 
-bool PatternPagingService::loadPage(int pageIndex, Scene& scene, bool publishPageIndex) {
+bool PatternPagingService::preparePage(int pageIndex, uint32_t& ticket) {
+    ticket = 0;
+    invalidateStagedPage();
     if (!validPageIndex(pageIndex)) return false;
-
     Scene& staging = sceneTransactionScratch();
     if (!readPageCandidate(pageIndex, [&](const std::string& path, uint32_t* generation) {
             return readAndValidatePage(path, staging, generation);
         })) return false;
+    stagedScene = &staging;
+    stagedIndex = pageIndex;
+    stagedHash = makeHeader(staging).payloadCrc32;
+    if (++nextTicket == 0) ++nextTicket;
+    ticket = nextTicket;
+    stagedTicket.store(ticket, std::memory_order_release);
+    return true;
+}
 
+void PatternPagingService::invalidateStagedPage() {
+    stagedTicket.store(0, std::memory_order_release);
+}
+
+void PatternPagingService::invalidateResidentPage() {
+    invalidateStagedPage();
+    residentIndex = -1;
+}
+
+bool PatternPagingService::stagedPageCurrent(uint32_t ticket) {
+    return ticket && stagedTicket.load(std::memory_order_acquire) == ticket;
+}
+
+const Scene* PatternPagingService::stagedPage(uint32_t ticket) {
+    return stagedPageCurrent(ticket) ? stagedScene : nullptr;
+}
+
+bool PatternPagingService::residentPageUnchanged(int pageIndex, const Scene& scene) {
+    return residentIndex == pageIndex && activePageIndexStorage() == pageIndex &&
+           makeHeader(scene).payloadCrc32 == residentHash;
+}
+
+bool PatternPagingService::publishStagedPageRam(uint32_t ticket, Scene& scene) {
+    if (!stagedPageCurrent(ticket)) return false;
+    const Scene& staging = *stagedScene;
     if (&scene != &staging) {
-      std::memcpy(scene.synthABanks, staging.synthABanks,
-                  sizeof(scene.synthABanks));
-      std::memcpy(scene.synthBBanks, staging.synthBBanks,
-                  sizeof(scene.synthBBanks));
-      std::memcpy(scene.drumBanks, staging.drumBanks,
-                  sizeof(scene.drumBanks));
-      for (int voice = 0; voice < Scene::kMaterialVoices; ++voice) {
-          for (int slot = 0; slot < Scene::kMaterialSlotsPerVoice; ++slot) {
-              scene.materialSlots[voice][slot] = staging.materialSlots[voice][slot];
-          }
-      }
+        std::memcpy(scene.synthABanks, staging.synthABanks, sizeof(scene.synthABanks));
+        std::memcpy(scene.synthBBanks, staging.synthBBanks, sizeof(scene.synthBBanks));
+        std::memcpy(scene.drumBanks, staging.drumBanks, sizeof(scene.drumBanks));
+        std::memcpy(scene.materialSlots, staging.materialSlots, sizeof(scene.materialSlots));
     }
-    if (publishPageIndex) activePageIndexStorage() = pageIndex;
+    activePageIndexStorage() = stagedIndex;
+    residentIndex = stagedIndex;
+    residentHash = stagedHash;
+    invalidateStagedPage();
+    return true;
+}
+
+bool PatternPagingService::loadPage(int pageIndex, Scene& scene, bool publishPageIndex) {
+    uint32_t ticket = 0;
+    if (!preparePage(pageIndex, ticket)) return false;
+    if (publishPageIndex) return publishStagedPageRam(ticket, scene);
+    const Scene& staging = *stagedScene;
+    if (&scene != &staging) {
+        std::memcpy(scene.synthABanks, staging.synthABanks, sizeof(scene.synthABanks));
+        std::memcpy(scene.synthBBanks, staging.synthBBanks, sizeof(scene.synthBBanks));
+        std::memcpy(scene.drumBanks, staging.drumBanks, sizeof(scene.drumBanks));
+        std::memcpy(scene.materialSlots, staging.materialSlots, sizeof(scene.materialSlots));
+    }
+    invalidateResidentPage();
     return true;
 }
 
@@ -1178,6 +1288,7 @@ bool PatternPagingService::commitPageCandidate(
     GroovePuterMaterial::MaterialKind candidateKind,
     GroovePuterMaterial::MaterialId candidateId,
     bool publishResident) {
+    invalidateResidentPage();
     if (!validPageIndex(pageIndex) || !ensureDirectory()) return false;
     if (voice < 0 || voice >= Scene::kMaterialVoices) return false;
     if (bank < 0 || bank >= kBankCount) return false;
@@ -1342,6 +1453,7 @@ void PatternPagingService::publishPageCandidateRam(
     const SynthPattern* candidatePattern,
     GroovePuterMaterial::MaterialKind candidateKind,
     GroovePuterMaterial::MaterialId candidateId) {
+    invalidateResidentPage();
     const size_t slotOffset = static_cast<size_t>(
         bank * Bank<SynthPattern>::kPatterns + pattern);
     if (candidatePattern) {
@@ -1389,7 +1501,7 @@ bool PatternPagingService::commitMelodyDescriptor(
 }
 
 SongHarmonicStorageStatus PatternPagingService::saveSongHarmonicState(
-    const GroovePuterHarmony::SongHarmonicState& state) {
+    const GroovePuterHarmony::SongHarmonicState& state, bool replaceExisting) {
     using namespace GroovePuterHarmony;
     if (!validSongHarmonicState(state)) {
         return SongHarmonicStorageStatus::InvalidData;
@@ -1423,10 +1535,10 @@ SongHarmonicStorageStatus PatternPagingService::saveSongHarmonicState(
         if (!readSongHarmonicFile(path, scratch, existingSize)) {
             return SongHarmonicStorageStatus::Corrupt;
         }
-        return existingSize == encodedSize &&
+        if (existingSize == encodedSize &&
                        std::memcmp(scratch, encoded, encodedSize) == 0
-                   ? SongHarmonicStorageStatus::Ok
-                   : SongHarmonicStorageStatus::InvalidInput;
+                   ) return SongHarmonicStorageStatus::Ok;
+        if (!replaceExisting) return SongHarmonicStorageStatus::InvalidInput;
     }
     if (!removeIfExists(temporaryPath)) return SongHarmonicStorageStatus::IoError;
 
@@ -1459,8 +1571,21 @@ SongHarmonicStorageStatus PatternPagingService::saveSongHarmonicState(
                    ? SongHarmonicStorageStatus::InvalidData
                    : codecStorageStatus(decodeStatus);
     }
+    const std::string backupPath = path + ".bak";
+    const bool hadOld = SD.exists(path.c_str());
+    if (hadOld && (!removeIfExists(backupPath) ||
+                   !SD.rename(path.c_str(), backupPath.c_str()))) {
+        removeIfExists(temporaryPath);
+        return SongHarmonicStorageStatus::IoError;
+    }
     if (!SD.rename(temporaryPath.c_str(), path.c_str())) {
         removeIfExists(temporaryPath);
+        if (hadOld) SD.rename(backupPath.c_str(), path.c_str());
+        return SongHarmonicStorageStatus::IoError;
+    }
+    if (hadOld && !removeIfExists(backupPath)) {
+        removeIfExists(path);
+        SD.rename(backupPath.c_str(), path.c_str());
         return SongHarmonicStorageStatus::IoError;
     }
     return SongHarmonicStorageStatus::Ok;
@@ -1541,6 +1666,7 @@ SongHarmonicStorageStatus PatternPagingService::removeSongHarmonicState(
 
 
 bool PatternPagingService::restoreBackup(int pageIndex) {
+    invalidateResidentPage();
     if (!validPageIndex(pageIndex)) return false;
     const std::string mainPath = pagePath(pageIndex);
     const std::string oldBackupPath = backupPath(pageIndex);
@@ -1568,6 +1694,7 @@ bool PatternPagingService::pageExists(int pageIndex) {
 }
 
 bool PatternPagingService::removePage(int pageIndex) {
+    invalidateResidentPage();
     if (!validPageIndex(pageIndex)) return false;
     const std::string mainPath = pagePath(pageIndex);
     const std::string temporaryPath = tempPath(pageIndex);
@@ -1598,9 +1725,11 @@ bool PatternPagingService::removePage(int pageIndex) {
 bool PatternPagingService::copyProjectPages(
     const std::string& sourceProject,
     const std::string& targetProject) {
+    invalidateResidentPage();
     const std::string source = normalizeProjectName(sourceProject);
     const std::string target = normalizeProjectName(targetProject);
     if (source == target) return true;
+    if (SceneStorage::sameSceneName(source, target)) return false;
     if (!ensureProjectDirectory(source) || !ensureProjectDirectory(target)) {
         return false;
     }
@@ -1614,6 +1743,7 @@ bool PatternPagingService::copyProjectPages(
     if (!clearProjectPagesFor(target)) return false;
 
     for (int page = 0; page < kMaxPages; ++page) {
+        GP_PROGRESS(FileOp, GroovePuterCrash::FileOpSite::CopyPages);
         const std::string sourceMain = pagePathFor(source, page);
         const std::string targetMain = pagePathFor(target, page);
         if (SD.exists(sourceMain.c_str()) &&
@@ -1666,7 +1796,260 @@ bool PatternPagingService::copyProjectPages(
     return true;
 }
 
+bool PatternPagingService::projectSidecarsExist(const std::string& projectName) {
+    const auto hasEntries = [](const std::string& path) {
+        File directory = SD.open(path.c_str(), FILE_READ);
+        if (!directory) return SD.exists(path.c_str());
+        if (!directory.isDirectory()) return true;
+        return static_cast<bool>(directory.openNextFile());
+    };
+#if defined(ARDUINO)
+    // FAT resolves the project directory case-insensitively.
+    return hasEntries(projectDirectoryFor(projectName)) ||
+           hasEntries(std::string(kProjectRootDirectory) + "/" + projectName);
+#else
+    // SDL filesystems can be case-sensitive. Use FAT's admission policy.
+    const auto anyNamedSidecar = [&](const char* root, const std::string& name) {
+        File directory = SD.open(root, FILE_READ);
+        for (File entry = directory.openNextFile(); entry; entry = directory.openNextFile()) {
+            const std::string entryName = entry.name();
+            if (entryName.size() != name.size() ||
+                !std::equal(entryName.begin(), entryName.end(), name.begin(),
+                            [](unsigned char a, unsigned char b) {
+                                return std::tolower(a) == std::tolower(b);
+                            })) continue;
+            if (hasEntries(std::string(root) + "/" + entryName)) return true;
+        }
+        return false;
+    };
+    return anyNamedSidecar(kPatternRootDirectory, encodeProjectName(projectName)) ||
+           anyNamedSidecar(kProjectRootDirectory, projectName);
+#endif
+}
+
+namespace {
+using Phase = SceneStorage::ClearPhase;
+
+bool removeEmptyDirectory(const std::string& path) {
+#if defined(ARDUINO)
+    return SD.rmdir(path.c_str());
+#else
+    return SD.remove(path.c_str());
+#endif
+}
+
+// Only the files that Clear owns move. In particular, material_id.meta and
+// its recovery siblings must survive even a successful clear.
+bool moveClearFile(const std::string& live, const std::string& held, Phase phase) {
+    const bool stage = phase == Phase::Stage;
+    const auto& from = stage ? live : held;
+    const auto& to = stage ? held : live;
+    if (!SD.exists(from.c_str())) return true;
+    if (phase == Phase::Retire) return SD.remove(from.c_str());
+    return !SD.exists(to.c_str()) && SD.rename(from.c_str(), to.c_str());
+}
+
+bool moveClearSidecars(const std::string& live, const std::string& held,
+                       Phase phase, bool melodies) {
+    const auto& from = phase == Phase::Stage ? live : held;
+    if (!SD.exists(from.c_str())) return true;
+    File directory = SD.open(from.c_str(), FILE_READ);
+    if (!directory || !directory.isDirectory()) return false;
+    if (melodies && phase == Phase::Stage && !SD.mkdir(held.c_str())) return false;
+    for (File entry = directory.openNextFile(); entry; entry = directory.openNextFile()) {
+        GP_PROGRESS(FileOp, GroovePuterCrash::FileOpSite::ClearMelody);
+        std::string leaf = entry.name();
+        leaf = leaf.substr(leaf.find_last_of('/') + 1);
+        const bool nested = entry.isDirectory();
+        entry.close();
+        if (!melodies && leaf.compare(0, 4, "hgs_") != 0) continue;
+        if (nested || !moveClearFile(live + "/" + leaf, held + "/" + leaf, phase)) return false;
+    }
+    directory.close();
+    return !melodies || phase == Phase::Stage || removeEmptyDirectory(held);
+}
+
+bool moveClearPages(const std::string& project, const std::string& held, Phase phase,
+                    int onlyPage = -1) {
+    const auto live = projectDirectoryFor(project);
+    for (int page = 0; page < kMaxPages; ++page) {
+        if (onlyPage >= 0 && page != onlyPage) continue;
+        GP_PROGRESS(FileOp, GroovePuterCrash::FileOpSite::ClearPages);
+        const auto move = [&](const std::string& path) {
+            return moveClearFile(path, held + path.substr(live.size()), phase);
+        };
+        using Slot = GroovePuterMaterial::PublicationSlot;
+        const auto path = pagePathFor(project, page);
+        if (!move(path) || !move(path + ".tmp") || !move(path + ".bak") ||
+            !move(slotPathFor(project, page, Slot::SlotA)) ||
+            !move(slotPathFor(project, page, Slot::SlotB))) return false;
+    }
+    if (onlyPage >= 0) return true;
+    return moveClearSidecars(live, held, phase, false) &&
+           moveClearSidecars(melodyDirectoryFor(project), held + "/melody", phase, true);
+}
+
+// Directory renames on the same card are the phase boundaries. Before
+// "writing", a live file may still be the original. During "writing", only
+// candidate files can have live names. After "done", never restore old data.
+struct ClearJournal {
+    explicit ClearJournal(const std::string& name)
+        : project(name), base(projectDirectoryFor(name) + "/clear."),
+          holding(base + "hold"), writing(base + "writing"), done(base + "done") {}
+
+    // A legacy marker with no trailer denotes Clear. A Save trailer carries
+    // the only page that may be discarded, or kMaxPages for a full Save As.
+    static constexpr int kClear = -1;
+    static constexpr int kAll = kMaxPages;
+    bool readMarker(const std::string& folder, int& scope) const {
+        File marker = SD.open((folder + "/owner").c_str(), FILE_READ);
+        if (!marker || project.empty()) return false;
+        for (unsigned char ch : project) {
+            if (marker.read() != ch) return false;
+        }
+        scope = kClear;
+        if (marker.size() == project.size()) return true;
+        if (marker.size() != project.size() + 3 || marker.read() != 0) return false;
+        scope = marker.read();
+        return scope >= 0 && scope <= kAll && marker.read() == (scope ^ 0xff);
+    }
+
+    // Save As also replaces the NVS pointers to dual-generation page files.
+    // Snapshot their checked records *before* starting the destructive phase.
+    bool savePublications() const {
+        File file = SD.open((holding + "/pub").c_str(), FILE_WRITE);
+        if (!file) return false;
+        for (int i = 0; i < kMaxPages; ++i) {
+            GroovePuterMaterial::MaterialPublicationRecord pub{};
+            if (GroovePuterPlatform::loadMaterialPublication(project, i, pub) &&
+                !writeAll(file, &pub, sizeof(pub))) return false;
+        }
+        file.flush();
+        return true;
+    }
+
+    bool restorePublications() const {
+        File file = SD.open((writing + "/pub").c_str(), FILE_READ);
+        if (!file) return false;
+        GroovePuterMaterial::MaterialPublicationRecord pub{};
+        const auto bytes = file.size();
+        if (bytes % sizeof(pub) || bytes > kMaxPages * sizeof(pub)) return false;
+        for (size_t pos = 0; pos < bytes; pos += sizeof(pub)) {
+            if (!readAll(file, &pub, sizeof(pub)) || pub.pageIndex >= kMaxPages ||
+                !GroovePuterPlatform::saveMaterialPublication(project, pub.pageIndex, pub))
+                return false;
+        }
+        return true;
+    }
+
+    bool beginWrite(int scope = kClear) const {
+        if (scope == kAll && !savePublications()) return false;
+        File marker = SD.open((holding + "/owner").c_str(), FILE_WRITE);
+        if (!marker) return false;
+        if (marker.print(project.c_str()) != project.size()) return false;
+        if (scope != kClear) {
+            const uint8_t trailer[] = {0, static_cast<uint8_t>(scope),
+                                      static_cast<uint8_t>(scope ^ 0xff)};
+            if (!writeAll(marker, trailer, sizeof(trailer))) return false;
+        }
+        marker.close();
+        int recorded;
+        return readMarker(holding, recorded) && recorded == scope &&
+               SD.rename(holding.c_str(), writing.c_str());
+    }
+
+    bool recover(SceneStorage& storage) const {
+        const bool saved = SD.exists(done.c_str());
+        int scope = kClear;
+        if (SD.exists(writing.c_str())) {
+            if (saved || SD.exists(holding.c_str()) || !readMarker(writing, scope)) return false;
+            if (!storage.clearSceneFiles(Phase::DiscardNew)) return false;
+            if (scope == kAll) {
+                if (!clearProjectPagesFor(project) || !restorePublications()) return false;
+            } else {
+                const auto page = pagePathFor(project, scope == kClear ? 0 : scope);
+                if (!removeIfExists(page) || !removeIfExists(page + ".tmp")) return false;
+            }
+            if (!SD.rename(writing.c_str(), holding.c_str())) return false;
+        }
+        if (saved && SD.exists(holding.c_str())) return false;
+        const auto& folder = saved ? done : holding;
+        if (!SD.exists(folder.c_str())) return true;
+        // A crash while staging may leave an incomplete marker. Restoration
+        // then examines every held file but never discards a live file.
+        int recorded;
+        if (readMarker(folder, recorded)) scope = recorded;
+        const Phase phase = saved ? Phase::Retire : Phase::Restore;
+        const int page = scope == kAll ? -1 : scope;
+        if (saved && page >= 0) {
+            const auto live = pagePathFor(project, page);
+            const auto prior = folder + live.substr(projectDirectoryFor(project).size());
+            if (SD.exists(prior.c_str()) && !SD.exists((live + ".bak").c_str()) &&
+                !SD.rename(prior.c_str(), (live + ".bak").c_str())) return false;
+        }
+        const auto scenePhase = saved && page >= 0 ? Phase::RetireSave : phase;
+        return storage.clearSceneFiles(scenePhase) && moveClearPages(project, folder, phase, page) &&
+               removeIfExists(folder + "/pub") && removeIfExists(folder + "/owner") && removeEmptyDirectory(folder);
+    }
+
+    const std::string project, base, holding, writing, done;
+};
+}  // namespace
+
+bool PatternPagingService::recoverClear(SceneStorage& storage) {
+    return ClearJournal(storage.getCurrentSceneName()).recover(storage);
+}
+
+bool PatternPagingService::saveProject(SceneStorage& storage, const SceneManager& manager,
+                                      int page, const std::string& source) {
+    const auto project = storage.getCurrentSceneName();
+    const bool copy = source != project;
+    if (!validPageIndex(page) || project != currentProjectName() ||
+        (copy && SceneStorage::sameSceneName(source, project)) || !ensureDirectory()) return false;
+    const ClearJournal journal(project);
+    if (!journal.recover(storage) || !SD.mkdir(journal.holding.c_str())) return false;
+    const uint32_t generation = copy ? 1 : activeStorageGeneration(page) + 1;
+    if (!storage.clearSceneFiles(Phase::Stage) ||
+        !moveClearPages(project, journal.holding, Phase::Stage, copy ? -1 : page) ||
+        !journal.beginWrite(copy ? ClearJournal::kAll : page) ||
+        (copy && !copyProjectPages(source, project)) ||
+        !writePage(page, manager.currentScene(), !copy, true, generation) ||
+        !storage.writeScene(manager) || !storage.clearSceneAuto() ||
+        !SD.rename(journal.writing.c_str(), journal.done.c_str())) {
+        if (!journal.recover(storage)) Serial.println("[Save] rollback pending on SD");
+        return false;
+    }
+    GroovePuterPlatform::clearMaterialPublication(project, page);
+    activePageIndexStorage() = page;
+    if (!journal.recover(storage)) Serial.println("[Save] cleanup pending on SD");
+    return true;
+}
+
+bool PatternPagingService::replaceWithBlank(SceneStorage& storage, const SceneManager& blank) {
+    const auto& project = activeProjectNameStorage();
+    if (storage.getCurrentSceneName() != project || !ensureDirectory()) return false;
+    const ClearJournal journal(project);
+    if (!journal.recover(storage) || !SD.mkdir(journal.holding.c_str())) return false;
+
+    if (!storage.clearSceneFiles(Phase::Stage) ||
+        !moveClearPages(project, journal.holding, Phase::Stage) ||
+        !journal.beginWrite() ||
+        !writePage(0, blank.currentScene(), true, true) ||
+        !storage.writeClearedScene(blank) || !storage.clearSceneAuto() ||
+        !SD.rename(journal.writing.c_str(), journal.done.c_str())) {
+        if (!journal.recover(storage)) Serial.println("[Clear] rollback pending on SD");
+        return false;
+    }
+    // No fallible operation below this point can undo the commit. A failed
+    // deletion of retired files is retried the next time the project opens.
+    for (int page = 0; page < kMaxPages; ++page)
+        GroovePuterPlatform::clearMaterialPublication(project, page);
+    if (!journal.recover(storage)) Serial.println("[Clear] cleanup pending on SD");
+    return true;
+}
+
 bool PatternPagingService::clearProjectPages() {
+    invalidateResidentPage();
     if (!ensureDirectory()) return false;
     const bool cleared = clearProjectPagesFor(activeProjectNameStorage());
     if (cleared) activePageIndexStorage() = 0;
@@ -1674,6 +2057,7 @@ bool PatternPagingService::clearProjectPages() {
 }
 
 bool PatternPagingService::clearProjectPages(const std::string& projectName) {
+    invalidateResidentPage();
     const std::string project = normalizeProjectName(projectName);
     if (!ensureProjectDirectory(project)) return false;
     const bool cleared = clearProjectPagesFor(project);

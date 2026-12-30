@@ -92,7 +92,8 @@ replace_once(
     "        return ensureStarted();\n"
     "    }\n\n"
     "    TaskHandle_t taskHandleForMemoryBaseline() const {\n"
-    "        return player_.memoryBaselineTaskHandle();\n"
+    "        CardputerSmfPlayerService* p = started();\n"
+    "        return p ? p->memoryBaselineTaskHandle() : nullptr;\n"
     "    }",
     "lazy SMF accessor",
 )
@@ -284,13 +285,11 @@ replace_once(
 )
 
 scene_save_anchor = (
-    "  GroovePuterSampler::SamplerSceneWriteFilter<File> filtered(file);\n"
     "  const bool serialized = manager.writeSceneJson(filtered) && filtered.finish();\n"
     "  file.flush();\n"
     "  const size_t bytesWritten = file.size();"
 )
 scene_save_replacement = (
-    "  GroovePuterSampler::SamplerSceneWriteFilter<File> filtered(file);\n"
     "  const uint32_t saveStartedAt = micros();\n"
     "  const bool serialized = manager.writeSceneJson(filtered) && filtered.finish();\n"
     "  file.flush();\n"
@@ -303,6 +302,19 @@ if scene_save_count != 2:
     raise SystemExit(
         "memory baseline instrumentation: expected two Scene save anchors "
         f"in {scene_storage_path}, found {scene_save_count}")
+# Manual saves can suppress sampler state for blank scenes. Validate both
+# filter forms but time only serialization through file.size(), as before.
+for method in ("writeScene", "writeSceneAuto"):
+    signature = f"bool SceneStorageCardputer::{method}(const SceneManager& manager) {{\n"
+    body = scene_storage_text.partition(signature)[2].partition("\n}")[0]
+    filters = ["  GroovePuterSampler::SamplerSceneWriteFilter<File> filtered(file);\n"]
+    if method == "writeScene":
+        filters.append(
+            "  GroovePuterSampler::SamplerSceneWriteFilter<File> filtered(\n"
+            "      file, nullptr, !manager.isBlankSceneCandidate());\n")
+    if sum(body.count(prefix + scene_save_anchor) for prefix in filters) != 1:
+        raise SystemExit(
+            f"memory baseline instrumentation: expected one Scene save anchor in {method}")
 scene_storage_path.write_text(
     scene_storage_text.replace(scene_save_anchor, scene_save_replacement),
     encoding="utf-8")
@@ -714,10 +726,12 @@ setup_injection = '''  Serial.println("setup() complete");
   markBootStage(100, "setup-complete");'''
 
 loop_anchor = '''void loop() {
+  GP_PROGRESS(LoopTop, 1);  // phase 1: input, before the codec update
   // Diagnostic only; compiles to (void)0 unless GROOVEPUTER_MELODY_CENSUS is set.
   MELODY_CENSUS_TICK(g_miniAcid && g_miniAcid->isPlaying());
   M5Cardputer.update();'''
 loop_injection = '''void loop() {
+  GP_PROGRESS(LoopTop, 1);  // phase 1: input, before the codec update
   // Diagnostic only; compiles to (void)0 unless GROOVEPUTER_MELODY_CENSUS is set.
   MELODY_CENSUS_TICK(g_miniAcid && g_miniAcid->isPlaying());
   M5Cardputer.update();

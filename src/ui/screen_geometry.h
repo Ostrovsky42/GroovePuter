@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <stdint.h>
 
 struct LayoutRect {
@@ -6,6 +7,16 @@ struct LayoutRect {
 };
 
 namespace Layout {
+    inline LayoutRect clipRect(LayoutRect rect, int width, int height) {
+        if (rect.w <= 0 || rect.h <= 0) return {};
+        const int left = std::max(0, rect.x);
+        const int top = std::max(0, rect.y);
+        const int right = std::min<int64_t>(width, static_cast<int64_t>(rect.x) + rect.w);
+        const int bottom = std::min<int64_t>(height, static_cast<int64_t>(rect.y) + rect.h);
+        if (left >= right || top >= bottom) return {};
+        return {left, top, right - left, bottom - top};
+    }
+
     // Screen: 240x135, coords: x=0..239, y=0..134
     constexpr int SCREEN_W = 240;
     constexpr int SCREEN_H = 135;
@@ -20,11 +31,10 @@ namespace Layout {
     constexpr int PERFORMANCE_HUD_H = 10;
     constexpr LayoutRect PERFORMANCE_HUD = {
         0, FOOTER.y - PERFORMANCE_HUD_H, SCREEN_W, PERFORMANCE_HUD_H};
-    // FEEL text owns the left side. The waveform starts after it, sits four
-    // pixels lower, and continues beneath the mute/activity digits as their
-    // animated background; the digits are composited last by drawPerformanceHud.
+    constexpr int PERFORMANCE_MUTE_X = 138;
+    // The trace may use the strip between FEEL and the first mute digit.
     constexpr LayoutRect PERFORMANCE_WAVEFORM = {
-        84, PERFORMANCE_HUD.y + 4, SCREEN_W - 88, PERFORMANCE_HUD.h - 4};
+        84, PERFORMANCE_HUD.y + 4, PERFORMANCE_MUTE_X - 84, PERFORMANCE_HUD.h - 4};
 
     // Content padding and typography
     constexpr int CONTENT_PAD_X = 4;

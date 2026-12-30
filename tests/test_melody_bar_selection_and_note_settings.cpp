@@ -238,7 +238,7 @@ int main() {
     assert(display.handleEvent(altE));
     gfx.clearTexts();
     display.update();
-    assert(gfx.has("NOTE SETTINGS  B1 C4"));
+    assert(gfx.has("B1 C4"));
     assert(gfx.has("VEL"));
     assert(gfx.has("PROB"));
     assert(gfx.has("SLIDE"));
@@ -305,7 +305,7 @@ int main() {
     assert(display.handleEvent(esc));
     gfx.clearTexts();
     display.update();
-    assert(!gfx.has("NOTE SETTINGS"));
+    assert(!gfx.has("PROB"));
   }
 
   // 4. Ctrl+A + Alt+E batch NOTE SETTINGS with MIXED detection.
@@ -322,7 +322,7 @@ int main() {
 
     gfx.clearTexts();
     display.update();
-    assert(gfx.has("NOTE SETTINGS  BAR 1 (3)"));
+    assert(gfx.has("BAR 1 x3"));
     assert(gfx.has("MIXED"));
 
     // Adjust VEL (field 0) Left: based on first note (100 -> 95), applied to all 3 notes in bar 1.

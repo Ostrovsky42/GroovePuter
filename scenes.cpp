@@ -63,6 +63,12 @@ void clearDrumPattern(DrumPattern& pattern) {
 }
 
 
+void clearDrumSet(DrumPatternSet& pattern) {
+  for (auto& voice : pattern.voices) clearDrumPattern(voice);
+  for (auto& lane : pattern.lanes) lane = AutomationLane{};
+  pattern.groove = PatternGroove{};
+}
+
 void clearSynthPattern(SynthPattern& pattern) {
   for (int i = 0; i < SynthPattern::kSteps; ++i) {
     pattern.steps[i].note = -1;
@@ -98,13 +104,7 @@ void clearCustomPhrases(Scene& scene) {
 void clearSceneData(Scene& scene) {
   for (int b = 0; b < kBankCount; ++b) {
     for (int p = 0; p < Bank<DrumPatternSet>::kPatterns; ++p) {
-      for (int v = 0; v < DrumPatternSet::kVoices; ++v) {
-        clearDrumPattern(scene.drumBanks[b].patterns[p].voices[v]);
-      }
-      for (int l = 0; l < DrumPatternSet::kMaxLanes; ++l) {
-        scene.drumBanks[b].patterns[p].lanes[l] = AutomationLane();
-      }
-      scene.drumBanks[b].patterns[p].groove = PatternGroove();
+      clearDrumSet(scene.drumBanks[b].patterns[p]);
     }
     for (int p = 0; p < Bank<SynthPattern>::kPatterns; ++p) {
       clearSynthPattern(scene.synthABanks[b].patterns[p]);
@@ -1860,9 +1860,26 @@ void SceneManager::loadDefaultScene() {
   }
 }
 
-void SceneManager::wipeToZero() {
+SceneManager SceneManager::prepareBlankScene() {
+  Scene& scene = sceneTransactionScratch();
+  clearSceneData(scene);
+  SceneManager candidate(scene);
+  candidate.resetBlankSceneState();
+  // A zero-count versioned patch applies the engine defaults on load.
+  candidate.hasVersionedSynthState_ = true;
+  return candidate;
+}
+
+void SceneManager::publishBlankScene(SceneManager&& candidate) {
+  *scene_ = *candidate.scene_;
+  candidate.scene_ = scene_;
+  *this = std::move(candidate);
   markSceneReplaced();
-  // New/Clear removes the project's Melody payloads. Clear their descriptors
+  setMidiOutDestination(scene_->midiOutDest);
+}
+
+void SceneManager::resetBlankSceneState() {
+  // New/Clear starts with no Melody payloads. Clear their descriptors
   // and identities as well, so the saved blank page has no dangling material.
   for (int voice = 0; voice < Scene::kMaterialVoices; ++voice) {
     for (int slot = 0; slot < Scene::kMaterialSlotsPerVoice; ++slot) {
@@ -1899,7 +1916,7 @@ void SceneManager::wipeToZero() {
   grooveFlavor_ = 0;
   currentPageIndex_ = 0;
   scene_->grooveFlavor = 0;
-  setMidiOutDestination(static_cast<int>(GroovePuterMidi::kDefaultMidiOutDestination));
+  scene_->midiOutDest = static_cast<uint8_t>(GroovePuterMidi::kDefaultMidiOutDestination);
   applyNewSceneMix(*scene_);  // mix C, new scenes only (loaders keep 1.0)
   applyNewSceneHarmony(*scene_);  // HARMONY AUTO, new scenes only (loaders keep the file)
   scene_->activeSongSlot = 0;
@@ -1911,12 +1928,15 @@ void SceneManager::wipeToZero() {
       scene_->songs[i].positions[0].patterns[3] = -1;
       scene_->songs[i].reverse = false;
   }
+}
 
+void SceneManager::wipeToZero() {
+  markSceneReplaced();
+  resetBlankSceneState();
+  setMidiOutDestination(scene_->midiOutDest);
   for (int b = 0; b < kBankCount; ++b) {
     for (int i = 0; i < Bank<DrumPatternSet>::kPatterns; ++i) {
-      for (int v = 0; v < DrumPatternSet::kVoices; ++v) {
-        clearDrumPattern(scene_->drumBanks[b].patterns[i].voices[v]);
-      }
+      clearDrumSet(scene_->drumBanks[b].patterns[i]);
     }
     for (int i = 0; i < Bank<SynthPattern>::kPatterns; ++i) {
       clearSynthPattern(scene_->synthABanks[b].patterns[i]);
@@ -3176,6 +3196,7 @@ bool SceneManager::loadScene(const std::string& json, bool restoreResidentPage,
 static Scene s_tempLoadScene;
 
 Scene& sceneTransactionScratch() {
+  PatternPagingService::invalidateStagedPage();
   return s_tempLoadScene;
 }
 

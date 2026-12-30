@@ -1,12 +1,11 @@
 #include "global_midi_sync_overlay.h"
 
 #include <cstdio>
-#include <cstring>
 
 #include "src/dsp/miniacid_engine.h"
 #include "src/midi/transport_clock_runtime.h"
 #include "ui_input.h"
-#include "ui_theme.h"
+#include "arrangement_style.h"
 #include "fonts/Adafruit5x7.h"
 
 namespace {
@@ -79,19 +78,23 @@ bool GlobalMidiSyncOverlay::handleEvent(UIEvent& event) {
 }
 
 namespace {
-// The same bitmap as the standard UI font, doubled only for the tempo readout.
-// Keep the rest of the panel on the instrument's normal 6x8 text grid.
+// Scale only the existing 5x7 glyphs. The decimal point uses a narrow advance.
 void drawTempo(IGfx& gfx, int x, int y, const char* text, IGfxColor color) {
-    for (; *text; ++text, x += 12) {
-        const unsigned char c = static_cast<unsigned char>(*text);
-        if (c < 32 || c > 127) continue;
-        const auto& glyph = adafruit_5x7::kFont5x7[c - 32];
+    constexpr int scale = 4;
+    for (; *text; ++text) {
+        if (*text == '.') {
+            gfx.fillRect(x, y + 5 * scale, 2 * scale, 2 * scale, color);
+            x += 3 * scale;
+            continue;
+        }
+        const auto& glyph = adafruit_5x7::kFont5x7[*text - 32];
         for (int col = 0; col < 5; ++col) {
             for (int row = 0; row < 7; ++row) {
                 if (glyph[col] & (1u << row))
-                    gfx.fillRect(x + col * 2, y + row * 2, 2, 2, color);
+                    gfx.fillRect(x + col * scale, y + row * scale, scale, scale, color);
             }
         }
+        x += 6 * scale;
     }
 }
 }
@@ -100,85 +103,113 @@ void GlobalMidiSyncOverlay::draw(IGfx& gfx, const MiniAcid& miniAcid) const {
     if (!visible_) return;
 
     using GroovePuterMidi::ExternalClockLockState;
-    const UI::ThemePalette p = UI::themePalette();
+    const auto p = UI::arrangementStyle();
     const auto clock = GroovePuterMidi::transportClockRuntime().snapshot();
     const bool midiIn = clock.source ==
         GroovePuterMidi::TransportClockSource::SeqtrakExternal;
     const bool following = midiIn && clock.externalFollowEnabled;
     const bool held = clock.externalState == ExternalClockLockState::Hold ||
                       clock.externalState == ExternalClockLockState::Lost;
+    const bool playing = miniAcid.isPlaying();
+    const bool locked = clock.externalState == ExternalClockLockState::Locked;
+    const bool muted = GroovePuterMidi::followOutputSilenced();
     const int w = gfx.width();
-    const int footerY = gfx.height() - 12;
+    const int footerY = gfx.height() - 16;
 
     gfx.setFont(GfxFont::kFont5x7);
     gfx.fillRect(0, 0, w, gfx.height(), p.background);
-    gfx.fillRect(0, 0, w, 17, p.panel);
+    gfx.drawLine(3, 15, w - 4, 15, p.divider);
+    for (int i = 0; i < 3; ++i) {
+        const int x = 4 + 5 * i;
+        const auto color = UI::currentStyle == VisualStyle::RETRO_CLASSIC ? p.track(i) : p.live;
+        gfx.drawLine(x, 10, x + 5, 4, color);
+        gfx.drawLine(x + 1, 10, x + 6, 4, color);
+    }
     gfx.setTextColor(p.text);
-    gfx.drawText(6, 5, "TEMPO");
-    const char* transport = miniAcid.isPlaying() ? "PLAYING" : "STOPPED";
-    gfx.setTextColor(miniAcid.isPlaying() ? p.active : p.secondary);
-    gfx.drawText(w - 6 - gfx.textWidth(transport), 5, transport);
+    gfx.drawText(24, 4, "TEMPO");
+    const char* transport = playing ? "PLAY" : "STOP";
+    const int right = w - 4 - gfx.textWidth(transport);
+    gfx.drawLine(right - 6, 4, right - 6, 10, p.divider);
+    gfx.setTextColor(playing ? p.live : p.text);
+    gfx.drawText(right, 4, transport);
+    if (muted) {
+        gfx.setTextColor(p.warning);
+        gfx.drawText(right - 12 - gfx.textWidth("MUTE"), 4, "MUTE");
+    }
 
-    // BPM: the main control, focused on open.
     char tempo[12];
     if (following && !clock.externalTempoValid)
         std::snprintf(tempo, sizeof(tempo), "--.-");
     else
         std::snprintf(tempo, sizeof(tempo), "%.1f", following
             ? clock.externalBpm() : static_cast<double>(miniAcid.projectBpm()));
-    if (selectedRow_ == 0) gfx.drawRect(6, 23, w - 12, 40, p.focus);
-    drawTempo(gfx, 14, 29, tempo, following ? p.secondary : p.text);
+    const auto digits = following ? (locked && clock.externalTempoValid ? p.ink : p.secondary)
+                                  : (selectedRow_ == 0 ? p.cursor : p.text);
+    drawTempo(gfx, 8, 25, tempo, digits);
+
+    const char* unit = following ? (held && clock.externalTempoValid ? "LAST BPM" : "BPM IN")
+                                 : "BPM";
     gfx.setTextColor(p.secondary);
-    gfx.drawText(14 + static_cast<int>(std::strlen(tempo)) * 12 + 4, 36,
-                 following ? (held && clock.externalTempoValid ? "LAST BPM" : "BPM IN")
-                           : "BPM");
-    gfx.drawText(14, 50, following ? "SET BY MIDI CLOCK"
-                                   : "HOLD L/R FAST  ALT+L/R 5");
-
-    // Clock source.
-    if (selectedRow_ == 1) gfx.drawRect(6, 68, w - 12, 15, p.focus);
-    gfx.setTextColor(p.text);
-    gfx.drawText(14, 72, "CLOCK");
-    const char* source = midiIn ? "< MIDI IN" : "INTERNAL >";
-    gfx.setTextColor(midiIn ? p.accent : p.text);
-    gfx.drawText(w - 14 - gfx.textWidth(source), 72, source);
-
-    if (midiIn) {
-        const char* status = "FOLLOW OFF";
-        const char* detail = "USING PROJECT BPM";
-        IGfxColor color = p.secondary;
-        if (following) {
-            switch (clock.externalState) {
-                case ExternalClockLockState::Waiting:
-                    status = "WAITING"; detail = ""; break;
-                case ExternalClockLockState::Locking:
-                    status = "SYNCING"; detail = ""; color = p.warning; break;
-                case ExternalClockLockState::Locked:
-                    status = "IN SYNC"; detail = ""; color = p.active; break;
-                case ExternalClockLockState::Hold:
-                    status = "CLOCK HOLD"; detail = ""; color = p.warning; break;
-                case ExternalClockLockState::Lost:
-                    status = "CLOCK LOST"; detail = "CHECK USB MIDI"; color = p.danger; break;
-            }
+    gfx.drawText(w - 8 - gfx.textWidth(unit), 26, unit);
+    const char* status = midiIn ? "FOLLOW OFF" : "PROJECT";
+    auto color = midiIn ? p.warning : p.text;
+    if (following) {
+        switch (clock.externalState) {
+            case ExternalClockLockState::Waiting: status = "WAITING"; color = p.secondary; break;
+            case ExternalClockLockState::Locking: status = "SYNCING"; break;
+            case ExternalClockLockState::Locked: status = "IN SYNC"; color = p.live; break;
+            case ExternalClockLockState::Hold: status = "CLOCK HOLD"; break;
+            case ExternalClockLockState::Lost: status = "CLOCK LOST"; break;
         }
-        gfx.setTextColor(color);
-        gfx.drawText(14, 92, status);
-        gfx.setTextColor(p.secondary);
-        if (*detail) gfx.drawText(14 + gfx.textWidth(status) + 12, 92, detail);
-        // The master owns Play/Stop; Space only silences GroovePuter in place.
-        if (GroovePuterMidi::followOutputSilenced()) {
-            gfx.setTextColor(p.warning);
-            gfx.drawText(14, 104, "GP MUTED  SPACE: SOUND ON");
-        } else {
-            gfx.drawText(14, 104, "PLAY/STOP ON DEVICE  SPACE: MUTE");
-        }
-    } else {
-        gfx.setTextColor(p.secondary);
-        gfx.drawText(14, 92, "MIDI IN: FOLLOW A DAW / DEVICE");
+    }
+    gfx.setTextColor(color);
+    gfx.drawText(w - 8 - gfx.textWidth(status), 44, status);
+
+    // The engine reports step zero at rest. A missing external clock also
+    // leaves a stale step, even if the local transport has not stopped yet.
+    const int step = playing && (!following || (locked && clock.externalRunning && clock.externalTempoValid))
+                     ? miniAcid.currentStep() : -1;
+    for (int i = 0; i < 16; ++i) {
+        const int x = 8 + i * (w - 16) / 16;
+        const bool beat = i % 4 == 0;
+        gfx.drawLine(x, beat ? 61 : 64, x, 69, beat ? p.divider : p.rule);
+        if (i == step) gfx.fillRect(x + 2, 62, 10, 7, p.live);
+    }
+    gfx.drawLine(w - 8, 61, w - 8, 69, p.divider);
+
+    gfx.setTextColor(p.secondary);
+    gfx.drawText(8, 81, "CLOCK");
+    for (int i = 0; i < 2; ++i) {
+        const bool active = i == (midiIn ? 1 : 0);
+        const bool focused = active && selectedRow_ == 1;
+        const char* label = i == 0 ? "INTERNAL" : "MIDI IN";
+        const int x = i == 0 ? 75 : w - 67;
+        const int width = gfx.textWidth(label);
+        if (focused) gfx.fillRect(x - 5, 78, width + 9, 13, p.cursor);
+        else if (active) gfx.fillRect(x - 5, 78, width + 9, 13, p.chip);
+        gfx.setTextColor(focused ? p.background : active ? p.chipText : p.secondary);
+        gfx.drawText(x, 81, label);
     }
 
-    gfx.fillRect(0, footerY, w, 12, p.panel);
+    gfx.setTextColor(p.secondary);
+    if (following) {
+        gfx.drawText(8, 101, clock.externalState == ExternalClockLockState::Lost
+                              ? "CHECK USB MIDI" : "START/STOP ON DEVICE");
+    } else if (midiIn) {
+        gfx.drawText(8, 101, "USING PROJECT BPM");
+    } else if (selectedRow_ == 1) {
+        gfx.drawText(8, 101, "UP EDIT BPM");
+        gfx.drawText(w - 8 - gfx.textWidth("ENTER SWITCH"), 101, "ENTER SWITCH");
+    } else {
+        gfx.drawText(8, 101, "HOLD L/R FAST");
+        gfx.drawText(w - 8 - gfx.textWidth("ALT+L/R 5 BPM"), 101, "ALT+L/R 5 BPM");
+    }
+
+    gfx.drawLine(3, footerY, w - 4, footerY, p.divider);
+    gfx.setTextColor(p.ink);
+    gfx.drawText(4, footerY + 4, selectedRow_ == 1 ? "L/R SOURCE" :
+                                following ? "DOWN SOURCE" : "L/R BPM");
+    gfx.drawText((w - gfx.textWidth("Y CLOCK")) / 2, footerY + 4, "Y CLOCK");
+    gfx.drawText(w - 4 - gfx.textWidth("ESC BACK"), footerY + 4, "ESC BACK");
     gfx.setTextColor(p.text);
-    gfx.drawText(6, footerY + 3, "L/R BPM  Y CLOCK  UP/DN  ESC");
-    gfx.setTextColor(COLOR_TEXT);
 }

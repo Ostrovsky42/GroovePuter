@@ -56,6 +56,8 @@ public:
   void syncProjectKey_();
 
 private:
+  // 1..0 / Fn+1..0 track mute (key map, SP12 swap, guard, undo or dirty mark).
+  void toggleGlobalMute_(char key, bool showToast);
   void initMuteButtons(int x, int y, int w, int h);
   void initPageHint(int x, int y, int w);
   void drawMutesSection(int x, int y, int w, int h);
@@ -95,6 +97,10 @@ private:
   GlobalMidiSyncOverlay global_midi_sync_overlay_;
   WorkspaceLauncherOverlay workspace_launcher_;
 
+  bool defer_frame_ = false;
+  uint32_t resume_frame_at_ = 0;
+  int retry_page_ = -1;
+  uint32_t retry_page_at_ = 0;
   AudioGuard audio_guard_;
   IAudioRecorder* audio_recorder_ = nullptr;
   std::vector<std::unique_ptr<IPage>> pages_;
@@ -133,4 +139,5 @@ private:
   uint32_t observed_scene_revision_ = 0;
   bool recovery_save_pending_ = false;
   unsigned long recovery_save_due_ms_ = 0;
+  bool boot_seqtrak_checked_ = false;
 };

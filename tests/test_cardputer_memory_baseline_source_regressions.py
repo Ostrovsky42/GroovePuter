@@ -105,6 +105,8 @@ require("xTaskGetHandle" not in instrument,
         "task watermarks must not depend on optional task-name lookup")
 require('#include "src/platform/cardputer_usb_midi_transport.h"' not in instrument,
         "runtime probe must not import TinyUSB transport headers into the sketch")
+require("player_.memoryBaselineTaskHandle" not in instrument,
+        "runtime accessor must go through started(): player_ is an atomic pointer")
 for accessor in (
     "cardputerSmfPlayerTaskHandleForMemoryBaseline",
     "cardputerMidiDispatchTaskHandleForMemoryBaseline",

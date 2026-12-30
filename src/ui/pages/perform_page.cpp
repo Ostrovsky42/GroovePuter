@@ -6,6 +6,7 @@
 #include <memory>
 #include <new>
 
+#include "../arrangement_style.h"
 #include "../components/music_visuals.h"
 #include "../ui_input.h"
 #include "../perform_key_header.h"
@@ -1015,7 +1016,7 @@ const char* PerformPage::selectedRowHint() const {
                 case 2: return arpEnabled ? "</> NOTE ORDER" : "N/A: ENABLE ARP FIRST";
                 case 3: return arpEnabled ? "</> OCTAVE RANGE 1..4" : "N/A: ENABLE ARP FIRST";
                 case 4: return arpEnabled ? "</> OR ENTER: HOLD AFTER RELEASE" : "N/A: ENABLE ARP FIRST";
-                case 5: return "</> HARMONY CHANGE: FOLLOW/HOLD/RESTART";
+                case 5: return "</> HARMONY  FOLLOW / HOLD / RESTART";
                 default: return "";
             }
 
@@ -1043,15 +1044,17 @@ const char* PerformPage::selectedRowHint() const {
             switch (row) {
                 case ir(InRow::MidiIn): return "MIDI KEYBOARD IN  USB: PROJECT>MIDI";
                 case ir(InRow::ListenChannel): return "HEAR ONE MIDI CHANNEL OR ALL (OMNI)";
-                case ir(InRow::SendTo): return "WHERE MIDI NOTES GO; PERFORM=KEY TAB";
+                case ir(InRow::SendTo): return inputRolesApply()
+                    ? "PERFORM USES THE KEY TAB TARGET"
+                    : "DIRECT INPUT BYPASSES PERFORM";
                 case ir(InRow::PlayAs):
-                    if (!inputRolesApply()) return "N/A: SET SEND TO TO PERFORM";
+                    if (!inputRolesApply()) return "SET SEND TO = PERFORM";
                     if (keyboard_.performanceRole() == GroovePuterPerformance::PerformanceRole::Bass &&
                         !keyboard_.performanceHarmonyAvailable())
                         return "NO HARMONY: USING KEY SCALE";
                     return "SHAPES NEW LIVE NOTES ONLY";
                 case ir(InRow::LeadStyle):
-                    if (!inputRolesApply()) return "N/A: SET SEND TO TO PERFORM";
+                    if (!inputRolesApply()) return "SET SEND TO = PERFORM";
                     if (keyboard_.performanceRole() != GroovePuterPerformance::PerformanceRole::Lead)
                         return "N/A: SET PLAY AS TO LEAD";
                     if (keyboard_.leadMode() != GroovePuterPerformance::LeadMode::Raw &&
@@ -1069,17 +1072,20 @@ const char* PerformPage::selectedRowHint() const {
                     return riff ? "NOTES YOU PLAY TO START A NEW RIFF" : "N/A: SET HELPER TO RIFF";
                 case ir(InRow::TiltTargetRow): return "TILT: WHICH SYNTH THE TILT REACHES";
                 case ir(InRow::TiltSensRow): return "TILT: DEGREES OF TILT FOR FULL SCALE";
-                case ir(InRow::TiltXRow): return "TILT: CONTROLLER FOR THE X AXIS (NONE TO OFF)";
-                case ir(InRow::TiltYRow): return "TILT: CONTROLLER FOR THE Y AXIS (NONE TO OFF)";
-                case ir(InRow::TiltZRow): return "TILT: CONTROLLER FOR THE GYRO TURN (NONE TO OFF)";
-                case ir(InRow::TiltZeroRow): return "TILT: PRESS TO ZERO X, Y, Z AT THIS POSE";
+                case ir(InRow::TiltXRow): return "X AXIS CONTROL  NONE = OFF";
+                case ir(InRow::TiltYRow): return "Y AXIS CONTROL  NONE = OFF";
+                case ir(InRow::TiltZRow): return "GYRO TURN CONTROL  NONE = OFF";
+                case ir(InRow::TiltZeroRow): return "ENTER ZERO X, Y, Z AT THIS POSE";
                 default: return "";
             }
         }
 
         case PerformanceToolContext::Loop:
             switch (row) {
-                case lr(LoopRow::Looper): return "Z REC/DUB  C PLAY/STOP  V UNDO";
+                case lr(LoopRow::Looper):
+                    return GroovePuterCallResponse::callResponseListener().enabled()
+                        ? "LOOP BUSY  INPUT > HELPER > OFF"
+                        : "Z REC/DUB  C PLAY/STOP  V UNDO";
                 case lr(LoopRow::RecordSource): return "KEYS: INPUT NOTES  SOUND: PLAYED NOTES";
                 case lr(LoopRow::LoopBars): return GroovePuterLooper::looper().empty()
                     ? "LOOP LENGTH IN BARS" : "LONGER REPEATS THE NOTES  V UNDO";
@@ -1094,7 +1100,7 @@ const char* PerformPage::selectedRowHint() const {
 
         case PerformanceToolContext::Macro:
             if (row < 4) return "ARROWS +/-5%  ENTER RESET VALUE";
-            if (row == 4) return "CC LINK: OFF/A/B/ALL - MACROS ALSO SEND CC";
+            if (row == 4) return "MACROS SEND CC  OFF / A / B / ALL";
             if (row == 5) return "ENTER: RESET ALL FOUR MACROS";
             return "";
 
@@ -1152,29 +1158,25 @@ bool PerformPage::handleToolKey(const UIEvent& event) {
 }
 
 void PerformPage::drawToolTabs(IGfx& gfx, int y) {
-    // Compact fixed-width labels keep all seven contexts visible on the
-    // Cardputer width. The active tab uses a filled chip instead of brackets,
-    // so its label never shifts when the selection changes.
-    const UI::ThemePalette palette = UI::themePalette();
-    const int charW = gfx.measureText("M");
-    const int cellH = Layout::LINE_HEIGHT - 1;
-    int x = Layout::COL_1;
-    for (int i = 0; i < static_cast<int>(PerformanceToolContext::Count); ++i) {
-        const char* name = kToolContextNames[i];
-        const int len = static_cast<int>(std::strlen(name));
-        const bool active = i == static_cast<int>(selectedContext_);
-        if (active) {
-            gfx.fillRect(x - 1, y - 1, len * charW + 2, cellH,
-                         MusicVisuals::accentForStyle());
-            gfx.setTextColor(palette.invert);
-            gfx.drawText(x, y, name);
-        } else {
-            gfx.setTextColor(palette.secondary);
-            gfx.drawText(x, y, name);
-        }
-        x += (len + 1) * charW;
+    // The centre always names the current tab. Its neighbours are the actual
+    // Backspace and Tab destinations, including at the two ends of the cycle.
+    const auto p = UI::arrangementStyle();
+    constexpr int count = static_cast<int>(PerformanceToolContext::Count);
+    const int current = static_cast<int>(selectedContext_);
+    const int right = Layout::CONTENT.w - Layout::CONTENT_PAD_X;
+    gfx.drawLine(Layout::COL_1, y + 10, right - 1, y + 10, p.rule);
+    for (int offset = -1; offset <= 1; ++offset) {
+        const char* name = kToolContextNames[(current + offset + count) % count];
+        const int w = gfx.textWidth(name);
+        const int x = 99 + offset * 65 - w / 2;
+        gfx.setTextColor(offset == 0 ? p.ink : p.secondary);
+        gfx.drawText(x, y, name);
+        if (offset == 0) gfx.drawLine(x - 4, y + 10, x + w + 3, y + 10, p.ink);
     }
-
+    char index[8];
+    std::snprintf(index, sizeof(index), "%d/%d", current + 1, count);
+    gfx.setTextColor(p.secondary);
+    gfx.drawText(right - gfx.textWidth(index), y, index);
 }
 
 void PerformPage::drawToolsLayer(IGfx& gfx) {
@@ -1183,13 +1185,13 @@ void PerformPage::drawToolsLayer(IGfx& gfx) {
     // first frame.
     LayoutManager::clearContent(gfx);
 
-    const UI::ThemePalette palette = UI::themePalette();
-    const int labelX = Layout::COL_1 + 6;
-    const int valueX = Layout::COL_2;
-    const int rowX = Layout::CONTENT.x + 2;
-    const int rowW = Layout::CONTENT.w - 4;
-    const int rowH = Layout::LINE_HEIGHT - 2;
-    const int valueW = Layout::CONTENT.x + Layout::CONTENT.w - Layout::CONTENT_PAD_X - valueX;
+    const auto p = UI::arrangementStyle();
+    constexpr int labelX = Layout::COL_1 + 1;
+    constexpr int valueX = 98;
+    constexpr int rowH = 11;
+    constexpr int firstY = Layout::CONTENT.y + 17;
+    constexpr int right = Layout::CONTENT.w - Layout::CONTENT_PAD_X;
+    constexpr int valueW = right - valueX - 3;
     const uint8_t selected = currentRow();
     constexpr uint8_t kVisibleRows = 6;
     // INPUT draws a group heading line above MIDI IN and HELPER; LOOP has nine
@@ -1203,7 +1205,7 @@ void PerformPage::drawToolsLayer(IGfx& gfx) {
         return macroContext ? static_cast<uint8_t>(row + 1u) : row;
     };
     const uint8_t totalLines = inputContext ? kInputLineCount
-        : (loopContext ? kLoopLineCount : (macroContext ? 6u : kVisibleRows));
+        : (loopContext ? kLoopLineCount : (macroContext ? 7u : kVisibleRows));
     const uint8_t selectedLine = lineOf(selected);
     const uint8_t firstVisibleRow = selectedLine >= kVisibleRows
         ? static_cast<uint8_t>(selectedLine - kVisibleRows + 1u) : 0u;
@@ -1212,14 +1214,13 @@ void PerformPage::drawToolsLayer(IGfx& gfx) {
     const bool arpEnabled = keyboard_.arpeggiatorEnabled();
     char value[48];
 
-    drawToolTabs(gfx, LayoutManager::lineY(0));
+    drawToolTabs(gfx, Layout::CONTENT.y + 3);
 
     // A group heading ("--- HELPER ---"): drawn, never selected.
     auto drawHeading = [&](uint8_t line, const char* heading) {
         if (line < firstVisibleRow || line >= firstVisibleRow + kVisibleRows) return;
-        gfx.setTextColor(COLOR_LABEL);
-        gfx.drawText(Layout::COL_1, LayoutManager::lineY(1 + static_cast<int>(line - firstVisibleRow)),
-                     heading);
+        gfx.setTextColor(p.ink);
+        gfx.drawText(labelX, firstY + (line - firstVisibleRow) * rowH, heading);
     };
 
     if (macroContext) drawHeading(0, "TEMP / PATTERN, PHRASE, SONG");
@@ -1228,20 +1229,16 @@ void PerformPage::drawToolsLayer(IGfx& gfx) {
                        bool available) {
         const uint8_t line = lineOf(row);
         if (line < firstVisibleRow || line >= firstVisibleRow + kVisibleRows) return;
-        const int visibleRow = static_cast<int>(line - firstVisibleRow);
-        const int y = LayoutManager::lineY(1 + visibleRow);
+        const int y = firstY + (line - firstVisibleRow) * rowH;
         const bool isSelected = row == selected;
-        if (isSelected) {
-            gfx.fillRect(rowX, y - 1, rowW, rowH, palette.focus);
-            gfx.setTextColor(palette.invert);
-            gfx.drawText(Layout::COL_1, y, ">");
-            gfx.drawText(labelX, y, label);
-            Widgets::drawClippedText(gfx, valueX, y, valueW, rowValue);
-            return;
-        }
-        gfx.setTextColor(palette.secondary);
+        gfx.setTextColor(isSelected ? p.text : p.secondary);
         gfx.drawText(labelX, y, label);
-        gfx.setTextColor(available ? palette.text : palette.dim);
+        if (isSelected) {
+            const int width = std::min(valueW, gfx.textWidth(rowValue)) + 5;
+            if (available) gfx.fillRect(valueX - 3, y - 2, width, rowH, p.cursor);
+            else gfx.drawRect(valueX - 3, y - 2, width, rowH, p.cursor);
+        }
+        gfx.setTextColor(!available ? p.secondary : (isSelected ? p.background : p.text));
         Widgets::drawClippedText(gfx, valueX, y, valueW, rowValue);
     };
 
@@ -1361,18 +1358,16 @@ void PerformPage::drawToolsLayer(IGfx& gfx) {
                 const uint8_t length = std::min<uint8_t>(keyboard_.euclideanLength(),
                                                          PerformanceKeyboard::kEuclideanSteps);
                 const uint8_t cursor = length ? static_cast<uint8_t>(keyboard_.musicalPulseOrdinal() % length) : 0;
-                const int stripX = valueX + 36;
-                const int stripY = LayoutManager::lineY(1 + static_cast<int>(lineOf(3) - firstVisibleRow)) + 1;
-                const bool onSelected = selected == 3;
+                const int stripX = right - PerformanceKeyboard::kEuclideanSteps * 5;
+                const int stripY = firstY + (lineOf(3) - firstVisibleRow) * rowH + 1;
                 for (uint8_t step = 0; step < length; ++step) {
                     const int cellX = stripX + step * 5;
                     const bool hit = PerformKeyHeader::euclidStepHit(
                         step, keyboard_.euclideanPulses(), keyboard_.euclideanLength(),
                         keyboard_.euclideanRotation());
-                    const IGfxColor ink = onSelected ? palette.invert : palette.text;
-                    if (hit) gfx.fillRect(cellX, stripY, 4, 5, ink);
-                    else gfx.fillRect(cellX + 1, stripY + 2, 2, 1, onSelected ? palette.invert : palette.dim);
-                    if (step == cursor) gfx.drawRect(cellX - 1, stripY - 2, 6, 9, MusicVisuals::accentForStyle());
+                    if (hit) gfx.fillRect(cellX, stripY, 4, 5, p.ink);
+                    else gfx.fillRect(cellX + 1, stripY + 2, 2, 1, p.secondary);
+                    if (step == cursor) gfx.drawRect(cellX - 1, stripY - 2, 6, 9, p.divider);
                 }
             }
             if (rotationIsAudible(keyboard_)) {
@@ -1516,22 +1511,21 @@ void PerformPage::drawToolsLayer(IGfx& gfx) {
             break;
     }
 
-    // INPUT and LOOP are longer than the window: a 2 px scroll bar on the right
-    // edge (outside the row highlight and the clipped value text).
+    // Keep the scroll thumb outside even the longest live TILT values.
     if (totalLines > kVisibleRows) {
-        const int trackY = LayoutManager::lineY(1) - 1;
-        const int trackH = kVisibleRows * Layout::LINE_HEIGHT - 2;
-        const int barX = rowX + rowW;
+        const int trackY = firstY - 2;
+        const int trackH = kVisibleRows * rowH;
+        const int barX = right + 1;
         const int thumbH = std::max(4, trackH * kVisibleRows / totalLines);
         const int span = totalLines - kVisibleRows;
         const int thumbY = trackY + (trackH - thumbH) * firstVisibleRow / span;
-        gfx.fillRect(barX, trackY, 2, trackH, palette.dim);
-        gfx.fillRect(barX, thumbY, 2, thumbH, palette.secondary);
+        gfx.fillRect(barX, trackY, 1, trackH, p.rule);
+        gfx.fillRect(barX, thumbY, 2, thumbH, p.ink);
     }
 
-    // The global performance HUD strip is composited over the bottom of the
-    // content zone, so the hint sits two pixels above the nominal line 7.
-    gfx.setTextColor(COLOR_LABEL);
+    gfx.drawLine(Layout::COL_1, firstY + kVisibleRows * rowH - 1, right - 1,
+                 firstY + kVisibleRows * rowH - 1, p.rule);
+    gfx.setTextColor(p.secondary);
     Widgets::drawClippedText(gfx, Layout::COL_1, LayoutManager::lineY(7) - 2,
                              Layout::CONTENT.w - 2 * Layout::CONTENT_PAD_X,
                              selectedRowHint());
@@ -1697,10 +1691,12 @@ void PerformPage::drawContent(IGfx& gfx) {
     keyboard_.setTempoBpm(miniAcid_.bpm());
 
     if (toolsLayerVisible_) {
+        UI::publishPanel(UI::Panel::Tools);
         drawToolsLayer(gfx);
         return;
     }
 
+    UI::publishPanel(UI::Panel::Perform);
     LayoutManager::clearContent(gfx);
 
     const int active = keyboard_.activeNote();
@@ -1713,57 +1709,38 @@ void PerformPage::drawContent(IGfx& gfx) {
                            keyboard_.euclideanPulses() > 0;
     char line[72];
 
-    int x = Layout::COL_1;
-    const int chipY = LayoutManager::lineY(0);
-    x += MusicVisuals::drawChip(gfx, x, chipY,
-                                noteMode ? "NOTE ON" : "NOTE OFF",
-                                noteMode,
-                                noteMode ? MusicVisuals::accentForStyle()
-                                         : COLOR_DANGER) + 3;
-    x += MusicVisuals::drawChip(gfx, x, chipY, keyboard_.targetName(), true) + 3;
-
-    char routeChip[16];
-    if (keyboard_.target() == MusicalEventTarget::Dx) {
-        std::snprintf(routeChip, sizeof(routeChip), "MIDI CH10");
+    const auto p = UI::arrangementStyle();
+    constexpr int right = Layout::CONTENT.w - Layout::CONTENT_PAD_X;
+    constexpr int top = Layout::CONTENT.y + 3;
+    // The keyboard and loop can feed different destinations. This first row
+    // describes the keyboard only, including the external receiver mode.
+    GroovePuterOutput::Track track = GroovePuterOutput::Track::SynthA;
+    const auto mode = GroovePuterOutput::trackForTarget(keyboard_.target(), track)
+        ? GroovePuterOutput::mode(track) : GroovePuterOutput::Mode::Midi;
+    if (mode == GroovePuterOutput::Mode::Internal) {
+        std::snprintf(line, sizeof(line), "INTERNAL");
+    } else if (drums) {
+        std::snprintf(line, sizeof(line), "%s CH1-7", GroovePuterOutput::modeName(mode));
     } else {
-        GroovePuterOutput::Track track = GroovePuterOutput::Track::SynthA;
-        if (GroovePuterOutput::trackForTarget(keyboard_.target(), track)) {
-            const GroovePuterOutput::Mode outMode = GroovePuterOutput::mode(track);
-            if (outMode == GroovePuterOutput::Mode::Internal) {
-                std::snprintf(routeChip, sizeof(routeChip), "INTERNAL");
-            } else if (outMode == GroovePuterOutput::Mode::Midi) {
-                if (drums) {
-                    std::snprintf(routeChip, sizeof(routeChip), "MIDI CH1-7");
-                } else {
-                    std::snprintf(routeChip, sizeof(routeChip), "MIDI CH%u",
-                                  static_cast<unsigned>(keyboard_.targetMidiChannel()));
-                }
-            } else {
-                if (drums) {
-                    std::snprintf(routeChip, sizeof(routeChip), "LAYER CH1-7");
-                } else {
-                    std::snprintf(routeChip, sizeof(routeChip), "LAYER CH%u",
-                                  static_cast<unsigned>(keyboard_.targetMidiChannel()));
-                }
-            }
-        } else {
-            std::snprintf(routeChip, sizeof(routeChip), "CH%u",
-                          static_cast<unsigned>(keyboard_.targetMidiChannel()));
-        }
+        std::snprintf(line, sizeof(line), "%s CH%u", GroovePuterOutput::modeName(mode),
+                      static_cast<unsigned>(keyboard_.targetMidiChannel()));
     }
-    x += MusicVisuals::drawChip(gfx, x, chipY, routeChip, false) + 3;
-
+    gfx.setTextColor(p.ink);
+    gfx.drawText(Layout::COL_1, top, keyboard_.targetName());
+    gfx.setTextColor(p.text);
+    gfx.drawText(61, top, line);
     if (!drums) {
-        MusicVisuals::drawChip(gfx, x, chipY,
-                               keyboard_.voiceModeName(),
-                               directPoly);
+        gfx.setTextColor(p.secondary);
+        gfx.drawText(141, top, keyboard_.voiceModeName());
     }
+    const char* noteStatus = noteMode ? "NOTE ON" : "NOTE OFF";
+    gfx.setTextColor(noteMode ? p.ink : p.warning);
+    gfx.drawText(right - gfx.textWidth(noteStatus), top, noteStatus);
+    gfx.drawLine(Layout::COL_1, top + 10, right - 1, top + 10, p.rule);
 
-    gfx.setTextColor(COLOR_LABEL);
     if (drums) {
-        std::snprintf(line, sizeof(line), "NATIVE 7-LANE HELD:%u VEL:%u",
-                      static_cast<unsigned>(keyboard_.heldCount()),
-                      static_cast<unsigned>(keyboard_.velocity()));
+        std::snprintf(line, sizeof(line), "7 LANES  HELD %u",
+                      static_cast<unsigned>(keyboard_.heldCount()));
     } else {
         PerformKeyHeader::KeyHeaderInput keyLine;
         keyLine.root = keyboard_.rootName();
@@ -1774,23 +1751,28 @@ void PerformPage::drawContent(IGfx& gfx) {
         keyLine.ratchet = keyboard_.ratchetCount();
         keyLine.euclidPulses = keyboard_.euclideanPulses();
         keyLine.euclidLength = keyboard_.euclideanLength();
-        keyLine.strumMs = static_cast<uint8_t>(keyboard_.strumMs() > 255 ? 255 : keyboard_.strumMs());
+        keyLine.strumMs = keyboard_.strumMs();
         PerformKeyHeader::formatKeyHeader(line, sizeof(line), keyLine,
                                           static_cast<std::size_t>((Layout::CONTENT.w - 8) / 6));
     }
-    Widgets::drawClippedText(gfx, Layout::COL_1, LayoutManager::lineY(1),
-                             Layout::CONTENT.w - 8, line);
+    gfx.setTextColor(p.text);
+    Widgets::drawClippedText(gfx, Layout::COL_1, top + 13, right - Layout::COL_1, line);
+    // Longer chord/arp readouts own this space before the velocity setting.
+    if (gfx.textWidth(line) + 50 <= right - Layout::COL_1) {
+        std::snprintf(line, sizeof(line), "VEL %u", static_cast<unsigned>(keyboard_.velocity()));
+        gfx.setTextColor(p.secondary);
+        gfx.drawText(right - gfx.textWidth(line), top + 13, line);
+    }
 
     if (GroovePuterLooper::looper().takeTooManyNotice())
         UI::showToast("LOOP: TOO MANY NOTES", 1000);
     else if (GroovePuterLooper::looper().takeFullNotice())
         UI::showToast("LOOP: FULL, NOTES DROPPED", 1000);
-    drawLooperStrip(gfx, LayoutManager::lineY(2));
+    drawLooperStrip(gfx, top + 23);
 
-    // Line 2 is the LOOPER strip; the keyboard starts on line 3.
-    const int visualY = LayoutManager::lineY(3);
-    const int visualH = LayoutManager::lineY(7) - visualY - 2;
-    const int visualW = Layout::CONTENT.w - 8;
+    constexpr int visualY = top + 36;
+    constexpr int visualH = 43;
+    constexpr int visualW = right - Layout::COL_1;
     if (drums) {
         MusicVisuals::drawDrumPads(gfx, Layout::COL_1, visualY,
                                    visualW, visualH, keyboard_);
@@ -1808,75 +1790,54 @@ void PerformPage::drawContent(IGfx& gfx) {
     const bool usbReady = std::strncmp(playerState.message,
                                        "USB MIDI READY", 14) == 0;
 
-    if (usbBlocked) {
-        gfx.setTextColor(COLOR_DANGER);
-        std::snprintf(line, sizeof(line), "USB MIDI BLOCKED - KEYS WAIT");
-    } else if (usbReady) {
-        gfx.setTextColor(COLOR_WARN);
-        std::snprintf(line, sizeof(line), "USB MIDI READY - PRESS PLAY");
-    } else if (!noteMode) {
-        gfx.setTextColor(COLOR_LABEL);
-        std::snprintf(line, sizeof(line), "NOTE MODE OFF | N ENABLE | ALT+O OUT");
-    } else if (miniAcid_.isPlaying() && !drums && active >= 0) {
-        const int octave = active / 12 - 1;
-        gfx.setTextColor(MusicVisuals::accentForStyle());
-        std::snprintf(line, sizeof(line), "%s | NOTE %s%d | MIDI:%d | H:%u V:%d",
-                      directPoly ? "POLY EXT" : "MONO EXT",
-                      noteName(active), octave, active,
-                      static_cast<unsigned>(keyboard_.heldCount()), activeVelocity);
-    } else if (miniAcid_.isPlaying() && drums && keyboard_.heldCount() > 0) {
-        gfx.setTextColor(MusicVisuals::accentForStyle());
-        std::snprintf(line, sizeof(line), "PLAYING | PAD ACTIVE | N60 | VEL:%d",
-                      activeVelocity);
-    } else if (miniAcid_.isPlaying()) {
-        gfx.setTextColor(COLOR_LABEL);
-        std::snprintf(line, sizeof(line), "PLAYING | %s | %s",
-                      keyboard_.targetName(),
-                      stepTools ? "LIVE SYNC" : (directPoly ? "POLY EXT" : "MONO EXT"));
-    } else if (!drums && active >= 0) {
-        const int octave = active / 12 - 1;
-        gfx.setTextColor(MusicVisuals::accentForStyle());
-        std::snprintf(line, sizeof(line), "%s NOTE %s%d | MIDI:%d | H:%u V:%d",
-                      directPoly ? "POLY" : "MONO",
-                      noteName(active), octave, active,
-                      static_cast<unsigned>(keyboard_.heldCount()), activeVelocity);
+    const int statusY = LayoutManager::lineY(7) - 2;
+    if (usbBlocked || usbReady) {
+        gfx.setTextColor(p.warning);
+        gfx.drawText(Layout::COL_1, statusY, usbBlocked
+            ? "USB MIDI BLOCKED - KEYS WAIT" : "USB MIDI READY - PRESS PLAY");
+        return;
+    }
+
+    const auto& loop = GroovePuterLooper::looper();
+    if (loop.channel() == 0) std::snprintf(line, sizeof(line), "LOOP > DX MIDI");
+    else std::snprintf(line, sizeof(line), "LOOP > MIDI CH%u", static_cast<unsigned>(loop.channel()));
+    const int routeX = right - gfx.textWidth(line);
+    gfx.setTextColor(p.secondary);
+    gfx.drawText(routeX, statusY, line);
+
+    const auto input = GroovePuterPlatform::cardputerMidiInputRoutingConfig();
+    if (!noteMode) {
+        gfx.setTextColor(p.warning);
+        std::snprintf(line, sizeof(line), "N ENABLE NOTES");
     } else if (drums && keyboard_.heldCount() > 0) {
-        gfx.setTextColor(MusicVisuals::accentForStyle());
-        std::snprintf(line, sizeof(line), "PAD ACTIVE | N60 | VEL:%d | LANES:7",
-                      activeVelocity);
-    } else if (drums) {
-        gfx.setTextColor(COLOR_LABEL);
-        std::snprintf(line, sizeof(line), "READY | A/S/D/F/G/H/J | CH1..7");
-    } else if (keyboard_.target() == MusicalEventTarget::Dx) {
-        gfx.setTextColor(COLOR_LABEL);
-        std::snprintf(line, sizeof(line), "%s | TAB PERFORMANCE TOOLS",
-                      directPoly ? "USB POLY" : "USB MONO");
-    } else if (directPoly) {
-        gfx.setTextColor(COLOR_LABEL);
-        std::snprintf(line, sizeof(line), "EXT POLY | TAB PERFORMANCE TOOLS");
+        gfx.setTextColor(p.ink);
+        std::snprintf(line, sizeof(line), "PAD ACTIVE  VEL %d", activeVelocity);
+    } else if (active >= 0) {
+        gfx.setTextColor(p.ink);
+        std::snprintf(line, sizeof(line), "%s%d  N%d  H%u  V%d",
+                      noteName(active), active / 12 - 1, active,
+                      static_cast<unsigned>(keyboard_.heldCount()), activeVelocity);
+    } else if (input.enabled) {
+        std::snprintf(line, sizeof(line), "IN > %s%s",
+                      GroovePuterUi::MidiInputUi::targetName(input.target),
+                      input.target == GroovePuterMidi::MidiInputTarget::Perform ? "" : " DIRECT");
+    } else if (miniAcid_.isPlaying() && !drums &&
+               (stepTools || mode != GroovePuterOutput::Mode::Internal)) {
+        std::snprintf(line, sizeof(line), "%s",
+                      stepTools ? "LIVE SYNC" : (directPoly ? "POLY EXT" : "MONO EXT"));
     } else {
-        gfx.setTextColor(COLOR_LABEL);
-        std::snprintf(line, sizeof(line), "EXT MONO | TAB PERFORMANCE TOOLS");
+        std::snprintf(line, sizeof(line), "MIDI IN OFF");
     }
-    if (!usbBlocked && !usbReady && active < 0 && keyboard_.heldCount() == 0) {
-        const auto input = GroovePuterPlatform::cardputerMidiInputRoutingConfig();
-        const auto& loop = GroovePuterLooper::looper();
-        if (noteMode && loop.state() == Looper::State::Idle && loop.channel() == 0 && !drums) {
-            gfx.setTextColor(COLOR_LABEL);
-            std::snprintf(line, sizeof(line), "LOOP PLAYS TO MIDI ONLY | TAB TOOLS");
-        } else if (input.enabled) {
-            const bool follows = input.target == GroovePuterMidi::MidiInputTarget::Perform;
-            std::snprintf(line, sizeof(line), "IN: %s%s%s | TAB TOOLS",
-                GroovePuterUi::MidiInputUi::targetName(input.target),
-                follows ? " > " : "", follows ? keyboard_.targetName() : "");
-        }
-    }
-    Widgets::drawClippedText(gfx, Layout::COL_1, LayoutManager::lastLineY(gfx),
-                             Layout::CONTENT.w - 8, line);
+    Widgets::drawClippedText(gfx, Layout::COL_1, statusY, routeX - Layout::COL_1 - 6, line);
 }
 
 void PerformPage::drawFooter(IGfx& gfx) {
     if (toolsLayerVisible_) {
+        if (chordModePopup_.isOpen()) {
+            UI::publishShellInfo("ENTER SELECT", "ESC BACK");
+        } else {
+            UI::publishShellInfo("TAB NEXT  BS PREV", "ESC LIVE");
+        }
         UI::drawStandardFooter(gfx,
                                "[TAB]CTX [U/D]ROW [L/R]VAL",
                                "[ENT]ACTION [ESC]LIVE");
@@ -1886,36 +1847,46 @@ void PerformPage::drawFooter(IGfx& gfx) {
     const auto& loop = GroovePuterLooper::looper();
     const bool undo = loop.canUndo();
     if (loop.hold()) {
+        UI::publishShellInfo("B HOLD OFF  M LAYER", "C PLAY/STOP");
         UI::drawStandardFooter(gfx, "[B]HOLD OFF [M]LAYER", "[C]PLAY/STOP [X]PANIC");
         return;
     }
     switch (loop.state()) {
         case Looper::State::Armed:
+            UI::publishShellInfo("Z CANCEL",
+                loop.clockSource() == GroovePuterLooper::LoopClock::Source::Transport
+                    ? "WAIT FOR BAR" : "PLAY A NOTE");
             UI::drawStandardFooter(gfx,
                 loop.clockSource() == GroovePuterLooper::LoopClock::Source::Transport
                     ? "[Z]CANCEL  WAIT FOR BAR" : "[Z]CANCEL  PLAY A NOTE",
                 "[X]PANIC");
             return;
         case Looper::State::Record:
+            UI::publishShellInfo(loop.dubArmed() ? "Z THEN PLAY" : "Z THEN DUB",
+                                 "V CANCEL  C STOP");
             UI::drawStandardFooter(gfx, loop.dubArmed() ? "[Z]THEN PLAY [V]CANCEL"
                                                         : "[Z]THEN DUB [V]CANCEL",
                                    "[C]STOP [X]PANIC");
             return;
         case Looper::State::Play:
+            UI::publishShellInfo(undo ? "Z DUB  C STOP  V UNDO" : "Z DUB  C STOP", "TAB TOOLS");
             UI::drawStandardFooter(gfx, "[Z]DUB [C]STOP [B]HOLD",
                                    undo ? "[V]UNDO [DEL]CLR [M]LYR" : "[DEL]CLEAR [M]LAYER");
             return;
         case Looper::State::Overdub:
+            UI::publishShellInfo(undo ? "Z END DUB  V UNDO" : "Z END DUB", "C STOP");
             UI::drawStandardFooter(gfx, undo ? "[Z]END DUB [V]UNDO" : "[Z]END DUB",
                                    "[B]HOLD [C]STOP");
             return;
         case Looper::State::Stopped:
+            UI::publishShellInfo(undo ? "C PLAY  Z DUB  V UNDO" : "C PLAY  Z DUB", "TAB TOOLS");
             UI::drawStandardFooter(gfx, "[C]PLAY [Z]DUB [M]LAYER",
                                    undo ? "[V]UNDO [DEL]CLEAR" : "[DEL]CLEAR");
             return;
         case Looper::State::Idle:
             break;
     }
+    UI::publishShellInfo(undo ? "V UNDO  M LAYER" : "\\ TARGET  ALT+O OUT", "TAB TOOLS");
     UI::drawStandardFooter(gfx,
                            undo ? "[Z]REC [V]UNDO Tab Tools" : "[Z]REC Tab Tools [\\]TGT",
                            "[-/+]OCT [N]NOTE [X]PANIC");
@@ -1942,35 +1913,45 @@ void PerformPage::formatLooperState(char* out, std::size_t size) const {
     }
 }
 
-// Line 2 of the live surface: state chip (+ HOLD chip), the pass with its bar
-// and beat marks, one tick per loop note (notes of the undoable pass
-// brighter), the playhead, and the note counter.
+// The two lanes share the live loop clock. No notes are synthesized for an
+// empty pass, so the first recording starts on a clean ruler.
 void PerformPage::drawLooperStrip(IGfx& gfx, int y) {
     const auto& loop = GroovePuterLooper::looper();
-    const UI::ThemePalette palette = UI::themePalette();
-    const bool blinkOn = ((millis() / 250u) & 1u) == 0u;
+    const auto p = UI::arrangementStyle();
     const char* label = "LOOP";
-    bool active = false;
-    IGfxColor color = MusicVisuals::accentForStyle();
+    IGfxColor color = p.secondary;
     switch (loop.state()) {
         case Looper::State::Idle: break;
-        case Looper::State::Armed: label = "ARM"; active = blinkOn; color = COLOR_WARN; break;
+        case Looper::State::Armed:
+            label = "ARM";
+            color = ((millis() / 250u) & 1u) == 0u ? p.warning : p.secondary;
+            break;
         case Looper::State::Record:
-            label = loop.holdArmed() ? "REC>H" : "REC"; active = true; color = COLOR_DANGER; break;
-        case Looper::State::Overdub: label = "DUB"; active = true; color = COLOR_WARN; break;
-        case Looper::State::Play: label = "PLAY"; active = true; break;
+            UI::publishShellRecording();
+            label = loop.holdArmed() ? "REC>H" : "REC";
+            color = p.live;
+            break;
+        case Looper::State::Overdub:
+            UI::publishShellRecording();
+            label = "DUB";
+            color = p.live;
+            break;
+        case Looper::State::Play: label = "PLAY"; color = p.live; break;
         case Looper::State::Stopped: label = "STOP"; break;
     }
-    int x = Layout::COL_1;
-    x += MusicVisuals::drawChip(gfx, x, y, label, active, color) + 2;
-    if (loop.hold()) x += MusicVisuals::drawChip(gfx, x, y, "HOLD", true, palette.secondary) + 2;
-    // Phase 3: the active layer (L1/L2, filled while it is muted).
+    gfx.setTextColor(color);
+    gfx.drawText(Layout::COL_1, y + 1, label);
     const uint8_t activeLayer = loop.activeLayer();
-    x += MusicVisuals::drawChip(gfx, x, y, activeLayer == 0 ? "L1" : "L2",
-                                loop.layerMuted(activeLayer), palette.dim) + 2;
+    char layerLabel[16];
+    std::snprintf(layerLabel, sizeof(layerLabel), "L%u%s%s",
+                  static_cast<unsigned>(activeLayer + 1),
+                  loop.hold() ? " HOLD" : "", loop.layerMuted(activeLayer) ? " MUTE" : "");
+    const int layerX = Layout::COL_1 + gfx.textWidth(label) + 6;
+    gfx.setTextColor(loop.layerMuted(activeLayer) ? p.warning : p.text);
+    gfx.drawText(layerX, y + 1, layerLabel);
 
     char counter[12];
-    IGfxColor counterColor = COLOR_LABEL;
+    IGfxColor counterColor = p.secondary;
     const double toRecord = loop.stepsToRecord();
     if (loop.state() == Looper::State::Armed) {
         if (toRecord >= 0.0) {
@@ -1979,14 +1960,15 @@ void PerformPage::drawLooperStrip(IGfx& gfx, int y) {
         } else {
             std::snprintf(counter, sizeof(counter), "WAIT");
         }
-        counterColor = COLOR_WARN;
+        counterColor = p.warning;
     } else if (loop.full()) {
         std::snprintf(counter, sizeof(counter), "FULL");
-        counterColor = COLOR_DANGER;
+        counterColor = p.warning;
     } else {
         if (loop.state() == Looper::State::Idle && loop.empty()) {
             // Nothing recorded yet: show the first recording hint.
-            std::snprintf(counter, sizeof(counter), "Z REC");
+            std::snprintf(counter, sizeof(counter), "%s",
+                          GroovePuterCallResponse::callResponseListener().enabled() ? "HELPER ON" : "Z REC");
         } else {
             std::snprintf(counter, sizeof(counter), "%u/%u",
                           static_cast<unsigned>(loop.noteCount()),
@@ -1994,18 +1976,20 @@ void PerformPage::drawLooperStrip(IGfx& gfx, int y) {
             // Something to undo (V): the counter is brighter, no letter.
             if (loop.canUndo()) counterColor = COLOR_TEXT;
         }
-        if (loop.layer().slotCount() + 4u >= GroovePuterLooper::kLoopCapacity) counterColor = COLOR_WARN;
+        if (loop.layer().slotCount() + 4u >= GroovePuterLooper::kLoopCapacity) counterColor = p.warning;
     }
     const int right = Layout::CONTENT.x + Layout::CONTENT.w - Layout::CONTENT_PAD_X;
-    const int counterW = static_cast<int>(std::strlen(counter)) * 6;
+    const int counterW = gfx.textWidth(counter);
     gfx.setTextColor(counterColor);
     gfx.drawText(right - counterW, y + 1, counter);
 
-    const int barX = x;
-    const int barW = right - counterW - 3 - barX;
-    const int barH = 10;
+    const int barX = layerX + gfx.textWidth(layerLabel) + 6;
+    const int barW = right - counterW - 6 - barX;
+    constexpr int barH = 10;
     if (barW < 16) return;
-    gfx.drawRect(barX, y, barW, barH, palette.dim);
+    gfx.drawLine(barX, y + barH - 1, barX + barW - 1, y + barH - 1, p.rule);
+    gfx.fillRect(barX, y + 1, 1, barH - 1, p.divider);
+    gfx.fillRect(barX + barW - 1, y + 1, 1, barH - 1, p.divider);
     const int steps = loop.passSteps();
     const int innerW = barW - 2;
     auto stepX = [&](double step) { return barX + 1 + static_cast<int>(step * innerW / steps); };
@@ -2018,13 +2002,10 @@ void PerformPage::drawLooperStrip(IGfx& gfx, int y) {
         if (!bar && !beatMarks) continue;
         const bool half = steps > 64 && beat == steps / 2;
         gfx.fillRect(stepX(beat), bar ? (half ? y : y + 1) : y + barH - 3, 1,
-                     bar ? (half ? barH : barH - 2) : 2, palette.dim);
+                     bar ? (half ? barH : barH - 2) : 2, p.rule);
     }
     const double position = loop.passPositionNow();
-    if (position >= 0.0 && !loop.hold()) {
-        const int fillW = stepX(position) - (barX + 1);
-        if (fillW > 0) gfx.fillRect(barX + 1, y + barH - 3, fillW, 2, active ? color : palette.dim);
-    }
+    // The moving one-pixel line must not obscure the second lane with a fill.
     // Two lanes of note ticks: layer 1 on top, layer 2 below. The active
     // layer is bright (the undoable pass brightest), the other one label
     // grey, a muted layer dim.
@@ -2033,14 +2014,13 @@ void PerformPage::drawLooperStrip(IGfx& gfx, int y) {
         const auto& note = layer.note(i);
         if (note.shadow()) continue;
         const uint8_t lane = note.layer() & 1u;
-        IGfxColor tick = palette.dim;
+        IGfxColor tick = p.rule;
         if (!loop.layerMuted(lane)) {
-            tick = lane != activeLayer ? COLOR_LABEL
-                                       : (note.isNew() ? palette.text : palette.secondary);
+            tick = lane != activeLayer ? p.secondary : (note.isNew() ? p.text : p.ink);
         }
         // The onset is in ticks (6 to a step): a triplet line is placed as played.
         gfx.fillRect(stepX(static_cast<double>(note.onsetTicks()) / GroovePuterLooper::kTicksPerStep),
                      y + 2 + lane * 3, 1, 2, tick);
     }
-    if (position >= 0.0) gfx.fillRect(stepX(position), y + 1, 1, barH - 2, color);
+    if (position >= 0.0) gfx.fillRect(stepX(position), y, 1, barH, p.live);
 }

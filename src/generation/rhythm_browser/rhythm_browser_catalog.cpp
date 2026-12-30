@@ -54,7 +54,8 @@ bool materializePresetDrums(const AtlasGenerated::Recipe& recipe, uint8_t varian
   for (uint16_t i = 0; i < pattern.eventCount; ++i) {
     const auto& event = pattern.events[i];
     if (event.target >= DrumPatternSet::kVoices || event.step >= DrumPattern::kSteps ||
-        event.velocity < 1 || event.velocity > 127 || event.probability > 100)
+        event.velocity < 1 || event.velocity > 127 || event.probability > 100 ||
+        event.timing < -23 || event.timing > 23)
       return false;
     DrumStep& step = drums.voices[event.target].steps[event.step];
     step.hit = true;
@@ -140,7 +141,9 @@ bool matchesGroup(const Descriptor& descriptor, Group group) {
   if (item.source == Source::Atlas) return atlasGroup(item.stableId) == group;
   if (item.source == Source::Preset) {
     const auto* preset = findPreset(item.stableId);
-    return preset && preset->group == group;
+    return preset && (preset->group == group ||
+                      (preset->secondaryGroup != Group::Count &&
+                       preset->secondaryGroup == group));
   }
   GenerativeMode mode{};
   if (!groupMode(group, mode)) return false;

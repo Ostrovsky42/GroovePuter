@@ -43,3 +43,65 @@ class DisplayFrameBuffer {
   std::unique_ptr<uint16_t[]> pixels_;
   std::size_t count_ = 0;
 };
+
+// Cardputer pixels are byte-swapped RGB565. If the full buffer does not fit,
+// keep RGB332 in RAM and expand only the dirty scanlines on transfer.
+class CardputerFrame {
+ public:
+  bool assign(std::size_t count, uint16_t color,
+              DisplayFrameBuffer::Allocator alloc = nullptr) {
+    if (count != size()) {
+      small_.reset();
+      smallCount_ = 0;
+      if (count > std::numeric_limits<std::size_t>::max()/2) return false;
+      if (alloc ? full_.assign(count, color, alloc) : full_.assign(count, color)) return true;
+      small_.reset(new (std::nothrow) uint8_t[count]);
+      if (!small_) return false;
+      smallCount_ = count;
+    }
+    fill(color);
+    return true;
+  }
+  bool empty() const { return !size(); }
+  std::size_t size() const { return small_ ? smallCount_ : full_.size(); }
+  const uint16_t* data() const { return full_.data(); }
+  const uint8_t* compact() const { return small_.get(); }
+  void fill(uint16_t color) {
+    if (small_) std::fill_n(small_.get(), smallCount_, pack(color));
+    else if (!full_.empty()) std::fill(full_.begin(), full_.end(), color);
+  }
+  void set(std::size_t i, uint16_t color) {
+    if (small_) small_[i] = pack(color);
+    else full_[i] = color;
+  }
+  // The caller clips the rectangle to the frame before supplying its rows.
+  void fillRows(std::size_t offset, std::size_t stride, std::size_t width,
+                std::size_t height, uint16_t color) {
+    if (small_) {
+      const uint8_t packed = pack(color);
+      for (std::size_t row = 0; row < height; ++row) {
+        std::fill_n(small_.get() + offset + row * stride, width, packed);
+      }
+    } else {
+      for (std::size_t row = 0; row < height; ++row) {
+        std::fill_n(full_.data() + offset + row * stride, width, color);
+      }
+    }
+  }
+  void expand(std::size_t offset, uint16_t* dest, int width) const {
+    for (int i=0; i<width; ++i) {
+      const unsigned c = small_[offset+i];
+      const unsigned r=c>>5, g=(c>>2)&7, b=c&3;
+      const uint16_t rgb = ((r*4 + r/2)<<11) | ((g*9)<<5) | (b*10 + b/2);
+      dest[i] = (rgb>>8) | (rgb<<8);
+    }
+  }
+ private:
+  static uint8_t pack(uint16_t pixel) {
+    const uint16_t rgb = (pixel>>8) | (pixel<<8);
+    return ((rgb>>8)&0xe0) | ((rgb>>6)&0x1c) | ((rgb>>3)&3);
+  }
+  DisplayFrameBuffer full_;
+  std::unique_ptr<uint8_t[]> small_;
+  std::size_t smallCount_{};
+};

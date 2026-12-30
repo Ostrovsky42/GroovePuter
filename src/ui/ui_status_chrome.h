@@ -82,6 +82,7 @@ enum class UiStatusState : uint8_t {
     Armed,
     Loading,
     Error,
+    Record,
 };
 
 enum class UiStatusClock : uint8_t {
@@ -188,12 +189,16 @@ static_assert(sizeof(UiStatusDirtyStamp) == 1,
               "status dirty/revision stamp must remain one byte");
 
 struct UiStatusSnapshot {
+    UiStatusSnapshot() : liveMixLocked(false), bpmTenths(0) {}
+
     UiStatusContext context{UiStatusContext::Unknown};
     UiStatusRouting routing{};
     UiStatusState state{UiStatusState::Stop};
     UiStatusClock clock{UiStatusClock::Internal};
     UiStatusOutput output{UiStatusOutput::InternalAndMidi};
-    bool liveMixLocked{false};
+    // The file tempo can be fractional. Share one byte with the lock flag.
+    bool liveMixLocked : 1;
+    uint8_t bpmTenths : 4;
     UiStatusDirtyStamp dirty{};
     uint8_t patternPage{0xFF};
     uint8_t patternBank{0xFF};
@@ -223,6 +228,7 @@ inline bool operator==(const UiStatusSnapshot& lhs,
            lhs.patternBank == rhs.patternBank &&
            lhs.patternSlot == rhs.patternSlot &&
            lhs.bpm == rhs.bpm &&
+           lhs.bpmTenths == rhs.bpmTenths &&
            lhs.bar == rhs.bar &&
            lhs.totalBars == rhs.totalBars;
 }
@@ -281,6 +287,7 @@ inline const char* uiStatusStateToken(UiStatusState state) {
         case UiStatusState::Armed: return "ARM";
         case UiStatusState::Loading: return "LOAD";
         case UiStatusState::Error: return "ERR";
+        case UiStatusState::Record: return "REC";
     }
     return "STOP";
 }

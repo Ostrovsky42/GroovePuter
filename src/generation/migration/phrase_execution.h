@@ -95,7 +95,11 @@ StrongRhythmMigrationResult materializePreparedPhraseBar(
     DrumPatternSet& drums,
     SynthPattern& synthA,
     SynthPattern& synthB,
-    const GroovePuterHarmony::PreparedGraphHarmony* graphSource = nullptr);
+    const GroovePuterHarmony::PreparedGraphHarmony* graphSource = nullptr,
+    uint32_t rerollOrdinal = 0,
+    const DrumPatternSet* idiomKickSource = nullptr,
+    const uint16_t* idiomBassMask = nullptr, uint8_t livelyOverride = 0,
+    DraftVariation draftVariation = DraftVariation::None);
 
 static_assert(std::is_trivially_copyable<PhraseExecutionMaterializationSettings>::value,
               "phrase execution settings must remain fixed-capacity");

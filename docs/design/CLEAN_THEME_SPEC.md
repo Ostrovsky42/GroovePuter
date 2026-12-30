@@ -1,6 +1,6 @@
-# CLEAN theme — design spec (proposal, not applied)
+# CLEAN theme design spec
 
-Status: proposal for review. No palette values below are in the firmware yet.
+Status: implemented in the 0.9.58 colour refinement. The palette below is used by the firmware UI and SDL simulator.
 Public name: `CLEAN` (internal enum stays `VisualStyle::MINIMAL`). Cycle: `Alt+\` `CLEAN <-> CYBER`.
 
 ## 1. Intent
@@ -21,34 +21,32 @@ Rules:
 
 Memory is not the goal of this theme. Clarity and professional finish are.
 
-## 2. Palette (proposed)
+## 2. Palette
 
-| Token | HEX | Contrast on bg `#000000` | Use |
-|---|---|---|---|
-| background | `000000` | — | every surface |
-| text | `F2F2EE` | 18.7:1 | values, notes, titles (warm white) |
-| secondary | `9A9A94` | 7.4:1 | labels, units, help hint |
-| dim | `5C5C58` | 3.1:1 | empty cells, disabled, inactive (never for a command the user can use) |
-| rule | `3A3A38` | 1.8:1 | decorative rules and grid lines only, never a focus border |
-| accent | `FF6A2B` | 7.4:1 | playing marker, active state, error text |
-| focus fill | `F2F2EE` | — | inverted block behind the focused item |
-| focus text | `000000` | 18.7:1 on focus fill | text inside the focused block |
+| Role | Hex | Use |
+|---|---|---|
+| Background and focus text | `000000` | Page surface and text in the inverted cursor |
+| Text, cursor and track colours | `E7E3DE` | Values, titles, notes and focus blocks |
+| Secondary | `9C9A94` | Labels, units, inactive values and help |
+| Rule and active chip | `393734` | Grid lines, mute digits and active chip fill |
+| Divider | `6B6963` | Header, footer and panel borders |
+| Chip text | `E7E3DE` | Active tabs, banks and slots |
+| Live and warning | `FF7931` | Playhead, recording, sounding markers and warnings |
+| Empty cell | `1C1B19` | Empty steps |
+| Empty beat cell | `2A2825` | Empty steps at beat boundaries |
 
-No separate panel colour. Surfaces are separated by rules and spacing.
-
-Warm white and warm grey are deliberate: they read as printed/anodised labels rather than
-LCD-blue. Final values must be checked on the 240x135 panel before they are locked.
+The warm greys and orange are shared across pages. Rules and spacing separate surfaces.
 
 ## 3. State grammar (no colour needed to read it)
 
 | State | How it looks | Why this form |
 |---|---|---|
 | Focus | inverted block (white fill, black text) | strongest shape on screen; survives any backlight level |
-| Selected (not focused) | 1 px text-coloured outline around the item | secondary to focus, still legible |
+| Selected (not focused) | Dark chip with light text for an active tab, bank or slot | secondary to focus, still legible |
 | Playing | accent 2 px bar on the top edge of the item, plus the accent playhead line | a marker, not a fill; does not compete with focus |
 | Filled step / value | text-coloured glyph | no background needed |
-| Empty step | dim dot centred | presence of a grid without filling it |
-| Muted | dim glyph with a short tag (`M`) | visible without relying on colour |
+| Empty step | low-contrast cell with brighter beat boundaries | presence of a grid without filling it |
+| Muted | dim digit with a strike in the status strip, or an `M` on OVERVIEW | visible without relying on colour |
 | Error | accent text prefixed `!` | one exception to the monochrome rule |
 
 Focus and playing never share a form: focus is an inverted block, playing is an accent bar.
@@ -73,25 +71,18 @@ a palette of eight colours.
 - Content: a 4 px margin, grid of 8 px cells on pages that need one.
 - Rules: 1 px, rule colour, only between major sections. At most three rules per page.
 
-## 6. What changes per page (direction only)
+## 6. Page details
 
 - SYNTH A/B: note cells become text on a plain grid with rule-coloured outlines; focus is the inverted cell; playhead is the accent bar on the cell's top edge.
 - DRUMS: 8 voice rows with letters; filled = glyph, empty = dim dot; the playhead is a 1 px accent column.
 - SONG: track columns labelled A/B/DR; the playing row is marked by an accent bar on its left edge; the focused cell is inverted.
-- MATERIAL / BANK: slots A–D as labelled boxes; the selected slot is outlined, the filled slot is inverted only when it is also focused.
+- MATERIAL / BANK: slots A–D as labelled boxes; the active slot is marked and the focused slot is inverted.
 - KEY / GENRE / FEEL: parameter rows; focus is the inverted row; values right-aligned.
 
-## 7. Checks before locking
+## 7. Visual checks
 
 - Read every page at 240x135, physical device, with the backlight at the two lowest levels and the highest.
 - Focus must be identifiable in under two seconds when transport is stopped (project criterion).
 - Playing must be distinct from focus with the colour removed (greyscale photo check).
 - The accent must be the only hue on screen during normal use.
 - Any text below 4.5:1 must be a label the user does not act on.
-
-## 8. Open questions for the owner
-
-1. Accent hue: `FF6A2B` (warm orange, TE-like) or a cooler single hue?
-2. Is the rule colour (`3A3A38`, 1.8:1) acceptable for section rules, given it is decorative?
-3. Keep "CLEAN" as the public word? It is also the MIDI import profile value `CLEAN`
-   (`project_page.cpp:849`); the two are unrelated but both appear on PROJECT.

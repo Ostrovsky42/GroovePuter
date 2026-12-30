@@ -6,6 +6,7 @@
 #include "src/ui/pages/pattern_edit_page.h"
 #include "src/ui/ui_common.h"
 #include "src/ui/ui_theme.h"
+#include "src/ui/arrangement_style.h"
 #include "src/ui/ui_utils.h"
 #include "src/generation/migration/quantized_generation_commit.h"
 
@@ -20,21 +21,31 @@ class RecordingGfx final : public IGfx {
  public:
   std::vector<std::string> texts;
   int playheadMarkers = 0;
+  std::string firstPitch;
+  std::string secondPitch;
   bool contains(const std::string& s) const {
+    if (s.size() == 2 && UI::currentStyle != VisualStyle::AMBER)
+      return firstPitch == s;
     for (const auto& text : texts) if (text.find(s) != std::string::npos) return true;
     return false;
   }
-  void reset() { texts.clear(); playheadMarkers = 0; }
+  void reset() { texts.clear(); playheadMarkers = 0; firstPitch.clear(); secondPitch.clear(); }
   void begin() override {}
   void clear(IGfxColor) override {}
   void drawPixel(int, int, IGfxColor) override {}
-  void drawText(int, int, const char* text) override { if (text) texts.emplace_back(text); }
+  void drawText(int x, int y, const char* text) override {
+    if (!text) return;
+    texts.emplace_back(text);
+    // Native 6x8 text centered in the first two 27x34 STEPS cells.
+    if (y == 48 && x == 11) firstPitch = text;
+    if (y == 48 && x == 37) secondPitch = text;
+  }
   void drawImage(int, int, const uint16_t*, int, int) override {}
   void drawRect(int, int, int, int, IGfxColor) override {}
   void drawCircle(int, int, int, IGfxColor) override {}
   void drawKnobFace(int, int, int, IGfxColor, IGfxColor) override {}
-  void fillRect(int, int, int, int h, IGfxColor color) override {
-    if (h == 2 && color.color24() == UI::themePalette().accent.color24())
+  void fillRect(int, int, int w, int h, IGfxColor color) override {
+    if (w == 27 && h == 1 && color.color24() == UI::arrangementStyle().ink.color24())
       ++playheadMarkers;
   }
   void fillCircle(int, int, int, IGfxColor) override {}
@@ -67,6 +78,7 @@ void patternTruth(int voice) {
   for (auto& step : banks[0].patterns[0].steps) step.note = -1;
   for (auto& step : banks[0].patterns[1].steps) step.note = -1;
   banks[0].patterns[0].steps[0].note = 48;
+  banks[0].patterns[0].steps[1].note = 49;
   banks[0].patterns[1].steps[0].note = 74;
   RecordingGfx gfx;
   PatternEditPage page{gfx, engine, AudioGuard{}, voice};
@@ -78,6 +90,8 @@ void patternTruth(int voice) {
     page.draw(gfx);
     expect(gfx.contains("C3"), "all styles must show current slot, not selection cursor");
     expect(!gfx.contains("D5"), "browsed inactive slot leaked into note grid");
+    if (style != VisualStyle::AMBER)
+      expect(gfx.secondPitch == "C#3", "sharp and octave must fit at native size on STEPS");
     if (style == VisualStyle::MINIMAL)
       expect(gfx.playheadMarkers == 0, "STOP must not show the playhead marker");
   }

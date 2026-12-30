@@ -281,6 +281,50 @@ int main() {
     assert(patternAt(song2, 6, SongTrack::SynthA) == 2);
   }
 
+  // The FORM preview must describe the actual rows inserted by G, including
+  // pickups, rests, absent voices and a source longer than a short section.
+  {
+    Song song{};
+    song.length = 12;
+    const int first = 2, count = 8, insert = first + count;
+    for (int i = 0; i < count; ++i) {
+      for (int t = 0; t < SongPosition::kTrackCount; ++t)
+        song.positions[first + i].patterns[t] = static_cast<int16_t>(t * 8 + i);
+      song.setStepsOverride(i % 2, first + i, true);
+    }
+    song.positions[first + 5].patterns[0] = -1;
+    song.positions[first + 2].patterns[3] = -1;
+    const Song before = song;
+    const auto curve = genreCurve(10);
+    assert(insertionStatus(song, curve, first, count, insert) == Status::Ok);
+    Song after = song;
+    assert(apply(after, curve, first, count, insert) == Status::Ok);
+    int offset = 0;
+    for (int s = 0; s < curve.count; ++s) {
+      for (int step = 0; step < curve.sections[s].bars; ++step, ++offset) {
+        const auto planned = planRow(curve, s, step, offset, song.positions + first, count);
+        for (int t = 0; t < SongPosition::kTrackCount; ++t) {
+          const int pattern = planned.position.patterns[t];
+          assert(pattern == after.positions[insert + offset].patterns[t]);
+          if (t < 2)
+            assert(after.stepsOverrideAt(t, insert + offset) ==
+                   (pattern >= 0 && song.stepsOverrideAt(t, first + planned.sourceIndex)));
+        }
+      }
+    }
+    assert(offset == 32 && sameSong(song, before));
+    assert(after.positions[insert + 3].patterns[1] == 11);  // pickup
+    assert(after.positions[insert + 19].patterns[0] < 0);  // drop
+    assert(after.positions[insert + 14].patterns[3] < 0);  // absent VOICE
+    song.length = Song::kMaxPositions - offset;
+    assert(insertionStatus(song, curve, first, count, insert) == Status::Ok);
+    ++song.length;
+    assert(insertionStatus(song, curve, first, count, insert) == Status::NoRoom);
+    assert(insertionStatus(song, curve, 0, 2, 2) == Status::NoSource);
+    assert(insertionStatus(song, curve, Song::kMaxPositions - 1, count, insert) ==
+           Status::BadRange);
+  }
+
   std::puts("energy curve (SONG FORM): PASS");
   return 0;
 }

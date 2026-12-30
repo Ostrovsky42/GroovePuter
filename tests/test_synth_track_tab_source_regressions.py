@@ -36,8 +36,10 @@ def test_synth_track_owns_notes_knobs_more_cycle() -> None:
             "KNOBS/MORE must reuse the existing synth params page")
     require("GlobalSynthFeelPage" not in source,
             "duplicate technical synth settings page must be removed")
-    require("(static_cast<int>(synth_tab_) + 1) % 4" in source,
-            "plain Tab must cycle exactly four local synth states (NOTES, KNOBS, MORE, MIDI)")
+    require("synth_tab_ == SynthTab::Notes ? SynthTab::Knobs" in source and
+            "synth_tab_ == SynthTab::Knobs ? SynthTab::More" in source and
+            "synth_tab_ == SynthTab::Midi ? SynthTab::Knobs : SynthTab::Midi" in source,
+            "Tab keeps the three local pages, Alt+Tab flips between KNOBS and MIDI")
     require('"[N]KMI"' in source,
             "compact NOTES indicator must be visible")
     require('"N[K]MI"' in source,
@@ -53,10 +55,10 @@ def test_synth_track_owns_notes_knobs_more_cycle() -> None:
     require("kNotesTabStripX > kPatternNumbersEndX" in source and
             "kNotesTabStripX + kTabStripW <= Layout::SCREEN_W" in source,
             "NOTES tab must prove it is after pattern numbers and on screen")
-    require("notesTab &&" in source and
-            "UI::currentStyle != VisualStyle::RETRO_CLASSIC" in source and
-            "UI::currentStyle != VisualStyle::AMBER" in source,
-            "MINIMAL NOTES must suppress tabs instead of covering pattern numbers")
+    require('constexpr char tabs[] = "NKMI"' in source and
+            "notesTab && !repeatsAltVertical()" in source and
+            "193 + 13 * i" in source,
+            "the four indicators must follow the bank strip and leave Melody's bar row free")
     require("notesTab ? kNotesTabStripX : kParamsTabStripX" in source,
             "tabs must use their respective right-side safe slots")
     require('"[NOTES] KNOBS MORE"' not in source and
@@ -67,7 +69,8 @@ def test_synth_track_owns_notes_knobs_more_cycle() -> None:
             "params page must not duplicate the parent N/K/M switcher")
     require("UIInput::isTab(ui_event)" not in params,
             "only SynthSequencerPage may own the three-state Tab cycle")
-    require("UI::drawStandardFooter" not in source,
+    parent_draw = source.split("void SynthSequencerPage::draw(IGfx& gfx)", 1)[1].split("\n}", 1)[0]
+    require("UI::drawStandardFooter" not in parent_draw,
             "parent must not redraw the params footer")
     require('"[TAB]N [U/D]ROW [L/R]CHANGE"' in params and
             '"[TAB]M [L/R]FOCUS [U/D]VAL"' in params,
@@ -111,7 +114,7 @@ def test_synth_track_owns_notes_knobs_more_cycle() -> None:
             "UI::drawMutesOverlay" not in display,
             "display must compose the performance HUD through its single owner")
     hud_start = common.index("void drawPerformanceHud")
-    hud = common[hud_start:hud_start + 1100]
+    hud = common[hud_start:common.index("void drawFeelHeaderHud", hud_start)]
     require(hud.index("drawWaveformOverlay") < hud.index("drawFeelOverlay") <
             hud.index("drawMutesOverlay"),
             "mute digits must be the topmost performance HUD layer")
@@ -122,12 +125,11 @@ def test_synth_track_owns_notes_knobs_more_cycle() -> None:
     require("synth summary must stay above the performance HUD" in params and
             "synth MORE rows must stay above the performance HUD" in params,
             "params layout must prove that it cannot enter the HUD strip")
-    require("std::min(y + h - 2, Layout::PERFORMANCE_HUD.y)" in pattern,
-            "minimal NOTES grid must stop above the performance HUD")
-    require(pattern.count(
-                "std::min(y + h - 12, Layout::PERFORMANCE_HUD.y) - contentY"
-            ) == 2,
-            "retro and amber NOTES grids must stop above the performance HUD")
+    require("gridBottom = Layout::PERFORMANCE_HUD.y - 3" in pattern and
+            "gridBottom - gridTop" in pattern,
+            "the shared NOTES and pair grids must stop above the performance HUD")
+    require("std::min(y + h - 12, Layout::PERFORMANCE_HUD.y) - contentY" in pattern,
+            "the legacy AMBER grid must stop above the performance HUD")
 
 
 def test_hub_hides_legacy_sound_pages_but_keeps_ids_compatible() -> None:

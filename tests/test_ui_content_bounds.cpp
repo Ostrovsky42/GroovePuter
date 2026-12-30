@@ -35,6 +35,7 @@
 #include "src/input/performance_keyboard.h"
 #include "src/ui/pages/perform_page.h"
 #include "src/ui/pages/phrase_page.h"
+#include "src/state/generated_phrase_product_state.h"
 #include "src/ui/pages/song_page.h"
 #include "src/ui/pages/synth_sequencer_page.h"
 #include "src/ui/layout_manager.h"
@@ -241,6 +242,114 @@ void checkStackedFooter(RecordingGfx& gfx) {
   }
 }
 
+// Feed the same dense pattern to the two preview paths. This also catches a
+// regression where individually narrow drum hits merge into a solid block.
+void checkArrangementViews() {
+  struct MarksGfx : RecordingGfx {
+    struct Mark { int x, y, w, h; };
+    std::vector<Mark> marks;
+    void fillRect(int x, int y, int w, int h, IGfxColor) override {
+      marks.push_back({x, y, w, h});
+    }
+  };
+  MiniAcid engine(kTestSampleRate, nullptr);
+  Scene& scene = engine.sceneManager().currentScene();
+  Song& song = scene.songs[0];
+  scene.activeSongSlot = 0;
+  const int page = engine.currentPageIndex();
+  const auto oldStyle = UI::currentStyle;
+  for (int bar = 0; bar < 8; ++bar) {
+    const int ref = songPatternFromPageBankIndex(page, 0, bar);
+    for (int track = 0; track < 3; ++track) song.positions[bar].patterns[track] = ref;
+    for (int step = 0; step < 16; ++step) {
+      scene.synthABanks[0].patterns[bar].steps[step].note = 48;
+      scene.synthBBanks[0].patterns[bar].steps[step].note = 60;
+      scene.drumBanks[0].patterns[bar].voices[0].steps[step].hit = 1;
+    }
+  }
+  for (const auto style : {VisualStyle::MINIMAL, VisualStyle::RETRO_CLASSIC}) {
+    UI::currentStyle = style;
+    for (auto context : {UI::UiStatusContext::Song, UI::UiStatusContext::Phrase,
+                         UI::UiStatusContext::PhraseCore}) {
+      auto status = UI::captureUiStatusSnapshot(engine, context);
+      for (bool longCounter : {false, true}) {
+        if (longCounter) {
+          status.bar = status.totalBars = 65535;
+          status.clock = UI::UiStatusClock::File;
+          status.bpm = 999;
+          status.liveMixLocked = status.dirty = true;
+        }
+        RecordingGfx gfx;
+        UI::drawStatusChrome(gfx, status);
+        assert(gfx.texts.size() == 2);
+        const auto& title = gfx.texts.front();
+        const auto& transport = gfx.texts.back();
+        if (!longCounter && context == UI::UiStatusContext::PhraseCore)
+          assert(title.text == "MATERIAL BANK");
+        assert(title.x >= 0 && title.x + gfx.textWidth(title.text.c_str()) < transport.x);
+        assert(transport.x + gfx.textWidth(transport.text.c_str()) <= gfx.width());
+        if (longCounter) assert(transport.text.find("FILE LM*") != std::string::npos);
+      }
+    }
+    {
+      RecordingGfx gfx;
+      SongPage view(gfx, engine, AudioGuard{});
+      view.setBoundaries(Rect{0, 0, gfx.width(), gfx.height()});
+      view.setVisualStyle(style);
+      view.onEnter(0);
+      view.draw(gfx);
+      int eighthRows = 0;
+      for (const auto& text : gfx.texts) {
+        if (text.text == "08") ++eighthRows;
+      }
+      assert(eighthRows == 2);
+      checkBottomBound("SONG A/B", gfx);
+      checkRightBound("SONG A/B", gfx);
+    }
+    for (int bars : {1, 2, 4, 8}) {
+      song.length = bars;
+      PhraseCore::reset(scene.phraseBank);
+      assert(PhraseCore::captureSongRegion(scene.phraseBank, PhraseCore::SlotId::A,
+          song, 0, 0, bars, PhraseCore::Role::Main, PhraseCore::Source::Generated));
+      GroovePuterState::publishGeneratedPhraseAccepted(
+          bars, bars, 0, page, 0, 0, false, false, 1, 0, 0);
+      for (bool bank : {false, true}) {
+        MarksGfx gfx;
+        PhrasePage view(gfx, engine, AudioGuard{}, bank);
+        view.onEnter(0);
+        view.draw(gfx);
+        checkBottomBound(view.getTitle().c_str(), gfx);
+        checkRightBound(view.getTitle().c_str(), gfx);
+        int notes = 0, hits = 0, firstRow = -1, drumRow = -1;
+        for (const auto& text : gfx.texts) {
+          if (text.text == "SA") firstRow = text.y;
+          if (text.text == "DR") drumRow = text.y;
+        }
+        assert(firstRow > 0 && drumRow > firstRow);
+        MarksGfx::Mark prev{-2, 0, 0, 0};
+        for (const auto& mark : gfx.marks) {
+          if (mark.y < firstRow || mark.h == 9) continue;  // bar dividers
+          assert(mark.x >= 0 && mark.x + mark.w <= gfx.width());
+          assert(mark.y + mark.h <= Layout::PERFORMANCE_HUD.y);
+          if (mark.y < drumRow) {
+            assert(mark.h == 1);
+            ++notes;
+          } else {
+            assert(mark.w == 1 && mark.x > prev.x);
+            if (mark.x == prev.x + 1)
+              assert(mark.y >= prev.y + prev.h || prev.y >= mark.y + mark.h);
+            prev = mark;
+            ++hits;
+          }
+        }
+        assert(notes == 32 * bars && hits == 16 * bars);
+      }
+    }
+  }
+  UI::currentStyle = oldStyle;
+  GroovePuterState::resetGeneratedPhraseProductState();
+}
+
 }  // namespace
 
 int main() {
@@ -413,6 +522,8 @@ int main() {
     RecordingGfx gfx;
     checkStackedFooter(gfx);
   }
+
+  checkArrangementViews();
 
   if (g_failures == 0) {
     std::printf("UI content bounds: PASS\n");

@@ -12,12 +12,14 @@
 #include "src/input/performance_keyboard.h"
 #include "src/midi/transport_clock_runtime.h"
 #include "src/ui/ui_theme.h"
+#include "src/ui/external_device_studio.h"
 SerialMock Serial;
 SDMock SD;
 class RecordingGfx : public IGfx {
  public:
   struct Text { int x, y; std::string value; };
   std::vector<Text> texts;
+  int playheadX = -1;
   void begin() override {}
   void clear(IGfxColor) override {}
   void drawPixel(int, int, IGfxColor) override {}
@@ -31,7 +33,13 @@ class RecordingGfx : public IGfx {
   void drawRect(int, int, int, int, IGfxColor) override {}
   void drawCircle(int, int, int, IGfxColor) override {}
   void drawKnobFace(int, int, int, IGfxColor, IGfxColor) override {}
-  void fillRect(int, int, int, int, IGfxColor) override {}
+  void fillRect(int x, int y, int w, int h, IGfxColor) override {
+    assert(x >= 0 && y >= 0 && x + w <= width() && y + h <= height());
+    if (y == 62 && w == 10 && h == 7) {
+      assert(playheadX == -1);
+      playheadX = x;
+    }
+  }
   void fillCircle(int, int, int, IGfxColor) override {}
   void drawLine(int32_t, int32_t, int32_t, int32_t, IGfxColor) override {}
   void setRotation(int) override {}
@@ -94,6 +102,14 @@ int main() {
   auto altT=key('t'); altT.alt=true;
   display.handleEvent(altT);
   assert(!engine.isPlaying());
+  // Studio owns keyboard input until Alt+T is pressed again. The checks
+  // below exercise the global clock and TEMPO panel, not Studio shortcuts.
+  if (GroovePuterUi::ExternalDeviceStudio::offered()) {
+    assert(GroovePuterUi::ExternalDeviceStudio::blocksGlobalNav());
+    assert(display.handleEvent(altT));
+    assert(!GroovePuterUi::ExternalDeviceStudio::blocksGlobalNav());
+    assert(!engine.isPlaying());
+  }
 
   // Following MIDI Clock: local Space must not start the engine (start() sends
   // all-notes-off and would run a transport the clock source does not own).
@@ -184,19 +200,44 @@ int main() {
   // MIDI IN states. The panel is device-neutral: no SEQTRAK wording anywhere.
   sync.open();
   ExternalClockEstimate estimate{};
-  auto render=[&]() { gfx.texts.clear(); sync.draw(gfx,engine); assert(!gfx.has("SEQ")); };
+  auto render=[&]() {
+    gfx.texts.clear(); gfx.playheadX = -1;
+    sync.draw(gfx,engine); gfx.bodyFits();
+    assert(!gfx.has("SEQ") && !gfx.has("SPACE"));
+  };
   estimate.state=ExternalClockLockState::Waiting; clock.publishExternalEstimate(estimate,0);
-  render(); assert(gfx.has("WAITING") && gfx.has("MIDI IN"));
+  render(); assert(gfx.has("WAITING") && gfx.has("MIDI IN") && gfx.playheadX == -1);
+  estimate.state=ExternalClockLockState::Locking; clock.publishExternalEstimate(estimate,0);
+  render(); assert(gfx.has("SYNCING") && gfx.playheadX == -1);
   estimate.state=ExternalClockLockState::Locked; estimate.validTempo=true;
   estimate.sourceBpmQ16=50u*65536u; clock.publishExternalEstimate(estimate,0);
-  render(); assert(gfx.has("IN SYNC") && gfx.has("BPM IN"));
+  render(); assert(gfx.has("IN SYNC") && gfx.has("BPM IN") && gfx.has("STOP") && gfx.playheadX == -1);
+  // A running engine alone does not imply that the external master is moving.
+  engine.start();
+  engine.advanceStartPhase(3.0);
+  int16_t sample{};
+  engine.generateAudioBuffer(&sample,1);
+  render(); assert(gfx.playheadX == -1);
+  estimate.transportRunning=true; clock.publishExternalEstimate(estimate,0);
+  render(); assert(gfx.has("PLAY") && gfx.playheadX == 10 + 14 * engine.currentStep());
+  clock.setFollowOutputMuted(true);
+  render(); assert(gfx.has("MUTE") && gfx.playheadX != -1);
+  clock.setFollowOutputMuted(false);
+  estimate.state=ExternalClockLockState::Hold; clock.publishExternalEstimate(estimate,0);
+  render(); assert(gfx.has("CLOCK HOLD") && gfx.has("LAST BPM") && gfx.playheadX == -1);
   estimate.state=ExternalClockLockState::Lost; clock.publishExternalEstimate(estimate,0);
-  render(); assert(gfx.has("LAST BPM") && gfx.has("CLOCK LOST"));
+  render(); assert(gfx.has("LAST BPM") && gfx.has("CLOCK LOST") && gfx.playheadX == -1);
   clock.setExternalFollowEnabled(false);
-  render(); assert(gfx.has("FOLLOW OFF"));
+  render(); assert(gfx.has("FOLLOW OFF") && gfx.playheadX != -1 && !gfx.has("MUTE"));
   clock.setExternalFollowEnabled(true);
   clock.setSource(TransportClockSource::GroovePuterInternal);
-  for (uint8_t row : {0,1}) { sync.open(); if (row) sync.handleEvent(down); render(); }
+  render(); assert(gfx.playheadX != -1);
+  engine.stop();
+  for (uint8_t row : {0,1}) {
+    sync.open(); if (row) sync.handleEvent(down); render();
+    assert(gfx.playheadX == -1 && gfx.has(row ? "L/R SOURCE" : "L/R BPM"));
+    assert(gfx.has("HOLD L/R FAST") == (row == 0));
+  }
   (void)up;
 
   if (const char* directory = std::getenv("TEMPO_SYNC_RENDER_DIR")) {
@@ -216,14 +257,24 @@ int main() {
     };
     clock.setSource(TransportClockSource::GroovePuterInternal);
     engine.setBpm(120); sync.open(); save("tempo-internal");
+    engine.start(); engine.advanceStartPhase(3.0); engine.generateAudioBuffer(&sample,1);
+    save("tempo-playing");
+    engine.stop();
     sync.handleEvent(down); save("tempo-clock-row");
     clock.setSource(TransportClockSource::SeqtrakExternal);
+    estimate.transportRunning=false;
     estimate.state=ExternalClockLockState::Waiting; estimate.validTempo=false;
     clock.publishExternalEstimate(estimate,0); save("midi-in-waiting");
     estimate.state=ExternalClockLockState::Locked; estimate.validTempo=true;
+    estimate.sourceBpmQ16=124u*65536u+32768u; // 124.5 BPM from MIDI Clock.
     clock.publishExternalEstimate(estimate,0); save("midi-in-locked");
+    estimate.transportRunning=true; clock.publishExternalEstimate(estimate,0);
+    engine.start(); engine.advanceStartPhase(4.0); engine.generateAudioBuffer(&sample,1);
+    clock.setFollowOutputMuted(true); save("midi-in-muted");
+    clock.setFollowOutputMuted(false); engine.stop(); estimate.transportRunning=false;
     estimate.state=ExternalClockLockState::Lost; clock.publishExternalEstimate(estimate,0);
     save("midi-in-lost");
+    clock.setExternalFollowEnabled(false); save("midi-in-follow-off");
   }
   puts("TEMPO: BPM-first edit + limits + MIDI IN read-only + device-neutral states + DEVICE preservation PASS");
 }

@@ -21,6 +21,8 @@ dev_0.9.4 @ d3db4e48ebc08862bdaf9f62532414f009839192
 1 = GeneralMidi
 2 = Custom
 3 = GenericMidi   // new in R2
+4 = Reaper        // REAPER DAW (Direct USB, GM-note drums on CH1)
+5 = Fm1           // FM-1 DIN (DIN/TRS, drums disabled)
 ```
 
 R2 does not add a second device/profile enum and does not move routing ownership out of `MidiOutputSettings`.
@@ -46,14 +48,37 @@ It does **not** own:
 
 ### Built-in profiles
 
-| Profile | Drum mapping | Fixed synth defaults | Vendor controls | Transport policy in R2 |
-|---|---|---:|---:|---|
-| `SeqtrakNative` | SEQTRAK native | yes | yes | existing hardware-validated conservative set |
-| `GeneralMidi` | GM percussion CH10 | yes | no | historical behavior preserved in R2 |
-| `GenericMidi` | none | no | no | Clock/Start/Stop TX only; no Continue/SPP/RX claims |
-| `Custom` | user-defined | no | no | existing conservative custom policy |
+| Profile | Drum mapping | Fixed synth defaults | Vendor controls | Standard sound presets | Deep studio | Topology / Wire | Transport policy |
+|---|---|---:|---:|---:|---:|---|---|
+| `SeqtrakNative` | SEQTRAK native (CH1–7, note 60) | yes | yes | yes | yes | `DirectUsb` / `Usb` | existing hardware-validated conservative set |
+| `GeneralMidi` | GM percussion CH10 | yes | no | yes | no | `BridgeRequired` / `UsbAndDin` | historical behavior preserved in R2 |
+| `GenericMidi` | none | no | no | no | no | `BridgeRequired` / `UsbAndDin` | Clock/Start/Stop TX only; no Continue/SPP/RX claims |
+| `Custom` | user-defined | no | no | no | no | `BridgeRequired` / `UsbAndDin` | existing conservative custom policy |
+| `Reaper` | GM percussion CH1 (notes 36,38,42,46,43,47,37,39) | yes | no | yes | no | `DirectUsb` / `Usb` | Clock/Start/Stop/Continue/SPP TX (`ContinueFromPosition`) |
+| `Fm1` | none (disabled) | yes | no | yes | no | `DinTrs` / `Din` | Clock/Start/Stop TX only (`RestartFromBeginning`) |
+| `RolandS1` | none (disabled) | yes | no | yes | no | `DinTrs` / `Din` | Clock/Start/Stop TX only (`RestartFromBeginning`) |
+| `RolandP6` | device-specific CH11 pads (`48..55`) | yes | no | no | no | `DinTrs` / `Din` | Clock/Start/Stop TX only (`RestartFromBeginning`) |
+| `CircuitTracks` | device-specific CH10 (`60,62,64,65`) | yes | no | no | no | `DinTrs` / `Din` | Clock/Start/Stop TX only (`RestartFromBeginning`) |
 
-`GenericMidi` deliberately disables all default drum routes. A generic MIDI endpoint must not silently receive GM percussion notes.
+`GenericMidi` and `Fm1` deliberately disable all default drum routes. A generic or synth-only endpoint must not silently receive GM percussion notes.
+
+## Unified flash registry (`DeviceProfileDescriptor`)
+
+`src/midi/midi_device_profile_descriptor.h` defines the single `constexpr` flash registry `kDeviceProfileDescriptors` (0 B static DRAM) indexed by `MidiDeviceProfile`:
+
+- Identity and labels: `id`, `name`, `shortName`, `externalClockLabel`, `selectable` (`kSelectableMidiDeviceProfiles` exposes `SeqtrakNative`, `GeneralMidi`, `GenericMidi`, `Reaper`, `Fm1`, `RolandS1`, `RolandP6`, `CircuitTracks`; `Custom` has `selectable = false`).
+- Default routes: `synthAChannel`, `synthBChannel`, `dxChannel` (0-based), and `drumRoutes` (`std::array<DrumMidiRoute, kMidiDrumVoiceCount>`).
+  - `Reaper` (`4`): Synth A CH2 (`1`), Synth B CH4 (`3`), DX CH3 (`2`), GM percussion notes on CH1 (`0`).
+  - `Fm1` (`5`): Synth A CH1 (`0`), Synth B CH2 (`1`), DX CH3 (`2`), drums disabled.
+  - `RolandS1` (`6`): Synth A CH3 (`2`), Synth B CH4 (`3`), DX CH3 (`2`), drums disabled.
+  - `RolandP6` (`7`): Synth A CH4 (`3`, granular), Synth B CH3 (`2`), DX CH4 (`3`), CH11 (`10`) sample pads `48..55`.
+  - `CircuitTracks` (`8`): Synth A CH1 (`0`), Synth B CH2 (`1`), DX CH3 (`2`), CH10 (`9`) notes `60, 62, 64, 65`.
+- Capability and topology flags projected into `MidiDeviceCapabilities` (`src/midi/midi_device_capabilities.h`):
+  - `fixedSynthChannelDefaults`: profile locks its synth channel defaults.
+  - `vendorSpecificControls`: enables vendor-only CCs (e.g. EQ HI/LO CC20/CC21 via `controllerOfferedForProfile()` in `src/midi/cutoff_sweep.h`) and SEQTRAK CC26 receiver-mode control.
+  - `supportsStandardSoundPresets`: `true` for `SeqtrakNative`, `GeneralMidi`, `Reaper`, `Fm1`, and `RolandS1`; `false` for `GenericMidi`, `Custom`, `RolandP6`, and `CircuitTracks`. Gates GENRE standard sound preset sending (`GenrePage::startSoundSend()` and `GenreUi::applyEnterHint()`).
+  - `hasDeepStudio`: `true` only for `SeqtrakNative`; gates device-specific studio views (`ExternalDeviceStudio`).
+  - `topology` (`MidiPhysicalTopology`: `DirectUsb`, `DinTrs`, `BridgeRequired`) and `recommendedWire` (`MidiRecommendedWire`: `Usb`, `Din`, `UsbAndDin`).
 
 ## Persistence compatibility boundary
 

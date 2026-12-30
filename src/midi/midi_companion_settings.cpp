@@ -1,4 +1,5 @@
 #include "midi_companion_settings.h"
+#include "midi_device_profile_descriptor.h"
 
 namespace GroovePuterMidi {
 namespace {
@@ -77,6 +78,11 @@ bool validProfile(MidiDeviceProfile profile) {
         case MidiDeviceProfile::GeneralMidi:
         case MidiDeviceProfile::Custom:
         case MidiDeviceProfile::GenericMidi:
+        case MidiDeviceProfile::Reaper:
+        case MidiDeviceProfile::Fm1:
+        case MidiDeviceProfile::RolandS1:
+        case MidiDeviceProfile::RolandP6:
+        case MidiDeviceProfile::CircuitTracks:
             return true;
     }
     return false;
@@ -113,6 +119,12 @@ const char* midiDeviceProfileName(MidiDeviceProfile profile) {
             return "CUSTOM";
         case MidiDeviceProfile::GenericMidi:
             return "GENERIC MIDI";
+        case MidiDeviceProfile::Reaper:
+        case MidiDeviceProfile::Fm1:
+        case MidiDeviceProfile::RolandS1:
+        case MidiDeviceProfile::RolandP6:
+        case MidiDeviceProfile::CircuitTracks:
+            return deviceProfileDescriptor(profile).name;
     }
     return "UNKNOWN";
 }
@@ -210,6 +222,19 @@ void applyMidiDeviceProfile(MidiDeviceProfile profile,
             settings.synthBChannel = 1;
             settings.drumRoutes = genericMidiDrumRoutes();
             break;
+        case MidiDeviceProfile::Reaper:
+        case MidiDeviceProfile::Fm1:
+        case MidiDeviceProfile::RolandS1:
+        case MidiDeviceProfile::RolandP6:
+        case MidiDeviceProfile::CircuitTracks: {
+            const DeviceProfileDescriptor& descriptor =
+                deviceProfileDescriptor(profile);
+            settings.liveChannel = descriptor.synthAChannel;
+            settings.synthAChannel = descriptor.synthAChannel;
+            settings.synthBChannel = descriptor.synthBChannel;
+            settings.drumRoutes = descriptor.drumRoutes;
+            break;
+        }
         case MidiDeviceProfile::Custom:
             break;
     }

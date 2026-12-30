@@ -4,8 +4,8 @@ from pathlib import Path
 SRC = Path("src/ui/pages/synth_sequencer_page.cpp")
 text = SRC.read_text(encoding="utf-8")
 
-start = text.index("void SynthSequencerPage::drawTabIndicator")
-end = text.index("void SynthSequencerPage::drawPhraseNotes", start)
+start = text.index("const char* SynthSequencerPage::activeTabName")
+end = text.index("void SynthSequencerPage::drawTabIndicator", start)
 body = text[start:end]
 
 for label in ('"[N]KMI"', '"N[K]MI"', '"NK[M]I"', '"NKM[I]"'):
@@ -17,6 +17,13 @@ assert "UI::currentStyle" not in body, (
 assert "VisualStyle::" not in body, (
     "drawTabIndicator must not suppress mandatory information per theme"
 )
+
+indicator = text[end:text.index("namespace {", end)]
+assert 'constexpr char tabs[] = "NKMI"' in indicator
+assert "i == static_cast<int>(synth_tab_)" in indicator
+assert "gfx.drawText(cx - 3, 21, tab);" in indicator
+assert "const char* label = activeTabName();" in indicator
+assert "gfx.textWidth(label)" in indicator
 
 phrase_draw = text.index("drawPhraseNotes(gfx);")
 phrase_indicator = text.index("drawTabIndicator(gfx);", phrase_draw)

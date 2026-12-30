@@ -1,4 +1,5 @@
-#pragma once
+#ifndef GROOVEPUTER_UI_STEP_TIMING_MARK_H
+#define GROOVEPUTER_UI_STEP_TIMING_MARK_H
 
 #include "../ui_core.h"
 #include "../../state/step_setting_marks.h"
@@ -22,3 +23,5 @@ inline void draw(IGfx& gfx, int cellX, int cellY, int cellW, int inset, int timi
 }
 
 }  // namespace StepTimingMark
+
+#endif  // GROOVEPUTER_UI_STEP_TIMING_MARK_H

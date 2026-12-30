@@ -19,7 +19,7 @@ int main() {
 
     UiStatusSnapshot pattern{};
     pattern.context = UiStatusContext::Genre;
-    pattern.source = UiStatusSource::Pattern;
+    pattern.routing = UiStatusRouting{UiSequencedSource::Pattern, UiTransportOwner::Cycle};
     pattern.state = UiStatusState::Play;
     pattern.bpm = 128;
     pattern.bar = 3;
@@ -40,7 +40,7 @@ int main() {
 
     UiStatusSnapshot synth{};
     synth.context = UiStatusContext::SynthB;
-    synth.source = UiStatusSource::Pattern;
+    synth.routing = UiStatusRouting{UiSequencedSource::Pattern, UiTransportOwner::Cycle};
     synth.state = UiStatusState::Stop;
     synth.bpm = 120;
     synth.patternPage = 1;
@@ -53,17 +53,17 @@ int main() {
     assert(GroovePuterOutput::setMode(
         synthBTrack, GroovePuterOutput::Mode::Internal));
     formatUiStatusLine(synth, line, sizeof(line));
-    assert(std::strcmp(line, "S-B 2B7 STOP 120 BPM B1/1 INT [I]") == 0);
+    assert(std::strcmp(line, "S-B 2B7 STOP 120 BPM B1/1 INT SND") == 0);
 
     assert(GroovePuterOutput::setMode(
         synthBTrack, GroovePuterOutput::Mode::Midi));
     formatUiStatusLine(synth, line, sizeof(line));
-    assert(std::strcmp(line, "S-B 2B7 STOP 120 BPM B1/1 INT [M]") == 0);
+    assert(std::strcmp(line, "S-B 2B7 STOP 120 BPM B1/1 INT MIDI") == 0);
 
     assert(GroovePuterOutput::setMode(
         synthBTrack, GroovePuterOutput::Mode::Layer));
     formatUiStatusLine(synth, line, sizeof(line));
-    assert(std::strcmp(line, "S-B 2B7 STOP 120 BPM B1/1 INT [L]") == 0);
+    assert(std::strcmp(line, "S-B 2B7 STOP 120 BPM B1/1 INT BOTH") == 0);
 
     GroovePuterOutput::restoreLegacyCompatibility(synthBTrack);
 
@@ -75,7 +75,7 @@ int main() {
 
     UiStatusSnapshot smf{};
     smf.context = UiStatusContext::Player;
-    smf.source = UiStatusSource::Smf;
+    smf.routing = UiStatusRouting{UiSequencedSource::NotApplicable, UiTransportOwner::Smf};
     smf.state = UiStatusState::Armed;
     smf.bpm = 96;
     smf.bar = 8;

@@ -3,7 +3,9 @@
 #include "../ui_core.h"
 #include "../ui_view_continuity.h"
 #include "../phrase_notes_cursor.h"
+#include "../components/melody_roll_pitch_map.h"
 #include "../phrase_selection_state.h"
+#include "src/phrase/runtime_phrase_timing.h"
 #include "../pages/help_dialog.h"
 #include "../ui_colors.h"
 #include "../ui_utils.h"
@@ -15,6 +17,8 @@ class SynthMidiPage;
 class SynthSequencerPage : public MultiPage, public IMultiHelpFramesProvider {
  public:
   SynthSequencerPage(IGfx& gfx, MiniAcid& mini_acid, AudioGuard audio_guard, int voice_index);
+
+  bool melodyRollVisible() const;
 
   // G into a Melody (Alt+G here; plain G on STEPS and GENRE when the GEN
   // panel says MELODY): a LENGTH-bar phrase for `voice`, switching it to its
@@ -36,6 +40,8 @@ class SynthSequencerPage : public MultiPage, public IMultiHelpFramesProvider {
     MelodyFailed,
     AcceptFailed,  // the notes are the Working Melody; Alt+Enter can retry
   };
+  // Page-local slot for a GRAB preview, or -1 if every slot is in use.
+  static int freeGrabSlot(const MiniAcid& mini_acid);
   static GrabSlotResult grabIntoFreeSlot(
       MiniAcid& mini_acid, const AudioGuard& audio_guard, int voice,
       const PhraseRuntime::RuntimeSynthEventBuffer& melody,
@@ -62,6 +68,8 @@ class SynthSequencerPage : public MultiPage, public IMultiHelpFramesProvider {
   void tick() override;
   // Alt+Up/Down scrolls the Melody piano roll's pitch window: held, it repeats.
   bool repeatsAltVertical() const override;
+  bool ownsBracketKeys() const override { return note_settings_open_; }
+  bool timingTargetInChord(int target) const;
   const char* helpAnchor() const override;
 
   std::unique_ptr<MultiPageHelpDialog> getHelpDialog() override;
@@ -149,7 +157,12 @@ class SynthSequencerPage : public MultiPage, public IMultiHelpFramesProvider {
   bool handleNoteSettingsKey(const UIEvent& ui_event);
   void adjustNoteSetting(int field, int direction);
   void resetNoteSetting(int field);
-  void drawNoteSettings(IGfx& gfx) const;
+  void adjustNoteTiming(int field, int direction, int ticks);
+  void resetNoteTiming(int field);
+  void finishNoteTiming(const PhraseRuntime::RuntimeSynthEventBuffer& phrase,
+                        PhraseRuntime::RuntimeSynthEventBuffer& after, uint16_t newIndex,
+                        RuntimePhraseTiming::Result result, bool chord);
+  void drawNoteSettings(IGfx& gfx, int top) const;
   bool noteSettingsOpen() const { return note_settings_open_; }
   bool generateMelodyPhrase();
   bool cycleMelodyGrid();
@@ -192,13 +205,8 @@ class SynthSequencerPage : public MultiPage, public IMultiHelpFramesProvider {
   // (0.9.17: it used to snap back within 10 rows of the selected sound); it
   // returns to the selected sound when that sound changes (another pick, a
   // pitch edit).
-  // Lowest visible semitone. The window holds still while the selected
-  // sound is inside it and moves only far enough to bring it back when it
-  // leaves an edge: recentring on every pick rearranged the whole picture
-  // and made the melody hard to follow. 0 means "not established yet".
-  int phrase_pitch_lowest_ = 0;
-  // Selected sound (index * 128 + pitch) the window last followed; -1 none.
-  int phrase_pitch_followed_ = -1;
+  MelodyRollPitchMap::View roll_view_{};
+  uint8_t roll_zoom_bars_ = 1;
   std::shared_ptr<PatternEditPage> pattern_page_;
   std::shared_ptr<TB303ParamsPage> params_page_;
   std::shared_ptr<SynthMidiPage> midi_page_;

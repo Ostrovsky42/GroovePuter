@@ -1,3 +1,4 @@
+#include "../components/dial_math.h"
 #include "src/state/scene_revision.h"
 #include "src/state/undo_receipts.h"
 #include "src/state/undo_owner.h"
@@ -9,6 +10,7 @@
 #include "tb303_params_page.h"
 #include "src/dsp/sound_quality_presets.h"
 #include "src/dsp/dual_osc_presets.h"
+#include "../arrangement_style.h"
 #include "../ui_common.h"
 #include "../ui_theme.h"
 #include "../phrase_source_toggle.h"
@@ -32,10 +34,12 @@
 #include "../ui_input.h"
 
 namespace {
-constexpr int kMainKnobCenterY = 41;
-constexpr int kMainKeyHintY = 72;
-constexpr int kMainSummaryY = 81;
-constexpr int kMainSummaryH = 11;
+constexpr int kMainKnobCenterY = 55;
+constexpr int kMainKnobRadius = 18;
+constexpr int kMainKnobOuterRadius = 25;
+constexpr int kMainKeyHintY = kMainKnobCenterY + 14;
+constexpr int kMainSummaryY = 5;
+constexpr int kMainSummaryH = 8;
 constexpr int kMoreRowY = 20;
 constexpr int kMoreRowHeight = 9;
 constexpr int kMoreRowGap = 1;
@@ -44,21 +48,17 @@ constexpr int kMoreRowCount = 7;
 static_assert(Layout::CONTENT.y + kMainSummaryY + kMainSummaryH <=
                   Layout::PERFORMANCE_HUD.y,
               "synth summary must stay above the performance HUD");
+static_assert(Layout::CONTENT.y + kMainKnobCenterY + 23 + 11 <=
+                  Layout::PERFORMANCE_HUD.y,
+              "synth knob labels must stay above the performance HUD");
 static_assert(Layout::CONTENT.y + kMoreRowY +
                       (kMoreRowCount - 1) * (kMoreRowHeight + kMoreRowGap) +
                       kMoreRowHeight <=
                   Layout::PERFORMANCE_HUD.y,
               "synth MORE rows must stay above the performance HUD");
 
-inline constexpr IGfxColor kDimText = IGfxColor(0x808080);
 inline constexpr int kKnobStepCoarse = 5;
 inline constexpr int kKnobStepFine = 1;
-
-// Voice identity comes from the theme: CLEAN identifies A/B by label and
-// position, so focus is the inverted warm-white block, not a cyan/magenta fill.
-inline IGfxColor voiceColor(int voiceIndex) {
-  return UI::themePalette().voice(voiceIndex);
-}
 
 inline std::string upperCopy(const std::string& s) {
   std::string out = s;
@@ -129,22 +129,82 @@ void formatParameterValue(const Parameter& parameter,
     std::snprintf(destination, capacity, "%.2f", parameter.value());
   }
 }
+
+const char* modeLabel(GrooveboxMode mode) {
+  switch (mode) {
+    case GrooveboxMode::Acid: return "ACID";
+    case GrooveboxMode::Breaks: return "BRK";
+    case GrooveboxMode::Dub: return "DUB";
+    case GrooveboxMode::Electro: return "ELC";
+    default: return "MIN";
+  }
+}
+
+void upperCase(char* text) {
+  for (; *text; ++text) {
+    *text = static_cast<char>(std::toupper(static_cast<unsigned char>(*text)));
+  }
+}
+
+using UI::dialSine;
+
+void drawDial(IGfx& gfx, int cx, int cy, const Parameter& parameter, bool focused) {
+  const auto p = UI::arrangementStyle();
+  const bool cyber = UI::currentStyle == VisualStyle::RETRO_CLASSIC;
+  const IGfxColor ink = focused ? p.cursor : p.ink;
+  const float level = std::clamp(parameter.normalized(), 0.0f, 1.0f) * 96.0f;
+
+  char value[24];
+  formatParameterValue(parameter, value, sizeof(value));
+  if (parameter.hasOptions()) upperCase(value);
+  gfx.setTextColor(focused ? p.cursor : p.text);
+  gfx.drawText(cx - gfx.textWidth(value) / 2, cy - 36, value);
+
+  // The arc runs clockwise from 135 to 405 degrees. Every fourth segment
+  // carries a tick, every fourth tick is a long one.
+  constexpr int start = 48;
+  auto x = [cx](int t, int r) { return cx + ((dialSine(start + t + 32) * r + 8192) >> 14); };
+  auto y = [cy](int t, int r) { return cy + ((dialSine(start + t) * r + 8192) >> 14); };
+  for (int t = 0; t <= 96; t += 4) {
+    const bool major = t % 16 == 0;
+    const int outer = major ? kMainKnobOuterRadius : 23;
+    gfx.drawLine(x(t, 21), y(t, 21), x(t, outer), y(t, outer),
+                 t <= level ? ink : (major ? p.secondary : p.rule));
+  }
+  auto segment = [&](int t, int radius, IGfxColor color) {
+    gfx.drawLine(x(t - 1, radius), y(t - 1, radius), x(t, radius), y(t, radius), color);
+  };
+  for (int t = 1; t <= 96; ++t) {
+    if (!cyber || t % 4 != 0) {
+      segment(t, kMainKnobRadius + 1, t <= level ? ink : (focused ? p.secondary : p.rule));
+    }
+    if (t <= level) segment(t, kMainKnobRadius, ink);
+  }
+
+  // Interpolate between the two nearest marks for fine parameter changes.
+  const int step = static_cast<int>(level);
+  auto needle = [&](int phase) {
+    const int a = dialSine(phase + step);
+    const int b = dialSine(phase + step + 1);
+    return static_cast<int>(roundf((a + (b - a) * (level - step)) * (15.0f / 16384)));
+  };
+  gfx.drawLine(cx, cy, cx + needle(start + 32), cy + needle(start), ink);
+  gfx.fillRect(cx - 1, cy - 1, 3, 3, ink);
+
+  char label[10];
+  std::snprintf(label, sizeof(label), "%s", parameter.label() ? parameter.label() : "");
+  upperCase(label);
+  const int width = gfx.textWidth(label);
+  if (focused) gfx.fillRect(cx - width / 2 - 3, cy + 23, width + 6, 11, p.cursor);
+  gfx.setTextColor(focused ? p.background : p.text);
+  gfx.drawText(cx - width / 2, cy + 25, label);
+}
 } // namespace
 
 class TB303ParamsPage::KnobComponent : public FocusableComponent {
  public:
-  KnobComponent(MiniAcid& engine,
-                int voice_index,
-                int knob_index,
-                IGfxColor ring_color,
-                IGfxColor indicator_color,
-                IGfxColor focus_color)
-      : engine_(engine),
-        voice_index_(voice_index),
-        knob_index_(knob_index),
-        ring_color_(ring_color),
-        indicator_color_(indicator_color),
-        focus_color_(focus_color) {}
+  KnobComponent(MiniAcid& engine, int voice_index, int knob_index)
+      : engine_(engine), voice_index_(voice_index), knob_index_(knob_index) {}
 
   void setValue(int direction) {
     engine_.adjustSynthParameter(voice_index_, knob_index_, direction);
@@ -205,40 +265,20 @@ class TB303ParamsPage::KnobComponent : public FocusableComponent {
     const Rect& bounds = getBoundaries();
     if (bounds.w <= 0 || bounds.h <= 0) return;
 
-    const int radius = std::min(bounds.w, bounds.h) / 2;
     const int cx = bounds.x + bounds.w / 2;
     const int cy = bounds.y + bounds.h / 2;
+    drawDial(gfx, cx, cy, engine_.synthParameter(voice_index_, knob_index_), isFocused());
 
-    const Parameter& parameter = engine_.synthParameter(voice_index_, knob_index_);
-    const float normalized = std::clamp(parameter.normalized(), 0.0f, 1.0f);
-
-    gfx.drawKnobFace(cx, cy, radius, ring_color_, COLOR_BLACK);
-
-    constexpr float kDegToRad = 3.14159265f / 180.0f;
-    float degrees = 135.0f + normalized * 270.0f;
-    if (degrees >= 360.0f) degrees -= 360.0f;
-    const float angle = degrees * kDegToRad;
-
-    const int indicatorX = cx + static_cast<int>(roundf(cosf(angle) * (radius - 2)));
-    const int indicatorY = cy + static_cast<int>(roundf(sinf(angle) * (radius - 2)));
-    drawLineColored(gfx, cx, cy, indicatorX, indicatorY, indicator_color_);
-
-    const char* label = parameter.label() ? parameter.label() : "";
-    gfx.setTextColor(kDimText);
-    gfx.drawText(cx - gfx.textWidth(label) / 2, cy + radius + 4, label);
-
-    char value[24];
-    formatParameterValue(parameter, value, sizeof(value));
-    gfx.setTextColor(IGfxColor::White());
-    gfx.drawText(cx - gfx.textWidth(value) / 2, cy - radius - 10, value);
-
-    if (isFocused()) {
-      constexpr int kFocusPadding = 3;
-      gfx.drawRect(bounds.x - kFocusPadding,
-                   bounds.y - kFocusPadding,
-                   bounds.w + kFocusPadding * 2,
-                   bounds.h + kFocusPadding * 2,
-                   focus_color_);
+    if (UI::isHintOverlayActive()) {
+      const auto p = UI::arrangementStyle();
+      const auto& content = Layout::CONTENT;
+      const int keyY = content.y + kMainKeyHintY;
+      const char* keyHints[4] = {"A/Z", "S/X", "D/C", "F/V"};
+      const char* hint = keyHints[knob_index_];
+      const int tw = gfx.textWidth(hint);
+      gfx.fillRect(cx - tw / 2 - 2, keyY - 1, tw + 4, 9, p.cursor);
+      gfx.setTextColor(p.background);
+      gfx.drawText(cx - tw / 2, keyY, hint);
     }
   }
 
@@ -246,9 +286,6 @@ class TB303ParamsPage::KnobComponent : public FocusableComponent {
   MiniAcid& engine_;
   int voice_index_;
   int knob_index_;
-  IGfxColor ring_color_;
-  IGfxColor indicator_color_;
-  IGfxColor focus_color_;
   bool dragging_ = false;
   int last_drag_y_ = 0;
   int drag_accum_ = 0;
@@ -261,95 +298,73 @@ class TB303ParamsPage::LabelValueComponent : public FocusableComponent {
     Toggle,
   };
 
-  LabelValueComponent(const char* label,
-                      IGfxColor label_color,
-                      IGfxColor value_color,
-                      IGfxColor focus_color,
-                      Style style)
-      : label_(label ? label : ""),
-        label_color_(label_color),
-        value_color_(value_color),
-        focus_color_(focus_color),
-        style_(style) {}
+  LabelValueComponent(const char* label, Style style)
+      : label_(label ? label : ""), style_(style) {}
 
   void setLabel(const char* label) { label_ = label ? label : ""; }
   void setValue(const char* value) { value_ = value ? value : ""; }
+  const char* value() const { return value_.c_str(); }
   void setToggle(bool enabled) { toggled_ = enabled; }
   void setEnabled(bool enabled) { enabled_ = enabled; }
   bool enabled() const { return enabled_; }
 
   void draw(IGfx& gfx) override {
-    const Rect& bounds = getBoundaries();
-    if (bounds.w <= 0 || bounds.h <= 0) return;
+    const Rect& row = getBoundaries();
+    if (row.w <= 0 || row.h <= 0) return;
 
+    const auto p = UI::arrangementStyle();
     const bool focused = isFocused() && enabled_;
-    if (focused) {
-      gfx.fillRect(bounds.x, bounds.y, bounds.w, bounds.h, focus_color_);
-    }
-
-    const IGfxColor labelColor = !enabled_
-        ? kDimText
-        : (focused ? IGfxColor::Black() : label_color_);
-    const IGfxColor valueColor = !enabled_
-        ? kDimText
-        : (focused ? IGfxColor::Black() : value_color_);
-    const int textY = bounds.y + (bounds.h - gfx.fontHeight()) / 2;
-
-    gfx.setTextColor(labelColor);
-    gfx.drawText(bounds.x + 6, textY, label_.c_str());
+    const int textY = row.y + 1;
+    constexpr int valueX = 98;
+    gfx.setTextColor(focused ? p.text : p.secondary);
+    Widgets::drawClippedText(gfx, row.x, textY, valueX - row.x - 6, label_.c_str());
 
     if (!enabled_) {
-      // Unavailable is distinct from an available OFF toggle: no track,
-      // thumb, or stepper arrows are rendered for this row.
-      gfx.setTextColor(kDimText);
-      gfx.drawText(bounds.x + bounds.w - gfx.textWidth("--") - 8, textY, "--");
+      // Unavailable is distinct from an available OFF toggle: no track or thumb.
+      gfx.drawText(valueX + (gfx.textWidth("OFF") - gfx.textWidth("--")) / 2, textY, "--");
       return;
     }
 
+    const int maxWidth = row.x + row.w - valueX - 3;
+    if (focused) {
+      const int width = std::min(gfx.textWidth(value()), maxWidth);
+      const Rect bounds{valueX - 3, row.y, width + 5, row.h};
+      const auto focus_color_ = p.cursor;
+      gfx.fillRect(bounds.x, bounds.y, bounds.w, bounds.h, focus_color_);
+    }
+    gfx.setTextColor(focused ? p.background : p.ink);
     if (style_ == Style::Stepper) {
-      char compactValue[24]{};
-      std::snprintf(compactValue, sizeof(compactValue), "%s", value_.c_str());
-      std::size_t valueLength = std::strlen(compactValue);
-      const int maxValueWidth = std::max(18, bounds.w / 2 - 22);
-      while (valueLength > 1 && gfx.textWidth(compactValue) > maxValueWidth) {
-        compactValue[--valueLength] = '\0';
+      // Match the dial summary's waveform and filter names without changing units.
+      char option[24];
+      const char* text = value();
+      if (label_ == "OSC" || label_ == "FLT") {
+        std::snprintf(option, sizeof(option), "%s", text);
+        upperCase(option);
+        text = option;
       }
-
-      const int rightArrowX = bounds.x + bounds.w - gfx.textWidth(">") - 7;
-      const int valueRight = rightArrowX - 7;
-      const int valueX = valueRight - gfx.textWidth(compactValue);
-      const int leftArrowX = valueX - gfx.textWidth("<") - 7;
-
-      gfx.setTextColor(valueColor);
-      gfx.drawText(leftArrowX, textY, "<");
-      gfx.drawText(valueX, textY, compactValue);
-      gfx.drawText(rightArrowX, textY, ">");
+      Widgets::drawClippedText(gfx, valueX, textY, maxWidth, text);
       return;
     }
 
+    gfx.drawText(valueX, textY, value());
     constexpr int kTrackWidth = 30;
-    constexpr int kTrackHeight = 10;
-    const int trackX = bounds.x + bounds.w - kTrackWidth - 7;
-    const int trackY = bounds.y + (bounds.h - kTrackHeight) / 2;
-    const IGfxColor switchColor = focused ? IGfxColor::Black() : focus_color_;
-    const IGfxColor knobColor = focused ? focus_color_ : IGfxColor::Black();
-
+    constexpr int kTrackHeight = 7;
+    const int trackX = row.x + row.w - kTrackWidth;
+    const int trackY = row.y + (row.h - kTrackHeight) / 2;
+    const IGfxColor switchColor = toggled_ ? p.ink : p.secondary;
     if (toggled_) {
       gfx.fillRect(trackX, trackY, kTrackWidth, kTrackHeight, switchColor);
     } else {
       gfx.drawRect(trackX, trackY, kTrackWidth, kTrackHeight, switchColor);
     }
     const int knobX = toggled_ ? trackX + kTrackWidth - 5 : trackX + 5;
-    gfx.fillCircle(knobX, trackY + kTrackHeight / 2, 4,
-                   toggled_ ? knobColor : switchColor);
+    gfx.fillCircle(knobX, trackY + kTrackHeight / 2, 2,
+                   toggled_ ? p.background : switchColor);
   }
 
  private:
   std::string label_;
   std::string value_;
-  IGfxColor label_color_;
-  IGfxColor value_color_;
-  IGfxColor focus_color_;
   Style style_;
   bool toggled_{false};
   bool enabled_{true};
@@ -372,22 +387,18 @@ void TB303ParamsPage::setBoundaries(const Rect& rect) {
 }
 
 void TB303ParamsPage::initComponents() {
-  const IGfxColor focusColor = voiceColor(voice_index_);
-  // CLEAN: knobs are told apart by label and position, not by four hues.
-  const IGfxColor knobColor = UI::themePalette().text;
+  cutoff_knob_ = std::make_shared<KnobComponent>(mini_acid_, voice_index_, 0);
+  resonance_knob_ = std::make_shared<KnobComponent>(mini_acid_, voice_index_, 1);
+  env_amount_knob_ = std::make_shared<KnobComponent>(mini_acid_, voice_index_, 2);
+  env_decay_knob_ = std::make_shared<KnobComponent>(mini_acid_, voice_index_, 3);
 
-  cutoff_knob_ = std::make_shared<KnobComponent>(mini_acid_, voice_index_, 0, knobColor, knobColor, focusColor);
-  resonance_knob_ = std::make_shared<KnobComponent>(mini_acid_, voice_index_, 1, knobColor, knobColor, focusColor);
-  env_amount_knob_ = std::make_shared<KnobComponent>(mini_acid_, voice_index_, 2, knobColor, knobColor, focusColor);
-  env_decay_knob_ = std::make_shared<KnobComponent>(mini_acid_, voice_index_, 3, knobColor, knobColor, focusColor);
-
-  engine_type_control_ = std::make_shared<LabelValueComponent>("TYPE", IGfxColor::White(), focusColor, focusColor, LabelValueComponent::Style::Stepper);
-  osc_control_ = std::make_shared<LabelValueComponent>("OSC", IGfxColor::White(), focusColor, focusColor, LabelValueComponent::Style::Stepper);
-  filter_control_ = std::make_shared<LabelValueComponent>("FLT", IGfxColor::White(), focusColor, focusColor, LabelValueComponent::Style::Stepper);
-  distortion_control_ = std::make_shared<LabelValueComponent>("DST", IGfxColor::White(), focusColor, focusColor, LabelValueComponent::Style::Toggle);
-  delay_control_ = std::make_shared<LabelValueComponent>("DLY", IGfxColor::White(), focusColor, focusColor, LabelValueComponent::Style::Toggle);
-  preset_control_ = std::make_shared<LabelValueComponent>("PRESET", IGfxColor::White(), focusColor, focusColor, LabelValueComponent::Style::Stepper);
-  make_phrase_control_ = std::make_shared<LabelValueComponent>("MAKE MELODY", IGfxColor::White(), focusColor, focusColor, LabelValueComponent::Style::Stepper);
+  engine_type_control_ = std::make_shared<LabelValueComponent>("TYPE", LabelValueComponent::Style::Stepper);
+  osc_control_ = std::make_shared<LabelValueComponent>("OSC", LabelValueComponent::Style::Stepper);
+  filter_control_ = std::make_shared<LabelValueComponent>("FLT", LabelValueComponent::Style::Stepper);
+  distortion_control_ = std::make_shared<LabelValueComponent>("DST", LabelValueComponent::Style::Toggle);
+  delay_control_ = std::make_shared<LabelValueComponent>("DLY", LabelValueComponent::Style::Toggle);
+  preset_control_ = std::make_shared<LabelValueComponent>("PRESET", LabelValueComponent::Style::Stepper);
+  make_phrase_control_ = std::make_shared<LabelValueComponent>("MAKE MELODY", LabelValueComponent::Style::Stepper);
 
   addChild(cutoff_knob_);
   addChild(resonance_knob_);
@@ -452,15 +463,8 @@ void TB303ParamsPage::layoutComponents() {
   const int x0 = content.x + Layout::CONTENT_PAD_X;
   const int width = content.w - Layout::CONTENT_PAD_X * 2;
 
-  cutoff_knob_->setBoundaries(Rect{0, 0, 0, 0});
-  resonance_knob_->setBoundaries(Rect{0, 0, 0, 0});
-  env_amount_knob_->setBoundaries(Rect{0, 0, 0, 0});
-  env_decay_knob_->setBoundaries(Rect{0, 0, 0, 0});
-  engine_type_control_->setBoundaries(Rect{0, 0, 0, 0});
-  osc_control_->setBoundaries(Rect{0, 0, 0, 0});
-  filter_control_->setBoundaries(Rect{0, 0, 0, 0});
-  distortion_control_->setBoundaries(Rect{0, 0, 0, 0});
-  delay_control_->setBoundaries(Rect{0, 0, 0, 0});
+  // Clear every inactive row, including PRESET and MAKE MELODY after MORE.
+  for (const auto& child : getChildren()) child->setBoundaries(Rect{});
 
   const std::string engineName = mini_acid_.currentSynthEngineName(voice_index_);
   const bool tb303 = isTb303Engine();
@@ -530,35 +534,22 @@ void TB303ParamsPage::layoutComponents() {
                        SoundQualityPresets::waveMorph[preset].name);
   preset_control_->setEnabled(hasSoundPresets());
   make_phrase_control_->setLabel("MAKE MELODY");
-  make_phrase_control_->setValue(">");
+  make_phrase_control_->setValue("L/R");
   make_phrase_control_->setEnabled(!onPhrase);
 
   distortion_control_->setEnabled(true);
   delay_control_->setEnabled(true);
 
   if (!more_tab_) {
-    // Leave the compact parent tab at the top and the global performance HUD
-    // at the bottom. Everything owned by this page stays between those zones.
-    constexpr int kMainKnobRadius = 18;
     const int knobRowY = content.y + kMainKnobCenterY;
-    const int spacing = width / 5;
-
-    cutoff_knob_->setBoundaries(Rect{x0 + spacing * 1 - kMainKnobRadius,
-                                     knobRowY - kMainKnobRadius,
-                                     kMainKnobRadius * 2,
-                                     kMainKnobRadius * 2});
-    resonance_knob_->setBoundaries(Rect{x0 + spacing * 2 - kMainKnobRadius,
-                                        knobRowY - kMainKnobRadius,
-                                        kMainKnobRadius * 2,
-                                        kMainKnobRadius * 2});
-    env_amount_knob_->setBoundaries(Rect{x0 + spacing * 3 - kMainKnobRadius,
-                                         knobRowY - kMainKnobRadius,
-                                         kMainKnobRadius * 2,
-                                         kMainKnobRadius * 2});
-    env_decay_knob_->setBoundaries(Rect{x0 + spacing * 4 - kMainKnobRadius,
-                                        knobRowY - kMainKnobRadius,
-                                        kMainKnobRadius * 2,
-                                        kMainKnobRadius * 2});
+    const int spacing = width / 4;
+    KnobComponent* knobs[] = {cutoff_knob_.get(), resonance_knob_.get(),
+                              env_amount_knob_.get(), env_decay_knob_.get()};
+    for (int i = 0; i < 4; ++i) {
+      const int cx = x0 + spacing * i + spacing / 2;
+      constexpr int r = kMainKnobOuterRadius;
+      knobs[i]->setBoundaries(Rect{cx - r, knobRowY - r, 2 * r + 1, 2 * r + 1});
+    }
   } else {
     LabelValueComponent* rows[kMoreRowCount] = {
         engine_type_control_.get(),
@@ -701,58 +692,32 @@ void TB303ParamsPage::setActiveTab(bool more) {
 }
 
 void TB303ParamsPage::drawMainSummary(IGfx& gfx, const Rect& content) {
-  char first[20] = "--";
-  char second[20] = "--";
-  const bool tb303 = isTb303Engine();
-  const int parameterCount = mini_acid_.synthParameterCount(voice_index_);
-
-  if (tb303) {
-    const char* osc = mini_acid_.parameter303(TB303ParamId::Oscillator, voice_index_).optionLabel();
-    const char* filter = mini_acid_.parameter303(TB303ParamId::FilterType, voice_index_).optionLabel();
-    std::snprintf(first, sizeof(first), "%s", osc ? osc : "--");
-    std::snprintf(second, sizeof(second), "%s", filter ? filter : "--");
-  } else {
-    if (parameterCount > 4) {
-      formatParameterValue(mini_acid_.synthParameter(voice_index_, 4), first, sizeof(first));
-    }
-    if (parameterCount > 5) {
-      formatParameterValue(mini_acid_.synthParameter(voice_index_, 5), second, sizeof(second));
-    }
-  }
-
-  char summary[64]{};
-  const std::string engineName = mini_acid_.currentSynthEngineName(voice_index_);
-  std::snprintf(summary, sizeof(summary), "%s %s %s",
-                engineName.c_str(), first, second);
-
+  const auto p = UI::arrangementStyle();
   const int y = content.y + kMainSummaryY;
-  constexpr int kBadgeWidth = 29;
-  constexpr int kBadgeGap = 3;
-  const int dlyX = content.x + content.w - 4 - kBadgeWidth;
-  const int dstX = dlyX - kBadgeGap - kBadgeWidth;
-  const int summaryX = content.x + 4;
-  const int summaryWidth = std::max(1, dstX - summaryX - 4);
-  std::size_t summaryLength = std::strlen(summary);
-  while (summaryLength > 1 && gfx.textWidth(summary) > summaryWidth) {
-    summary[--summaryLength] = '\0';
+  const char* engine = engine_type_control_->value();
+  char first[24], second[24];
+  std::snprintf(first, sizeof(first), "%s", osc_control_->value());
+  std::snprintf(second, sizeof(second), "%s", filter_control_->value());
+  if (isTb303Engine()) {
+    upperCase(first);
+    upperCase(second);
+    using WaveMark = UI::UiFooterModel::WaveMark;
+    if (std::strcmp(first, "SAW") == 0) UI::publishKnobWave(WaveMark::Saw);
+    if (std::strcmp(first, "SQR") == 0) UI::publishKnobWave(WaveMark::Square);
+    if (std::strcmp(first, "PULSE") == 0) UI::publishKnobWave(WaveMark::Pulse);
   }
 
-  const IGfxColor accent = voiceColor(voice_index_);
-  gfx.setTextColor(accent);
-  gfx.drawText(summaryX, y + 2, summary);
-
-  auto drawBadge = [&](int x, const char* label, bool active) {
-    if (active) {
-      gfx.fillRect(x, y, kBadgeWidth, kMainSummaryH, accent);
-    } else {
-      gfx.drawRect(x, y, kBadgeWidth, kMainSummaryH, accent);
-    }
-    gfx.setTextColor(active ? IGfxColor::Black() : accent);
-    gfx.drawText(x + (kBadgeWidth - gfx.textWidth(label)) / 2, y + 2, label);
-  };
-
-  drawBadge(dstX, "DST", mini_acid_.is303DistortionEnabled(voice_index_));
-  drawBadge(dlyX, "DLY", mini_acid_.is303DelayEnabled(voice_index_));
+  // Keep the TB303 anchors stable, expanding for longer engine names and units.
+  const int engineX = content.x + Layout::CONTENT_PAD_X;
+  const int firstX = std::max(content.x + 46, engineX + gfx.textWidth(engine) + 6);
+  const int secondX = std::max(content.x + 72, firstX + gfx.textWidth(first) + 6);
+  const int modeX = std::max(content.x + 123, secondX + gfx.textWidth(second) + 6);
+  gfx.setTextColor(p.text);
+  gfx.drawText(engineX, y, engine);
+  gfx.setTextColor(p.secondary);
+  gfx.drawText(firstX, y, first);
+  gfx.drawText(secondX, y, second);
+  gfx.drawText(modeX, y, modeLabel(mini_acid_.grooveboxMode()));
 }
 
 void TB303ParamsPage::adjustFocusedElement(int direction, bool fine) {
@@ -832,67 +797,43 @@ void TB303ParamsPage::draw(IGfx& gfx) {
   if (!initialized_) initComponents();
 
   UI::drawStandardHeader(gfx, mini_acid_, title_.c_str());
-  LayoutManager::clearContent(gfx);
-  layoutComponents();
-
-  const char* modeName = "MIN";
-  switch (mini_acid_.grooveboxMode()) {
-    case GrooveboxMode::Acid: modeName = "ACID"; break;
-    case GrooveboxMode::Minimal: modeName = "MIN"; break;
-    case GrooveboxMode::Breaks: modeName = "BRK"; break;
-    case GrooveboxMode::Dub: modeName = "DUB"; break;
-    case GrooveboxMode::Electro: modeName = "ELC"; break;
-    default: break;
-  }
-
   const auto& content = Layout::CONTENT;
   const Rect contentRect{content.x, content.y, content.w, content.h};
-  gfx.setTextColor(kDimText);
-  gfx.drawText(content.x + content.w - gfx.textWidth(modeName) - 4,
-               content.y + 3,
-               modeName);
+  gfx.fillRect(content.x, content.y, content.w, content.h, UI::arrangementStyle().background);
+  layoutComponents();
 
-  if (!more_tab_) {
-    const int x0 = content.x + Layout::CONTENT_PAD_X;
-    const int width = content.w - Layout::CONTENT_PAD_X * 2;
-    const int spacing = width / 5;
-    const char* keyHints[4] = {"A/Z", "S/X", "D/C", "F/V"};
-    if (UI::isHintOverlayActive()) {
-      const UI::ThemePalette p = UI::themePalette();
-      const int keyY = content.y + kMainKeyHintY;
-      for (int i = 0; i < 4; ++i) {
-        const int cx = x0 + spacing * (i + 1);
-        const int tw = gfx.textWidth(keyHints[i]);
-        const int badgeW = tw + 4;
-        const int badgeH = 9;
-        const int bx = cx - badgeW / 2;
-        const int by = keyY - 1;
-        gfx.fillRect(bx, by, badgeW, badgeH, p.accent);
-        gfx.setTextColor(COLOR_BLACK);
-        gfx.drawText(cx - tw / 2, keyY, keyHints[i]);
-      }
-    }
+  if (more_tab_) {
+    UI::publishPanel(UI::Panel::More);
+    const auto p = UI::arrangementStyle();
+    const int y = content.y + 5;
+    const int inset = Layout::CONTENT_PAD_X + 4;
+    const bool melody = mini_acid_.currentSequencedSource(voice_index_) ==
+                        MiniAcid::SequencedSource::Phrase;
+    gfx.setTextColor(p.secondary);
+    gfx.drawText(content.x + inset, y, "SOURCE");
+    gfx.drawText(123, y, modeLabel(mini_acid_.grooveboxMode()));
+    gfx.setTextColor(p.ink);
+    gfx.drawText(50, y, melody ? "MELODY" : "STEPS");
+    gfx.drawLine(content.x + inset, y + 10, content.x + content.w - inset - 1, y + 10, p.rule);
+  } else {
     drawMainSummary(gfx, contentRect);
   }
-
   Container::draw(gfx_);
 
-  char synthInfo[64];
-  const std::string engineName = mini_acid_.currentSynthEngineName(voice_index_);
-  std::snprintf(synthInfo, sizeof(synthInfo), "%s: %s",
-                voice_index_ == 0 ? "SYNTH-A" : "SYNTH-B",
-                engineName.c_str());
-  char fxStatus[32];
-  std::snprintf(fxStatus, sizeof(fxStatus), "DST:%s DLY:%s",
-                mini_acid_.is303DistortionEnabled(voice_index_) ? "ON" : "OFF",
-                mini_acid_.is303DelayEnabled(voice_index_) ? "ON" : "OFF");
-  UI::publishShellInfo(synthInfo, fxStatus);
-
   if (!more_tab_) {
+    UI::publishShellInfo(mini_acid_.is303DistortionEnabled(voice_index_) ? "DST ON" : "DST OFF",
+                         mini_acid_.is303DelayEnabled(voice_index_) ? "DLY ON" : "DLY OFF");
     UI::drawStandardFooter(gfx,
                            "[TAB]M [L/R]FOCUS [U/D]VAL",
                            "HOLD:ACCEL [CTRL]FINE");
   } else {
+    char synthInfo[64];
+    std::snprintf(synthInfo, sizeof(synthInfo), "%s: %s",
+                  voice_index_ == 0 ? "SYNTH-A" : "SYNTH-B", engine_type_control_->value());
+    char fxStatus[32];
+    std::snprintf(fxStatus, sizeof(fxStatus), "DST:%s DLY:%s",
+                  distortion_control_->value(), delay_control_->value());
+    UI::publishShellInfo(synthInfo, fxStatus);
     UI::drawStandardFooter(gfx,
                            "[TAB]N [U/D]ROW [L/R]CHANGE",
                            "[ENTER]LIST [ALT+R]SOURCE");

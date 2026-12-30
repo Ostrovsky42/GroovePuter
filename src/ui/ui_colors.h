@@ -19,7 +19,6 @@ inline constexpr IGfxColor COLOR_BLACK = COLOR_BG;
 inline constexpr IGfxColor COLOR_GRAY = IGfxColor(0x101820);
 inline constexpr IGfxColor COLOR_LIGHT_GRAY = IGfxColor(0x27323C);
 inline constexpr IGfxColor COLOR_DARKER = COLOR_BG;
-inline constexpr IGfxColor COLOR_WAVE = COLOR_INFO;
 inline constexpr IGfxColor COLOR_SLIDE = COLOR_INFO;
 inline constexpr IGfxColor COLOR_303_NOTE = IGfxColor(0x05090D);
 inline constexpr IGfxColor COLOR_SYNTH_A = IGfxColor(0x69D89A);
@@ -45,11 +44,3 @@ inline constexpr IGfxColor COLOR_KNOB_4 = IGfxColor(0x69D89A);
 inline constexpr IGfxColor COLOR_KNOB_CONTROL = COLOR_WARN;
 inline constexpr IGfxColor COLOR_STEP_SELECTED = COLOR_WARN;
 inline constexpr IGfxColor COLOR_PATTERN_SELECTED_FILL = COLOR_INFO;
-inline constexpr IGfxColor WAVE_COLORS[] = {
-  COLOR_INFO,
-  IGfxColor(0x69D89A),
-  COLOR_WARN,
-  COLOR_DANGER,
-  COLOR_TEXT,
-};
-inline constexpr int NUM_WAVE_COLORS = static_cast<int>(sizeof(WAVE_COLORS) / sizeof(WAVE_COLORS[0]));

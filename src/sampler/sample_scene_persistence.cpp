@@ -209,9 +209,11 @@ void clearSceneSampleReferences() {
 }
 
 SamplerSceneFilter::SamplerSceneFilter(SceneSampleFilterDirection direction,
-                                       const SampleIndex* index)
+                                       const SampleIndex* index,
+                                       bool preserveUnresolvedRefs)
     : direction_(direction),
-      index_(index ? index : scenePersistenceSampleIndex()) {
+      index_(index ? index : scenePersistenceSampleIndex()),
+      preserveUnresolvedRefs_(preserveUnresolvedRefs) {
   // Keep the resident project sidecar until a successful load is acknowledged.
 }
 
@@ -365,7 +367,8 @@ bool SamplerSceneFilter::transformPad(
   if (fields.hasRef) return false;
 
   if (fields.id == 0) {
-    const SampleRef unresolved = samplerPadIndex_ < kSamplerPadCount
+    const SampleRef unresolved = preserveUnresolvedRefs_ &&
+        samplerPadIndex_ < kSamplerPadCount
         ? g_unresolvedSampleRefs[samplerPadIndex_]
         : SampleRef{};
     if (!unresolved.valid()) {

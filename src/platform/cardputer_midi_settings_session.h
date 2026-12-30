@@ -60,14 +60,8 @@ inline DesktopMidiProfileSelection& desktopMidiProfileSelection() {
 }
 
 inline bool validSelectableProfile(GroovePuterMidi::MidiDeviceProfile profile) {
-    switch (profile) {
-        case GroovePuterMidi::MidiDeviceProfile::SeqtrakNative:
-        case GroovePuterMidi::MidiDeviceProfile::GeneralMidi:
-        case GroovePuterMidi::MidiDeviceProfile::Custom:
-        case GroovePuterMidi::MidiDeviceProfile::GenericMidi:
-            return true;
-    }
-    return false;
+    return GroovePuterMidi::isKnownMidiDeviceProfile(
+        static_cast<uint8_t>(profile));
 }
 }  // namespace Detail
 

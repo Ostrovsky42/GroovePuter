@@ -1,108 +1,48 @@
 # GroovePuter — First Five Minutes
 
-This guide follows v0.9.38. Use it for a first session on an M5Stack Cardputer ADV. The goal is simple:
-hear a groove, make a take, develop it, recover from a bad choice, and know where to
-ask for help without learning GroovePuter's internal architecture first.
+**0.9.58-dev · M5Stack Cardputer ADV** · [По-русски](QUICKSTART.ru.md) · [Using v0.9.38? Open its guide](https://github.com/Ostrovsky42/GroovePuter/blob/v0.9.38/docs/user/QUICKSTART.md)
 
-## Six keys to know first
+Build a four-bar take, add a related section and save the result. Use a writable microSD card, the built-in instruments and the internal clock. No MIDI equipment is required.
 
-| Key | What it means in the first session |
-|---|---|
-| `Space` | Play / Stop |
-| `Fn+M` | Open the workspace launcher; choose **GENRE** or **MATERIAL** |
-| `G` | Generate the thing you are looking at |
-| `D` on **MATERIAL** | Develop the fresh TAKE |
-| `Ctrl+Z` | Undo the last retained edit |
-| `Alt+H` | Show help for the current page |
+## 1. Start in a fresh project
 
-These are beginner rules, not global overrides. GroovePuter is contextual: the page on
-screen decides the exact scope of an action. In particular, `D` means **DEVELOP** in
-this quick start only on the **MATERIAL** page; other expert pages keep their own `D`
-actions.
+Press `Alt+0`. In **PROJECT**, use `Tab` to reach **SCENES**. If you have work open, highlight **Save** and press `Enter` first. To save a copy under another name, highlight **Save** and press `A`.
 
-`Alt+V` opens GENRE directly; `Fn+M` reaches it through the workspace launcher.
-Inside GENRE, `Tab` opens the middle **GEN** panel for generation target and
-phrase-shape options; another `Tab` continues to FEEL. You do not need this panel for
-this first groove; the defaults are enough.
+Choose **New**, press `Enter` and accept the suggested name or type your own. Press `Enter` to create the project. `Esc` cancels. A blank project leaves space for the next two steps.
 
-## 1. Hear something
+## 2. Choose the groove
 
-1. Press `Space` to start playback.
-2. Press `Fn+M`, choose **GENRE**, and enter it.
-3. Use `Up/Down` to choose the field and `Left/Right` to change Genre, Variant or
-   Rhythm. For the later MATERIAL `D` step, choose any genre except **Acid** and
-   **House**; those two do not support the current bounded development cycle.
-4. Press `G`.
+`Alt+V` opens GENRE. Use up/down to choose a field and left/right to change it. For this walkthrough choose **Electro**, **RECIPE Electro Funk**, **RHYTHM AUTO** and **STYLE P3**. Press `G` to apply the settings. Press `Space` to listen, then `Space` again to stop.
 
-While playback is running, the generated material changes at a musical bar boundary
-rather than cutting the current bar in half. Press `G` again if you want another take
-of the same selected musical direction.
+`Tab` opens the middle **GEN** panel. You do not need this panel for the walkthrough. Another `Tab` opens FEEL.
 
-## 2. Make a take you can develop
+## 3. Put four bars in the Song
 
-1. Press `Fn+M` to open the workspace launcher.
-2. Open **MATERIAL**.
-3. Set `LENGTH` to `4B`.
-4. Set `STYLE` to `P3` (Rework).
-5. Leave `TO` on `APPEND` for the simplest first session.
-6. Press `G`.
+1. Press `Fn+M`. Select **SONG** using up/down. Use left/right to choose **MATERIAL** and press `Enter`. Look for `LENGTH`, `STYLE` and `TO`.
+2. Set `LENGTH 4B` and `STYLE P3`. Set `TO` to `APPEND`. If it says `EXPLICIT`, select `TO` and press `Enter`. Check for `FREE`.
+3. Press `G` once. The `LAST` row identifies the four bars you just added. `TO` already points to the next destination.
 
-`G` creates a fresh TAKE at the destination shown on screen. The generated TAKE is
-real editable project material; it is not an opaque audio preview.
+![Open SONG in the launcher, choose MATERIAL, then check the target row.](../screenshots/0.9.58-dev/material.png)
 
-## 3. Develop it
+## 4. Develop the take
 
-While that fresh TAKE remains unedited, press `D` on **MATERIAL**.
+Press `D` on **MATERIAL** before changing the take, genre or sound. In this example `LAST A02–A05` grows by eight bars at A06–A13. You may also get just a break or a development section. Listen through the join with `Space`. Use `Ctrl+Z` to undo the most recent supported edit.
 
-GroovePuter appends the currently supported related development cycle. Depending on
-the admitted musical form, the result can be shown as `DEVELOP + BREAK` or
-`BREAK ONLY`. Listen through the boundary before judging it.
+![Choose Electro Funk, add four bars, then look for DEVELOP + BREAK 8B IN SONG.](../screenshots/0.9.58-dev/start-clean.png)
 
-If `D` refuses, first confirm the selected genre is not Acid or House, the TAKE is
-new and unedited, and its source context has not changed. Making another TAKE in an
-unsupported genre will not make it developable.
+| Message | What to do |
+| --- | --- |
+| `NO SLOTS: R` after a successful take | The last take is still there. The warning concerns the next one. `R` opens the reuse options. Review the slots before allowing reuse. `Esc` cancels. |
+| `SET 4B, PRESS G` or `P: SET P3, THEN G` | Choose 4B and P3 before generating a new take. Changing them afterwards leaves the existing take unchanged. |
+| `CAN'T GROW: SONG F FORM` | This rhythm cannot use this development path. Press `Alt+5`, then `F` to use the genre's form, or try the Electro example above in a new project. |
+| `EDITED TAKE: PRESS G` | Keep the edited take. Check the append destination and make a fresh one for `D`. |
 
-## 4. If you do not like the result
+`G` uses the page you are on. In GENRE it applies a musical direction. In MATERIAL it adds a take to the Song. In SONG, `D` makes a linked repeat. `Alt+H` shows the actions for your current screen.
 
-Press `Ctrl+Z` to undo the last retained edit supported by the current page.
+## 5. Save, reopen and export
 
-If **MATERIAL** reports `NO ROOM`, press plain `R`. It offers only unused generated
-takes that are not currently referenced and that you have not edited. `Enter` lets the next `G` reuse those slots; `Esc` cancels.
+1. Stop playback. Open `Alt+0 → SCENES → Save` and press `Enter`. If you see `WORKING UNSAVED`, return to the synth, review its working edit and accept it with `Alt+Enter` if you want to keep it. Save the project again.
+2. Choose **Load Scene**, select the saved name and reopen it. Press `Alt+5` to check the arrangement.
+3. To work in a DAW, stop playback and choose **PROJECT → SCENES → Export MIDI**. The file appears in `/grooveputer/midi/`. Keep the project for its sounds, effects and editable material.
 
-## 5. Save
-
-Open **PROJECT** and use the on-screen Save action. Project Save is different from
-`Alt+Enter`, which accepts working Synth material on Synth pages.
-
-After saving, use PROJECT Load to reopen that project once. Confirm the material and
-arrangement return, then make and save one more edit to prove the session can continue.
-
-## Export and sharing
-
-Stop playback, open **PROJECT → SCENES**, select **Export MIDI**, and press `Enter`.
-GroovePuter writes the selected committed Song to the SD card's `/grooveputer/midi` folder as a
-Standard MIDI File. If a file with that name exists, export chooses a new name.
-
-The file contains tempo and separate Synth A, Synth B and Drums tracks. Temporary
-Performance macros are not included. Conditional/probability steps are exported as
-always-on notes and marked in the file. Voice audio, drum effects and internal drum
-automation are not rendered to MIDI. Keep the GroovePuter project as the editable
-source of truth; use the MIDI file to continue in a DAW or another instrument.
-
-## The one rule worth remembering
-
-> `G` generates the thing you are looking at.
-
-On GENRE it generates the full musical context. On a Synth page it can generate the
-selected synth lane. On DRUMS it generates drums. On SONG or MATERIAL it acts on that
-page's material workflow. The screen title tells you the scope.
-
-For any page, press `Alt+H` before opening the full manual.
-
-## Next references
-
-- [`../../MANUAL.md`](../../MANUAL.md) — complete user workflow manual.
-- [`../../src/ui/docs/keys.md`](../../src/ui/docs/keys.md) — complete Cardputer ADV key map.
-- [`MIDI_SETUP.md`](MIDI_SETUP.md) — routing profiles, MIDI export and verified limits.
-- [`TROUBLESHOOTING.md`](TROUBLESHOOTING.md) — common export and routing errors.
-- [`../README.md`](../README.md) — documentation index and release evidence.
+[Song and JAM](../SONG_PAGE_QUICKSTART.md) · [MIDI and SEQTRAK](MIDI_SETUP.md) · [Troubleshooting](TROUBLESHOOTING.md) · [Manual](../../MANUAL.md) · [Key map](../../src/ui/docs/keys.md)

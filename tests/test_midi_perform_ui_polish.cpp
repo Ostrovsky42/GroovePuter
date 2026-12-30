@@ -11,6 +11,7 @@
 #include "src/ui/pages/project_page.h"
 #include "src/ui/pages/perform_page.h"
 #include "src/ui/pages/synth_midi_page.h"
+#include "src/midi/cutoff_sweep.h"
 #include "src/ui/ui_common.h"
 
 SerialMock Serial;
@@ -164,6 +165,38 @@ int main() {
           GroovePuterMidi::MidiDeviceProfile::SeqtrakNative));
   gfx.texts.clear();
 
+  auto& midi = GroovePuterMidi::gCutoffControl[0];
+  const auto midiDraw = [&] {
+    gfx.texts.clear();
+    synthA.draw(gfx);
+    gfx.bodyFits();
+  };
+  const auto midiKey = [&](UIEvent e) { assert(synthA.handleEvent(e)); };
+  midiDraw();
+  assert(gfx.has("CUTOFF") && gfx.has("RESO") && gfx.has("DELAY") && gfx.has("REVERB"));
+  assert(gfx.has("--") && gfx.has("CC74"));
+  midiKey(scan(GROOVEPUTER_DOWN));
+  midiDraw();
+  assert(gfx.has("SET A VALUE") && gfx.has("TARGET") && gfx.has("TIME"));
+  midi.publish(46, true, 2, true, 3, false, 2, 0);
+  midiDraw();
+  assert(gfx.has("CUTOFF") && gfx.has("RESO") && gfx.has("2/4 BARS"));
+  assert(std::strstr(UI::publishedShellInfoRight(), "STOPS CUTOFF"));
+  midiKey(scan(GROOVEPUTER_ESCAPE));
+  midiDraw();
+  assert(gfx.has("46") && gfx.has("CC71") && !gfx.has("TARGET"));
+  midiKey(key('\n'));
+  assert(synthA.popupOpen());
+  midiKey(scan(GROOVEPUTER_ESCAPE));
+  assert(!synthA.popupOpen());
+  midiKey(scan(GROOVEPUTER_RIGHT));
+  assert(GroovePuterMidi::CutoffRequest::controller(midi.loadRequest()) == 3);
+  assert(GroovePuterMidi::CutoffRequest::value(midi.loadRequest()) == 51);
+  midi.publish(127, false, 0, true, 8, false);
+  midiDraw();
+  assert(gfx.has("EXPR") && gfx.has("127"));
+  gfx.texts.clear();
+
   MusicalEventRouter router;
   Events events;
   router.addSink(events);
@@ -281,10 +314,10 @@ int main() {
   gfx.texts.clear(); perform.drawContent(gfx);
   assert(gfx.has("N/A"));
   // SEND TO a direct synth: PLAY AS and LEAD STYLE both say they do not apply.
-  assert(gfx.has("N/A: SET SEND TO TO PERFORM"));
+  assert(gfx.has("SET SEND TO = PERFORM"));
   send(scan(GROOVEPUTER_UP));  // LEAD STYLE -> PLAY AS
   gfx.texts.clear(); perform.drawContent(gfx);
-  assert(gfx.has("N/A: SET SEND TO TO PERFORM"));
+  assert(gfx.has("SET SEND TO = PERFORM"));
   assert(!gfx.has("BASS"));
   gfx.bodyFits();
   // Back to PERFORM: the role is shown again; BASS without a published harmony says so.
@@ -301,7 +334,7 @@ int main() {
   gfx.texts.clear(); perform.drawContent(gfx);
   assert(gfx.has("BASS"));
   assert(gfx.has("NO HARMONY"));
-  assert(!gfx.has("SET SEND TO TO PERFORM"));
+  assert(!gfx.has("SET SEND TO = PERFORM"));
   gfx.bodyFits();
   std::puts("MIDI/PERFORM UI polish: PASS");
 }

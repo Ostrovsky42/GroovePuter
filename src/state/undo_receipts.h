@@ -101,10 +101,21 @@ inline bool isCanonicalClearedSynthPattern(const SynthPattern& pattern) {
   return true;
 }
 
+// Extra metadata for a single row insertion or cell separation. Pattern
+// contents are reconstructed from the source while this revision is valid.
+struct SongCopyUndo {
+  uint32_t ids[2]{};
+  uint8_t row = 255;
+  uint8_t tracks = 0;
+  uint8_t loopStart = 0, loopEnd = 0;
+  bool active() const { return row < Song::kMaxPositions; }
+};
+
 struct SongUndoPayload {
   uint8_t pageIndex{0};
   uint8_t songSlot{0};
   Song before{};
+  SongCopyUndo copy{};
 };
 
 static_assert(std::is_trivially_copyable<SongUndoPayload>::value,

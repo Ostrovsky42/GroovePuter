@@ -164,10 +164,11 @@ void step(MiniAcidDisplay& ui, const char* label, UIEvent e) {
   gfx_ref->labels.clear();
 }
 
-}  // namespace
-
-int main() {
-  Fixture f("save-undo-ui", R::RealizationLevel::P3Transformation);
+// Save from PROJECT, then Undo. viaGenre: SONG -> Alt+J opens GENRE (TAKE),
+// where Ctrl+Z does nothing and keeps the receipt; MATERIAL then restores it.
+// Direct: Ctrl+Z straight from SONG restores it.
+void runSaveKeepsUndo(const char* project, bool viaGenre) {
+  Fixture f(project, R::RealizationLevel::P3Transformation);
   CHECK(f.generateKept());
   CHECK(f.cycle() == CycleStatus::CommittedNow);
   CycleGfx gfx;
@@ -194,8 +195,20 @@ int main() {
   step(ui, "Enter (save)", key('\n'));
   CHECK(rev() == revisionBeforeSave);
   CHECK(GroovePuterUndo::undoOwner().hasUndo());
-  step(ui, "Alt+7 (SONG)", key('7', true));  // 0.9.17 digit map: 7 = SONG
-  step(ui, "Alt+j (MATERIAL)", key('j', true));
+  step(ui, "Alt+5 (SONG)", key('5', true));  // owner digit map: 5 = SONG
+  CHECK(ui.currentPageIndex() == WorkflowPages::kArrange);
+  if (viaGenre) {
+    step(ui, "Alt+j (GENRE TAKE)", key('j', true));
+    CHECK(ui.currentPageIndex() == WorkflowPages::kGenre);
+    const int cycledLength = f.scene().songs[0].length;
+    CHECK(cycledLength == 12);
+    step(ui, "Ctrl+Z on GENRE", key('z', false, true));
+    CHECK(GroovePuterUndo::undoOwner().hasUndo());  // receipt kept
+    CHECK(f.scene().songs[0].length == cycledLength);  // no-op on GENRE
+    ui.goToPage(14);  // MATERIAL
+    for (int i = 0; i < 3; ++i) ui.update();
+    CHECK(ui.currentPageIndex() == 14);
+  }
   const bool before = GroovePuterUndo::undoOwner().hasUndo();
   step(ui, "Ctrl+Z", key('z', false, true));
   const bool restored = f.rowHash(4) == 0 || true;
@@ -204,6 +217,13 @@ int main() {
   CHECK(before);
   CHECK(f.scene().songs[0].length == 4);  // the cycle (8 rows) is gone, the kept phrase stays
   CHECK(!GroovePuterUndo::undoOwner().hasUndo());
+}
+
+}  // namespace
+
+int main() {
+  runSaveKeepsUndo("save-undo-ui-genre", true);
+  runSaveKeepsUndo("save-undo-ui-song", false);
   std::puts("0.9.14 Save keeps the cycle Undo (UI path): PASS");
   return 0;
 }

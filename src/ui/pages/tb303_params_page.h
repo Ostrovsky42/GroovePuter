@@ -17,6 +17,7 @@ class TB303ParamsPage : public IPage, public IMultiHelpFramesProvider {
 
   void showMoreTab(bool more) { setActiveTab(more); }
   bool showingMoreTab() const { return more_tab_; }
+  bool chooserOpen() const { return preset_popup_.isOpen(); }
 
   std::unique_ptr<MultiPageHelpDialog> getHelpDialog() override;
   int getHelpFrameCount() const override;

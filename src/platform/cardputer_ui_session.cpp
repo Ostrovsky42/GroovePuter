@@ -14,6 +14,17 @@ constexpr uint32_t kSessionMagic = 0x47505331u;  // GPS1
 constexpr uint16_t kSessionSchema = 1;
 constexpr const char* kSessionNamespace = "gp-session";
 constexpr const char* kSessionKey = "state";
+constexpr const char* kSeqtrakBootKey = "seqtrak_boot";
+
+SeqtrakBootView sanitizeSeqtrakBootView(uint8_t raw) {
+    return raw <= static_cast<uint8_t>(SeqtrakBootView::Drums)
+        ? static_cast<SeqtrakBootView>(raw)
+        : SeqtrakBootView::Off;
+}
+
+#if !(defined(ARDUINO) && (defined(ESP32) || defined(ESP_PLATFORM)))
+SeqtrakBootView g_desktopSeqtrakBootView = SeqtrakBootView::Off;
+#endif
 
 struct UiSessionRecord {
     uint32_t magic{kSessionMagic};
@@ -94,6 +105,34 @@ bool saveCardputerUiSession(const GroovePuterState::UiSessionState& state) {
     // Desktop/WASM currently has no device-session backend. Treat the operation
     // as a successful no-op so the UI does not retry forever every five seconds.
     (void)state;
+    return true;
+#endif
+}
+
+SeqtrakBootView loadCardputerSeqtrakBootView() {
+#if defined(ARDUINO) && (defined(ESP32) || defined(ESP_PLATFORM))
+    Preferences preferences;
+    if (!preferences.begin(kSessionNamespace, true)) return SeqtrakBootView::Off;
+    const uint8_t raw = preferences.getUChar(kSeqtrakBootKey, 0);
+    preferences.end();
+    return sanitizeSeqtrakBootView(raw);
+#else
+    return sanitizeSeqtrakBootView(static_cast<uint8_t>(g_desktopSeqtrakBootView));
+#endif
+}
+
+bool saveCardputerSeqtrakBootView(SeqtrakBootView view) {
+    const SeqtrakBootView sanitized =
+        sanitizeSeqtrakBootView(static_cast<uint8_t>(view));
+#if defined(ARDUINO) && (defined(ESP32) || defined(ESP_PLATFORM))
+    Preferences preferences;
+    if (!preferences.begin(kSessionNamespace, false)) return false;
+    const size_t written =
+        preferences.putUChar(kSeqtrakBootKey, static_cast<uint8_t>(sanitized));
+    preferences.end();
+    return written == 1;
+#else
+    g_desktopSeqtrakBootView = sanitized;
     return true;
 #endif
 }

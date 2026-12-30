@@ -1,7 +1,10 @@
 #include "sequencer_hub_page.h"
 #include "src/midi/transport_clock_runtime.h"
+#include "../arrangement_style.h"
+#include "../components/track_row.h"
 #include "../ui_common.h"
 #include "../ui_input.h"
+#include "../external_device_studio.h"
 #include "../ui_colors.h"
 #include "../ui_utils.h"
 #include "../retro_ui_theme.h"
@@ -354,121 +357,90 @@ void SequencerHubPage::drawRetroClassicStyle(IGfx& gfx) {
     bool isPlaying = mini_acid_.isPlaying();
     int bpm = (int)(mini_acid_.bpm() + 0.5f);
 
-    char subTitle[32];
     if (mode_ == Mode::OVERVIEW) {
-        snprintf(subTitle, sizeof(subTitle), "OVERVIEW");
+        UI::publishPanel(UI::Panel::Overview);
+        syncOverviewScroll();
+        const auto style = UI::arrangementStyle();
+        const auto engine = mini_acid_.currentDrumEngineName();
+        constexpr int rulerY = Layout::CONTENT.y + 3;
+        constexpr int rowY = rulerY + 13;
+        constexpr int rowH = 13;
+        constexpr int levelRight = Layout::CONTENT.w - 6;
+        constexpr int meterW = 24;
+        using TrackRow::stepX;
+        gfx.fillRect(Layout::CONTENT.x, Layout::CONTENT.y, Layout::CONTENT.w,
+                     Layout::CONTENT.h, style.background);
+
+        gfx.setTextColor(style.secondary);
+        gfx.drawText(4, rulerY, "GP");
+        gfx.drawText(levelRight - gfx.textWidth("VOL"), rulerY, "VOL");
+        for (int s = 0; s < SEQ_STEPS; ++s) {
+            const int cx = stepX(s);
+            const bool focus = s == stepCursor_;
+            // Two adjacent two-digit labels need more than a ten-pixel cell.
+            const bool crowded = s >= 9 && stepCursor_ == s + 1;
+            if (focus || (s % 4 == 0 && !crowded)) {
+                char number[4];
+                std::snprintf(number, sizeof(number), "%d", s + 1);
+                gfx.setTextColor(focus ? style.cursor : style.text);
+                gfx.drawText(cx + 5 - gfx.textWidth(number) / 2, rulerY, number);
+                if (focus) gfx.fillRect(cx + 1, rulerY + 8, 7, 1, style.cursor);
+            } else {
+                gfx.fillRect(cx + 4, rulerY + 4, 1, 2, style.rule);
+            }
+        }
+        for (int row = 0; row < kHubVisibleTracks; ++row) {
+            const int i = overviewScroll_ + row;
+            const int ry = rowY + row * rowH;
+            const bool selected = i == selectedTrack_;
+            const bool active = mini_acid_.isTrackActive(i);
+            const char* label = i == 0 ? "1S-A" : i == 1 ? "2S-B" : drumVoiceKeyLabel(engine, i - 2);
+            if (!active) {
+                gfx.setTextColor(style.secondary);
+                gfx.drawText(32, ry, "M");
+            } else if (isPlaying) {
+                gfx.fillRect(33, ry + 2, 4, 4, style.track(i));
+            } else {
+                gfx.drawRect(33, ry + 2, 4, 4, style.rule);
+            }
+
+            uint16_t mask = 0;
+            for (int s = 0; s < SEQ_STEPS; ++s)
+                if (hubTrackHitAt(mini_acid_, i, s)) mask |= uint16_t(1u << s);
+
+            // Levels are scene values, independent of whether this track is muted.
+            const float vol = mini_acid_.getTrackVolume(static_cast<VoiceId>(i));
+            const int volPct = (int)(vol * 100.0f + 0.5f);
+            char volBuf[8];
+            std::snprintf(volBuf, sizeof(volBuf), "%d%%", volPct);
+            TrackRow::draw(gfx, {2, ry, levelRight - 2, rowH},
+                           {label, volBuf, selected, true, mask, stepCursor_, active, i}, style);
+            const int filled = std::clamp((volPct * meterW + 75) / 150, 0, meterW);
+            gfx.fillRect(levelRight - meterW, ry + 9, meterW, 1, style.rule);
+            if (filled) gfx.fillRect(levelRight - meterW, ry + 9, filled, 1,
+                                     selected ? style.cursor : style.secondary);
+        }
+
+        constexpr int gridH = kHubVisibleTracks * rowH - 2;
+        if (isPlaying && playingStep >= 0 && playingStep < SEQ_STEPS) {
+            gfx.fillRect(stepX(playingStep) - 1, rowY - 3, 1, gridH, style.live);
+        }
+        drawHubScrollbar(gfx, Layout::CONTENT.w - 4, rowY - 2, gridH,
+                         kHubTrackCount, kHubVisibleTracks, overviewScroll_, style.rule, style.ink);
+
+        const bool drum = isDrumTrack(selectedTrack_);
+        UI::publishShellInfo(drum ? "X HIT  A ACC  -/+ VOL" : "U/D TRK  L/R STEP  -/+ VOL", "ENT OPEN");
+        UI::drawStandardFooter(gfx, "[U/D]TRK [L/R]STEP Fn<>:VOL",
+                               drum ? "[X]HIT [A]ACC [ENT]OPEN" : "[ENT]OPEN");
     } else {
+        char subTitle[32];
         snprintf(subTitle, sizeof(subTitle), "SEQ:%s",
             selectedTrack_ == 0 ? "303A" : (selectedTrack_ == 1 ? "303B" : "DRUM"));
-    }
+        drawHeaderBar(gfx, x, y, w, 14, "SEQ HUB", subTitle, isPlaying, bpm, playingStep);
+        int contentY = y + 15 + kHubOverviewTopInset;
+        int contentH = h - 15 - 12 - kHubOverviewTopInset;
+        gfx.fillRect(x, contentY, w, contentH, p.background);
 
-    drawHeaderBar(gfx, x, y, w, 14, "SEQ HUB", subTitle, isPlaying, bpm, playingStep);
-
-    int contentY = y + 15 + kHubOverviewTopInset;
-    int contentH = h - 15 - 12 - kHubOverviewTopInset;
-    gfx.fillRect(x, contentY, w, contentH, p.background);
-
-    if (mode_ == Mode::OVERVIEW) {
-        syncOverviewScroll();
-        int rowH = 13;
-        int spacing = 1;
-        int firstTrack = overviewScroll_;
-        for (int row = 0; row < kHubVisibleTracks; row++) {
-            int i = firstTrack + row;
-            if (i >= kHubTrackCount) break;
-            int ry = contentY + row * (rowH + spacing);
-            if (ry + rowH > contentY + contentH) break;
-            bool selected = (i == selectedTrack_);
-
-            uint32_t trackColor = NEON_ORANGE;
-            if (i == 0) trackColor = NEON_CYAN;
-            else if (i == 1) trackColor = NEON_MAGENTA;
-            // Track identity: CYBER hue per track; CLEAN uses text (identity by label and row).
-            const IGfxColor trackIG = clean ? p.text : (i == 0 ? p.accent : (i == 1 ? p.accent2 : p.danger));
-
-            float vol = mini_acid_.getTrackVolume((VoiceId)i);
-            float volNorm = vol / 1.2f;
-            if (volNorm < 0.0f) volNorm = 0.0f;
-            if (volNorm > 1.0f) volNorm = 1.0f;
-            int rowW = w - 4;
-            int fillW = (int)(rowW * volNorm + 0.5f);
-
-            uint32_t dimTint = ((trackColor >> 3) & 0x1F1F1F);
-            gfx.fillRect(x + 2, ry, rowW, rowH, p.background);
-            if (fillW > 0) {
-                gfx.fillRect(x + 2, ry, fillW, rowH, clean ? p.gridDim : IGfxColor(dimTint));
-                if (fillW < rowW - 1) {
-                    gfx.drawLine(x + 2 + fillW, ry, x + 2 + fillW, ry + rowH - 1, p.grid);
-                }
-            }
-            if (selected && clean) {
-                gfx.drawRect(x + 2, ry, w - 4, rowH, p.text);
-            } else if (selected) {
-                 drawGlowBorder(gfx, x + 2, ry, w - 4, rowH, trackIG, 1);
-            }
-
-            char volBuf[8];
-            int volPct = (int)(vol * 100.0f + 0.5f);
-            std::snprintf(volBuf, sizeof(volBuf), "%d%%", volPct);
-            int volTextW = textWidth(gfx, volBuf);
-            gfx.setTextColor(selected ? p.text : p.dim);
-            gfx.drawText(x + w - volTextW - 6, ry + 1, volBuf);
-
-            char name[16];
-            buildHubTrackLabel(i, name, sizeof(name), isSp12Engine(mini_acid_));
-
-            if (selected && clean) {
-                // Selected track: inverted label block.
-                const int labelW = textWidth(gfx, name) + 4;
-                gfx.fillRect(x + 4, ry + 1, labelW, rowH - 2, p.focus);
-                gfx.setTextColor(p.invert);
-                gfx.drawText(x + 6, ry + 1, name);
-            } else if (selected) {
-                drawGlowText(gfx, x + 6, ry + 1, name, p.glow, p.text);
-            } else {
-                gfx.setTextColor(p.secondary);
-                gfx.drawText(x + 6, ry + 1, name);
-            }
-
-            int maskX = x + 50;
-            int cellW = 10;
-            for (int s = 0; s < 16; s++) {
-                bool hit = hubTrackHitAt(mini_acid_, i, s);
-                IGfxColor color = hit ? (selected ? trackIG : p.grid) : p.inset;
-                gfx.fillRect(maskX + s * cellW, ry + 2, cellW - 1, rowH - 4, color);
-                IGfxColor border = (s % 4 == 0) ? p.grid : p.gridDim;
-                gfx.drawRect(maskX + s * cellW, ry + 2, cellW - 1, rowH - 4, border);
-            }
-
-            int gridTotalW = 16 * cellW;
-            int volPixelW = (int)(vol * gridTotalW);
-            if (volPixelW > gridTotalW) volPixelW = gridTotalW;
-            if (volPixelW > 0) {
-                gfx.fillRect(maskX, ry + rowH - 2, volPixelW, 2, selected ? trackIG : p.grid);
-            }
-
-            if (selected) {
-                 drawOverviewCursor(gfx, i, stepCursor_, maskX, ry + 2, cellW, rowH - 4);
-            }
-
-            bool active = mini_acid_.isTrackActive(i);
-            RetroWidgets::drawLED(gfx, x + 42, ry + (rowH/2), 2, active && isPlaying, trackIG);
-        }
-        drawHubScrollbar(gfx,
-                         x + w - 4,
-                         contentY + 1,
-                         kHubVisibleTracks * (rowH + spacing) - spacing,
-                         kHubTrackCount,
-                         kHubVisibleTracks,
-                         firstTrack,
-                         p.gridDim,
-                         p.selectBright);
-
-        // Removed redundant channel activity bar - LED indicators already show activity
-
-        // Scanlines disabled: caused flicker on small TFT
-        UI::drawStandardFooter(gfx, "[U/D]TRK [L/R]STEP Fn<>:VOL", "[X]HIT [A]ACC [ENT]OPEN");
-    } else {
         if (isDrumTrack(selectedTrack_)) {
             drumGrid_->setStyle(GrooveboxStyle::RETRO_CLASSIC);
             drumGrid_->setBoundaries(Rect(0, contentY + 2, 240, contentH - 4));
@@ -904,6 +876,16 @@ bool SequencerHubPage::handleEvent(UIEvent& e) {
 
     if (e.event_type != GROOVEPUTER_KEY_DOWN) return false;
 
+    if (UIInput::seqtrakShortcut(e)) {
+        using namespace GroovePuterUi;
+        if (e.repeat) return true;
+        const bool detail = mode_ == Mode::DETAIL;
+        const int track = detail && isDrumTrack(selectedTrack_) ? 2 + voiceCursor_ : selectedTrack_;
+        const auto view = !detail ? EditorView::Hub :
+            isDrumTrack(track) ? EditorView::Drums : EditorView::Roll;
+        return ExternalDeviceStudio::openLinked(mini_acid_, audio_guard_,
+            EditorOrigin::atStep(track, detail ? stepCursor_ : -1, view));
+    }
     if (mode_ == Mode::DETAIL && UIInput::isBack(e)) {
         mode_ = Mode::OVERVIEW;
         return true;

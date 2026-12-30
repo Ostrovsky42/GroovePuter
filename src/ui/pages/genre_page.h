@@ -23,8 +23,17 @@ class GenrePage : public IPage {
   void setVisualStyle(VisualStyle style) override { style_ = style; }
   void onEnter(int context) override;
   void onExit() override;
+  bool recordTrackMute() override;
 
  private:
+  void discardDraft();
+  bool generateDraft();
+  void setBarRecipe(GenreRecipeId recipe);
+  void changeBarField(int delta);
+  bool rollDraft(int bar);
+  void drawTakeGrid(IGfx& gfx);
+  bool handleTakeGridEvent(UIEvent& event);
+
   enum class FocusRow : uint8_t {
     Genre = 0,
     Variant,
@@ -88,6 +97,7 @@ class GenrePage : public IPage {
   void openRecipePopup();
   void openScalePopup();
   void openHarmonyPopup();
+  bool setProjectKey(uint8_t root, uint8_t scale);
   bool cycleProjectKeyRoot(int direction = 1);
   bool handleSelectionPopup(UIEvent& event);
 

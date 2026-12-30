@@ -20,6 +20,8 @@ struct GeneratedPhraseUndoPayload {
   int16_t firstLocalSlot = -1;
   int16_t bars = 0;
   int16_t previousPatternBars = 1;
+  uint8_t priorRoot = 255, priorScale = 0;
+  uint16_t priorMutes = 0xffff;  // Only stopped four-bar TAKE owns audition mutes.
 };
 
 }  // namespace GeneratedPhraseSong

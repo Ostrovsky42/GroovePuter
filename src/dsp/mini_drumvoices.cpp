@@ -1,3 +1,4 @@
+#include "sp12_drum_rom_tables.h"
 #include <math.h>
 #include "mini_drumvoices.h"
 #include "audio_wavetables.h"
@@ -1883,64 +1884,10 @@ void KPR77DrumSynthVoice::triggerCymbal(bool a, uint8_t v) {}
 // SP-12 Implementation (12-bit PCM)
 // -----------------------------------------------------------------------------
 
-bool SP12DrumSynthVoice::romBuilt = false;
-
-static int8_t sp12_kick[2000];
-static int8_t sp12_snare[2000];
-static int8_t sp12_hat[1000];
-static int8_t sp12_clap[3000];
-
-void SP12DrumSynthVoice::buildROM() {
-  if(romBuilt) return;
-  
-  uint32_t s = 12345;
-  auto nextNoise = [&s]() {
-    s = s * 1664525u + 1013904223u;
-    return ((s >> 16) & 0x7FFF) / 16384.0f - 1.0f;
-  };
-
-  // 1. KICK: Low frequency drop + click
-  for(int i=0; i<2000; i++) {
-    float t = i / 2000.0f;
-    float ph = powf(t, 1.8f) * 120.0f; 
-    float val = sinf(ph * 6.28f) * (1.0f - t);
-    if(i < 80) val += nextNoise() * 0.4f; 
-    sp12_kick[i] = (int8_t)(val * 127.0f);
-  }
-  
-  // 2. SNARE: Noise + Body tone (180Hz approx at 27.5kHz)
-  for(int i=0; i<2000; i++) {
-    float t = i / 2000.0f;
-    float ph = (float)i / 27500.0f;
-    float tone = sinf(2.0f * 3.14159f * 180.0f * ph) * (1.0f - t * 2.0f);
-    if (tone < 0) tone = 0; // Half wave body
-    float noise = nextNoise();
-    float val = (noise * 0.7f + tone * 0.3f) * (1.0f - t);
-    sp12_snare[i] = (int8_t)(val * 120.0f);
-  }
-  
-  // 3. HAT: Short Noise burst (simulated high frequency)
-  for(int i=0; i<1000; i++) {
-     float t = i / 1000.0f;
-     float val = nextNoise() * (1.0f - t);
-     sp12_hat[i] = (int8_t)(val * 90.0f);
-  }
-  
-  // 4. CLAP: Burst noise
-  for(int i=0; i<3000; i++) {
-     float t = i / 3000.0f;
-     float burst = (i % 500 < 80) ? 1.0f : 0.0f;
-     if(i > 1500) burst = 1.0f; 
-     float noise = nextNoise();
-     float val = noise * burst * (1.0f - t);
-     sp12_clap[i] = (int8_t)(val * 127.0f);
-  }
-  
-  romBuilt = true;
-}
+// The SP-12 samples are flash data (src/dsp/sp12_drum_rom_tables.h), generated
+// from drum_wave_rom_generator.h; nothing is built at boot.
 
 SP12DrumSynthVoice::SP12DrumSynthVoice(float sampleRate) : sampleRate(sampleRate) {
-  if(!romBuilt) buildROM();
   setSampleRate(sampleRate);
   reset();
 }
@@ -2001,39 +1948,39 @@ float SP12DrumSynthVoice::processPCM(int idx) {
 }
 
 void SP12DrumSynthVoice::triggerKick(bool accent, uint8_t velocity) {
-  voices[KICK].curData = sp12_kick; voices[KICK].curLen = 2000; voices[KICK].phase=0; voices[KICK].curPos=0; voices[KICK].volume = vel01(velocity);
+  voices[KICK].curData = SP12Rom::kKick; voices[KICK].curLen = 2000; voices[KICK].phase=0; voices[KICK].curPos=0; voices[KICK].volume = vel01(velocity);
   voices[KICK].reconLP = 0.0f;
 }
 void SP12DrumSynthVoice::triggerSnare(bool accent, uint8_t velocity) {
-  voices[SNARE].curData = sp12_snare; voices[SNARE].curLen = 2000; voices[SNARE].phase=0; voices[SNARE].curPos=0; voices[SNARE].volume = vel01(velocity);
+  voices[SNARE].curData = SP12Rom::kSnare; voices[SNARE].curLen = 2000; voices[SNARE].phase=0; voices[SNARE].curPos=0; voices[SNARE].volume = vel01(velocity);
   voices[SNARE].reconLP = 0.0f;
 }
 void SP12DrumSynthVoice::triggerHat(bool accent, uint8_t velocity) {
-  voices[CLOSED_HAT].curData = sp12_hat; voices[CLOSED_HAT].curLen = 1000; voices[CLOSED_HAT].phase=0; voices[CLOSED_HAT].curPos=0; voices[CLOSED_HAT].volume = vel01(velocity);
+  voices[CLOSED_HAT].curData = SP12Rom::kHat; voices[CLOSED_HAT].curLen = 1000; voices[CLOSED_HAT].phase=0; voices[CLOSED_HAT].curPos=0; voices[CLOSED_HAT].volume = vel01(velocity);
   voices[CLOSED_HAT].reconLP = 0.0f;
 }
 void SP12DrumSynthVoice::triggerOpenHat(bool accent, uint8_t velocity) {
-   voices[OPEN_HAT].curData = sp12_hat; voices[OPEN_HAT].curLen = 1000; voices[OPEN_HAT].phase=0; voices[OPEN_HAT].curPos=0; voices[OPEN_HAT].volume = vel01(velocity);
+   voices[OPEN_HAT].curData = SP12Rom::kHat; voices[OPEN_HAT].curLen = 1000; voices[OPEN_HAT].phase=0; voices[OPEN_HAT].curPos=0; voices[OPEN_HAT].volume = vel01(velocity);
    voices[OPEN_HAT].reconLP = 0.0f;
 }
 void SP12DrumSynthVoice::triggerClap(bool accent, uint8_t velocity) {
-  voices[CLAP].curData = sp12_clap; voices[CLAP].curLen = 3000; voices[CLAP].phase=0; voices[CLAP].curPos=0; voices[CLAP].volume = vel01(velocity);
+  voices[CLAP].curData = SP12Rom::kClap; voices[CLAP].curLen = 3000; voices[CLAP].phase=0; voices[CLAP].curPos=0; voices[CLAP].volume = vel01(velocity);
   voices[CLAP].reconLP = 0.0f;
 }
 void SP12DrumSynthVoice::triggerMidTom(bool a, uint8_t v) {
-  voices[MID_TOM].curData = sp12_kick; voices[MID_TOM].curLen = 2000; voices[MID_TOM].phase=0; voices[MID_TOM].curPos=0; voices[MID_TOM].volume = vel01(v) * 0.8f;
+  voices[MID_TOM].curData = SP12Rom::kKick; voices[MID_TOM].curLen = 2000; voices[MID_TOM].phase=0; voices[MID_TOM].curPos=0; voices[MID_TOM].volume = vel01(v) * 0.8f;
   voices[MID_TOM].reconLP = 0.0f;
 }
 void SP12DrumSynthVoice::triggerHighTom(bool a, uint8_t v) {
-  voices[HIGH_TOM].curData = sp12_kick; voices[HIGH_TOM].curLen = 2000; voices[HIGH_TOM].phase=0; voices[HIGH_TOM].curPos=0; voices[HIGH_TOM].volume = vel01(v) * 0.7f;
+  voices[HIGH_TOM].curData = SP12Rom::kKick; voices[HIGH_TOM].curLen = 2000; voices[HIGH_TOM].phase=0; voices[HIGH_TOM].curPos=0; voices[HIGH_TOM].volume = vel01(v) * 0.7f;
   voices[HIGH_TOM].reconLP = 0.0f;
 }
 void SP12DrumSynthVoice::triggerRim(bool a, uint8_t v) {
-  voices[RIM].curData = sp12_snare; voices[RIM].curLen = 1000; voices[RIM].phase=0; voices[RIM].curPos=0; voices[RIM].volume = vel01(v) * 0.6f;
+  voices[RIM].curData = SP12Rom::kSnare; voices[RIM].curLen = 1000; voices[RIM].phase=0; voices[RIM].curPos=0; voices[RIM].volume = vel01(v) * 0.6f;
   voices[RIM].reconLP = 0.0f;
 }
 void SP12DrumSynthVoice::triggerCymbal(bool a, uint8_t v) {
-  voices[CYMBAL].curData = sp12_hat; voices[CYMBAL].curLen = 1000; voices[CYMBAL].phase=0; voices[CYMBAL].curPos=0; voices[CYMBAL].volume = vel01(v) * 1.2f;
+  voices[CYMBAL].curData = SP12Rom::kHat; voices[CYMBAL].curLen = 1000; voices[CYMBAL].phase=0; voices[CYMBAL].curPos=0; voices[CYMBAL].volume = vel01(v) * 1.2f;
   voices[CYMBAL].reconLP = 0.0f;
 }
 

@@ -97,23 +97,25 @@ public:
     using SequencerHubPageBase::SequencerHubPageBase;
 
     void onEnter(int context) override;
+    void onExit() override;
+    bool showsMidi() const { return midiOverview_; }
+    const char* helpAnchor() const override { return midiOverview_ ? "HUB MIDI" : nullptr; }
+    bool ownsBracketKeys() const override { return midiGrabGeneration_ != 0; }
     void draw(IGfx& gfx) override;
     bool handleEvent(UIEvent& event) override;
     void tick() override;
 
 private:
     bool midiOverview_{false};
-    // GRAB (Y twice within kGrabConfirmMs): the armed request, then the
-    // pending one the player task is reading; tick() takes the result.
-    static constexpr uint32_t kGrabConfirmMs = 4000;
-    bool midiGrabArmed_{false};
-    uint32_t midiGrabArmedMs_{0};
-    uint16_t midiGrabTrack_{0};
-    uint16_t midiGrabChannels_{0};
+    // The player owns the notes. A nonzero generation pins the source until
+    // the preview is saved or dismissed, even if the SD read is still pending.
+    uint32_t midiGrabGeneration_{0};
+    char midiGrabLabel_[16]{};
     uint32_t midiGrabStartBar_{0};
     uint32_t midiGrabEndBar_{0};
-    int8_t midiGrabVoice_{0};
-    bool midiGrabPending_{false};
+    uint8_t midiGrabVoice_{0};
+    int8_t midiGrabSlot_{-1};
+    bool midiGrabPresented_{false};
     bool midiReturnToPlayer_{false};
     bool midiRouteEdit_{false};
     // O on the MIDI overview: which tracks occupy each SEQTRAK output.
@@ -124,6 +126,10 @@ private:
     uint32_t midiGeneration_{0};
 
     void drawMidiOverview(IGfx& gfx);
+    void drawGrab(IGfx& gfx);
+    bool handleGrabEvent(UIEvent& event);
+    void cancelGrab();
+    void saveGrab();
     bool handleMidiOverviewEvent(UIEvent& event);
     bool toggleMidiLayer(uint8_t layerIndex);
     void syncMidiScroll(uint8_t layerCount);

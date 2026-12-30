@@ -82,25 +82,29 @@ inline int normalizeLegacyPage(int page) {
     return page;
 }
 
-// Alt/Fn+1..0 follow the workflows left to right (GENERATE, HUB, SONG,
-// PERFORM), one live page per digit. The old table pointed 3/4/8 at legacy
-// ids that resolve to SYNTH A/B and FEEL again, and left GENRE, MATERIAL,
-// KEYBOARD and PLAYER without a digit. 2 is PROJECT (owner, 0.9.17): load and
-// save are needed far more often than FEEL, which stays one [ ] away from
-// GENRE. MATERIAL BANK has no digit (and today no direct key at all).
+// Not a page: Alt/Fn+7 opens the global MIDI sync (TEMPO) overlay, exactly as
+// Alt+Y does. The display dispatches it; it is never a page id.
+constexpr int kTempoOverlayJump = -2;
+
+// Alt/Fn+1..0 jump table (owner, final): 1 SYNTH A, 2 SYNTH B, 3 DRUMS,
+// 4 HUB OVERVIEW (kPattern), 5 SONG (kArrange), 6 PERFORM / MIDI KEYBOARD
+// (kPerform), 7 TEMPO (kTempoOverlayJump: the Alt+Y overlay), 8 MIDI PLAYER
+// (kPlayer), 9 GENRE, 0 PROJECT. MATERIAL (kPhrase) has no digit: reach it
+// with ] from SONG. On MIDI PLAYER, Fn+1..9 mute tracks, so there Alt+digit is
+// the jump (the display keeps that exception).
 // Returns -1 for keys that are not page digits.
 inline int directJumpPage(char key) {
     switch (key) {
-        case '1': return kGenre;
-        case '2': return kProject;
-        case '3': return kPattern;   // OVERVIEW
-        case '4': return kSynthA;
-        case '5': return kSynthB;
-        case '6': return kDrums;
-        case '7': return kArrange;   // SONG
-        case '8': return kPhrase;    // MATERIAL
-        case '9': return kPerform;   // MIDI KEYBOARD
-        case '0': return kPlayer;    // MIDI PLAYER
+        case '1': return kSynthA;
+        case '2': return kSynthB;
+        case '3': return kDrums;
+        case '4': return kPattern;
+        case '5': return kArrange;
+        case '6': return kPerform;
+        case '7': return kTempoOverlayJump;
+        case '8': return kPlayer;
+        case '9': return kGenre;
+        case '0': return kProject;
         default: return -1;
     }
 }

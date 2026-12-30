@@ -9,15 +9,7 @@
 #include "../midi_import_screen.h"
 #include <memory>
 #include "help_dialog.h"
-#include "src/audio/pattern_paging.h"
 #include "src/state/scene_revision.h"
-
-// withAudioGuard() is a header-defined template, so the toast declaration
-// must be visible before the template is parsed without pulling ui_common.h
-// and its complete rendering dependency graph into every ProjectPage user.
-namespace UI {
-void showToast(const char* msg, int durationMs);
-}
 
 class ProjectPage : public IPage, public IMultiHelpFramesProvider {
  public:
@@ -26,6 +18,13 @@ class ProjectPage : public IPage, public IMultiHelpFramesProvider {
   void onEnter(int context = 0) override;
   bool handleEvent(UIEvent& ui_event) override;
   const std::string & getTitle() const override;
+  // The MIDI import browser also has a filename editor.
+  bool capturesTextEntry() const override {
+    return dialog_type_ == DialogType::SaveAs || dialog_type_ == DialogType::Rename ||
+           dialog_type_ == DialogType::NewProject ||
+           (dialog_type_ == DialogType::ImportMidi &&
+            GroovePuterUi::midiFileManager().mode() == GroovePuterUi::MidiFileManager::Mode::Rename);
+  }
 
   std::unique_ptr<MultiPageHelpDialog> getHelpDialog() override;
   int getHelpFrameCount() const override;
@@ -36,13 +35,13 @@ class ProjectPage : public IPage, public IMultiHelpFramesProvider {
     VisualStyle, Volume,
     LedMode, LedSource, LedColor, LedBri, LedFlash, LedTest,
     UsbRole, MidiDevice, MidiOutput, MidiInputEnabled, MidiInputChannel,
-    MidiInputTarget, MidiOutDest
+    MidiInputTarget, MidiOutDest, SeqtrakBoot
   };
 
  private:
-  enum class DialogType { None = 0, Load, SaveAs, ImportMidi, MidiImportTracks, MidiAdvance, ConfirmClear, Rename };
+  enum class DialogType { None = 0, Load, SaveAs, ImportMidi, MidiImportTracks, MidiAdvance, ConfirmClear, Rename, NewProject };
   enum class DialogFocus { List = 0, Cancel };
-  enum class SaveDialogFocus { Input = 0, Randomize, Save, Cancel };
+  enum class SaveDialogFocus { Input = 0, Randomize, Save, Cancel, Replace };
   enum class MidiImportProfile { Clean = 0, Loud };
   enum class MidiAdvanceFocus {
       Mode = 0,
@@ -67,7 +66,9 @@ class ProjectPage : public IPage, public IMultiHelpFramesProvider {
   void ensureSelectionVisible(int visibleRows);
   void randomizeSaveName();
   bool saveCurrentScene();
-  bool createNewScene();
+  bool createNewScene();          // Enter on New: opens the NEW PROJECT name dialog
+  void openNewDialog();
+  bool createNewSceneNamed();     // Enter in the NEW PROJECT dialog: creates with save_name_
   void openImportMidiDialog();
   void openMidiAdvanceDialog();
   void returnToMidiBrowser();
@@ -88,44 +89,15 @@ class ProjectPage : public IPage, public IMultiHelpFramesProvider {
   void ensureMainFocusVisible(int visibleRows);
   template <typename F>
   void withAudioGuard(F&& fn) {
-      const bool creatingNewProject = main_focus_ == MainFocus::New;
-      const std::string sceneNameBefore = creatingNewProject
-          ? mini_acid_.currentSceneName()
-          : std::string();
-      const std::string requestedNewProject = creatingNewProject
-          ? save_name_
-          : std::string();
-
       if (audio_guard_) audio_guard_(std::forward<F>(fn));
       else fn();
       GroovePuterState::markSceneMutated();
-
-      const std::string sceneNameAfter = creatingNewProject
-          ? mini_acid_.currentSceneName()
-          : std::string();
-      const bool newProjectRolledBack =
-          creatingNewProject &&
-          sceneNameAfter == sceneNameBefore &&
-          !requestedNewProject.empty() &&
-          requestedNewProject != sceneNameBefore;
-
-      // Core New/Clear already commits the empty project's page and JSON.
-      // Only an abandoned failed New still needs namespace cleanup here.
-      bool lifecycleOk = true;
-      if (newProjectRolledBack) {
-        // A failed New may have created pages before its scene JSON is written.
-        // A failed write returns to the original project; remove only the
-        // abandoned target namespace without switching active project state.
-        lifecycleOk = PatternPagingService::clearProjectPages(
-            requestedNewProject);
-      }
-
-      if (!lifecycleOk) UI::showToast("Project cleanup failed", 1400);
   }
 
   void autoRouteMidi();
   bool adjustMidiInput(int delta);
   bool stepMidiOutDestination(int delta);
+  bool stepSeqtrakBootView(int delta);
 
   IGfx& gfx_;
   MiniAcid& mini_acid_;

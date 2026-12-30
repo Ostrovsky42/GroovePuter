@@ -571,6 +571,31 @@ void testDefaultFillsOnlyAnUnsetController() {
 }
 
 int main() {
+    {
+        GroovePuterMidi::CutoffControlChannel display;
+        GroovePuterMidi::CutoffVoice voice;
+        assert(display.knobValue(0) == -1);
+        voice.manual(82);
+        voice.select(3);
+        voice.manual(0);
+        display.publishKnobs(voice);
+        assert(display.knobValue(0) == 82);
+        assert(display.knobValue(3) == 0);
+        assert(display.knobValue(1) == -1);
+        voice.select(0);
+        assert(voice.startSweep(110, {true, true, 1, 0}, true, 32));
+        voice.select(3);
+        voice.tick({true, true, 1, 16});
+        display.publishKnobs(voice);
+        assert(display.knobValue(0) == 110 && display.knobValue(3) == 0);
+        const auto plot = display.curve();
+        assert((plot & 127) == 82 && ((plot >> 7) & 127) == 110);
+        assert((plot & (1u << 14)) && ((plot >> 15) & 63) == 32);
+        assert((plot >> 21) == 64);
+        voice.tick({true, true, 1, 32});
+        display.publishKnobs(voice);
+        assert(display.curve() == 0 && display.knobValue(0) == 82);
+    }
     testDefaultFillsOnlyAnUnsetController();
     testSixteenControllersRoundTripInBothWords();
     testControllerMetadataKindsAndNeutral();

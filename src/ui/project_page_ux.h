@@ -38,6 +38,33 @@ inline bool nameCharAllowed(char c) {
   return std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '_';
 }
 
+// Case-insensitive name equality (FAT file names are case-insensitive).
+inline bool sameNameIgnoringCase(const std::string& a, const std::string& b) {
+  if (a.size() != b.size()) return false;
+  for (std::size_t i = 0; i < a.size(); ++i) {
+    if (std::tolower(static_cast<unsigned char>(a[i])) !=
+        std::tolower(static_cast<unsigned char>(b[i]))) return false;
+  }
+  return true;
+}
+
+// The name the storage will actually use for a typed name (the name editor
+// admits only nameCharAllowed characters, so the storage's rules reduce to:
+// runs of '_' collapse, leading and trailing '_' go, and an empty result
+// becomes the default scene name). Used to refuse a New whose name already
+// exists before anything is cleared.
+inline std::string canonicalSceneName(const std::string& typed) {
+  std::string out;
+  for (char c : typed) {
+    if (c == '_' && !out.empty() && out.back() == '_') continue;
+    out.push_back(c);
+  }
+  while (!out.empty() && out.front() == '_') out.erase(out.begin());
+  while (!out.empty() && out.back() == '_') out.pop_back();
+  if (out.empty()) out = "grooveputer_scene";
+  return out;
+}
+
 inline void clampCaret(const std::string& s, std::size_t& caret) {
   if (caret > s.size()) caret = s.size();
 }

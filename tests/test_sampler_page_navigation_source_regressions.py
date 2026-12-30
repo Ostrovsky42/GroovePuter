@@ -37,9 +37,9 @@ def main() -> None:
             "legacy sampler factory must remain source-compatible")
     require('#include "sampler_page.h"' in drum_page,
             "DRUMS wrapper must own the SAMPLES tab")
-    require("if (pageCount() == 3)" in drum_page and
+    require("if (pageCount() == 2)" in drum_page and
             "addPage(std::make_shared<SamplerPage>" in drum_page,
-            "SAMPLES must attach as the fourth DRUMS tab before Tab navigation")
+            "SAMPLES must attach as the third DRUMS tab (after GRID and SOUND) before Tab navigation")
     require("SamplerPage(MiniAcid& mini_acid, AudioGuard audio_guard);" in page_h,
             "SamplerPage must be constructible as an internal DRUMS tab")
 
@@ -89,7 +89,7 @@ def main() -> None:
 
     require('"Alt+K       Sampler"' not in help_source,
             "global help must stop advertising standalone Alt+K sampler")
-    require('"Tab         GRID/SOUND/AUTO/SAMPLES"' in help_source and
+    require('"Tab         GRID/SOUND/SAMPLES"' in help_source and
             '"SAMPLES M   Layer ON/OFF"' in help_source and
             '"SAMPLES Bksp Clear pad sample"' in help_source and
             '"SAMPLES Enter Preview pad"' in help_source,

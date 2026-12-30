@@ -700,6 +700,10 @@ public:
   SceneManager();
   void loadDefaultScene();
   void wipeToZero();
+  // New uses the existing load scratch while the live scene remains intact.
+  static SceneManager prepareBlankScene();
+  void publishBlankScene(SceneManager&& candidate);
+  bool isBlankSceneCandidate() const { return scene_ == &sceneTransactionScratch(); }
   // Bumped whenever the shared scene is replaced as a whole: PROJECT RESET/boot
   // default, new project, any successful project load. Pages that keep an
   // unapplied choice compare it to drop that choice. Wraps; 1 byte of DRAM.
@@ -836,6 +840,8 @@ private:
       bool restoreResidentPage, const std::function<bool()>& acknowledge,
       const SceneSynthPreparation& prepare);
 
+  explicit SceneManager(Scene& scene) : scene_(&scene) {}
+  void resetBlankSceneState();
   static void markSceneReplaced();
 
   Scene* scene_;

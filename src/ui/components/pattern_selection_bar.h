@@ -26,6 +26,19 @@ class PatternSelectionBarComponent : public Component {
   void setCallbacks(Callbacks callbacks);
   int barHeight(IGfx& gfx) const;
 
+  void setTrackCells(Rect first, int stride, int count) {
+    setBoundaries({first.x, first.y, (count - 1) * stride + first.w, first.h});
+    state_.pattern_count = count;
+    last_layout_ = {};
+    last_layout_.columns = count;
+    last_layout_.bounds_x = first.x;
+    last_layout_.row_y = first.y;
+    last_layout_.pattern_size = first.w;
+    last_layout_.pattern_height = first.h;
+    last_layout_.spacing = stride - first.w;
+    last_layout_valid_ = true;
+  }
+
   bool handleEvent(UIEvent& ui_event) override;
   bool handleEventLegacy(UIEvent& ui_event) { return handleEvent(ui_event); }
   bool handleEventLegacyUnowned(UIEvent& ui_event) { return handleEvent(ui_event); }

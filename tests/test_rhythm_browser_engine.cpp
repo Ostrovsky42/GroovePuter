@@ -15,6 +15,8 @@
 #include "src/ui/pages/drum_sequencer_page.h"
 #undef private
 
+#include "src/ui/ui_common.h"
+
 SerialMock Serial;
 SDMock SD;
 
@@ -27,11 +29,8 @@ class BrowserTestGfx final : public IGfx {
   void clear(IGfxColor) override {}
   void drawPixel(int, int, IGfxColor) override {}
   int maxRight = 0;
-  // Right edge of text in the browser's middle band (y 27..67: names, info,
-  // hear line), which must stay clear of the miniature at x 186.
+  // The name column must end before the 16 x 8 preview at x 124.
   int bandRight = 0;
-  // Miniature cells: fills at x >= 180 (solid hit 2x4, soft hit 2x1). The beat grid
-  // is drawn with lines, not fills, so it is not counted as hits.
   int miniHits = 0;
   int miniSoft = 0;
   void drawText(int x, int y, const char* value) override {
@@ -39,15 +38,15 @@ class BrowserTestGfx final : public IGfx {
     text += value;
     const int right = x + int(std::strlen(value)) * 6;
     if (right > maxRight) maxRight = right;
-    if (y >= 27 && y <= 67 && right > bandRight) bandRight = right;
+    if (y >= 36 && y <= 92 && right > bandRight) bandRight = right;
   }
   void drawImage(int, int, const uint16_t*, int, int) override {}
   void drawRect(int, int, int, int, IGfxColor) override {}
   void drawCircle(int, int, int, IGfxColor) override {}
   void drawKnobFace(int, int, int, IGfxColor, IGfxColor) override {}
-  void fillRect(int x, int, int, int h, IGfxColor) override {
-    if (x < 180) return;
-    if (h == 1) ++miniSoft;
+  void fillRect(int x, int, int w, int h, IGfxColor) override {
+    if (x < 124 || w != 5) return;
+    if (h == 2) ++miniSoft;
     else ++miniHits;
   }
   void fillCircle(int, int, int, IGfxColor) override {}
@@ -345,8 +344,13 @@ int main() {
   optTap.app_event_type = GROOVEPUTER_APP_EVENT_TOGGLE_SOURCE;
   assert(drumPage.handleEvent(optTap));
   gfx.text.clear();
-  drumPage.draw(gfx);
-  assert(gfx.text.find("RHYTHMS") != std::string::npos);
+  {
+    UI::UiShellFrameModel frame{};
+    UI::beginShellFrameModel(frame);
+    drumPage.draw(gfx);
+    UI::endShellFrameModel();
+    assert(frame.panel == UI::Panel::Rhythms);
+  }
   UIEvent closeOpt{};
   closeOpt.event_type = GROOVEPUTER_KEY_DOWN;
   closeOpt.scancode = GROOVEPUTER_ESCAPE;
@@ -356,8 +360,13 @@ int main() {
   open.key = 'r';
   open.alt = true;
   assert(drumPage.handleEvent(open));
-  drumPage.draw(gfx);
-  assert(gfx.text.find("RHYTHM") != std::string::npos);
+  {
+    UI::UiShellFrameModel frame{};
+    UI::beginShellFrameModel(frame);
+    drumPage.draw(gfx);
+    UI::endShellFrameModel();
+    assert(frame.panel == UI::Panel::Rhythms);
+  }
   UIEvent listen{};
   listen.event_type = GROOVEPUTER_KEY_DOWN;
   listen.key = '\t';
@@ -414,7 +423,7 @@ int main() {
   // an empty group shows EMPTY instead of a foreign rhythm.
   {
     drumPage.onEnter(0);
-    drumPage.browserIndex_ = drumPage.browserVariant_ = drumPage.browserGroup_ = 0;
+    drumPage.browser_.index = drumPage.browser_.variant = drumPage.browser_.group = 0;
     assert(drumPage.handleEvent(open));
     assert(drumPage.browserOpen_);
     assert(drumPage.handleEvent(optTap));
@@ -422,11 +431,11 @@ int main() {
     assert(drumPage.handleEvent(open));
     assert(drumPage.handleEvent(down));
     assert(drumPage.handleEvent(down));
-    const uint8_t remembered = drumPage.browserIndex_;
+    const uint8_t remembered = drumPage.browser_.index;
     assert(remembered != 0);
     assert(drumPage.handleEvent(closeOpt));
     assert(drumPage.handleEvent(open));
-    assert(drumPage.browserIndex_ == remembered);  // position survives close
+    assert(drumPage.browser_.index == remembered);  // position survives close
 
     // G: stay on the current rhythm when it is in the next group.
     int inHouse = -1;
@@ -436,41 +445,41 @@ int main() {
           RhythmBrowser::matchesGroup(d, RhythmBrowser::Group::House)) inHouse = i;
     }
     assert(inHouse >= 0);
-    drumPage.browserGroup_ = 0;
-    drumPage.browserIndex_ = static_cast<uint8_t>(inHouse);
+    drumPage.browser_.group = 0;
+    drumPage.browser_.index = static_cast<uint8_t>(inHouse);
     UIEvent gKey{};
     gKey.event_type = GROOVEPUTER_KEY_DOWN;
     gKey.key = 'g';
     assert(drumPage.handleEvent(gKey));
-    assert(drumPage.browserGroup_ == 1);
-    assert(drumPage.browserIndex_ == inHouse);
+    assert(drumPage.browser_.group == 1);
+    assert(drumPage.browser_.index == inHouse);
 
     // Alt+G walks the groups backwards, wrapping below ALL; other Alt chords
     // stay unhandled.
     UIEvent altG = gKey;
     altG.alt = true;
     assert(drumPage.handleEvent(altG));
-    assert(drumPage.browserGroup_ == 0);
+    assert(drumPage.browser_.group == 0);
     assert(drumPage.handleEvent(altG));
-    assert(drumPage.browserGroup_ ==
+    assert(drumPage.browser_.group ==
            static_cast<uint8_t>(RhythmBrowser::Group::Count) - 1);
     assert(drumPage.handleEvent(gKey));  // forward wraps to ALL again
-    assert(drumPage.browserGroup_ == 0);
+    assert(drumPage.browser_.group == 0);
     UIEvent altX = gKey;
     altX.alt = true;
     altX.key = 'x';
     assert(!drumPage.handleEvent(altX));
     // The info line carries no ATLAS / PRESET / VOCAB source label.
-    drumPage.browserIndex_ = static_cast<uint8_t>(inHouse);
+    drumPage.browser_.index = static_cast<uint8_t>(inHouse);
     gfx.text.clear();
     drumPage.draw(gfx);
     assert(gfx.text.find("VAR ") != std::string::npos);
     assert(gfx.text.find("ATLAS") == std::string::npos);
     assert(gfx.text.find("PRESET") == std::string::npos);
     assert(gfx.text.find("VOCAB") == std::string::npos);
-    assert(gfx.text.find("G/Alt+G GRP") != std::string::npos);
-    drumPage.browserGroup_ = 1;
-    drumPage.browserIndex_ = static_cast<uint8_t>(inHouse);
+    assert(std::strstr(UI::publishedShellInfoLeft(), "G GROUP"));
+    drumPage.browser_.group = 1;
+    drumPage.browser_.index = static_cast<uint8_t>(inHouse);
 
     // An empty group (if the catalog has one) shows EMPTY and cannot APPLY.
     for (uint8_t g = 1; g < static_cast<uint8_t>(RhythmBrowser::Group::Count); ++g) {
@@ -481,17 +490,17 @@ int main() {
                RhythmBrowser::matchesGroup(d, static_cast<RhythmBrowser::Group>(g));
       }
       if (any) continue;
-      drumPage.browserGroup_ = static_cast<uint8_t>(g - 1);
+      drumPage.browser_.group = static_cast<uint8_t>(g - 1);
       assert(drumPage.handleEvent(gKey));
-      assert(drumPage.browserGroup_ == g);
+      assert(drumPage.browser_.group == g);
       gfx.text.clear();
       drumPage.draw(gfx);
       assert(gfx.text.find("EMPTY") != std::string::npos);
-      assert(!drumPage.browserSelectionInGroup_());
+      assert(!drumPage.browser_.inGroup());
       break;
     }
-    drumPage.browserGroup_ = 0;
-    drumPage.browserIndex_ = drumPage.browserVariant_ = 0;
+    drumPage.browser_.group = 0;
+    drumPage.browser_.index = drumPage.browser_.variant = 0;
     assert(drumPage.handleEvent(closeOpt));
     drumPage.onExit();
     std::puts("Rhythm Browser Opt/position/G/EMPTY: PASS");
@@ -526,9 +535,11 @@ int main() {
     gfx.maxRight = 0;
     drumPage.draw(gfx);
     char target[32];
-    std::snprintf(target, sizeof(target), "ENTER: ALL 8 VOICES -> DRUMS %c%d",
+    std::snprintf(target, sizeof(target), "GP DR %c%d  ALL 8 VOICES",
                   bank == 1 ? 'B' : 'A', slot + 1);
     assert(gfx.text.find(target) != std::string::npos);
+    assert(std::strstr(UI::publishedShellInfoRight(), "ENT APPLY") &&
+           std::strstr(UI::publishedShellInfoLeft(), "TAB HEAR"));
     assert(gfx.text.find("UNAVAILABLE") == std::string::npos);
     assert(gfx.text.find("VAR 1/") != std::string::npos);
     assert(gfx.maxRight <= 240);
@@ -541,7 +552,7 @@ int main() {
       gfx.bandRight = 0;
       drumPage.draw(gfx);
       assert(gfx.maxRight <= 240);
-      assert(gfx.bandRight < 186);  // text never runs into the miniature
+      assert(gfx.bandRight < 124);  // text never runs into the miniature
     }
 
     UIEvent enter{};
@@ -556,7 +567,7 @@ int main() {
     assert(GroovePuterUndo::undoOwner().kind() == GroovePuterUndo::UndoKind::Pattern);
     gfx.text.clear();
     drumPage.draw(gfx);
-    assert(gfx.text.find("ENTER APPLY") == std::string::npos);  // back on the grid
+    assert(!std::strstr(UI::publishedShellInfoRight(), "ENT APPLY"));  // back on the grid
 
     UIEvent undo{};
     undo.event_type = GROOVEPUTER_APPLICATION_EVENT;
@@ -581,7 +592,7 @@ int main() {
     assert(std::memcmp(live.voices, expected.drums.voices, sizeof(live.voices)) == 0);
     gfx.text.clear();
     drumPage.draw(gfx);
-    assert(gfx.text.find("ENTER APPLY") == std::string::npos);
+    assert(!std::strstr(UI::publishedShellInfoRight(), "ENT APPLY"));
     assert(drumPage.handleEvent(undo));
     assert(std::memcmp(&live, &beforeApply, sizeof(DrumPatternSet)) == 0);
     engine.stop();
@@ -652,7 +663,7 @@ int main() {
     assert(gfx.text.find("TAB HEAR  M SOLO") == std::string::npos);
 
     // Miniature of the first entry (variant 0) matches the candidate that
-    // hearing and APPLY materialize: one fill per hit, soft hits as 2x1 dots.
+    // hearing and APPLY materialize: one fill per hit, soft hits as 5x2 marks.
     {
       RhythmBrowser::Descriptor shown{};
       assert(RhythmBrowser::descriptorAt(0, shown));
@@ -737,7 +748,7 @@ int main() {
     assert(gfx.text.find("3KIK") == std::string::npos);
     assert(gfx.text.find("0CLP") == std::string::npos);
     assert(gfx.maxRight <= 240);
-    assert(gfx.bandRight < 186);
+    assert(gfx.bandRight < 124);
     assert(gfx.miniHits + gfx.miniSoft > 0);
 
     // Esc ends the audition and restores the mutes from before HEAR.
@@ -801,5 +812,330 @@ int main() {
     GroovePuterOutput::restoreLegacyCompatibility(GroovePuterOutput::Track::Drums);
     GroovePuterOutput::restoreLegacyCompatibility(GroovePuterOutput::Track::SynthA);
     std::puts("Rhythm Browser audition mutes: PASS");
+  }
+
+  // Characterisation of the browser rules before the shared Selection:
+  // Up/Down reset the variant to 1, Left/Right wrap it, an empty group ignores
+  // Left/Right, Space hears like Tab, and a group change that lands on an empty
+  // group stops hearing.
+  {
+    drumPage.onEnter(0);
+    drumPage.browser_.index = drumPage.browser_.variant = drumPage.browser_.group = 0;
+    int multi = -1;
+    for (int i = 0; i < RhythmBrowser::count() && multi < 0; ++i) {
+      RhythmBrowser::Descriptor d{};
+      if (RhythmBrowser::descriptorAt(static_cast<uint8_t>(i), d) && d.variantCount > 1) multi = i;
+    }
+    assert(multi >= 0);
+    drumPage.browser_.index = static_cast<uint8_t>(multi);
+    assert(drumPage.handleEvent(open));
+    UIEvent rightKey{};
+    rightKey.event_type = GROOVEPUTER_KEY_DOWN;
+    rightKey.scancode = GROOVEPUTER_RIGHT;
+    UIEvent leftKey = rightKey;
+    leftKey.scancode = GROOVEPUTER_LEFT;
+    RhythmBrowser::Descriptor multiDescriptor{};
+    assert(RhythmBrowser::descriptorAt(static_cast<uint8_t>(multi), multiDescriptor));
+    assert(drumPage.handleEvent(rightKey));
+    assert(drumPage.browser_.variant == 1);
+    assert(drumPage.handleEvent(leftKey));
+    assert(drumPage.handleEvent(leftKey));  // wraps below 1 to the last variant
+    assert(drumPage.browser_.variant == multiDescriptor.variantCount - 1);
+    assert(drumPage.handleEvent(rightKey));  // and wraps forward to 1 again
+    assert(drumPage.browser_.variant == 0);
+    assert(drumPage.handleEvent(rightKey));
+    assert(drumPage.browser_.variant == 1);
+    const uint8_t before = drumPage.browser_.index;
+    assert(drumPage.handleEvent(down));
+    assert(drumPage.browser_.index != before);
+    assert(drumPage.browser_.variant == 0);  // moving resets the variant
+    // The miniature and hearing use the selected variant: Right changes what
+    // the page materializes.
+    drumPage.browser_.index = static_cast<uint8_t>(multi);
+    drumPage.browser_.variant = 0;
+    assert(drumPage.materializeBrowserCandidate_());
+    const DrumPatternSet variantZero = drumPage.browserBuffers_->candidate.drums;
+    assert(drumPage.handleEvent(rightKey));
+    assert(drumPage.materializeBrowserCandidate_());
+    assert(std::memcmp(variantZero.voices, drumPage.browserBuffers_->candidate.drums.voices,
+                       sizeof(variantZero.voices)) != 0);
+
+    // Space hears and stops like Tab.
+    UIEvent space{};
+    space.event_type = GROOVEPUTER_KEY_DOWN;
+    space.key = ' ';
+    assert(drumPage.handleEvent(space));
+    assert(drumPage.audition_.active() && engine.isPlaying());
+    assert(drumPage.audition_.startedTransport());
+    // Up while hearing restages the new rhythm and keeps the session.
+    assert(drumPage.handleEvent(down));
+    assert(drumPage.audition_.active());
+    // M toggles SOLO (after a bar boundary has made the rhythm active).
+    engine.processSequencerEvents(0);
+    UIEvent mKey{};
+    mKey.event_type = GROOVEPUTER_KEY_DOWN;
+    mKey.key = 'm';
+    assert(drumPage.handleEvent(mKey));
+    assert(drumPage.audition_.soloRequested());
+    assert(drumPage.handleEvent(mKey));
+    assert(!drumPage.audition_.soloRequested());
+    assert(drumPage.handleEvent(space));
+    assert(!drumPage.audition_.active() && !engine.isPlaying());
+
+    // Hearing then G onto an empty group stops hearing.
+    for (uint8_t g = 1; g < static_cast<uint8_t>(RhythmBrowser::Group::Count); ++g) {
+      bool any = false;
+      for (int i = 0; i < RhythmBrowser::count(); ++i) {
+        RhythmBrowser::Descriptor d{};
+        any |= RhythmBrowser::descriptorAt(static_cast<uint8_t>(i), d) &&
+               RhythmBrowser::matchesGroup(d, static_cast<RhythmBrowser::Group>(g));
+      }
+      if (any) continue;
+      drumPage.browser_.group = static_cast<uint8_t>(g - 1);
+      assert(drumPage.handleEvent(space));
+      assert(drumPage.audition_.active());
+      UIEvent gKey2{};
+      gKey2.event_type = GROOVEPUTER_KEY_DOWN;
+      gKey2.key = 'g';
+      assert(drumPage.handleEvent(gKey2));
+      assert(drumPage.browser_.group == g && !drumPage.browser_.inGroup());
+      assert(!drumPage.audition_.active() && !engine.isPlaying());
+      assert(drumPage.handleEvent(rightKey));  // no variant in an empty group
+      break;
+    }
+    drumPage.browser_.group = 0;
+    drumPage.browser_.index = drumPage.browser_.variant = 0;
+    assert(drumPage.handleEvent(closeOpt));
+    drumPage.onExit();
+    if (engine.isPlaying()) engine.stop();
+    std::puts("Rhythm Browser variant/Space/M characterisation: PASS");
+  }
+
+  // Aa on the local DRUMS grid opens and closes the browser like Opt; while
+  // hearing it ends the audition and the transport the audition started; it
+  // does nothing on the other DRUMS tabs.
+  {
+    UIEvent aa{};
+    aa.event_type = GROOVEPUTER_APPLICATION_EVENT;
+    aa.app_event_type = GROOVEPUTER_APP_EVENT_CYCLE_GRID;
+    drumPage.onEnter(0);
+    assert(!drumPage.browserOpen_);
+    assert(drumPage.handleEvent(aa));
+    assert(drumPage.browserOpen_);
+    drumPage.browser_.index = 3;
+    assert(drumPage.handleEvent(aa));
+    assert(!drumPage.browserOpen_);
+    assert(drumPage.handleEvent(aa));
+    assert(drumPage.browser_.index == 3);  // the position is remembered
+    assert(drumPage.handleEvent(listen));
+    assert(drumPage.audition_.active() && engine.isPlaying());
+    assert(drumPage.handleEvent(aa));
+    assert(!drumPage.browserOpen_ && !drumPage.audition_.active() && !engine.isPlaying());
+    // Other DRUMS tabs: Aa is not the browser's.
+    UIEvent tabDown{};
+    tabDown.event_type = GROOVEPUTER_APPLICATION_EVENT;
+    tabDown.app_event_type = GROOVEPUTER_APP_EVENT_MULTIPAGE_DOWN;
+    UIEvent tabUp = tabDown;
+    tabUp.app_event_type = GROOVEPUTER_APP_EVENT_MULTIPAGE_UP;
+    assert(drumPage.handleEvent(tabDown));
+    assert(drumPage.activePageIndex() != 0);
+    assert(!drumPage.handleEvent(aa));
+    assert(!drumPage.browserOpen_);
+    assert(drumPage.handleEvent(tabUp));
+    assert(drumPage.activePageIndex() == 0);
+    drumPage.onExit();
+    std::puts("Rhythm Browser Aa on local DRUMS: PASS");
+  }
+
+  // Hearing from a device-only session (SEQTRAK): the rhythm sounds as MIDI
+  // drum hits, nothing is sounded locally, and no Start, Stop or Clock leaves
+  // GroovePuter because of it. A local hearing still publishes them.
+  {
+    using GroovePuterMidi::TransportClockSource;
+    auto& runtime = GroovePuterMidi::transportClockRuntime();
+    struct Counts { int start = 0, stop = 0, clock = 0, drumHits = 0, synthHits = 0; };
+    uint32_t sequence = 20000;
+    uint32_t tickBase = 0;
+    bool wasPlaying = false;
+    const auto runBlocks = [&](int blocks, Counts& counts) {
+      for (int i = 0; i < blocks; ++i) {
+        if (engine.isPlaying() && !wasPlaying) tickBase = 0;  // a new start begins the bar
+        wasPlaying = engine.isPlaying();
+        queue.beginMidiRenderBlock(
+            sequence++, 512, 0.0f, 120.0f, 44100.0f, engine.isPlaying(),
+            GroovePuterMidi::publishesOutboundTransport(TransportClockSource::GroovePuterInternal));
+        if (engine.isPlaying()) engine.processSequencerEvents(tickBase++ % 384);
+        queue.endMidiRenderBlock();
+        ScheduledMidiTransportEvent transport{};
+        while (queue.transportQueue().tryPop(transport)) {
+          counts.start += transport.type == MidiTransportEventType::Start;
+          counts.stop += transport.type == MidiTransportEventType::Stop;
+          counts.clock += transport.type == MidiTransportEventType::Clock;
+        }
+        ScheduledMusicalEvent emitted{};
+        while (queue.tryPop(emitted)) {
+          if (emitted.event.type != MusicalEventType::NoteOn) continue;
+          counts.drumHits += emitted.event.target == MusicalEventTarget::Drums;
+          counts.synthHits += emitted.event.target != MusicalEventTarget::Drums;
+        }
+      }
+    };
+    GroovePuterOutput::restoreLegacyCompatibility(GroovePuterOutput::Track::Drums);
+    assert(!engine.isPlaying());
+    {  // Reset the queue and the publisher edge before measuring.
+      Counts warm;
+      runBlocks(2, warm);
+    }
+
+    // Control: the local rule still publishes Start, Clock and Stop.
+    {
+      Counts counts;
+      RhythmAuditionSession local;
+      assert(local.begin(engine, AudioGuard{}, false) == RhythmAuditionSession::Begin::Started);
+      assert(!runtime.outboundTransportSuppressed() && !GroovePuterOutput::auditionExternalOnly());
+      runBlocks(40, counts);
+      assert(counts.start == 1 && counts.clock > 0);
+      local.stop();
+      assert(!engine.isPlaying());
+      runBlocks(3, counts);
+      assert(counts.stop == 1);
+    }
+
+    const std::vector<unsigned char> sceneBefore = [&] {
+      std::vector<unsigned char> bytes(sizeof(Scene));
+      std::memcpy(bytes.data(), &engine.sceneManager().currentScene(), sizeof(Scene));
+      return bytes;
+    }();
+    bool mutedBefore[10];
+    for (int i = 0; i < 10; ++i) mutedBefore[i] = !engine.isTrackActive(i);
+    const auto undoKindBefore = GroovePuterUndo::undoOwner().kind();
+    const auto undoSizeBefore = GroovePuterUndo::undoOwner().payloadSize();
+    const auto assertQuiet = [&]() {
+      assert(!engine.isPlaying());
+      assert(!runtime.outboundTransportSuppressed());
+      assert(!GroovePuterOutput::auditionExternalOnly());
+      assert(GroovePuterOutput::allowsInternal(GroovePuterOutput::Track::Drums,
+                                               GroovePuterOutput::SourceClass::Pattern));
+      Counts after;
+      runBlocks(4, after);  // no late Stop, Start or Clock
+      assert(after.start == 0 && after.stop == 0 && after.clock == 0);
+    };
+    const auto assertUntouched = [&]() {
+      assert(std::memcmp(sceneBefore.data(), &engine.sceneManager().currentScene(), sizeof(Scene)) == 0);
+      for (int i = 0; i < 10; ++i) assert(engine.isTrackActive(i) == !mutedBefore[i]);
+      assert(GroovePuterUndo::undoOwner().kind() == undoKindBefore);
+      assert(GroovePuterUndo::undoOwner().payloadSize() == undoSizeBefore);
+    };
+
+    // Start, hear, restage, SOLO, stop.
+    {
+      Counts counts;
+      RhythmAuditionSession dev;
+      assert(dev.begin(engine, AudioGuard{}, true, &catalogCandidate.drums, true) ==
+             RhythmAuditionSession::Begin::Started);
+      assert(dev.deviceOnly() && dev.active() && engine.isPlaying());
+      assert(runtime.outboundTransportSuppressed() && GroovePuterOutput::auditionExternalOnly());
+      assert(!GroovePuterOutput::allowsInternal(GroovePuterOutput::Track::Drums,
+                                                GroovePuterOutput::SourceClass::Pattern));
+      assert(GroovePuterOutput::allowsMidi(GroovePuterOutput::Track::Drums,
+                                           GroovePuterOutput::SourceClass::Pattern));
+      assert(std::strcmp(dev.stateLine(), "PENDING NEXT BAR") == 0 ||
+             std::strcmp(dev.stateLine(), "SOLO") == 0);
+      runBlocks(120, counts);  // past the first bar start
+      assert(counts.start == 0 && counts.stop == 0 && counts.clock == 0);
+      assert(counts.drumHits > 0);   // the rhythm reaches MIDI OUT
+      assert(counts.synthHits == 0);  // SOLO: the song's synths are silent
+      assert(std::strcmp(dev.stateLine(), "SOLO") == 0);
+      // A second candidate is pending until the next bar, then audible.
+      DrumPatternSet other = catalogCandidate.drums;
+      other.voices[0].steps[0].hit = !other.voices[0].steps[0].hit;
+      assert(dev.stage(other));
+      assert(std::strcmp(dev.stateLine(), "PENDING NEXT BAR") == 0);
+      assert(!dev.tick(&other));
+      runBlocks(300, counts);
+      assert(std::strcmp(dev.stateLine(), "SOLO") == 0);
+      assert(counts.start == 0 && counts.stop == 0 && counts.clock == 0);
+      // M: the song joins at the next bar.
+      assert(dev.setSolo(false));
+      assert(std::strcmp(dev.stateLine(), "MODE / NEXT BAR") == 0);
+      runBlocks(400, counts);
+      assert(std::strcmp(dev.stateLine(), "WITH SONG") == 0);
+      assert(counts.start == 0 && counts.stop == 0 && counts.clock == 0);
+      dev.stop();
+      assert(!dev.active());
+      assertQuiet();
+      assertUntouched();
+    }
+
+    // Every way out ends the session, stops the transport it started and
+    // clears both holds.
+    const auto hearAgain = [&](RhythmAuditionSession& dev) {
+      assert(dev.begin(engine, AudioGuard{}, true, &catalogCandidate.drums, true) ==
+             RhythmAuditionSession::Begin::Started);
+      Counts warm;
+      runBlocks(30, warm);
+      assert(warm.start == 0 && warm.clock == 0);
+    };
+    {  // transport stopped elsewhere
+      RhythmAuditionSession dev;
+      hearAgain(dev);
+      engine.stop();
+      assert(dev.tick(&catalogCandidate.drums));
+      assert(!dev.active());
+      assertQuiet();
+    }
+    {  // the scene changed under the audition while the transport kept playing
+      RhythmAuditionSession dev;
+      hearAgain(dev);
+      GroovePuterState::markSceneMutated();
+      Counts counts;
+      runBlocks(2, counts);
+      assert(dev.tick(&catalogCandidate.drums));
+      assert(!dev.active());
+      assertQuiet();
+    }
+    {  // external clock took the transport
+      RhythmAuditionSession dev;
+      hearAgain(dev);
+      runtime.setSource(TransportClockSource::SeqtrakExternal);
+      assert(dev.tick(&catalogCandidate.drums));
+      assert(!dev.active());
+      runtime.setSource(TransportClockSource::GroovePuterInternal);
+      assertQuiet();
+    }
+    {  // an owner that goes away
+      {
+        RhythmAuditionSession dev;
+        hearAgain(dev);
+      }
+      assertQuiet();
+    }
+    {  // external clock owns the transport: hearing does not begin
+      runtime.setSource(TransportClockSource::SeqtrakExternal);
+      RhythmAuditionSession dev;
+      assert(dev.begin(engine, AudioGuard{}, true, &catalogCandidate.drums, true) ==
+             RhythmAuditionSession::Begin::ExternalClock);
+      runtime.setSource(TransportClockSource::GroovePuterInternal);
+      assert(!dev.active() && !engine.isPlaying());
+      assertQuiet();
+    }
+    {  // already playing, or MIDI out of DRUMS switched off: refused, nothing held
+      RhythmAuditionSession dev;
+      engine.start();
+      assert(dev.begin(engine, AudioGuard{}, true, &catalogCandidate.drums, true) ==
+             RhythmAuditionSession::Begin::Playing);
+      engine.stop();
+      assert(GroovePuterOutput::setMode(GroovePuterOutput::Track::Drums,
+                                        GroovePuterOutput::Mode::Internal));
+      assert(dev.begin(engine, AudioGuard{}, true, &catalogCandidate.drums, true) ==
+             RhythmAuditionSession::Begin::NoMidiOut);
+      GroovePuterOutput::restoreLegacyCompatibility(GroovePuterOutput::Track::Drums);
+      assert(!dev.active());
+      Counts after;
+      runBlocks(4, after);
+      assertQuiet();
+    }
+    assertUntouched();
+    std::puts("Rhythm Browser device-only audition: PASS");
   }
 }

@@ -1,4 +1,6 @@
 #pragma once
+#ifndef GROOVEPUTER_SONG_PATTERN_MATERIALIZER_H
+#define GROOVEPUTER_SONG_PATTERN_MATERIALIZER_H
 
 #include "../../scenes.h"
 #include "src/dsp/deterministic_rng.h"
@@ -506,3 +508,4 @@ Result generate(
 }
 
 }  // namespace SongPatternMaterializer
+#endif  // GROOVEPUTER_SONG_PATTERN_MATERIALIZER_H

@@ -1,6 +1,6 @@
 #pragma once
 
-// MATERIAL take API shared by the MATERIAL page and SONG FORM (T / Ctrl+Z).
+// MATERIAL take API shared with SONG for Ctrl+Z.
 // Kept out of phrase_page.h so SONG does not pull the whole MATERIAL header.
 
 #include <cstdint>
@@ -9,8 +9,7 @@
 #include "src/dsp/miniacid_engine.h"
 #include "src/state/undo_owner.h"
 
-// One MATERIAL take written into the Song at a row (the G action). Shared by the
-// MATERIAL page and the SONG FORM T key, so both write the same way.
+// One MATERIAL take written into the Song at a row by MATERIAL G.
 struct MaterialTakeOutcome {
   bool ok = false;
   int bars = 0;

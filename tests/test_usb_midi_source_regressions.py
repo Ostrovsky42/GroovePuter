@@ -78,9 +78,18 @@ def main() -> None:
             "desktop UI must receive a neutral USB snapshot without linking Cardputer TinyUSB")
     player_page = (ROOT / "src/ui/pages/smf_player_page.cpp").read_text(
         encoding="utf-8")
-    require("snapshotCardputerUsbMidiStatus()" in player_page and
-            "USB %s M%u OK%lu NO%lu B%lu H%lu Q%u" in player_page,
-            "MIDI Player must show endpoint health without relying on CDC logs")
+    now = player_page[player_page.index("void SmfPlayerPage::drawNowPlaying("):
+                      player_page.index("void SmfPlayerPage::drawMuteMixer(")]
+    stats = player_page[player_page.index("void SmfPlayerPage::drawPerformance("):
+                        player_page.index("void SmfPlayerPage::drawFooter(")]
+    require("snapshotCardputerUsbMidiStatus()" in now and "playerUsbState(usb)" in now
+            and "USB MIDI BLOCKED" in now and "usb.txAccepted" not in now,
+            "MIDI Player must show output availability and stalls without raw counters")
+    require("snapshotCardputerUsbMidiStatus()" in stats and
+            all(field in stats for field in ("usb.mounted", "usb.queuedSmfEvents",
+                "usb.txAccepted", "usb.txRejected", "usb.txRejectedEndpointBusy",
+                "usb.txRejectedEndpointStalled")),
+            "MIDI diagnostics must retain endpoint health and all counters without CDC logs")
 
     require("USBMIDI.h" not in sketch and "USB.h" not in sketch,
             "TinyUSB headers must stay isolated from the main UI translation unit")

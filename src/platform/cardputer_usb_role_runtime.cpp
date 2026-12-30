@@ -1,3 +1,4 @@
+#include "src/platform/gp_breadcrumb.h"
 #include "cardputer_usb_role_runtime.h"
 
 #if defined(ARDUINO) || defined(ESP_PLATFORM)
@@ -76,6 +77,7 @@ bool CardputerUsbRoleRuntime::restartPending() {
 }
 
 bool CardputerUsbRoleRuntime::setPendingRole(UsbBootRole role) {
+    GP_MARK(UsbRole, 1);
     if (!initialized_) init();
     pendingRole_ = role;
 

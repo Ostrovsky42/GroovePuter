@@ -3,6 +3,7 @@
 #include "sample_index.h"
 
 #include <cstring>
+#include "src/platform/gp_breadcrumb.h"
 #include <algorithm>
 #include <cstdio>
 #include <vector>
@@ -73,6 +74,7 @@ void SampleIndex::scanDirectory(const std::string& dirPath) {
   while (true) {
     File entry = dir.openNextFile();
     if (!entry) break;
+    GP_PROGRESS(FileOp, GroovePuterCrash::FileOpSite::ScanDirectory);
 
     if (!entry.isDirectory()) {
       const char* name = entry.name();
@@ -109,6 +111,7 @@ void SampleIndex::scanDirectory(const std::string& dirPath) {
 
   struct dirent* entry;
   while ((entry = readdir(dir)) != nullptr) {
+    GP_PROGRESS(FileOp, GroovePuterCrash::FileOpSite::ScanDirectory);
     if (entry->d_type == DT_REG) {
       char* ext = strrchr(entry->d_name, '.');
       if (ext && strcasecmp(ext, ".wav") == 0) {

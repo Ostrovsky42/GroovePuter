@@ -30,7 +30,8 @@ public:
   static constexpr std::size_t kMaxOutputBytes = 448;
 
   SamplerSceneFilter(SceneSampleFilterDirection direction,
-                     const SampleIndex* index = nullptr);
+                     const SampleIndex* index = nullptr,
+                     bool preserveUnresolvedRefs = true);
 
   bool accept(char c, const char*& data, std::size_t& len);
   bool finish(bool publishLoad = true);
@@ -48,6 +49,7 @@ private:
 
   SceneSampleFilterDirection direction_;
   const SampleIndex* index_;
+  bool preserveUnresolvedRefs_;
 
   bool failed_ = false;
   bool finished_ = false;
@@ -103,10 +105,12 @@ template <typename Writer>
 class SamplerSceneWriteFilter {
 public:
   explicit SamplerSceneWriteFilter(Writer& writer,
-                                   const SampleIndex* index = nullptr)
+                                   const SampleIndex* index = nullptr,
+                                   bool preserveUnresolvedRefs = true)
       : writer_(writer),
         filter_(SceneSampleFilterDirection::Save,
-                index ? index : scenePersistenceSampleIndex()) {}
+                index ? index : scenePersistenceSampleIndex(),
+                preserveUnresolvedRefs) {}
 
   std::size_t write(const uint8_t* data, std::size_t len) {
     std::size_t consumed = 0;

@@ -79,6 +79,43 @@ GroovePuterMidi::MidiDeviceProfile parseProfile(const char* value) {
     return GroovePuterMidi::MidiDeviceProfile::SeqtrakNative;
 }
 
+void testEditorRouteFollowsBoundLane() {
+    using namespace GroovePuterMidi;
+    auto settings = makeDefaultMidiOutputSettings(MidiDeviceProfile::SeqtrakNative);
+    publishMidiPatternStartupRoutes(settings);
+    FakeUsbMidiTransport transport;
+    UsbMidiOutput output(transport);
+    for (auto ch : output.patternRouteView().channel) assert(ch == -1);
+    assert(output.begin());
+    output.pollConnection();
+    constexpr int8_t expected[] = {7,8,0,1,3,4,5,6,5,2};
+    auto bound = output.patternRouteView();
+    assert(std::memcmp(bound.channel, expected, sizeof expected) == 0);
+    publishPatternRouteView(bound);
+    settings.synthAChannel = 8;
+    settings.synthBChannel = 7;
+    settings.drumRoutes[7].enabled = false;
+    publishMidiPatternStartupRoutes(settings);
+    assert(output.patternRouteView().channel[0] == 7);
+    assert(output.patternRouteView().channel[9] == 2);
+    assert(output.begin());
+    output.pollConnection();
+    bound = output.patternRouteView();
+    assert(bound.channel[0] == 8 && bound.channel[1] == 7);
+    assert(bound.channel[2] == 0 && bound.channel[9] == -1);
+    publishPatternRouteView(bound);
+    PatternRouteView snapshot;
+    assert(readPatternRouteView(snapshot));
+    assert(std::memcmp(snapshot.channel, bound.channel, sizeof expected) == 0);
+    assert(transport.packets.empty());
+    output.handleMusicalEvent(patternEvent(
+        MusicalEventType::NoteOn, MusicalEventTarget::SynthA, 0, 64));
+    output.handleMusicalEvent(patternEvent(
+        MusicalEventType::NoteOn, MusicalEventTarget::Drums, 7, 60));
+    assert(transport.packets.size() == 1);
+    expectPacket(transport.packets.front(), PacketType::NoteOn, 8, 64);
+}
+
 void testProfile(GroovePuterMidi::MidiDeviceProfile profile) {
     const auto settings = GroovePuterMidi::makeDefaultMidiOutputSettings(profile);
     GroovePuterMidi::publishMidiPatternStartupRoutes(settings);
@@ -181,6 +218,7 @@ void testProfile(GroovePuterMidi::MidiDeviceProfile profile) {
 
 int main(int argc, char** argv) {
     assert(argc == 2);
+    testEditorRouteFollowsBoundLane();
     testProfile(parseProfile(argv[1]));
     return 0;
 }
