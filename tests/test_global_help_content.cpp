@@ -61,6 +61,11 @@ int main() {
     assert(globalContains("Alt+Y       Tempo / MIDI clock"));
     assert(sectionContains(WorkflowPages::kDx, "=== DX"));
     assert(sectionContains(WorkflowPages::kDx, "MIDI"));
+    assert(sectionContains(WorkflowPages::kDx, "Alt+O       Toggle local TB-303"));
+    assert(!sectionContains(WorkflowPages::kDx, "External MIDI only"));
+    assert(sectionContains(WorkflowPages::kProject, "Method: F   Find free block"));
+    assert(sectionContains(WorkflowPages::kProject, "R replaces only after warning"));
+    assert(sectionContains(WorkflowPages::kProject, "Esc cancels replacement"));
     assert(sectionContains(WorkflowPages::kDx, "Velocity / gate"));
     assert(sectionContains(WorkflowPages::kDx, "Alt+R / Opt"));
     assert(sectionContains(WorkflowPages::kDx, "Alt+N"));
@@ -131,7 +136,11 @@ int main() {
     assert(sectionContains(WorkflowPages::kPerform, "PERFORMANCE TOOLS"));
     assert(sectionContains(WorkflowPages::kPlayer, "Mute (not in browser)"));
     assert(sectionContains(WorkflowPages::kPattern, "SEQUENCER HUB"));
-    assert(sectionContains(WorkflowPages::kPattern, "saved per-file route"));
+    // HUB MIDI changes the destination directly. C only shows a reminder.
+    assert(sectionContains(WorkflowPages::kPattern, "M           Open HUB MIDI"));
+    assert(sectionContains(WorkflowPages::kPattern, "Left/Right  Change output"));
+    assert(sectionContains(WorkflowPages::kPattern, "O           SEQTRAK outputs"));
+    assert(!sectionContains(WorkflowPages::kPattern, "Edit saved per-file route"));
 
     assert(sectionContains(WorkflowPages::kGenre, "GENRE 1/3"));
     assert(sectionContains(WorkflowPages::kGenre, "Generate shown target"));

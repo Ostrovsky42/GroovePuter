@@ -186,7 +186,16 @@ for needle in (
     'resultLabel = "STEPS -> NEXT BAR";',
 ):
     require(apply_current, needle, f"GENRE quantized route changed: {needle}")
-if any(call in apply_current + generate_from_g for call in ("mini_acid_.stop();", "mini_acid_.start();")):
+# SONG JAM explicitly starts a newly prepared draft on entry. Allow that
+# guarded call only, never a transport change from the generation path.
+on_enter = function_body(GENRE, "void GenrePage::onEnter(int context) {",
+                         "void GenrePage::onExit() {")
+require(" ".join(on_enter.split()),
+        "if (jam) { generateDraft(); if (ui.take_session_.active) { "
+        "ui.jam = true; withAudioGuard([&] { mini_acid_.start(); }); } return; }",
+        "SONG JAM must start only after a draft becomes active")
+if ("mini_acid_.stop();" in GENRE or GENRE.count("mini_acid_.start();") != 1
+        or "mini_acid_.start();" in apply_current + generate_from_g):
     raise AssertionError("GENRE generation reintroduced transport stop/restart")
 
 playing_branch = apply_current.split(

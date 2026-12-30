@@ -474,8 +474,12 @@ int main() {
       gfx.texts.clear();
       display.update();
       assert(gfx.has("  ALL 7 LANES") == browsing);
-      if (browsing) assert(gfx.has("VAR "));
-      else assert(std::strstr(UI::publishedShellInfoLeft(), "ALT+R RHYTHMS"));
+      if (browsing) {
+        assert(gfx.has("VAR "));
+        assert(std::strstr(UI::publishedShellInfoRight(), "ESC CLOSE"));
+      } else {
+        assert(std::strstr(UI::publishedShellInfoLeft(), "ALT+R RHYTHMS"));
+      }
     };
     checkDrumView(false);
     assert(display.handleEvent(aa));  // Aa opens the browser on the DRUMS grid

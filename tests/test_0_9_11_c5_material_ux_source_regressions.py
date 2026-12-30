@@ -48,11 +48,17 @@ def main() -> None:
 
     # Local editor may reveal the sounding representation, but not Pattern/Phrase
     # as competing user entities and not a MAKE PHRASE conversion command.
-    # 0.9.17: the editor names which Melody plays and whether it is saved
-    # ("MEL A4*") instead of a generic MATERIAL / PLAY:MELODY pair.
-    require('"GP S-%c MEL %c%d%s"' in synth and '"SOURCE: MELODY"' in synth and
-            'hasUnsavedWorkingMelody(voice_index_) ? "*" : ""' in synth,
-            "melody editor must tell source truth: which Melody, saved or not")
+    # The DX roll addresses a shared slot. A/B keep their unsaved marker.
+    roll = synth.split("void SynthSequencerPage::drawPhraseRoll(", 1)[1].split(
+        "void SynthSequencerPage::drawPhraseList(", 1)[0]
+    header = " ".join(roll.split())
+    require("""if (isDx()) std::snprintf(address, sizeof(address), "GP DX MEL %c%d", 'A' + bank, slot + 1);""" in header
+            and "isDx() ? editorSlot() / 8" in header and "isDx() ? editorSlot() % 8" in header,
+            "DX must show the shared bank and one-based Melody slot")
+    require("""else std::snprintf(address, sizeof(address), "GP S-%c MEL %c%d%s", 'A' + voice_index_, 'A' + bank, slot + 1,""" in header
+            and '(!isDx() && mini_acid_.hasUnsavedWorkingMelody(voice_index_)) ? "*" : ""' in header
+            and "gfx.drawText(4, bounds.y + 1, address)" in header,
+            "A/B Melody roll must show the voice, bank, slot and unsaved marker")
     require('"SOURCE: STEPS"' in synth and '"SOURCE: MELODY"' in synth,
             "source truth must use representation vocabulary")
     require('"MAKE PHRASE"' not in synth,
