@@ -115,7 +115,11 @@ int main() {
     assert(sectionContains(WorkflowPages::kPerform, "PERFORMANCE TOOLS"));
     assert(sectionContains(WorkflowPages::kPlayer, "Mute (not in browser)"));
     assert(sectionContains(WorkflowPages::kPattern, "SEQUENCER HUB"));
-    assert(sectionContains(WorkflowPages::kPattern, "saved per-file route"));
+    // HUB MIDI changes the destination directly. C only shows a reminder.
+    assert(sectionContains(WorkflowPages::kPattern, "M           Open HUB MIDI"));
+    assert(sectionContains(WorkflowPages::kPattern, "Left/Right  Change output"));
+    assert(sectionContains(WorkflowPages::kPattern, "O           SEQTRAK outputs"));
+    assert(!sectionContains(WorkflowPages::kPattern, "Edit saved per-file route"));
 
     assert(sectionContains(WorkflowPages::kGenre, "GENRE 1/3"));
     assert(sectionContains(WorkflowPages::kGenre, "Generate full material"));
