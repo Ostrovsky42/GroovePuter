@@ -91,20 +91,29 @@ private:
     bool captured_ = false;
 };
 
-// Which synth the offsets reach. Bit 1 = SYNTH A (voice 0), bit 2 = SYNTH B (voice 1).
-enum class TiltTarget : uint8_t { A = 1, B = 2, All = 3 };
-inline TiltTarget nextTarget(TiltTarget t) {
-    if (t == TiltTarget::A) return TiltTarget::B;
-    if (t == TiltTarget::B) return TiltTarget::All;
-    return TiltTarget::A;
+// Runtime mask: synth A, synth B and DX are voices 0, 1 and 2.
+enum class TiltTarget : uint8_t { A = 1, B = 2, Dx = 4, All = 7 };
+inline TiltTarget nextTarget(TiltTarget t, int direction = 1) {
+    const bool back = direction < 0;
+    if (t == TiltTarget::A) return back ? TiltTarget::All : TiltTarget::B;
+    if (t == TiltTarget::B) return back ? TiltTarget::A : TiltTarget::Dx;
+    if (t == TiltTarget::Dx) return back ? TiltTarget::B : TiltTarget::All;
+    return back ? TiltTarget::Dx : TiltTarget::A;
 }
 inline const char* targetName(TiltTarget t) {
     if (t == TiltTarget::A) return "A";
     if (t == TiltTarget::B) return "B";
+    if (t == TiltTarget::Dx) return "DX";
     return "ALL";
 }
+inline int targetVoice(TiltTarget t) {
+    if (t == TiltTarget::A) return 0;
+    if (t == TiltTarget::B) return 1;
+    if (t == TiltTarget::Dx) return 2;
+    return -1;
+}
 
-// Shared word: bit 0 active, bits 1..2 target mask, bits 8..15 X offset (int8),
+// Shared word: bit 0 active, bits 1..3 target mask, bits 8..15 X offset (int8),
 // bits 16..23 Y offset, bits 24..31 Z offset (gyro). Written by loop(), read by the
 // MIDI dispatcher and the header.
 inline uint32_t packOffsets(bool active, int x, int y, TiltTarget target = TiltTarget::All,
@@ -119,9 +128,9 @@ inline bool wordActive(uint32_t w) { return (w & 1u) != 0u; }
 inline int wordX(uint32_t w) { return static_cast<int8_t>(static_cast<uint8_t>(w >> 8u)); }
 inline int wordY(uint32_t w) { return static_cast<int8_t>(static_cast<uint8_t>(w >> 16u)); }
 inline int wordZ(uint32_t w) { return static_cast<int8_t>(static_cast<uint8_t>(w >> 24u)); }
-// True when the offsets in w reach the given voice (0 = SYNTH A, 1 = SYNTH B).
+// True when the offsets in w reach the given voice (0 = SYNTH A, 1 = SYNTH B, 2 = DX).
 inline bool wordTargetsVoice(uint32_t w, uint8_t voice) {
-    return wordActive(w) && (((w >> 1u) & 3u) >> voice & 1u) != 0u;
+    return voice < 3 && wordActive(w) && (w & (2u << voice)) != 0u;
 }
 
 // Process-wide tilt settings, set on PERFORM > INPUT and read by loop() and the dispatcher.
@@ -133,6 +142,11 @@ inline volatile uint8_t gSensIndex = kSensDefault;
 // 7 VOLUME, 8 PAN. Number 4 (RESO) is no longer offered and reads as none. EXPRESSION
 // and EQ are left out on purpose. The numbers are stored on the SD file, so they stay.
 inline constexpr uint8_t kTiltChoiceMax = 8;
+// Convert the saved choice to the MIDI effect layer's controller index.
+inline constexpr int tiltControllerIndex(uint8_t choice) {
+    constexpr int8_t kIndex[] = {-1, 0, 1, 2, -1, 5, 6, 4, 7};
+    return choice <= kTiltChoiceMax ? kIndex[choice] : -1;
+}
 inline volatile uint8_t gAxisChoice[3] = {1, 0, 0};
 // TILT ZERO request from PERFORM > INPUT; loop() applies it to the controller.
 inline volatile bool gZeroRequested = false;

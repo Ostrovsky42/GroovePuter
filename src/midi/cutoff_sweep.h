@@ -33,7 +33,7 @@ inline constexpr uint8_t kSynthBChannel = 8;   // MIDI channel 9, SEQTRAK SYNTH 
 // and receiver mode, owned by the Pattern slide path), CC27..29 (the arpeggiator
 // makes its own notes), CC116..119 (DX only, channel 10) and CC102..115 (assigned
 // effect parameters on the master channels).
-// Order is the PERFORM controller list: the tilt axes use CUTOFF (0) and RESO (3).
+// TILT and CC LINK refer to the stable indices in this table.
 // RESO (CC71) is back at the user's request; it was not audible on the SEQTRAK patch
 // under test, so check it on the device.
 inline constexpr uint8_t kControllerCount = 11;
@@ -324,7 +324,7 @@ public:
     bool sweeping() const { return automation_.sweepActive(); }
 
     // A default for a controller that has no value yet (TILT gives REVERB and DELAY 0,
-    // VOLUME 100 while it is on). It keeps a value that is already set, and it does not
+    // VOLUME 70 while it is on). It keeps a value that is already set, and it does not
     // select, claim or move a running sweep.
     void setDefault(uint8_t index, uint8_t value) {
         if (index >= kControllerCount) return;

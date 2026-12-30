@@ -781,14 +781,17 @@ PERFORM > MACRO has four temporary macros and two rows: `CC LINK` and `RESET ALL
 - `TENSION` accents notes that lead into a close next note; negative removes the accent.
 - `MUTATION` steps some notes to a neighbour in the scale; negative steps the other way.
 
-`CC LINK` (`OFF` / `A` / `B` / `ALL`, arrows or `Enter`) sends a bounded part of the macros to the synths as CC, off by default: `TENSION` moves CUTOFF (and RESO when positive), `SPACE` moves REVERB and DELAY (SYNTH B in full, SYNTH A half on ALL), negative `ENERGY` lowers EXPRESSION toward 84. `RESET ALL` resets the four macros only, not the link.
+`CC LINK` (`OFF` / `A` / `B` / `ALL`, arrows or `Enter`) sends a bounded part of the macros to A and B as CC, off by default: `TENSION` moves CUTOFF (and RESO when positive), `SPACE` moves REVERB and DELAY (SYNTH B in full, SYNTH A half on ALL), negative `ENERGY` lowers EXPRESSION toward 84. `RESET ALL` resets the four macros only, not the link.
 
 ### TILT (PERFORM > INPUT)
 
-TILT turns the motion of the device into MIDI CC. `'` (apostrophe) switches it on and off from any page that does not use the key itself; the pose at switch-on is zero. It is always off after a restart. The offsets go to the synths on the wires chosen by `MIDI OUT`, over the value each controller already has, and the value returns when TILT is switched off.
+TILT sends motion as external MIDI CC through the ports selected in `MIDI OUT`. Local sound stays unchanged. Press `'` (apostrophe) to toggle it on pages where the key is free. The pose at switch-on becomes zero. TILT starts off after a restart.
+
+Under **PERFORM → INPUT → TILT TARGET**, use Left/Right to cycle through **A → B → DX → ALL**. The default `ALL` applies the same offset to all three synths. Each keeps its own base value. Changing target or switching TILT off removes the offset from the synths you leave. Manual edits and running sweeps remain in effect.
+
+A and B use their PERFORM routes. DX follows the sequenced DX track (SEQTRAK CH10, REAPER CH03). With no DX route, `ALL` still controls A and B. For one synth the axis row shows the angle and last CC value accepted by the MIDI output, or `--` if unknown. For `ALL` it shows the common angle.
 
 The `--- TILT ---` group, below the HELPER group:
-- `TILT TARGET`: which synth the offsets reach (A, B or ALL).
 - `TILT SENS`: degrees of tilt for full scale (60 / 45 / 30 / 20 / 12; default 30).
 - `TILT X`, `TILT Y`, `TILT Z`: the controller each axis drives (none, CUTOFF, REVERB, DELAY, ATTACK, RELEASE, VOLUME, PAN; default X = CUTOFF, Y and Z = none). Z is the yaw of the device from the gyroscope.
 - `TILT ZERO`: makes the current pose the zero of X, Y and Z.

@@ -57,6 +57,7 @@ public:
 
     bool begin();
     GroovePuterMidi::PatternRouteView patternRouteView() const;
+    bool hasDxControllerRoute() const;
     void pollConnection();
 
     void setEnabled(bool enabled);

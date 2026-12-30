@@ -43,7 +43,7 @@ enum class PerformInputRow : uint8_t {
     Variation,      // VARIATION (listener loopEvolve)
     NewRiffIf,      // NEW RIFF IF (listener loopReplace)
     // --- TILT (experimental: the apostrophe toggles tilt) ---
-    TiltTargetRow,  // TILT TARGET: SYNTH A / SYNTH B / ALL
+    TiltTargetRow,  // TILT TARGET: SYNTH A / SYNTH B / DX / ALL
     TiltSensRow,    // TILT SENS: how much tilt gives full scale (45 / 30 / 20 / 12 deg)
     TiltXRow,       // TILT X: the controller the X axis drives (none / CUTOFF / REVERB / DELAY / ATTACK / ...)
     TiltYRow,       // TILT Y: the same choice for the Y axis
@@ -98,7 +98,7 @@ public:
     static constexpr uint8_t kTiltRowLast = performInputRow(PerformInputRow::TiltZeroRow);
     static constexpr uint8_t kLoopRowCount = performLoopRow(PerformLoopRow::Count);
     static_assert(kPartnerRowLast + 1 == kTiltRowFirst, "TILT follows the HELPER group");
-    static_assert(kTiltRowLast + 1 == kInputRowCount, "TILT Y is the last INPUT row");
+    static_assert(kTiltRowLast + 1 == kInputRowCount, "TILT ZERO is the last INPUT row");
     static_assert(kLoopRowCount == 9, "the LOOP tab has nine rows");
     static_assert(kLoopRowCount <= 32 && kInputRowCount <= 32,
                   "a row index fits the continuity byte per tab");

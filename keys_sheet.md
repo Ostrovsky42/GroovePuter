@@ -4,6 +4,8 @@
 
 **A, B and DX** · From NOTES press `Tab` for LOCAL or `Alt+Tab` for MIDI. Left/right select, up/down change, `Ctrl` fine, `Esc` back. `Enter` opens SWEEP on MIDI or MORE on A/B LOCAL. In MORE, choose TYPE or PRESET with left/right, change with up/down and press `Enter` to apply.
 
+**TILT** · Press `'` to set the current pose as zero and start sending MIDI CC. Choose A, B, DX or ALL in PERFORM → INPUT → TILT TARGET. Press `'` again to remove the offset from each synth.
+
 **Project and Studio mutes.** `1` A, `2` B, `3` DX, `4` Kick, `5` Snare, `6` Clap, `7` Hat 1, `8` Hat 2, `9` Perc 1 and `0` Perc 2. Use plain digits in HUB OVERVIEW and `Fn+digit` in SEQTRAK Studio. In DRUMS (`Fn+4`), `V` changes the sound on one Perc step. For a split Perc 1 cell it selects a layer. `M` mutes that layer, `9` mutes both.
 
 **DX output** · `NO ROUTE` means no pattern destination. `USB OFFLINE` and `DIN OPEN` describe the local ports. You can [export the Song](docs/user/MIDI_SETUP.md#export-the-committed-song) in any of these states. On **Export MIDI**, press `Enter` to review the first map and again to write the file.

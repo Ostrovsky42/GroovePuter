@@ -166,29 +166,53 @@ static void testGravityGuard() {
 }
 
 void testTargetCycleAndMask() {
-    using namespace GroovePuterTilt;
-    CHECK(nextTarget(TiltTarget::A) == TiltTarget::B);
-    CHECK(nextTarget(TiltTarget::B) == TiltTarget::All);
-    CHECK(nextTarget(TiltTarget::All) == TiltTarget::A);
-    CHECK(std::strcmp(targetName(TiltTarget::All), "ALL") == 0);
-    const uint32_t a = packOffsets(true, 10, 20, TiltTarget::A);
-    const uint32_t b = packOffsets(true, 10, 20, TiltTarget::B);
-    const uint32_t all = packOffsets(true, 10, 20);       // default: All
-    CHECK(wordTargetsVoice(a, 0) && !wordTargetsVoice(a, 1));
-    CHECK(!wordTargetsVoice(b, 0) && wordTargetsVoice(b, 1));
-    CHECK(wordTargetsVoice(all, 0) && wordTargetsVoice(all, 1));
-    CHECK(!wordTargetsVoice(0u, 0) && !wordTargetsVoice(0u, 1));  // inactive word reaches nobody
+    constexpr TiltTarget targets[] = {TiltTarget::A, TiltTarget::B, TiltTarget::Dx, TiltTarget::All};
+    constexpr const char* names[] = {"A", "B", "DX", "ALL"};
+    for (int i = 0; i < 4; ++i) {
+        const TiltTarget t = targets[i];
+        CHECK(nextTarget(t) == targets[(i + 1) % 4]);
+        CHECK(nextTarget(t, -1) == targets[(i + 3) % 4]);
+        CHECK(std::strcmp(targetName(t), names[i]) == 0);
+        CHECK(targetVoice(t) == (t == TiltTarget::All ? -1 : i));
+        const uint32_t w = packOffsets(true, -5, 60, t, -20);
+        CHECK(wordActive(w));
+        CHECK(wordX(w) == -5 && wordY(w) == 60 && wordZ(w) == -20);
+        for (uint8_t voice = 0; voice < 3; ++voice) {
+            CHECK(wordTargetsVoice(w, voice) == (t == TiltTarget::All || voice == i));
+            CHECK(!wordTargetsVoice(w & ~1u, voice));
+        }
+        CHECK(!wordTargetsVoice(w, 3) && !wordTargetsVoice(w, 7) && !wordTargetsVoice(w, 255));
+        CHECK(packOffsets(false, -5, 60, t, -20) == 0u);
+    }
 }
 
 void testTargetPackKeepsOffsets() {
-    using namespace GroovePuterTilt;
-    for (int t = 0; t < 3; ++t) {
-        const TiltTarget target = static_cast<TiltTarget>(t + 1);
-        const uint32_t w = packOffsets(true, -5, 60, target);
-        CHECK(wordX(w) == -5 && wordY(w) == 60);
-        CHECK(wordActive(w));
+    TiltController c;
+    c.enable(0);
+    CHECK(c.target() == TiltTarget::All);
+    c.feed(0.0f, 0.0f, 1.0f, 20);
+    for (uint32_t t = 40; t <= 400; t += 20) c.feed(0.5f, 0.0f, 0.866f, t);
+    const uint32_t all = c.word();
+    CHECK(wordX(all) > 0);
+    CHECK(wordTargetsVoice(all, 0) && wordTargetsVoice(all, 1) && wordTargetsVoice(all, 2));
+    c.setTarget(TiltTarget::Dx);
+    CHECK(wordX(c.word()) == wordX(all));
+    CHECK(!wordTargetsVoice(c.word(), 0) && !wordTargetsVoice(c.word(), 1) && wordTargetsVoice(c.word(), 2));
+    c.recalibrate();
+    CHECK(wordX(c.word()) == 0 && wordTargetsVoice(c.word(), 2));
+    c.disable();
+    CHECK(c.word() == 0u);
+    c.enable(420);
+    CHECK(c.target() == TiltTarget::Dx && wordTargetsVoice(c.word(), 2));
+}
+
+void testControllerIndices() {
+    // SD choice numbers remain stable, including the retired RESO slot.
+    constexpr int expected[] = {-1, 0, 1, 2, -1, 5, 6, 4, 7};
+    for (uint8_t i = 0; i < sizeof(expected) / sizeof(expected[0]); ++i) {
+        CHECK(tiltControllerIndex(i) == expected[i]);
     }
-    CHECK(packOffsets(false, 9, 9, TiltTarget::A) == 0u);
+    CHECK(tiltControllerIndex(9) == -1 && tiltControllerIndex(255) == -1);
 }
 
 void testZGyroAndSensitivity() {
@@ -367,6 +391,9 @@ int main() {
     testClutchDoesNotOwnLatchedTilt();
     testClutchFailureRequiresRelease();
     testGravityGuard();
+    testTargetCycleAndMask();
+    testTargetPackKeepsOffsets();
+    testControllerIndices();
     testZGyroAndSensitivity();
     testRecalibrateMakesThePoseZero();
     testSharedSettingsRoundTripAndBadValues();

@@ -6,17 +6,23 @@ source tests/lib/isolated_workdir.sh
 isolated_init
 export TMPDIR="$GP_WORK" SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy
 out="$PWD/build/instrument-polish"
+# Set GROOVEPUTER_TILT=1 for the ADV menu and keep both object sets independent.
+sdl_flags=
+if [[ "${GROOVEPUTER_TILT:-0}" == 1 ]]; then
+  out="$out/tilt"
+  sdl_flags=-DGROOVEPUTER_TILT=1
+fi
 mkdir -p "$out"
 cxx="${CXX:-g++}"
 cases=(tempo_sync_ui synth_focus dx_editor dx_steps_shared dx_midi_track dx_engine_switch dx_hub_slots dx_song_ui dx_storage dx_song_export song_export_map_storage song_export_map_ui
-       instrument_session local_melody_compare performance_boundary_ui perform_page_arrows digit_jumps_player
+       instrument_session local_melody_compare performance_boundary_ui perform_page_arrows tilt_menu digit_jumps_player
        melody_new_empty_ui melody_slot_navigation more_melody_undo melody_vary_bar cr_phase10_menu
        drum_lanes drum_tone_storage drum_step_timbre drum_sound_groove 0_9_14_pml_e_ui 0_9_14_pml_c_reuse 0_9_9_phw_p1_placement
        h5_sdl_process_restart project_new_dialog g6_failed_save 0975_matrix 0978_mute_hud 0980_song_drum_boundary
        project_protection project_melody_copy project_melody_reload g6_selection_rollback
        project_usb_role_ui 0_9_14_save_keeps_undo hgs_song_storage midi_import_ranges
        u4b6_make_phrase_entry looper_melody_undo)
-make -s -C platform_sdl -j"${JOBS:-3}" -f - OUT="$out" SEQTRAK_FLAGS= CASES="${cases[*]}" polish <<'MAKE'
+make -s -C platform_sdl -j"${JOBS:-3}" -f - OUT="$out" SEQTRAK_FLAGS="$sdl_flags" CASES="${cases[*]}" polish <<'MAKE'
 include ../tests/seqtrak_sdl.mk
 $(foreach name,$(CASES),$(eval $(call compile,../tests/test_$(name).cpp)))
 .PHONY: polish
@@ -90,6 +96,7 @@ for name in usb_midi_pending_release midi_out_switch_din_gap usb_midi_output usb
             usb_midi_smf_output pattern_midi_articulation usb_midi_cutoff; do
   midi_check_case "$name" src/midi/usb_midi_output.cpp src/midi/midi_companion_settings.cpp
 done
+midi_check_case usb_midi_cutoff -DGROOVEPUTER_TILT=1 src/midi/usb_midi_output.cpp src/midi/midi_companion_settings.cpp
 midi_check_case midi_song_export src/midi/midi_song_export.cpp src/midi/smf_export_writer.cpp \
   src/midi/smf_document.cpp src/phrase/runtime_synth_events.cpp
 midi_check_case midi_song_export_file src/midi/midi_song_export_file.cpp src/midi/midi_song_export.cpp \

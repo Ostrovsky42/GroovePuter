@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <vector>
 
-#include "src/midi/cutoff_sweep.h"
+#include "src/midi/synth_cc_layers.h"
 #include "src/midi/tee_midi_transport.h"
 #include "src/midi/midi_pattern_startup_routes.h"
 #include "src/midi/usb_midi_output.h"
@@ -358,6 +358,117 @@ void testDxFollowsOnlyTheSequencedRoute() {
     assert(!out.cutoffDelivered(2, 74, 48) && usb.ccs.size() == 3);
 }
 
+#ifdef GROOVEPUTER_TILT
+void testTiltOnThreeSynthRoutes() {
+    using namespace GroovePuterMidi;
+    using namespace GroovePuterTilt;
+    using GroovePuterPerformance::MacroCc::Link;
+    constexpr uint8_t dx = kDxControlVoice;
+    bindDx(MidiDeviceProfile::SeqtrakNative, true);
+    RecordingTransport usb;
+    UsbMidiOutput out(usb, route());
+    assert(out.begin());
+    out.pollConnection();
+    CutoffVoice voices[kCutoffVoiceCount]{};
+    uint16_t pending[kCutoffVoiceCount]{};
+    const uint8_t base[] = {40, 60, 80};
+    for (uint8_t v = 0; v < kCutoffVoiceCount; ++v) voices[v].manual(base[v]);
+    auto deliver = [&](const SynthCcLayers& pass, uint8_t v) {
+        CutoffVoice::Level levels[kControllerCount];
+        const auto n = pass.apply(out, v, voices[v], levels, pending[v]);
+        for (uint8_t i = 0; i < n; ++i)
+            out.sendSynthController(v, levels[i].index, levels[i].value);
+        return n;
+    };
+
+    // A new sample between voices belongs to the next pass.
+    gWord.storeRelease(packOffsets(true, 10, 0, TiltTarget::All));
+    const SynthCcLayers all;
+    gWord.storeRelease(packOffsets(true, -12, 0, TiltTarget::Dx));
+    for (uint8_t v = 0; v < kCutoffVoiceCount; ++v) {
+        assert(deliver(all, v) == 1);
+        assert(usb.ccs.size() == v + 1u && usb.ccs.back().channel == 7 + v);
+        assert(out.cutoffDelivered(v, 74, base[v] + 10));
+        assert(layerWireValue(v, 0) == base[v] + 10 && voices[v].value() == base[v]);
+    }
+    const SynthCcLayers onlyDx;
+    gWord.storeRelease(0);
+    for (uint8_t v = 0; v < kCutoffVoiceCount; ++v) deliver(onlyDx, v);
+    assert(out.cutoffDelivered(0, 74, 40) && out.cutoffDelivered(1, 74, 60));
+    assert(out.cutoffDelivered(dx, 74, 68) && usb.ccs.back().channel == 9);
+
+    // A base edited under TILT survives switching to a different controller.
+    // The old CC is now owed solely by the pending return, even if refused.
+    voices[dx].manual(92);
+    voices[dx].select(3);
+    voices[dx].manual(55);
+    deliver(onlyDx, dx);
+    assert(out.cutoffDelivered(dx, 74, 80) && out.cutoffDelivered(dx, 71, 55));
+    const SynthCcLayers off;
+    usb.refuseCc = 1;
+    deliver(off, dx);
+    assert(pending[dx] && layerWireValue(dx, 0) == 80);
+    usb.mountedFlag = false;
+    out.pollConnection();
+    deliver(off, dx);
+    assert(pending[dx] && layerWireValue(dx, 0) == -1 && layerWireValue(0, 0) == -1);
+    usb.mountedFlag = true;
+    out.pollConnection();
+    deliver(off, dx);
+    assert(out.cutoffDelivered(dx, 74, 92) && layerWireValue(dx, 0) == 92);
+    assert(deliver(off, dx) == 2 && !pending[dx]);
+    assert(deliver(off, dx) == 1);
+
+    // Y+Z on the same CC add up. CC LINK ALL still means A and B only.
+    SynthCcLayers mixed;
+    mixed.link = Link::All;
+    mixed.macros.tension = 100;
+    mixed.axes[0] = 8; // PAN
+    mixed.axes[1] = mixed.axes[2] = 2; // REVERB
+    mixed.tilt = packOffsets(true, -63, 25, TiltTarget::Dx, 15);
+    deliver(mixed, 0);
+    assert(out.cutoffDelivered(0, 74, 64));
+    deliver(mixed, dx);
+    assert(out.cutoffDelivered(dx, 74, 92) && out.cutoffDelivered(dx, 71, 55));
+    assert(out.cutoffDelivered(dx, 10, 1) && out.cutoffDelivered(dx, 91, 40));
+    deliver(off, dx);
+    assert(out.cutoffDelivered(dx, 10, 64) && out.cutoffDelivered(dx, 91, 0));
+
+    // Only the sequenced DX route is eligible. No fallback to live DX (CH15).
+    bindDx(MidiDeviceProfile::Reaper, false);
+    assert(out.begin());
+    deliver(onlyDx, dx);
+    assert(out.cutoffDelivered(dx, 74, 80) && usb.ccs.back().channel == 2);
+    out.setEnabled(false);
+    assert(deliver(all, dx) == 0);
+    out.setEnabled(true);
+    bindDx(MidiDeviceProfile::GeneralMidi, true);
+    assert(out.begin());
+    const auto before = usb.ccs.size();
+    assert(deliver(all, dx) == 0 && usb.ccs.size() == before && layerWireValue(dx, 0) == -1);
+    deliver(all, 0);
+    deliver(all, 1);
+    assert(out.cutoffDelivered(0, 74, 50) && out.cutoffDelivered(1, 74, 70));
+
+    // Releasing the gesture reveals the current sweep point, not its start.
+    bindDx(MidiDeviceProfile::SeqtrakNative, true);
+    assert(out.begin());
+    voices[dx].select(0);
+    CutoffTransportView view{true, true, 1, 0.0};
+    assert(voices[dx].startSweep(112, view, false, 4));
+    view.bar = 2;
+    voices[dx].tick(view);
+    deliver(all, dx);
+    assert(voices[dx].value() == 102 && out.cutoffDelivered(dx, 74, 112));
+    deliver(off, dx);
+    assert(voices[dx].sweeping() && out.cutoffDelivered(dx, 74, 102));
+    view.bar = 4;
+    voices[dx].tick(view);
+    deliver(off, dx);
+    assert(!voices[dx].sweeping() && out.cutoffDelivered(dx, 74, 112));
+}
+#endif
+
 void testThreeEditorsAndDxSweep() {
     using namespace GroovePuterMidi;
     using Request = CutoffRequest;
@@ -446,5 +557,8 @@ int main() {
     testUsbReconnectInvalidatesCcKnowledgeWhenDinKeepsTeeMounted();
     testDxFollowsOnlyTheSequencedRoute();
     testThreeEditorsAndDxSweep();
+#ifdef GROOVEPUTER_TILT
+    testTiltOnThreeSynthRoutes();
+#endif
     return 0;
 }

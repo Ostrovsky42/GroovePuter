@@ -30,8 +30,8 @@
 #include "synth_sequencer_page.h"
 #include "../undo_ux.h"
 #include "src/performance/performance_macro_cc.h"
-#include "src/midi/effect_layers.h"
 #ifdef GROOVEPUTER_TILT
+#include "src/midi/effect_layers.h"
 #include "src/input/tilt_axis.h"
 #endif
 
@@ -477,6 +477,7 @@ constexpr uint8_t inputLine(uint8_t row) {
 }
 constexpr uint8_t kInputLineCount = static_cast<uint8_t>(inputLine(PerformPage::kInputRowCount - 1u) + 1u);
 
+#ifdef GROOVEPUTER_TILT
 // Names for the tilt rows (see kTiltChoiceMax for the numbers).
 inline const char* tiltChoiceName(uint8_t choice) {
     switch (choice) {
@@ -490,21 +491,20 @@ inline const char* tiltChoiceName(uint8_t choice) {
         default: return "NONE";
     }
 }
-// Controller index of a tilt choice (see kTiltChoiceMax); -1 for none.
-inline int tiltChoiceIndex(uint8_t choice) {
-    static constexpr int kIndex[9] = {-1, 0, 1, 2, -1, 5, 6, 4, 7};
-    return choice <= 8 ? kIndex[choice] : -1;
-}
-// "CUTOFF -12 DEG > 84": the controller, its tilt angle, and the value on the wire.
+// ALL shares the angle, but each synth can send a different CC value.
 inline void formatTiltAxis(char* out, size_t size, uint8_t choice, float deg) {
     const int whole = static_cast<int>(deg >= 0.0f ? deg + 0.5f : deg - 0.5f);
-    const int index = tiltChoiceIndex(choice);
-    if (index < 0) {
-        std::snprintf(out, size, "%s %+d DEG", tiltChoiceName(choice), whole);
+    const int index = GroovePuterTilt::tiltControllerIndex(choice);
+    const int voice = GroovePuterTilt::targetVoice(GroovePuterTilt::gController.target());
+    const char* name = tiltChoiceName(choice);
+    if (index < 0 || voice < 0) {
+        std::snprintf(out, size, "%s %+d DEG", name, whole);
         return;
     }
-    std::snprintf(out, size, "%s %+d > %u", tiltChoiceName(choice), whole,
-                  static_cast<unsigned>(GroovePuterMidi::gLayerWire[index]));
+    const int wire = GroovePuterMidi::layerWireValue(static_cast<uint8_t>(voice),
+                                                     static_cast<uint8_t>(index));
+    if (wire < 0) std::snprintf(out, size, "%s %+d > --", name, whole);
+    else std::snprintf(out, size, "%s %+d > %d", name, whole, wire);
 }
 // Sensitivity steps, full scale in degrees: 60, 45, 30, 20, 12.
 inline const char* tiltSensName(uint8_t index) {
@@ -516,6 +516,8 @@ inline const char* tiltSensName(uint8_t index) {
         default: return "30 DEG";
     }
 }
+#endif
+
 constexpr uint8_t kLoopLineCount = PerformPage::kLoopRowCount;  // no headings on the LOOP tab
 
 using PartnerMode = GroovePuterCallResponse::CallResponseListener::Mode;
@@ -1039,15 +1041,13 @@ void PerformPage::cyclePartnerSetting(uint8_t row, int direction) {
     }
 }
 
-// TILT rows on INPUT. TARGET steps A -> B -> ALL (left steps back); Y steps REVERB, DELAY,
-// RESO. Both are session values; the target changes only from its own row.
+// TARGET is session-only. Sensitivity and the three axis assignments are saved.
 void PerformPage::cycleTiltSetting(uint8_t row, int direction) {
 #ifdef GROOVEPUTER_TILT
     using namespace GroovePuterTilt;
     char toast[40];
     if (row == ir(InRow::TiltTargetRow)) {
-        const int steps = direction >= 0 ? 1 : 2;   // backwards: two forward steps on three
-        for (int i = 0; i < steps; ++i) gController.setTarget(nextTarget(gController.target()));
+        gController.setTarget(nextTarget(gController.target(), direction));
         std::snprintf(toast, sizeof(toast), "TILT TARGET: %s", targetName(gController.target()));
         UI::showToast(toast, 800);
         return;
@@ -1378,6 +1378,9 @@ const char* PerformPage::selectedRowHint() const {
             }
 
         case PerformanceToolContext::Input: {
+#ifndef GROOVEPUTER_TILT
+            if (row >= kTiltRowFirst && row <= kTiltRowLast) return "TILT: NOT IN THIS BUILD";
+#endif
             // One hint line (<= 38 characters at 6 px): what the setting gives;
             // only the non-standard keys (Z, C, V, B, M, ENTER twice) are named.
             const bool riff = GroovePuterCallResponse::callResponseListener().mode() == PartnerMode::Loop;
@@ -1408,7 +1411,7 @@ const char* PerformPage::selectedRowHint() const {
                     return riff ? "HOW MUCH THE RIFF CHANGES" : "N/A: SET HELPER TO RIFF";
                 case ir(InRow::NewRiffIf):
                     return riff ? "NOTES YOU PLAY TO START A NEW RIFF" : "N/A: SET HELPER TO RIFF";
-                case ir(InRow::TiltTargetRow): return "TILT: WHICH SYNTH THE TILT REACHES";
+                case ir(InRow::TiltTargetRow): return "TILT MIDI CC: A / B / DX / ALL";
                 case ir(InRow::TiltSensRow): return "TILT: DEGREES OF TILT FOR FULL SCALE";
                 case ir(InRow::TiltXRow): return "X AXIS CONTROL  NONE = OFF";
                 case ir(InRow::TiltYRow): return "Y AXIS CONTROL  NONE = OFF";

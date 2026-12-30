@@ -280,7 +280,9 @@ The scrollable INPUT list on PERFORM has three groups, top to bottom: `--- MIDI 
   `VARIATION` EXACT/ENDING/DEVELOP/FREE, `NEW RIFF IF` 1 NOTE/3 NOTES/HALF
   (how much you play to start a new riff). Session only; replies go to
   external MIDI, so confirm the destination before turning HELPER on. While HELPER is not OFF the LOOPER is blocked (`LOOP: HELPER OFF FIRST`).
-- TILT: `TILT TARGET` (A/B/ALL), `TILT SENS` (degrees for full scale), `TILT X`/`TILT Y`/`TILT Z` (the
+- `TILT TARGET` cycles A → B → DX → ALL. Each synth returns to its own MIDI CC base when you leave it.
+  DX uses its pattern route. With no DX route, ALL still reaches A and B.
+- `TILT SENS` (degrees for full scale), `TILT X`/`TILT Y`/`TILT Z` (the
   controller of each axis, or none; X = CUTOFF by default), `TILT ZERO` (the current pose becomes zero).
 
 ## Words on the screen

@@ -2,6 +2,7 @@
 
 #include <atomic>
 
+#include "effect_layers.h"
 #include "midi_pattern_startup_routes.h"
 #include "../input/external_drum_lane.h"
 #include "../output/output_ownership.h"
@@ -437,6 +438,13 @@ GroovePuterMidi::PatternRouteView UsbMidiOutput::patternRouteView() const {
     for (uint8_t i = 0; i < kPatternDrumVoiceCount; ++i)
         view.channel[i + 2] = channel(MusicalEventTarget::Drums, i);
     return view;
+}
+
+bool UsbMidiOutput::hasDxControllerRoute() const {
+    // A temporary disconnect must not discard a pending return to the base.
+    if (!begun_ || !enabled_) return false;
+    const auto* lane = laneFor(MusicalEventSource::PatternPlayer, MusicalEventTarget::Dx, 0);
+    return lane && lane->enabled;
 }
 
 bool UsbMidiOutput::begin() {
@@ -1449,6 +1457,9 @@ void UsbMidiOutput::clearActiveState() {
 }
 
 void UsbMidiOutput::clearCutoffKnowledge() {
+#ifdef GROOVEPUTER_TILT
+    GroovePuterMidi::clearLayerWireValues();
+#endif
     // Receiver controller levels are unknown after endpoint recovery. The
     // next level check resends each value once it is known.
     for (auto& slotSent : cutoffSent_) {
@@ -1747,6 +1758,9 @@ void UsbMidiOutput::handleCutoffControlChange(const MusicalEvent& event) {
     transport_.flush();
     cutoffSent_[slot][index] = true;
     cutoffLast_[slot][index] = value;
+#ifdef GROOVEPUTER_TILT
+    GroovePuterMidi::publishLayerWireValue(slot, index, value);
+#endif
 }
 
 void UsbMidiOutput::servicePitchBendRetries() {

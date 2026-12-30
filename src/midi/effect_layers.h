@@ -49,9 +49,29 @@ inline LayerStep composeLayer(CutoffKind kind, bool baseKnown, uint8_t base, uin
     return step;
 }
 
-// The value last laid on the wire per controller index (0 = nothing sent yet). The
-// PERFORM page shows it next to each tilt axis, so a silent controller can be checked.
-inline volatile uint8_t gLayerWire[kControllerCount] = {};
+#ifdef GROOVEPUTER_TILT
+// The dispatcher is the sole writer. A byte per synth holds accepted CC + 1,
+// so the UI can distinguish a real zero from an unknown receiver level.
+static_assert(kCutoffVoiceCount <= 4);
+inline MidiRealtimeWord gLayerWire[kControllerCount];
+
+inline int layerWireValue(uint8_t voice, uint8_t index) {
+    if (voice >= kCutoffVoiceCount || index >= kControllerCount) return -1;
+    return static_cast<int>((gLayerWire[index].loadAcquire() >> (8u * voice)) & 0xffu) - 1;
+}
+
+inline void publishLayerWireValue(uint8_t voice, uint8_t index, uint8_t value) {
+    if (voice >= kCutoffVoiceCount || index >= kControllerCount) return;
+    auto& word = gLayerWire[index];
+    const unsigned shift = 8u * voice;
+    word.storeRelease((word.loadRelaxed() & ~(0xffu << shift)) |
+                      ((static_cast<uint32_t>(value) + 1u) << shift));
+}
+
+inline void clearLayerWireValues() {
+    for (auto& word : gLayerWire) word.storeRelease(0);
+}
+#endif
 
 // CC sends per service pass (all voices together). A pass that is not budgeted could
 // spend its time on CC while Note On/Off waits; the budget bounds that work, and the
