@@ -17,18 +17,38 @@ OUT="$(realpath -m "$OUT")"
 STOCK="$AL/lib/libfatfs.a"
 SDKCONFIG="$AL/dio_qspi/include/sdkconfig.h"
 
-for path in "$IDF/.git" "$AL" "$STOCK" "$SDKCONFIG" "$CC" "$AR" "$NM"; do
+for path in "$AL" "$STOCK" "$SDKCONFIG" "$CC" "$AR" "$NM"; do
   if [[ ! -e "$path" ]]; then
     echo "FS1B prerequisite missing: $path" >&2
     exit 2
   fi
 done
 
-git -C "$IDF" cat-file -e "${COMMIT}^{commit}"
+# Optional offline input: the upstream codeload tar.gz of exactly COMMIT.
+# Pin its bytes as well as the Git commit stored in its PAX header.
+if [[ -n "${IDF_ARCHIVE:-}" ]]; then
+  expected=c44d4bc78e9c0c90461d1ca3e0d56320962601bd2194190761b8a26db580bf54
+  test "$(sha256sum < "$IDF_ARCHIVE" | cut -d' ' -f1)" = "$expected" || {
+    echo 'Unexpected ESP-IDF source archive checksum' >&2
+    exit 2
+  }
+  python3 - "$IDF_ARCHIVE" "$COMMIT" <<'PY'
+import sys, tarfile
+with tarfile.open(sys.argv[1], 'r:gz') as archive:
+    if archive.pax_headers.get('comment') != sys.argv[2]:
+        raise SystemExit('Unexpected ESP-IDF source revision')
+PY
+else
+  git -C "$IDF" cat-file -e "${COMMIT}^{commit}"
+fi
 
 rm -rf "$OUT"
 mkdir -p "$OUT/src" "$OUT/obj" "$OUT/inc"
-git -C "$IDF" archive "$COMMIT" components/fatfs | tar -x -C "$OUT/src"
+if [[ -n "${IDF_ARCHIVE:-}" ]]; then
+  tar -xzf "$IDF_ARCHIVE" --strip-components=1 -C "$OUT/src" "esp-idf-$COMMIT/components/fatfs"
+else
+  git -C "$IDF" archive "$COMMIT" components/fatfs | tar -x -C "$OUT/src"
+fi
 F="$OUT/src/components/fatfs"
 cp "$SDKCONFIG" "$OUT/inc/sdkconfig.h"
 
