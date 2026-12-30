@@ -82,8 +82,9 @@ def main() -> None:
                       player_page.index("void SmfPlayerPage::drawMuteMixer(")]
     stats = player_page[player_page.index("void SmfPlayerPage::drawPerformance("):
                         player_page.index("void SmfPlayerPage::drawFooter(")]
-    require("snapshotCardputerUsbMidiStatus()" in now and "playerUsbState(usb)" in now
-            and "USB MIDI BLOCKED" in now and "usb.txAccepted" not in now,
+    require("snapshotCardputerUsbMidiStatus()" in now and "playerOutputProblem(out)" in now
+            and "playerOutputLabel(out)" in now
+            and "USB MIDI BLOCKED" in now and "txAccepted" not in now,
             "MIDI Player must show output availability and stalls without raw counters")
     require("snapshotCardputerUsbMidiStatus()" in stats and
             all(field in stats for field in ("usb.mounted", "usb.queuedSmfEvents",

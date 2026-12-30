@@ -266,6 +266,9 @@ namespace UI {
             case Panel::MidiPlayer: return "MIDI PLAYER";
             case Panel::MidiFiles: return "MIDI FILES";
             case Panel::MidiStats: return "MIDI STATS";
+            case Panel::MidiTracks: return "MIDI TRACKS";
+            case Panel::MidiChannels: return "MIDI CHANNELS";
+            case Panel::MidiStructure: return "MIDI STRUCTURE";
             case Panel::MidiHub: return "HUB MIDI";
             case Panel::MidiGrab: return "GRAB";
             case Panel::MidiOutputs: return "MIDI OUTS";
@@ -333,7 +336,9 @@ namespace UI {
     static bool isMidiPanel() {
         return gPanel == Panel::MidiPlayer || gPanel == Panel::MidiFiles ||
                gPanel == Panel::MidiStats || gPanel == Panel::MidiHub ||
-               gPanel == Panel::MidiGrab || gPanel == Panel::MidiOutputs;
+               gPanel == Panel::MidiGrab || gPanel == Panel::MidiOutputs ||
+               gPanel == Panel::MidiTracks || gPanel == Panel::MidiChannels ||
+               gPanel == Panel::MidiStructure;
     }
 
     void drawStatusChrome(IGfx& gfx, const UiStatusSnapshot& status, const char* studioTitle) {
@@ -850,9 +855,9 @@ namespace UI {
                 gStatusSnapshot.routing.transportOwner() != UiTransportOwner::Smf) return;
             if (gPanel == Panel::MidiPlayer) {
                 gfx.drawText(4, r.y + 1, "1-9 MUTE");
-                const char* tools = "I CHANNELS  D STATS";
+                const char* tools = "H ROUTES  I INFO  D STATS";
                 gfx.drawText(r.w - 4 - gfx.textWidth(tools), r.y + 1, tools);
-            } else {
+            } else if (gPanel != Panel::MidiStructure) {  // its last row needs the space
                 // The cursor browses a new file while the loaded one keeps playing.
                 if (auto* player = GroovePuterMidi::smfPlayerService()) {
                     const auto smf = player->snapshot();

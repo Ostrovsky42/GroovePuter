@@ -63,6 +63,9 @@ const char* resembles(const SmfStructuralLayerSnapshot& layer) {
 }
 
 void drawStructuralInspector(IGfx& gfx) {
+    UI::publishPanel(UI::Panel::MidiStructure);
+    UI::publishShellFeelOverlay(false);
+    UI::publishShellInfo("UP/DN LAYER  1-9 MUTE", "S PLAYER");
     const SmfStructuralInspectorSnapshot snapshot =
         smfStructuralInspectorState().snapshot();
     if (snapshot.layerCount == 0u) {

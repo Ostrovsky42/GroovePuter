@@ -838,6 +838,19 @@ bash "${ROOT_DIR}/tests/run_drum_wave_rom_tables.sh"
 
 "${BUILD_DIR}/test_smf_track_route_profile_runtime"
 
+"${CXX}" -std=c++17 -Wall -Wextra -Werror -I"${ROOT_DIR}" "${ROOT_DIR}/tests/test_smf_pending_start.cpp" -o "${BUILD_DIR}/test_smf_pending_start"
+
+"${BUILD_DIR}/test_smf_pending_start"
+
+# The real player service and its task on host threads: Load + Play has to start.
+"${CXX}" -std=c++20 -I"${ROOT_DIR}/tests/freertos_host" -I"${ROOT_DIR}" -I"${ROOT_DIR}/platform_sdl" \
+  "${ROOT_DIR}/tests/test_smf_player_start_service.cpp" \
+  "${ROOT_DIR}/src/platform/cardputer_smf_player.cpp" \
+  "${ROOT_DIR}"/src/midi/smf_{document,scheduler,stream,timing,track_route_profile}.cpp \
+  -pthread -o "${BUILD_DIR}/test_smf_player_start_service"
+
+"${BUILD_DIR}/test_smf_player_start_service"
+
 "${CXX}" \
   -std=c++17 \
   -Wall \
@@ -1140,6 +1153,10 @@ echo "Tee MIDI transport: OK"
   -o "${BUILD_DIR}/test_midi_file_name_policy"
 
 "${BUILD_DIR}/test_midi_file_name_policy"
+
+"${CXX}" -std=c++17 -Wall -Wextra -Werror -I"${ROOT_DIR}" "${ROOT_DIR}/tests/test_midi_directory_window.cpp" -o "${BUILD_DIR}/test_midi_directory_window"
+
+"${BUILD_DIR}/test_midi_directory_window"
 
 
 "${CXX}" \

@@ -101,6 +101,29 @@ inline SmfEffectiveRoute effectiveSmfTrackRoute(bool rawRouting,
         rawRouting, seqtrakSmfProfileMap(), info, destinationOverride);
 }
 
+// How much of a track leaves the device. SEQTRAK AUTO has no output for most
+// source channels, and those notes are dropped without a trace.
+enum class SmfTrackReach : uint8_t { None = 0, Part, All };
+
+inline SmfTrackReach smfTrackReach(bool rawRouting,
+                                   const SmfTrackInfoSnapshot& info,
+                                   int8_t destinationOverride) {
+    const SmfEffectiveRoute route =
+        effectiveSmfTrackRoute(rawRouting, &info, destinationOverride);
+    if (route.kind == SmfEffectiveRouteKind::Off) return SmfTrackReach::None;
+    if (route.kind != SmfEffectiveRouteKind::Multi) return SmfTrackReach::All;
+    bool any = false;
+    bool all = true;
+    for (uint8_t channel = 0; channel < 16u; ++channel) {
+        if ((info.channelMask & (uint16_t{1} << channel)) == 0u) continue;
+        const bool mapped =
+            routeSmfNote(SmfRoutingMode::Seqtrak, channel, 60).mapped;
+        any |= mapped;
+        all &= mapped;
+    }
+    return !any ? SmfTrackReach::None : all ? SmfTrackReach::All : SmfTrackReach::Part;
+}
+
 inline const char* seqtrakOutputName(int8_t output) {
     static constexpr const char* kNames[kSmfSeqtrakOutputChannelCount] = {
         "KICK", "SNARE", "CLAP", "HAT-C", "HAT-O",

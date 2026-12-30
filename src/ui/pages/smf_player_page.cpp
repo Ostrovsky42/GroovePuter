@@ -8,12 +8,15 @@
 #include "../components/music_visuals.h"
 #include "../arrangement_style.h"
 #include "smf_loop_keys.h"
+#include "smf_player_output.h"
 #include "src/dsp/miniacid_engine.h"
 #include "src/midi/midi_device_profile_descriptor.h"
 #include "src/midi/midi_device_profile_runtime.h"
 #include "src/midi/transport_clock_runtime.h"
+#include "src/midi/smf_effective_route.h"
 #include "src/midi/smf_track_inspector.h"
 #include "src/midi/smf_track_mute.h"
+#include "src/midi/smf_track_output_route.h"
 #include "src/platform/cardputer_usb_midi_service.h"
 
 #ifdef ARDUINO
@@ -160,19 +163,6 @@ void formatTrackChannel(const GroovePuterMidi::SmfTrackInfoSnapshot& info,
     else std::snprintf(output, outputSize, "C%02d", channel + 1);
 }
 
-void formatTrackProgram(const GroovePuterMidi::SmfTrackInfoSnapshot& info,
-                        char* output,
-                        std::size_t outputSize) {
-    if (!output || outputSize == 0) return;
-    if (info.likelyDrums()) {
-        std::snprintf(output, outputSize, "DRUM");
-    } else if (info.hasProgramChange()) {
-        std::snprintf(output, outputSize, "P%03u",
-                      static_cast<unsigned>(info.firstProgram));
-    } else {
-        std::snprintf(output, outputSize, "P---");
-    }
-}
 }  // namespace
 
 using namespace GroovePuterMidi;
@@ -198,6 +188,21 @@ void SmfPlayerPage::onEnter(int context) {
     }
 }
 
+void SmfPlayerPage::openBrowser() {
+    browserVisible_ = true;
+    performanceVisible_ = false;
+    channelInspectorVisible_ = false;
+    muteMixerVisible_ = false;
+    GroovePuterUi::midiFileManager().open();
+}
+
+bool SmfPlayerPage::waitsForGroovePuterStart(const SmfPlayerSnapshot& state) const {
+    return state.tempoMode == SmfTempoMode::Project && !miniAcid_.isPlaying() &&
+           transportClockRuntime().source() == TransportClockSource::GroovePuterInternal;
+}
+
+// Enter loads the file and plays it. Play is its own command behind the load, so
+// the player starts as soon as the file and its track routes are ready.
 bool SmfPlayerPage::loadMidiPath(const char* path) {
     if (!path || path[0] == '\0') {
         UI::showToast("MIDI entry unavailable", 900);
@@ -222,15 +227,26 @@ bool SmfPlayerPage::loadMidiPath(const char* path) {
     }
     browserVisible_ = false;
     muteMixerVisible_ = false;
+    if (waitsForGroovePuterStart(playerState)) {
+        UI::showToast("LOADING / G THEN SPACE", 1200);
+        return true;
+    }
+    if (!player_->play()) {
+        UI::showToast("LOADING / SPACE TO PLAY", 1200);
+        return true;
+    }
     const TransportClockRuntimeSnapshot clock = transportClockRuntime().snapshot();
-    UI::showToast(playerState.tempoMode == SmfTempoMode::Project
-                      ? (isExternalClockSource(clock.source)
-                             ? (clock.externalFollowEnabled
-                                    ? "LOADING / SPACE ARM / PLAY MASTER"
-                                    : "LOADING / FOLLOW OFF")
-                             : "LOADING / G THEN SPACE")
-                      : "LOADING / SPACE TO PLAY",
-                  1000);
+    if (playerState.tempoMode == SmfTempoMode::Project) {
+        UI::showToast(!isExternalClockSource(clock.source) ? "LOADING / JOINS NEXT BAR"
+                      : clock.externalFollowEnabled ? "LOADING / PLAY MASTER"
+                                                    : "LOADING / FOLLOW OFF",
+                      1200);
+    } else {
+        constexpr const char* kNormal = "LOADING / WILL PLAY";
+        const char* toast =
+            GroovePuterUi::playerStartToast(snapshotCardputerUsbMidiStatus(), kNormal);
+        UI::showToast(toast, toast == kNormal ? 900 : GroovePuterUi::kPlayerProblemToastMs);
+    }
     return true;
 }
 
@@ -244,7 +260,13 @@ bool SmfPlayerPage::togglePlayerTransport() {
     const SmfPlayerSnapshot state = player_->snapshot();
     if (state.state == SmfPlayerState::Unloaded ||
         state.state == SmfPlayerState::Error) {
-        UI::showToast("ENTER: LOAD MIDI", 900);
+        // Nothing to toggle yet: Space plays the file under the cursor.
+        char path[GroovePuterUi::MidiFileManager::kPathBytes]{};
+        if (browserVisible_ && !performanceVisible_ &&
+            GroovePuterUi::midiFileManager().selectedFilePath(path, sizeof(path))) {
+            return loadMidiPath(path);
+        }
+        UI::showToast(browserVisible_ ? "SELECT A MIDI FILE" : "ENTER: CHOOSE A FILE", 900);
         return true;
     }
 
@@ -257,10 +279,14 @@ bool SmfPlayerPage::togglePlayerTransport() {
         return true;
     }
     const TransportClockRuntimeSnapshot clock = transportClockRuntime().snapshot();
-    if (!wasActive && state.tempoMode == SmfTempoMode::Project &&
-        !miniAcid_.isPlaying() &&
-        clock.source == TransportClockSource::GroovePuterInternal) {
+    if (!wasActive && waitsForGroovePuterStart(state)) {
         UI::showToast("G START FIRST / THEN SPACE", 1100);
+        return true;
+    }
+    if (state.state == SmfPlayerState::Loading) {
+        // Kept behind the load. A second Space must not cancel the first.
+        UI::showToast(player_->play() ? "LOADING / WILL PLAY"
+                                      : smfCommandBusyToast(player_), 900);
         return true;
     }
     const bool queued = player_->togglePlayPause();
@@ -280,7 +306,10 @@ bool SmfPlayerPage::togglePlayerTransport() {
                           : "MIDI: ARM NEXT BAR",
                       900);
     } else {
-        UI::showToast("MIDI: PLAY", 700);
+        constexpr const char* kNormal = "MIDI: PLAY";
+        const char* toast =
+            GroovePuterUi::playerStartToast(snapshotCardputerUsbMidiStatus(), kNormal);
+        UI::showToast(toast, toast == kNormal ? 700 : GroovePuterUi::kPlayerProblemToastMs);
     }
     return true;
 }
@@ -631,13 +660,16 @@ bool SmfPlayerPage::handleEvent(UIEvent& event) {
         UI::showToast(queued ? "MIDI PANIC / PAUSE" : "PANIC QUEUE BUSY", 900);
         return true;
     }
-    if (event.key == 'b' || event.key == 'B' ||
-        event.key == '\n' || event.key == '\r' || event.key == '\b') {
-        browserVisible_ = true;
-        performanceVisible_ = false;
-        channelInspectorVisible_ = false;
-        muteMixerVisible_ = false;
-        GroovePuterUi::midiFileManager().open();
+    // Enter plays, like on a file. It never stops the music or hides the player.
+    if (event.key == '\n' || event.key == '\r') {
+        if (state.state == SmfPlayerState::Unloaded ||
+            state.state == SmfPlayerState::Error) openBrowser();
+        else if (smfStateIsActive(state.state)) UI::showToast("SPACE: PAUSE  B: FILES", 900);
+        else return togglePlayerTransport();
+        return true;
+    }
+    if (event.key == 'b' || event.key == 'B' || event.key == '\b') {
+        openBrowser();
         return true;
     }
     // Loop: L cycles OFF -> SONG -> A-B; S or A marks A (start), E marks B
@@ -697,7 +729,7 @@ void SmfPlayerPage::drawBrowser(IGfx& gfx) {
     } else if (!files.selectionIsFile()) {
         UI::publishShellInfo("ENT OPEN  D HEALTH", "F REFRESH  ESC BACK");
     } else {
-        UI::publishShellInfo("ENT OPEN  D HEALTH", "R NAME  X DEL  F REF");
+        UI::publishShellInfo("ENT PLAY  D HEALTH", "R NAME  X DEL");
     }
     const Rect midiBrowserBounds(Layout::CONTENT.x, Layout::CONTENT.y,
                                  Layout::CONTENT.w, Layout::CONTENT.h);
@@ -758,7 +790,7 @@ void SmfPlayerPage::drawNowPlaying(IGfx& gfx) {
         midiWaveEnvelope_ = 0;
         return;
     }
-    UI::publishShellInfo(playerSpaceHint(state, groovePlaying), "U MUTES  L LOOP");
+    UI::publishShellInfo(playerSpaceHint(state, groovePlaying), "U TRACKS  L LOOP");
     char line[64];
     auto row = [&](int y, const char* label, IGfxColor color,
                    const char* value, IGfxColor valueColor) {
@@ -803,50 +835,78 @@ void SmfPlayerPage::drawNowPlaying(IGfx& gfx) {
     row(17, line, style.ink, loop,
         state.loopMode == SmfLoopMode::Off ? style.secondary : style.cursor);
 
+    const auto out = snapshotCardputerUsbMidiStatus();
+    const char* problem = GroovePuterUi::playerOutputProblem(out);
+
     // Notes drive the trace. Tick position has a separate one-pixel rail,
     // so a silent passage still shows progress without implying an audio signal.
-    const Rect wave(left, top + 28, right - left, 25);
-    drawMidiWaveOverlay(gfx, state, wave, style.ink);
+    const Rect wave(left, top + 28, right - left, 15);
+    if (problem) {
+        // Nothing leaves the device: a moving trace would look like sound.
+        midiWaveEnvelope_ = 0;
+        lastMidiVisualPulse_ = state.midiVisual.pulseCounter;
+        gfx.drawLine(wave.x, wave.y + wave.h / 2, right - 1, wave.y + wave.h / 2, style.rule);
+    } else {
+        drawMidiWaveOverlay(gfx, state, wave, style.ink);
+    }
     const int y = wave.y + wave.h + 4;
     const int head = left + static_cast<int>((uint64_t(current) * (wave.w - 1)) / total);
     gfx.drawLine(left, y, right - 1, y, style.rule);
     gfx.drawLine(left, y, head, y, style.cursor);
     gfx.fillRect(std::clamp(head - 1, left, right - 3), y - 2, 3, 5, style.cursor);
 
-    if (tracks.trackCount) {
-        std::snprintf(line, sizeof(line), "TRK %02u/%02u %s  VEL +%u",
-                      static_cast<unsigned>(tracks.selectedTrack + 1u),
-                      static_cast<unsigned>(tracks.trackCount),
+    const TrackSummary summary =
+        drawTrackStrip(gfx, left, top + 52, right, state.rawRouting);
+    if (summary.selected >= 0) {
+        // The same number as the tile and the key, not the track in the file.
+        std::snprintf(line, sizeof(line), "TRK %d/%d %s  VEL +%u",
+                      summary.selected + 1, summary.audible,
                       tracks.selectedMuted() ? "MUTE" : "ON",
                       static_cast<unsigned>(state.velocityBoost));
     } else {
         std::snprintf(line, sizeof(line), "VEL +%u", static_cast<unsigned>(state.velocityBoost));
     }
-    row(65, line, tracks.selectedMuted() ? style.warning : style.text,
+    row(68, line, tracks.selectedMuted() ? style.warning : style.text,
         state.rawRouting ? "M RAW" : "M SEQTRAK", style.ink);
 
-    const auto usb = snapshotCardputerUsbMidiStatus();
+    // One line answers "why do I hear nothing", the most serious reason first.
+    constexpr int kStatusY = 81;
     const bool usbBlocked = std::strncmp(state.message, "USB MIDI BLOCKED", 16) == 0;
-    if (usbBlocked || (state.state == SmfPlayerState::Armed && state.message[0]) ||
-        followOutputSilenced()) {
-        gfx.setTextColor(usbBlocked ? COLOR_DANGER : style.warning);
-        Widgets::drawClippedText(gfx, left, top + 79, right - left,
-            !usbBlocked && followOutputSilenced() ? "GP MUTED" : state.message);
+    const bool startRefused = std::strcmp(state.message, kSmfRoutesMissing) == 0;
+    const char* notice = usbBlocked || startRefused ? state.message
+        : followOutputSilenced() ? "GP MUTED"
+        : problem ? problem
+        : (state.state == SmfPlayerState::Armed && state.message[0]) ||
+              std::strcmp(state.message, kSmfStarting) == 0 ? state.message
+        : nullptr;
+    if (notice) {
+        gfx.setTextColor(notice == problem || usbBlocked || startRefused ? COLOR_DANGER
+                                                                         : style.warning);
+        Widgets::drawClippedText(gfx, left, top + kStatusY, right - left, notice);
         return;
     }
-    char output[16];
-    std::snprintf(output, sizeof(output), "USB %s", playerUsbState(usb));
-    if (state.tempoMode == SmfTempoMode::Project) {
+    IGfxColor statusColor = style.secondary;
+    if (GroovePuterUi::playerDinOnlyByChance(out)) {
+        std::snprintf(line, sizeof(line), "NO USB. SOUND ONLY ON DIN");
+        statusColor = style.warning;
+    } else if (state.tempoMode == SmfTempoMode::Project) {
         const auto clock = transportClockRuntime().snapshot();
         if (isExternalClockSource(clock.source)) {
             std::snprintf(line, sizeof(line), "%s: %s", transportClockSourceName(clock.source),
                           clock.externalFollowEnabled
                               ? externalClockLockStateName(clock.externalState) : "FOLLOW OFF");
         } else {
-            std::snprintf(line, sizeof(line), usb.usbOutputEnabled
+            std::snprintf(line, sizeof(line), out.usbOutputEnabled
                               ? "GP MASTER: %s > USB CLOCK" : "GP MASTER: %s > DIN CLOCK",
                           groovePlaying ? "RUN" : "STOP");
         }
+    } else if (summary.partial && !summary.unrouted) {
+        std::snprintf(line, sizeof(line), "SOME CHANNELS: NO OUTPUT");
+        statusColor = style.warning;
+    } else if (summary.unrouted) {
+        std::snprintf(line, sizeof(line), "%d OF %d TRACKS: NO OUTPUT",
+                      summary.unrouted, summary.audible);
+        statusColor = style.warning;
     } else if (state.tempoScalePermille != 1000u) {
         std::snprintf(line, sizeof(line), "O RESET TO %u.%u BPM",
                       state.originalBpmX10 / 10u, state.originalBpmX10 % 10u);
@@ -855,13 +915,68 @@ void SmfPlayerPage::drawNowPlaying(IGfx& gfx) {
     } else {
         std::snprintf(line, sizeof(line), "T USE PROJECT BPM");
     }
-    row(79, line, style.secondary, output,
-        usb.usbOutputEnabled && usb.stalled ? COLOR_DANGER : style.secondary);
+    row(kStatusY, line, statusColor, GroovePuterUi::playerOutputLabel(out), style.secondary);
+}
+
+SmfPlayerPageBase::TrackSummary SmfPlayerPage::drawTrackStrip(
+        IGfx& gfx, int x, int y, int right, bool rawRouting) {
+    const SmfTrackInspectorSnapshot inspector = smfTrackInspectorState().snapshot();
+    const SmfTrackMuteSnapshot mute = smfTrackMuteState().snapshot();
+    const SmfTrackOutputRouteSnapshot routes =
+        smfTrackOutputRouteState().snapshot(inspector.trackCount);
+    uint16_t audible[kSmfTrackInspectorMaxTracks]{};
+    TrackSummary summary;
+    summary.audible = collectAudibleTracks(
+        inspector, audible, static_cast<int>(kSmfTrackInspectorMaxTracks));
+    summary.selected = audibleTrackPosition(audible, summary.audible, mute.selectedTrack);
+
+    constexpr int kHotkeys = 9;
+    constexpr int kTileH = 11;
+    const auto style = UI::arrangementStyle();
+    const int shown = std::min(summary.audible, kHotkeys);
+    char more[8]{};
+    if (summary.audible > kHotkeys)
+        std::snprintf(more, sizeof(more), "+%d", summary.audible - kHotkeys);
+    const int pitch = (right - x - (more[0] ? gfx.textWidth(more) + 3 : 0)) / kHotkeys;
+    for (int i = 0; i < summary.audible; ++i) {
+        const uint16_t track = audible[i];
+        const SmfTrackReach reach = smfTrackReach(rawRouting, inspector.tracks[track],
+                                                  routes.destinationFor(track));
+        const bool silent = reach == SmfTrackReach::None;
+        summary.unrouted += silent;
+        summary.partial += reach == SmfTrackReach::Part;
+        if (i >= shown) continue;
+        const int left = x + i * pitch;
+        const int w = pitch - 2;
+        const bool muted = trackMuted(mute, track);
+        const bool sounding = !muted && !silent;
+        const IGfxColor edge = silent ? style.warning : sounding ? style.ink : style.secondary;
+        if (sounding) gfx.fillRect(left, y, w, kTileH, edge);
+        else gfx.drawRect(left, y, w, kTileH, edge);
+        const char number[2] = {static_cast<char>('1' + i), '\0'};
+        gfx.setTextColor(sounding ? style.background : edge);
+        gfx.drawText(left + (w - gfx.textWidth(number)) / 2, y + 2, number);
+        if (silent) gfx.drawLine(left + 2, y + kTileH / 2, left + w - 3, y + kTileH / 2, edge);
+        if (i == summary.selected)
+            gfx.fillRect(left, y + kTileH + 1, w, 2, style.cursor);
+    }
+    if (more[0]) {
+        gfx.setTextColor(style.secondary);
+        gfx.drawText(right - gfx.textWidth(more), y + 2, more);
+    }
+    return summary;
 }
 
 void SmfPlayerPage::drawMuteMixer(IGfx& gfx) {
+    UI::publishPanel(UI::Panel::MidiTracks);
+    UI::publishShellFeelOverlay(false);
+    UI::publishShellInfo("ENT MUTE  A ALL ON", "H ROUTES  U BACK");
+    player_ = smfPlayerService();
+    const bool rawRouting = player_ && player_->snapshot().rawRouting;
     const SmfTrackMuteSnapshot mute = smfTrackMuteState().snapshot();
     const SmfTrackInspectorSnapshot inspector = smfTrackInspectorState().snapshot();
+    const SmfTrackOutputRouteSnapshot routes =
+        smfTrackOutputRouteState().snapshot(inspector.trackCount);
     uint16_t audible[kSmfTrackInspectorMaxTracks]{};
     const int audibleCount = collectAudibleTracks(
         inspector,
@@ -915,31 +1030,30 @@ void SmfPlayerPage::drawMuteMixer(IGfx& gfx) {
                       static_cast<unsigned>(trackIndex + 1u));
         const char* name = info.hasName() ? info.name : fallback;
         char channel[5]{};
-        char program[6]{};
+        // Where the notes go. OFF: they never leave the device, muted or not.
+        char destination[8]{};
+        const SmfEffectiveRoute route =
+            effectiveSmfTrackRoute(rawRouting, &info, routes.destinationFor(trackIndex));
+        formatEffectiveSmfRoute(route, destination, sizeof(destination));
         formatTrackChannel(info, channel, sizeof(channel));
-        formatTrackProgram(info, program, sizeof(program));
-        std::snprintf(line, sizeof(line), "%c%c%02u %-3s %-15.15s %-3s %-4s",
+        std::snprintf(line, sizeof(line), "%c%c%02u %-3s %-15.15s %-3s",
                       hotkey,
                       selectedRow ? '>' : ' ',
                       static_cast<unsigned>(trackIndex + 1u),
                       muted ? "MUT" : "ON",
                       name,
-                      channel,
-                      program);
+                      channel);
         gfx.setTextColor(muted
                              ? COLOR_WARN
                              : (selectedRow
                                   ? MusicVisuals::accentForStyle()
                                   : COLOR_TEXT));
         gfx.drawText(Layout::COL_1, y, line);
+        const bool silent = smfTrackReach(rawRouting, info, routes.destinationFor(trackIndex)) ==
+                            SmfTrackReach::None;
+        if (silent) gfx.setTextColor(COLOR_DANGER);
+        gfx.drawText(Layout::CONTENT.w - 12 - gfx.textWidth(destination), y, destination);
     }
-
-    gfx.setTextColor(COLOR_LABEL);
-    std::snprintf(line, sizeof(line), "HOT 1-9 ROW %u/%u TRK %02u",
-                  static_cast<unsigned>(selectedPosition + 1),
-                  static_cast<unsigned>(audibleCount),
-                  static_cast<unsigned>(audible[selectedPosition] + 1u));
-    gfx.drawText(Layout::COL_1, LayoutManager::lineY(7), line);
 }
 
 void SmfPlayerPage::drawMidiWaveOverlay(
@@ -997,6 +1111,9 @@ void SmfPlayerPage::drawMidiWaveOverlay(
 }
 
 void SmfPlayerPage::drawChannelInspector(IGfx& gfx) {
+    UI::publishPanel(UI::Panel::MidiChannels);
+    UI::publishShellFeelOverlay(false);
+    UI::publishShellInfo("UP/DN SCROLL", "I PLAYER  U TRACKS");
     player_ = smfPlayerService();
     const SmfPlayerSnapshot state = player_ ? player_->snapshot() : SmfPlayerSnapshot{};
     const SmfChannelInspectorSnapshot inspector = player_
@@ -1067,10 +1184,6 @@ void SmfPlayerPage::drawChannelInspector(IGfx& gfx) {
                              : COLOR_TEXT);
         gfx.drawText(Layout::COL_1, LayoutManager::lineY(row + 1), line);
     }
-
-    gfx.setTextColor(COLOR_LABEL);
-    gfx.drawText(Layout::COL_1, LayoutManager::lineY(7),
-                 "I PLAYER UP/DN SCROLL P=PROGRAM");
 }
 
 void SmfPlayerPage::drawPerformance(IGfx& gfx) {

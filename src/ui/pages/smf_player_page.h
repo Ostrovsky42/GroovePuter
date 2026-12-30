@@ -33,6 +33,17 @@ protected:
                GroovePuterUi::midiFileManager().mode() != GroovePuterUi::MidiFileManager::Mode::Browse;
     }
     bool loadMidiPath(const char* path);
+    void openBrowser();
+    // The project clock drives the file and is stopped: G has to come first.
+    bool waitsForGroovePuterStart(const GroovePuterMidi::SmfPlayerSnapshot& state) const;
+    struct TrackSummary {
+        int audible{0};
+        int unrouted{0};   // audible tracks whose notes never leave the device
+        int partial{0};    // tracks that lose some of their source channels
+        int selected{-1};  // position among the audible tracks
+    };
+    // Hotkeys 1..9 as tiles: on, muted, or struck through without an output.
+    TrackSummary drawTrackStrip(IGfx& gfx, int x, int y, int right, bool rawRouting);
     bool togglePlayerTransport();
     void toggleGrooveTransport();
     void drawBrowser(IGfx& gfx);

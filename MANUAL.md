@@ -809,7 +809,23 @@ Target, zero and TILT on/off are per session. `SENS` and the axis choices are ke
 
 ## 10. MIDI Player and HUB MIDI
 
-Open MIDI Player with `Alt+P`. Press `B` to browse files in `/grooveputer/midi/`. Select a file and press `Enter` to open it.
+Open MIDI Player with `Alt+P`. Press `B` to browse files in `/grooveputer/midi/`. Select a file and press `Enter`: it loads and plays. `Space` pauses and resumes. The player drives external instruments over USB or DIN. GroovePuter's own synths do not play the file.
+
+The list shows folders, then `.mid` and `.midi` files, by name. `Left/Right` moves a page. `LONG FILE NAMES HIDDEN` means the folder has a MIDI file whose name is longer than 63 characters. Rename it on a computer.
+
+If you hear nothing, read the line above `1-9 MUTE`:
+
+| Line | What to do |
+| --- | --- |
+| `NO MIDI OUT: CONNECT USB OR DIN` | No selected output is open. Connect a USB host, or choose DIN in **PROJECT → MIDI → MIDI OUT**. |
+| `NO USB. SOUND ONLY ON DIN` | USB is not connected. Notes leave through DIN only, and DIN cannot detect a cable. |
+| `3 OF 6 TRACKS: NO OUTPUT` | SEQTRAK routing has no output for the source channels of these tracks. Press `H` to choose one, or `M` for RAW to send every channel unchanged. |
+| `SOME CHANNELS: NO OUTPUT` | The same, for part of a track that uses several channels. |
+| `NO TRACK ROUTES - LOAD AGAIN` | The file did not start. Load it again. |
+
+Each numbered tile is a track and its mute key. A filled tile sounds, an outlined one is muted and a crossed-out one has no output.
+
+With PROJECT tempo (`T`) and the internal clock, the file follows GroovePuter. If the project is stopped, `Enter` only loads the file. Press `G` to start the project, then `Space`.
 
 On MIDI Player, plain `1..9` mute audible MIDI tracks outside the file browser. Plain `0` has no mute action. `Fn+digit` and `Alt+digit` jump between pages. For example, `Fn+1` opens SYNTH A, `Fn+0` opens PROJECT, `Fn+7` opens PERFORM and `Fn+8` stays on the player.
 
@@ -817,9 +833,10 @@ In the file browser, digits never mute tracks. When renaming a file in PLAYER or
 
 Core controls include:
 
-- `Space`: MIDI transport;
+- `Enter`: play the selected file; on the player screen, play a stopped or paused one;
+- `Space`: play / pause. Pressed while a file loads, it starts the file when it is ready;
 - `1..9`: physical-track mute;
-- `U`: physical mute mixer;
+- `U`: MIDI TRACKS, the mutes with the output of each track;
 - `I`: channel inspector;
 - `S` opens the structural inspector.
 - `A` marks the first bar and `E` marks the last bar of the loop.

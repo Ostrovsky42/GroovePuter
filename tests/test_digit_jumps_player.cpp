@@ -102,8 +102,15 @@ struct TestPlayer : ISmfPlayerService {
   mutable int snapshots{0};
   const char* failure{nullptr};
   const char* lastStartFailure() const override { return failure; }
-  bool requestLoad(const char*) override { return false; }
-  bool togglePlayPause() override { ++toggles; return true; }
+  // Commands in the order the player task would see them.
+  bool accept{false};
+  std::string log;
+  bool requestLoad(const char* path) override {
+    log += std::string("load ") + path + "\n";
+    return accept;
+  }
+  bool play() override { log += "play\n"; return accept; }
+  bool togglePlayPause() override { ++toggles; log += "toggle\n"; return true; }
   bool pause() override { return true; }
   bool restart(SmfPlayerRestartOrigin) override { return true; }
   bool stop() override { return true; }
@@ -464,7 +471,9 @@ int main() {
     frame();
     CHECK(shows("MIDI PLAYER") && shows("122.5 BPM FILE"));
     CHECK(shows("BAR 19.3 / 48   38%") && shows("A-B 17-24"));
-    CHECK(shows("TRK 02/02 MUTE") && !shows("1/16 1BAR"));
+    // The number is the key that mutes the track, not its place in the file.
+    CHECK(shows("TRK 1/1 MUTE") && !shows("1/16 1BAR"));
+    CHECK(shows("NO MIDI OUT: CONNECT USB") && shows("H ROUTES"));
     CHECK(shows("SPC PAUSE") && !shows("REJECT"));
     ++smf.bpmX10;
     frame();
@@ -487,6 +496,7 @@ int main() {
   runtime.setExternalFollowEnabled(true);
   smf.tempoMode = SmfTempoMode::Project;
   auto& endpoint = simulatedCardputerUsbMidiStatus();
+  endpoint.registered = endpoint.mounted = true;
   endpoint.externalRxOtherPortIgnored = UINT32_MAX;
   smf.performance.trackCount = 32;
   smf.performance.cacheBytesPerTrack = 128;
@@ -632,6 +642,133 @@ int main() {
     UI::drawToast(gfx);
     CHECK(gfx.lastText == "MIDI PLAYER BUSY");
   }
+
+  // 11. Enter on a file plays it: the load, then its own Play behind it.
+  auto toast = [&]() { UI::drawToast(gfx); return gfx.lastText; };
+  auto selectFile = [&](const char* name) {
+    files.entryCount_ = files.windowCount_ = 1;
+    files.windowStart_ = files.selection_ = 0;
+    files.workspace_.entries[0].kind = Manager::EntryKind::MidiFile;
+    std::strcpy(files.workspace_.entries[0].name, name);
+  };
+  runtime.setSource(TransportClockSource::GroovePuterInternal);
+  service.accept = true;
+  smf.tempoMode = SmfTempoMode::Original;
+  smf.message[0] = '\0';
+  for (char start : {'\n', ' '}) {
+    service.loaded = false;
+    ui.goToPage(WorkflowPages::kSynthA);
+    ui.goToPage(WorkflowPages::kPlayer);
+    if (!currentPlayer()->browserVisible_) key('b');
+    selectFile("beat.mid");
+    service.log.clear();
+    key(start);
+    CHECK(service.log == "load " GROOVEPUTER_DATA_ROOT "/midi/beat.mid\nplay\n");
+    CHECK(!currentPlayer()->browserVisible_);
+    CHECK(toast() == "NO MIDI OUT: CONNECT USB");
+  }
+  // Space during the load is kept, and a second one does not take it back.
+  service.loaded = true;
+  smf.state = SmfPlayerState::Loading;
+  service.log.clear();
+  key(' ');
+  key(' ');
+  CHECK(service.log == "play\nplay\n" && toast() == "LOADING / WILL PLAY");
+  // A file driven by a stopped project cannot start: load only and say what is next.
+  engine.stop();
+  service.loaded = false;
+  smf.tempoMode = SmfTempoMode::Project;
+  ui.goToPage(WorkflowPages::kSynthA);
+  ui.goToPage(WorkflowPages::kPlayer);
+  if (!currentPlayer()->browserVisible_) key('b');
+  selectFile("beat.mid");
+  service.log.clear();
+  key('\n');
+  CHECK(service.log == "load " GROOVEPUTER_DATA_ROOT "/midi/beat.mid\n" && toast() == "LOADING / G THEN SPACE");
+  smf.tempoMode = SmfTempoMode::Original;
+
+  // On the player screen Enter plays too. It never pauses or opens the files.
+  service.loaded = true;
+  smf.state = SmfPlayerState::Stopped;
+  service.log.clear();
+  key('\n');
+  CHECK(service.log == "toggle\n");
+  smf.state = SmfPlayerState::Playing;
+  key('\n');
+  CHECK(service.log == "toggle\n" && !currentPlayer()->browserVisible_);
+
+  // The status line names the reason for silence, the most serious one first.
+  smf.tempoScalePermille = 1000;
+  endpoint = {};
+  auto status_is = [&](const char* text) { frame(); return shows(text); };
+  endpoint.dinOutputEnabled = true;
+  CHECK(status_is("NO MIDI OUT: CONNECT USB OR DIN"));
+  endpoint.dinOpen = true;
+  CHECK(status_is("NO USB. SOUND ONLY ON DIN") && shows("USB WAIT"));
+  smf.state = SmfPlayerState::Stopped;
+  key(' ');
+  CHECK(toast() == "NO USB. SOUND ONLY ON DIN");
+  UI::showToast("", 0);
+  endpoint.usbOutputEnabled = false;
+  CHECK(status_is("DIN OPEN") && !shows("NO USB"));
+  endpoint.dinOpen = false;
+  CHECK(status_is("NO MIDI OUT: DIN PORT CLOSED"));
+  endpoint = {};
+  endpoint.registered = endpoint.mounted = true;
+  CHECK(status_is("USB READY") && !shows("NO MIDI OUT") && !shows("NO OUTPUT"));
+  endpoint.suspended = true;
+  CHECK(status_is("NO MIDI OUT: USB ASLEEP"));
+  endpoint.suspended = false;
+  endpoint.stalled = true;
+  CHECK(status_is("NO MIDI OUT: USB NOT READING"));
+  endpoint.stalled = false;
+  std::strcpy(smf.message, kSmfStarting);
+  CHECK(status_is("STARTING..."));
+  std::strcpy(smf.message, kSmfRoutesMissing);
+  CHECK(status_is("NO TRACK ROUTES - LOAD AGAIN"));
+  smf.message[0] = '\0';
+
+  // SEQTRAK has no output for source channel 6: the notes would just vanish.
+  const auto routed = smfBeginSessionOpen();
+  smfTrackInspectorState().reset(12);
+  smfTrackMuteState().reset(12);
+  for (uint16_t track = 0; track < 12; ++track) {
+    on.channel = track == 0 ? 0 : 5;
+    smfTrackInspectorState().observe(track, on);
+  }
+  CHECK(smfCompleteSessionOpen(routed));
+  for (auto style : {VisualStyle::MINIMAL, VisualStyle::RETRO_CLASSIC}) {
+    UI::currentStyle = style;
+    smf.rawRouting = false;
+    CHECK(status_is("11 OF 12 TRACKS: NO OUTPUT") && shows("USB READY") && shows("+3"));
+    smf.rawRouting = true;
+    CHECK(status_is("T USE PROJECT BPM") && !shows("NO OUTPUT") && shows("M RAW"));
+    smf.rawRouting = false;
+    key('u');
+    CHECK(status_is("MIDI TRACKS") && shows("SYN1") && shows("OFF") && shows("LOADED"));
+    key('u');
+    key('i');
+    CHECK(status_is("MIDI CHANNELS"));
+    key('i');
+    key('s');
+    CHECK(status_is("MIDI STRUCTURE"));
+    key('s');
+  }
+  // One track with several channels can lose only some of them.
+  const auto merged = smfBeginSessionOpen();
+  smfTrackInspectorState().reset(1);
+  smfTrackMuteState().reset(1);
+  for (uint8_t channel : {0, 5}) {
+    on.channel = channel;
+    smfTrackInspectorState().observe(0, on);
+  }
+  CHECK(smfCompleteSessionOpen(merged));
+  CHECK(status_is("SOME CHANNELS: NO OUTPUT"));
+  key('b');
+  smf = {};
+  endpoint = {};
+  runtime.setSource(originalClock);
+
   registerSmfPlayerService(nullptr);
   // Setup diagnostics must work even without a card or a loaded SMF.
   ui.goToPage(WorkflowPages::kProject);

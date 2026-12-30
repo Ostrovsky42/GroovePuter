@@ -26,6 +26,10 @@ public:
         return ensureStarted() && player().togglePlayPause();
     }
 
+    bool play() override {
+        return ensureStarted() && player().play();
+    }
+
     bool pause() override {
         return ensureStarted() && player().pause();
     }

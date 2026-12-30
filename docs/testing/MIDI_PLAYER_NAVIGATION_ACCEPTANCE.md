@@ -36,6 +36,9 @@ After flashing, open Serial Monitor with the normal GroovePuter baud rate and ke
 8. Route changes remain blocked only in RAW routing mode with `SEQTRAK ROUTING REQUIRED`; playback state (`PLAYING`, `ARMED`, `PAUSED`, `STOPPED`) must not add a `PAUSE MIDI FIRST` requirement.
 9. In `HUB MIDI`, Space must pause/resume/arm through the existing MIDI Player service. With PROJECT tempo and internal clock stopped, the existing `G START FIRST / THEN SPACE` safety rule must still apply.
 10. Esc returns from HUB MIDI to the same MIDI Player session. `H` remains a valid return shortcut.
+11. In MIDI FILES, Enter on a file loads **and plays** it. Space pressed at any moment of the load must not be lost, and a second Space must not cancel it. With PROJECT tempo and internal clock stopped, Enter only loads.
+12. With no USB host and DIN off, playback shows `NO MIDI OUT: CONNECT USB` and a flat trace.
+13. MIDI FILES lists folders, then files, by name. Left/Right moves a page.
 
 ## Troubleshooting
 
@@ -53,6 +56,11 @@ After flashing, open Serial Monitor with the normal GroovePuter baud rate and ke
 - [ ] Enter on `< ..` returns to the parent directory with no load error.
 - [ ] Esc still performs parent/back navigation in the browser.
 - [ ] Holding Up/Down continuously scrolls a long MIDI directory.
+- [ ] Enter on a file plays it without another key, with a small file and with the largest one on the card.
+- [ ] Space during LOADING: the file plays when ready.
+- [ ] Loading a second file while the first one plays: the first stops cleanly, the second plays from its first note.
+- [ ] USB unplugged: the player names the missing output.
+- [ ] A folder with more than 100 files opens, sorts and scrolls without a visible stall.
 - [ ] HUB MIDI Up/Down selects layers.
 - [ ] HUB MIDI Right from AUTO immediately selects CH1/drum routing.
 - [ ] HUB MIDI Left from AUTO immediately selects DX, then SYN2, then SYN1 before the drum channels.

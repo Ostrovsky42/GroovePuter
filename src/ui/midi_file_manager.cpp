@@ -6,6 +6,7 @@
 #include <cstring>
 #include <new>
 
+#include "midi_directory_window.h"
 #include "midi_file_name_policy.h"
 #include "arrangement_style.h"
 #include "ui_common.h"
@@ -89,7 +90,6 @@ void drawTextTail(IGfx& gfx, int x, int y, int width, const char* text) {
 struct DirectoryEntryInfo {
     const char* name{nullptr};
     bool directory{false};
-    uint32_t sizeBytes{0};
 };
 
 bool buildVfsPath(const char* logicalPath,
@@ -107,7 +107,6 @@ bool buildVfsPath(const char* logicalPath,
 
 bool inspectDirectoryEntry(const char* logicalPath,
                            const dirent& raw,
-                           bool includeSize,
                            DirectoryEntryInfo& info) {
     info = DirectoryEntryInfo{};
     if (raw.d_name[0] == '\0' || raw.d_name[0] == '.') return false;
@@ -124,9 +123,6 @@ bool inspectDirectoryEntry(const char* logicalPath,
         }
         directory = S_ISDIR(metadata.st_mode);
         if (!directory && !S_ISREG(metadata.st_mode)) return false;
-        if (includeSize && !directory) {
-            info.sizeBytes = static_cast<uint32_t>(metadata.st_size);
-        }
     }
 
     if (!directory && !midiFilenameIsVisibleAndSupported(raw.d_name)) return false;
@@ -134,15 +130,45 @@ bool inspectDirectoryEntry(const char* logicalPath,
 
     info.name = raw.d_name;
     info.directory = directory;
-    if (includeSize && !directory && info.sizeBytes == 0) {
-        char path[MidiFileManager::kPathBytes + MidiFileManager::kNameBytes + 8]{};
-        struct stat metadata {};
-        if (buildVfsPath(logicalPath, raw.d_name, path, sizeof(path)) &&
-            stat(path, &metadata) == 0) {
-            info.sizeBytes = static_cast<uint32_t>(metadata.st_size);
+    return true;
+}
+
+// One pass over an open directory: the parent row, then every folder and MIDI
+// file in card order. Returns the read error, or 0.
+template <typename Visitor>
+int visitDirectory(DIR* root, const char* logicalPath, bool parent,
+                   bool* longNames, Visitor&& visit) {
+    using Kind = MidiFileManager::EntryKind;
+    if (parent) visit(MidiEntryKey{static_cast<uint8_t>(Kind::Parent), ".."});
+    rewinddir(root);
+    while (true) {
+        errno = 0;
+        dirent* raw = readdir(root);
+        if (!raw) return errno;
+        DirectoryEntryInfo info;
+        if (inspectDirectoryEntry(logicalPath, *raw, info)) {
+            visit(MidiEntryKey{static_cast<uint8_t>(info.directory ? Kind::Directory
+                                                                   : Kind::MidiFile),
+                               info.name});
+        } else if (longNames && std::strlen(raw->d_name) >= MidiFileManager::kNameBytes &&
+                   midiFilenameIsVisibleAndSupported(raw->d_name)) {
+            *longNames = true;
         }
     }
-    return true;
+}
+
+template <typename Entries>
+void readEntrySizes(const char* logicalPath, Entries& entries, int count) {
+    for (int i = 0; i < count; ++i) {
+        auto& entry = entries[i];
+        if (entry.kind != MidiFileManager::EntryKind::MidiFile) continue;
+        char path[MidiFileManager::kPathBytes + MidiFileManager::kNameBytes + 8]{};
+        struct stat metadata {};
+        if (buildVfsPath(logicalPath, entry.name, path, sizeof(path)) &&
+            stat(path, &metadata) == 0) {
+            entry.sizeBytes = static_cast<uint32_t>(metadata.st_size);
+        }
+    }
 }
 
 void logDirectoryState(const char* state,
@@ -305,50 +331,29 @@ bool MidiFileManager::scanDirectorySummary(const char* selectedName,
     }
     storageReady_ = true;
 
-    const int parentCount = !isMidiRootPath(currentPath_) ? 1 : 0;
-    int selectedFileOffset = -1;
-
-    int summaryError = 0;
-    while (true) {
-        errno = 0;
-        dirent* raw = readdir(root);
-        if (!raw) {
-            summaryError = errno;
-            break;
-        }
-        DirectoryEntryInfo info;
-        if (!inspectDirectoryEntry(currentPath_, *raw, false, info)) {
-            if (raw->d_name[0] != '\0' && raw->d_name[0] != '.' &&
-                std::strlen(raw->d_name) >= kNameBytes) {
-                truncated_ = true;
+    const bool parent = !isMidiRootPath(currentPath_);
+    Entry selected{};
+    selected.kind = selectedKind;
+    copyText(selected.name, sizeof(selected.name), selectedName);
+    // The number of entries before the selected name is its row, and stays the
+    // row to return to when that file has just been deleted.
+    int rank = 0;
+    bool found = false;
+    const int summaryError = visitDirectory(
+        root, currentPath_, parent, &truncated_, [&](const MidiEntryKey& key) {
+            if (key.kind == static_cast<uint8_t>(EntryKind::Directory)) ++directoryCount_;
+            if (key.kind == static_cast<uint8_t>(EntryKind::MidiFile)) ++fileCount_;
+            if (!selected.name[0]) return;
+            if (key.kind == static_cast<uint8_t>(selected.kind) &&
+                equalIgnoreCase(key.name, selected.name)) {
+                found = true;
+                copyText(selected.name, sizeof(selected.name), key.name);
+            } else if (compareMidiEntries(key, midiEntryKey(selected)) < 0) {
+                ++rank;
             }
-            continue;
-        }
-        if (std::strlen(info.name) >= kNameBytes) {
-            truncated_ = true;
-            continue;
-        }
-        if (info.directory) {
-            if (selectedIndex && selectedKind == EntryKind::Directory &&
-                equalIgnoreCase(info.name, selectedName)) {
-                *selectedIndex = parentCount + directoryCount_;
-            }
-            ++directoryCount_;
-        } else {
-            if (selectedKind == EntryKind::MidiFile &&
-                equalIgnoreCase(info.name, selectedName)) {
-                selectedFileOffset = fileCount_;
-            }
-            ++fileCount_;
-        }
-    }
-    entryCount_ = parentCount + directoryCount_ + fileCount_;
-    if (selectedIndex && selectedKind == EntryKind::Parent && parentCount > 0 &&
-        equalIgnoreCase(selectedName, "..")) {
-        *selectedIndex = 0;
-    } else if (selectedIndex && selectedFileOffset >= 0) {
-        *selectedIndex = parentCount + directoryCount_ + selectedFileOffset;
-    }
+        });
+    entryCount_ = (parent ? 1 : 0) + directoryCount_ + fileCount_;
+    if (selectedIndex && found) *selectedIndex = rank;
 
     if (summaryError != 0) {
         closedir(root);
@@ -359,54 +364,34 @@ bool MidiFileManager::scanDirectorySummary(const char* selectedName,
         return false;
     }
 
-    const int targetSelection = selectedIndex && *selectedIndex >= 0
-        ? *selectedIndex
+    const int targetSelection = found
+        ? rank
         : std::max(0, std::min(selection_, entryCount_ > 0 ? entryCount_ - 1 : 0));
     const int maxScroll = std::max(0, entryCount_ - visibleRows_);
     scroll_ = std::max(0, std::min(targetSelection, maxScroll));
-    const int maxWindowStart = std::max(0, entryCount_ - kWindowEntries);
-    windowStart_ = std::max(0, std::min(scroll_, maxWindowStart));
-    windowCount_ = std::min(kWindowEntries, entryCount_ - windowStart_);
-    for (Entry& entry : workspace_.entries) entry = Entry{};
-    if (parentCount > 0 && windowStart_ == 0 && windowCount_ > 0) {
-        workspace_.entries[0].kind = EntryKind::Parent;
-        copyText(workspace_.entries[0].name,
-                 sizeof(workspace_.entries[0].name), "..");
-    }
+    const int firstRow = std::max(0, std::min(scroll_, entryCount_ - kWindowEntries));
+    // The selected name is a known row to start from: no walk from the top.
+    windowStart_ = rank;
+    windowCount_ = selected.name[0] && (found || rank == firstRow) ? 1 : 0;
+    if (windowCount_) workspace_.entries[0] = selected;
 
-    rewinddir(root);
-    int secondDirectoryCount = 0;
-    int secondFileCount = 0;
     int windowError = 0;
-    while (true) {
-        errno = 0;
-        dirent* raw = readdir(root);
-        if (!raw) {
-            windowError = errno;
-            break;
-        }
-        DirectoryEntryInfo info;
-        if (!inspectDirectoryEntry(currentPath_, *raw, true, info)) continue;
-        const int index = info.directory
-            ? parentCount + secondDirectoryCount++
-            : parentCount + directoryCount_ + secondFileCount++;
-        if (index >= windowStart_ && index < windowStart_ + windowCount_) {
-            Entry& entry = workspace_.entries[index - windowStart_];
-            copyText(entry.name, sizeof(entry.name), info.name);
-            entry.kind = info.directory ? EntryKind::Directory : EntryKind::MidiFile;
-            entry.sizeBytes = info.directory ? 0u : info.sizeBytes;
-        }
-    }
+    const bool loaded = moveMidiWindow(
+        workspace_.entries, windowStart_, windowCount_, entryCount_, firstRow,
+        [&](auto&& visit) {
+            windowError = visitDirectory(root, currentPath_, parent, nullptr, visit);
+            return windowError == 0;
+        });
     closedir(root);
-    if (windowError != 0 || secondDirectoryCount != directoryCount_ ||
-        secondFileCount != fileCount_) {
+    if (!loaded) {
         storageReady_ = false;
         storageFailure_ = StorageFailure::DirectoryReadFailed;
         windowCount_ = 0;
         logDirectoryState("read incomplete", "initial-window", currentPath_,
-                          secondDirectoryCount, secondFileCount, 0, windowError);
+                          directoryCount_, fileCount_, 0, windowError);
         return false;
     }
+    readEntrySizes(currentPath_, workspace_.entries, windowCount_);
     logDirectoryState(entryCount_ == 0 ? "empty" : "ready", "initial-window",
                       currentPath_, directoryCount_, fileCount_, windowCount_, 0);
 #else
@@ -418,15 +403,11 @@ bool MidiFileManager::scanDirectorySummary(const char* selectedName,
 
 bool MidiFileManager::loadWindow(int firstIndex) {
     activateBrowserWorkspace();
-    for (Entry& entry : workspace_.entries) entry = Entry{};
-    windowCount_ = 0;
     if (!storageReady_ || entryCount_ <= 0) {
         windowStart_ = 0;
+        windowCount_ = 0;
         return storageReady_;
     }
-    const int maxStart = std::max(0, entryCount_ - kWindowEntries);
-    windowStart_ = std::max(0, std::min(firstIndex, maxStart));
-    windowCount_ = std::min(kWindowEntries, entryCount_ - windowStart_);
 
 #ifdef ARDUINO
     char vfsPath[kPathBytes + 8]{};
@@ -452,46 +433,28 @@ bool MidiFileManager::loadWindow(int firstIndex) {
         return false;
     }
 
-    const int parentCount = !isMidiRootPath(currentPath_) ? 1 : 0;
-    if (parentCount > 0 && windowStart_ == 0) {
-        workspace_.entries[0].kind = EntryKind::Parent;
-        copyText(workspace_.entries[0].name,
-                 sizeof(workspace_.entries[0].name), "..");
-    }
-    int directoryIndex = 0;
-    int fileIndex = 0;
+    const bool parent = !isMidiRootPath(currentPath_);
     int readError = 0;
-    while (true) {
-        errno = 0;
-        dirent* raw = readdir(root);
-        if (!raw) {
-            readError = errno;
-            break;
-        }
-        DirectoryEntryInfo info;
-        if (!inspectDirectoryEntry(currentPath_, *raw, true, info)) continue;
-        const int index = info.directory
-            ? parentCount + directoryIndex++
-            : parentCount + directoryCount_ + fileIndex++;
-        if (index >= windowStart_ && index < windowStart_ + windowCount_) {
-            Entry& entry = workspace_.entries[index - windowStart_];
-            copyText(entry.name, sizeof(entry.name), info.name);
-            entry.kind = info.directory ? EntryKind::Directory : EntryKind::MidiFile;
-            entry.sizeBytes = info.directory ? 0u : info.sizeBytes;
-        }
-    }
+    const bool loaded = moveMidiWindow(
+        workspace_.entries, windowStart_, windowCount_, entryCount_, firstIndex,
+        [&](auto&& visit) {
+            readError = visitDirectory(root, currentPath_, parent, nullptr, visit);
+            return readError == 0;
+        });
     closedir(root);
-    if (readError != 0 || directoryIndex != directoryCount_ ||
-        fileIndex != fileCount_) {
+    if (!loaded) {
         storageReady_ = false;
         storageFailure_ = StorageFailure::DirectoryReadFailed;
         windowCount_ = 0;
         logDirectoryState("read incomplete", "window", currentPath_,
-                          directoryIndex, fileIndex, 0, readError);
+                          directoryCount_, fileCount_, 0, readError);
         return false;
     }
+    readEntrySizes(currentPath_, workspace_.entries, windowCount_);
     logDirectoryState("ready", "window", currentPath_, directoryCount_,
                       fileCount_, windowCount_, 0);
+#else
+    (void)firstIndex;
 #endif
     return true;
 }
@@ -555,6 +518,8 @@ bool MidiFileManager::navigateInto(const Entry& entry) {
 bool MidiFileManager::navigateUp() {
     if (isMidiRootPath(currentPath_)) return false;
     char* slash = std::strrchr(currentPath_, '/');
+    char folder[kNameBytes]{};
+    copyText(folder, sizeof(folder), slash ? slash + 1 : "");
     if (!slash || slash <= currentPath_ + 4) {
         copyText(currentPath_, sizeof(currentPath_), midiBrowseRoot());
     } else {
@@ -562,7 +527,8 @@ bool MidiFileManager::navigateUp() {
     }
     selection_ = 0;
     scroll_ = 0;
-    refresh();
+    // Come back to the folder that was open, not to the top of the list.
+    if (refresh()) selectEntryByName(folder, EntryKind::Directory);
     return true;
 }
 
@@ -584,7 +550,10 @@ void MidiFileManager::ensureSelectionVisible() {
     if (scroll_ > maxScroll) scroll_ = maxScroll;
     if (scroll_ < 0) scroll_ = 0;
     const int requiredEnd = std::min(entryCount_, scroll_ + visibleRows_);
-    if (scroll_ < windowStart_ || requiredEnd > windowStart_ + windowCount_) {
+    if (scroll_ < windowStart_) {
+        // Moving up: load the rows above too, so the next steps need no card read.
+        loadWindow(scroll_ + visibleRows_ - kWindowEntries);
+    } else if (requiredEnd > windowStart_ + windowCount_) {
         loadWindow(scroll_);
     }
 }
@@ -593,7 +562,6 @@ void MidiFileManager::selectEntryByName(const char* name, EntryKind kind) {
     if (!name || name[0] == '\0') return;
     int index = -1;
     if (scanDirectorySummary(name, kind, &index) && index >= 0) {
-        windowCount_ = 0;
         selection_ = index;
         ensureSelectionVisible();
     }
@@ -624,10 +592,7 @@ void MidiFileManager::beginRename() {
         return;
     }
     copyText(renameBuffer_, sizeof(renameBuffer_), entry->name);
-    const std::size_t length = std::strlen(renameBuffer_);
-    if (length >= 4 && midiEndsWithExtension(renameBuffer_)) {
-        renameBuffer_[length - 4] = '\0';
-    }
+    renameBuffer_[std::strlen(renameBuffer_) - midiExtensionLength(renameBuffer_)] = '\0';
     mode_ = Mode::Rename;
 }
 
@@ -779,6 +744,10 @@ MidiFileManager::EventResult MidiFileManager::handleEvent(
         moveSelection(1);
         return EventResult::Consumed;
     }
+    if (event.scancode == GROOVEPUTER_LEFT || event.scancode == GROOVEPUTER_RIGHT) {
+        moveSelection(event.scancode == GROOVEPUTER_LEFT ? -visibleRows_ : visibleRows_);
+        return EventResult::Consumed;
+    }
     if (event.scancode == GROOVEPUTER_ESCAPE || event.key == '\b') {
         return navigateUp() ? EventResult::Consumed : EventResult::CloseRequested;
     }
@@ -860,8 +829,11 @@ void MidiFileManager::draw(IGfx& gfx,
         gfx.drawText(pathRight, pathY, position);
         pathRight -= 8;
     }
-    gfx.setTextColor(style.secondary);
-    drawTextTail(gfx, left, pathY, pathRight - left, currentPath_);
+    // A name of 64 characters or more cannot be opened: say why it is missing.
+    const bool hidden = truncated_ && isMidiRootPath(currentPath_);
+    gfx.setTextColor(hidden ? style.warning : style.secondary);
+    drawTextTail(gfx, left, pathY, pathRight - left,
+                 hidden ? "LONG FILE NAMES HIDDEN" : currentPath_);
     gfx.fillRect(left, listTop - 3, right - left, 1, style.rule);
     drawRows(gfx, bounds, listTop, listBottom);
 }

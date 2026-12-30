@@ -3,6 +3,7 @@
 #include <cctype>
 #include <cstddef>
 #include <cstring>
+#include <initializer_list>
 
 namespace GroovePuterUi {
 
@@ -11,15 +12,23 @@ inline bool midiAsciiEqualIgnoreCase(char a, char b) {
            std::tolower(static_cast<unsigned char>(b));
 }
 
-inline bool midiEndsWithExtension(const char* name) {
-    if (!name) return false;
+// Characters of a trailing .mid or .midi, or 0 when there is none.
+inline std::size_t midiExtensionLength(const char* name) {
+    if (!name) return 0;
     const std::size_t length = std::strlen(name);
-    if (length < 4) return false;
-    const char* ext = name + length - 4;
-    return ext[0] == '.' &&
-           midiAsciiEqualIgnoreCase(ext[1], 'm') &&
-           midiAsciiEqualIgnoreCase(ext[2], 'i') &&
-           midiAsciiEqualIgnoreCase(ext[3], 'd');
+    for (const char* extension : {".midi", ".mid"}) {
+        const std::size_t size = std::strlen(extension);
+        if (length < size) continue;
+        std::size_t i = 0;
+        while (i < size &&
+               midiAsciiEqualIgnoreCase(name[length - size + i], extension[i])) ++i;
+        if (i == size) return size;
+    }
+    return 0;
+}
+
+inline bool midiEndsWithExtension(const char* name) {
+    return midiExtensionLength(name) != 0;
 }
 
 inline bool midiFilenameIsVisibleAndSupported(const char* name) {
@@ -45,15 +54,14 @@ inline bool buildMidiFilenameFromStem(const char* input,
     while (end > begin && end[-1] == ' ') --end;
     if (end == begin) return false;
 
-    if (static_cast<std::size_t>(end - begin) >= 4) {
-        const char* ext = end - 4;
-        if (ext[0] == '.' &&
-            midiAsciiEqualIgnoreCase(ext[1], 'm') &&
-            midiAsciiEqualIgnoreCase(ext[2], 'i') &&
-            midiAsciiEqualIgnoreCase(ext[3], 'd')) {
-            end = ext;
-            while (end > begin && end[-1] == ' ') --end;
-        }
+    for (const std::size_t size : {std::size_t{5}, std::size_t{4}}) {
+        if (static_cast<std::size_t>(end - begin) < size) continue;
+        char tail[6]{};
+        std::memcpy(tail, end - size, size);
+        if (midiExtensionLength(tail) != size) continue;
+        end -= size;
+        while (end > begin && end[-1] == ' ') --end;
+        break;
     }
     if (end == begin) return false;
 

@@ -11,6 +11,7 @@
 
 #include "src/midi/project_transport_timeline.h"
 #include "src/midi/scheduled_smf_midi_event_queue.h"
+#include "src/midi/smf_pending_start.h"
 #include "src/midi/smf_player_service.h"
 #include "src/midi/smf_routing.h"
 #include "src/midi/smf_scheduler.h"
@@ -30,6 +31,7 @@ public:
 
     bool requestLoad(const char* path) override;
     bool togglePlayPause() override;
+    bool play() override;
     bool pause() override;
     bool restart(GroovePuterMidi::SmfPlayerRestartOrigin origin) override;
     bool stop() override;
@@ -73,6 +75,7 @@ private:
     enum class CommandType : uint8_t {
         Load,
         TogglePlayPause,
+        Play,
         Pause,
         RestartMusic,
         RestartFile,
@@ -148,6 +151,7 @@ private:
     bool scanMetadata();
     bool prepareStreamAt(uint32_t tick, bool cancellableGrab = false);
     bool startFromTick(uint32_t tick);
+    void servicePendingStart();
     bool startOriginalFromTick(uint32_t tick);
     bool armProjectFromTick(uint32_t tick);
     bool planProjectLaunch(
@@ -231,6 +235,7 @@ private:
     uint32_t playbackOriginMicros_{0};
     uint32_t lastScheduledBlock_{0};
     uint32_t pausedTick_{0};
+    GroovePuterMidi::SmfPendingStart pendingStart_{};
     bool loaded_{false};
     static constexpr uint16_t kMinBpmX10 = 400;
     static constexpr uint16_t kMaxBpmX10 = 2500;

@@ -125,6 +125,12 @@ bool CardputerSmfPlayerService::togglePlayPause() {
     return enqueue(command);
 }
 
+bool CardputerSmfPlayerService::play() {
+    Command command{};
+    command.type = CommandType::Play;
+    return enqueue(command);
+}
+
 bool CardputerSmfPlayerService::pause() {
     Command command{};
     command.type = CommandType::Pause;
@@ -358,6 +364,7 @@ void CardputerSmfPlayerService::taskLoop() {
             handleCommand(command);
         }
 
+        servicePendingStart();
         handleProjectTransport();
 
         SmfPlayerState state;
@@ -708,7 +715,20 @@ void CardputerSmfPlayerService::handleCommand(const Command& command) {
             }
             break;
         }
+        case CommandType::Play: {
+            // Usually queued right behind Load: it must start the file, and a
+            // repeated request must not pause it.
+            const SmfPlayerState state = snapshot().state;
+            if (!loaded_ || state == SmfPlayerState::Playing ||
+                state == SmfPlayerState::Armed) {
+                break;
+            }
+            startFromTick(state == SmfPlayerState::Paused ? pausedTick_
+                                                          : musicStartTick_);
+            break;
+        }
         case CommandType::Pause: {
+            pendingStart_.clear();
             const SmfPlayerState state = snapshot().state;
             if (loaded_ &&
                 (state == SmfPlayerState::Playing || state == SmfPlayerState::Armed)) {
@@ -726,6 +746,7 @@ void CardputerSmfPlayerService::handleCommand(const Command& command) {
             stopAndCleanup(true);
             break;
         case CommandType::Panic:
+            pendingStart_.clear();
             if (loaded_) {
                 pausedTick_ = currentTickFromAudioClock();
                 eventQueue_.invalidateAndRequestPanic();
@@ -757,6 +778,7 @@ void CardputerSmfPlayerService::handleCommand(const Command& command) {
                 }
             } else {
                 pausedTick_ = targetTick;
+                pendingStart_.retarget(targetTick);
                 prepareStreamAt(targetTick);
                 publishSnapshot(SmfPlayerState::Paused, "SEEK");
                 updatePlaybackSnapshot();
@@ -907,6 +929,9 @@ void CardputerSmfPlayerService::handleCommand(const Command& command) {
 }
 
 bool CardputerSmfPlayerService::loadFile(const char* path) {
+    // The old file is going away: silence it, but do not rescan it or publish
+    // it as STOPPED while the new one loads.
+    loaded_ = false;
     stopAndCleanup(false);
     resetMidiVisual();
     // Bar marks belong to the previous file; a song loop stays on.
@@ -917,7 +942,6 @@ bool CardputerSmfPlayerService::loadFile(const char* path) {
     loopCount_ = 0;
     publishLoopSnapshot();
     source_.close();
-    loaded_ = false;
     haveLastProjectTransport_ = false;
     lastProjectTransport_ = ProjectTransportBlockSnapshot{};
     timingDocument_.events.clear();
@@ -1063,6 +1087,8 @@ bool CardputerSmfPlayerService::loadFile(const char* path) {
             : (routingMode_ == SmfRoutingMode::Raw
                 ? "LOADED / RAW"
                 : "LOADED / SEQTRAK"));
+    // Show the new file's first bar and tempo, not where the old one stopped.
+    updatePlaybackSnapshot();
     Serial.printf("[SMF-LOAD] ready events=%u freeInt=%u largest=%u stackFree=%u\n",
                   static_cast<unsigned>(timingDocument_.events.size()),
                   static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),
@@ -1130,9 +1156,13 @@ bool CardputerSmfPlayerService::prepareStreamAt(uint32_t tick, bool cancellableG
 bool CardputerSmfPlayerService::startFromTick(uint32_t tick) {
     const uint32_t routeGeneration = smfSessionGeneration();
     if (!smfTrackRouteProfileRuntime().readyFor(routeGeneration)) {
-        publishSnapshot(snapshot().state, "ROUTES SYNCING");
+        // The UI task restores the routes a frame after the load. Starting now
+        // would play them wrong; servicePendingStart() starts when they arrive.
+        pendingStart_.request(tick, millis());
+        publishSnapshot(snapshot().state, kSmfStarting);
         return false;
     }
+    pendingStart_.clear();
 
     // Only a successful mounted USB write may clear endpoint backpressure.
     // User commands can cancel automatic resume, but must not schedule events
@@ -1146,6 +1176,23 @@ bool CardputerSmfPlayerService::startFromTick(uint32_t tick) {
     return tempoMode_ == SmfTempoMode::Project
         ? armProjectFromTick(tick)
         : startOriginalFromTick(tick);
+}
+
+void CardputerSmfPlayerService::servicePendingStart() {
+    if (!pendingStart_.pending()) return;
+    const bool routesReady =
+        smfTrackRouteProfileRuntime().readyFor(smfSessionGeneration());
+    switch (pendingStart_.poll(routesReady, millis())) {
+        case SmfPendingStart::Poll::Start:
+            startFromTick(pendingStart_.tick());
+            break;
+        case SmfPendingStart::Poll::Expired:
+            Serial.println("[SMF-START] track routes never arrived");
+            publishSnapshot(snapshot().state, kSmfRoutesMissing);
+            break;
+        default:
+            break;
+    }
 }
 
 bool CardputerSmfPlayerService::startOriginalFromTick(uint32_t tick) {
@@ -1337,6 +1384,7 @@ void CardputerSmfPlayerService::pauseAtCurrentPosition() {
 }
 
 void CardputerSmfPlayerService::stopAndCleanup(bool resetToMusicStart) {
+    pendingStart_.clear();
     eventQueue_.invalidateAndRequestPanic();
     resetMidiVisual();
     projectLaunchPlanned_ = false;

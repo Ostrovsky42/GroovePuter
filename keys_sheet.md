@@ -45,6 +45,7 @@ In the local Melody Roll, use `Shift+J` to zoom between one, two and four bars, 
 - `Alt+U` opens LIVE CONTROL on project pages. `Ctrl+1..0` toggles temporary mutes. Hold `1..0` for solo or `Q/W/E/R` for a macro punch. Release to restore the preceding mix or macro values. Closing the panel or leaving the page clears temporary overrides. Use `Space` for normal transport and `Alt+Space` for emergency Panic.
 - MATERIAL shows `FREE n/16`. For `NO ROOM` check `R` for unused slots or `Alt+]` for the next page and `G` for a new TAKE.
 - DRUMS → SOUND has SWING and HUMAN. Manual swing delays steps 2, 4, … across all lanes. Enter restores AUTO.
+- MIDI Player: `Enter` plays the selected file, `Space` pauses. Sound needs a USB or DIN instrument. A crossed-out track has no output: `H` chooses one, `M` sends all channels (RAW).
 - MIDI Player `D` shows the active profile and clock, USB mount flag (`M`), TX/RX, rejected sends, busy/stall counts and the file queue (`Q`). `DIN OPEN` means the local output is open. The cable and receiver cannot be detected.
 
 | Key | Effect |

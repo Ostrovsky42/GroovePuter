@@ -731,6 +731,21 @@ Techno `DR 4, DR+B 4, DR+A 4, FULL 8, DR+B 4, FULL 8`; Acid `DR 4, DR+A 8, FULL 
 A+B 4, FULL 8`; Dub `DR+A 8, DR+B 4, FULL 8, DR 4, FULL 8`; Trip-Hop `A+B 4, DR+A 4,
 +B SPACE 8, FULL 8, A+B 4, +B SPACE 4`. Other genres keep the WAVE curve.
 
+### MIDI PLAYER
+
+| Key | Action |
+|---|---|
+| `Enter` | In MIDI FILES: load and play the selected file, or open a folder. On the player: play a stopped or paused file (never pauses it) |
+| `Space` | Play / pause. While a file loads: play it when ready. In MIDI FILES with nothing loaded: play the selected file |
+| `Up/Down`, `Left/Right` | In MIDI FILES: select a row, move a page |
+| `B` / `Backspace` | MIDI FILES |
+| `U` | MIDI TRACKS: mutes and the output of each track (`OFF` = its notes are not sent) |
+| `H` | HUB MIDI: choose the output of a track |
+| `M` | SEQTRAK / RAW routing. RAW sends every channel unchanged |
+
+With PROJECT tempo, the internal clock and a stopped project, `Enter` only loads: `G`, then `Space`.
+A crossed-out track number has no output. `NO MIDI OUT` means no selected port is open: the player has no internal sound.
+
 ### MIDI PLAYER LOOP
 
 | Key | Action |

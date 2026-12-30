@@ -301,7 +301,11 @@ def test_smf_player_is_additive_and_keeps_single_usb_owner() -> None:
             "requestLoadAndPlay" not in player_page and
             "EventResult::FileActivated" in player_page and
             "return loadMidiPath(activatedPath);" in player_page,
-            "Enter must load the selected shared-browser path without hidden playback intent")
+            "Enter must load the selected shared-browser path")
+    require(load_path.index("player_->requestLoad(path)") <
+            load_path.index("waitsForGroovePuterStart(playerState)") <
+            load_path.index("player_->play()"),
+            "Enter must play through its own command, and never under a stopped GP MASTER")
     load_case = player_service[player_service.index("case CommandType::Load:"):
                                player_service.index("case CommandType::TogglePlayPause:")]
     require("loadFile(command.path);" in load_case and
@@ -309,8 +313,15 @@ def test_smf_player_is_additive_and_keeps_single_usb_owner() -> None:
             "the platform Load command must leave the player stopped")
     player_space = player_page[player_page.index("bool SmfPlayerPage::togglePlayerTransport()"):
                                player_page.index("void SmfPlayerPage::toggleGrooveTransport()")]
-    require('"G START FIRST / THEN SPACE"' in player_space and
-            "TransportClockSource::GroovePuterInternal" in player_space and
+    waits = player_page[
+        player_page.index("bool SmfPlayerPage::waitsForGroovePuterStart("):
+        player_page.index("bool SmfPlayerPage::loadMidiPath(const char* path)")]
+    require("TransportClockSource::GroovePuterInternal" in waits and
+            "!miniAcid_.isPlaying()" in waits and
+            "waitsForGroovePuterStart(state)" in player_space and
+            '"G START FIRST / THEN SPACE"' in player_space and
+            player_space.index('"G START FIRST / THEN SPACE"') <
+            player_space.index("player_->play()") and
             player_space.index('"G START FIRST / THEN SPACE"') <
             player_space.index("player_->togglePlayPause()"),
             "stopped GP MASTER must not arm SMF before GroovePuter starts")

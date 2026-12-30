@@ -55,7 +55,7 @@ The example below takes 22 notes from bars 17–20 of **SAW LEAD**. The preview 
 | --- | --- |
 | ![SAW LEAD selected with a loop from bar 17 through bar 20](docs/screenshots/0.9.78-dev/hub-midi.png) | ![Preview of 22 notes for Synth A in a new slot B1](docs/screenshots/0.9.78-dev/hub-grab.png) |
 
-1. Put a `.mid` file in `/grooveputer/midi/` on the card. Open **MIDI PLAYER** with `Alt+8` and load it with `Enter`. If needed, use `T` to switch to the file’s own tempo.
+1. Put a `.mid` file in `/grooveputer/midi/` on the card. Open **MIDI PLAYER** with `Alt+8` and press `Enter` on the file to play it. If needed, use `T` to switch to the file’s own tempo.
 2. Press `H` for **HUB MIDI** and select a layer with `↑` or `↓`. With [MIDI output configured](docs/user/MIDI_SETUP.md), press `Space` to play and `S` to solo it. Press `A` on the first bar and `E` on the last.
 3. Pause with `Space` and press `Y` to preview. `Tab` switches between SYNTH A and B. Press `Y` again to save in a free slot on the current page and open the piano roll. `Esc` cancels.
 

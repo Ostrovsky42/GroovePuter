@@ -18,6 +18,10 @@ namespace GroovePuterMidi {
 // Recovery may be a switch to DIN. An open port does not prove there is
 // a USB host, a cable or a receiving instrument.
 inline constexpr char kSmfOutputReopened[] = "MIDI OUT OPEN - PRESS PLAY";
+// Play was accepted and waits for the file's track routes.
+inline constexpr char kSmfStarting[] = "STARTING...";
+// The routes never arrived, so the waiting Play was dropped.
+inline constexpr char kSmfRoutesMissing[] = "NO TRACK ROUTES - LOAD AGAIN";
 
 enum class SmfPlayerState : uint8_t {
     Unloaded = 0,
@@ -181,6 +185,9 @@ public:
     // not reported as a busy queue.
     virtual const char* lastStartFailure() const { return nullptr; }
     virtual bool togglePlayPause() = 0;
+    // Start a stopped or paused file. Never pauses, so it may follow a load in
+    // the same queue and may be repeated.
+    virtual bool play() { return false; }
     virtual bool pause() = 0;
     virtual bool restart(SmfPlayerRestartOrigin origin =
                          SmfPlayerRestartOrigin::MusicStart) = 0;

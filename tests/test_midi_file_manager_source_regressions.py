@@ -11,6 +11,7 @@ def require(condition: bool, message: str) -> None:
 def main() -> None:
     manager_h = (ROOT / "src/ui/midi_file_manager.h").read_text(encoding="utf-8")
     manager_cpp = (ROOT / "src/ui/midi_file_manager.cpp").read_text(encoding="utf-8")
+    window_h = (ROOT / "src/ui/midi_directory_window.h").read_text(encoding="utf-8")
     project_h = (ROOT / "src/ui/pages/project_page.h").read_text(encoding="utf-8")
     project_cpp = (ROOT / "src/ui/pages/project_page.cpp").read_text(encoding="utf-8")
     player_h = (ROOT / "src/ui/pages/smf_player_page.h").read_text(encoding="utf-8")
@@ -25,8 +26,8 @@ def main() -> None:
     require("opendir" in manager_cpp and "readdir" in manager_cpp and
             "rewinddir" in manager_cpp and "openNextFile" not in manager_cpp,
             "browser traversal must avoid one heap-backed File per directory entry")
-    require("secondDirectoryCount != directoryCount_" in manager_cpp and
-            "secondFileCount != fileCount_" in manager_cpp and
+    require("return read && count == want;" in window_h and
+            manager_cpp.count("if (!loaded) {") == 2 and
             "read incomplete" in manager_cpp,
             "partial directory traversal must not masquerade as an empty list")
     require("union Workspace" in manager_h and
@@ -45,10 +46,12 @@ def main() -> None:
     require("../src/ui/midi_file_manager.cpp" in sdl_makefile,
             "desktop build must link the shared MIDI manager")
 
-    require("parentCount > 0 && windowStart_ == 0 && windowCount_ > 0" in manager_cpp and
-            "workspace_.entries[0].kind = EntryKind::Parent" in manager_cpp and
-            'sizeof(workspace_.entries[0].name), ".."' in manager_cpp,
-            "initial nested-folder window must materialize the synthetic parent row")
+    require('if (parent) visit(MidiEntryKey{static_cast<uint8_t>(Kind::Parent), ".."});'
+            in manager_cpp,
+            "every pass over a nested folder must include the synthetic parent row")
+    require("std::vector" not in window_h and "new " not in window_h and
+            "std::string" not in window_h,
+            "sorting the browser must not depend on the number of files")
     require("event.scancode == GROOVEPUTER_UP" in manager_cpp and
             "event.scancode == GROOVEPUTER_DOWN" in manager_cpp,
             "MIDI browser must consume repeated canonical arrow events")

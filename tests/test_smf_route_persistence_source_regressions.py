@@ -109,8 +109,9 @@ def main() -> None:
         and "routeFingerprint.observe(event);" in player_cpp
         and "smfTrackRouteProfileRuntime().requestLoad(" in player_cpp
         and "smfTrackRouteProfileRuntime().readyFor(routeGeneration)" in player_cpp
-        and "ROUTES SYNCING" in player_cpp,
-        "Cardputer load must publish identity after the existing pass and gate playback until restore",
+        and "pendingStart_.request(tick, millis());" in player_cpp
+        and "servicePendingStart();" in player_cpp,
+        "Cardputer load must publish identity after the existing pass and hold playback until restore",
     )
     for forbidden in ("Preferences", "putBytes", "getBytes", "smf_route_"):
         require(
