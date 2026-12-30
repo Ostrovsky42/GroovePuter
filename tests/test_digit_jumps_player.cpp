@@ -674,6 +674,14 @@ int main() {
   key(' ');
   key(' ');
   CHECK(service.log == "play\nplay\n" && toast() == "LOADING / WILL PLAY");
+  // The audio task may finish starting between the key press and the command.
+  smf.state = SmfPlayerState::Stopped;
+  std::strcpy(smf.message, kSmfStarting);
+  service.log.clear();
+  key(' ');
+  key('\n');
+  CHECK(service.log == "play\nplay\n");
+  smf.message[0] = '\0';
   // A file driven by a stopped project cannot start: load only and say what is next.
   engine.stop();
   service.loaded = false;
@@ -692,10 +700,13 @@ int main() {
   smf.state = SmfPlayerState::Stopped;
   service.log.clear();
   key('\n');
-  CHECK(service.log == "toggle\n");
+  CHECK(service.log == "play\n");
   smf.state = SmfPlayerState::Playing;
   key('\n');
-  CHECK(service.log == "toggle\n" && !currentPlayer()->browserVisible_);
+  CHECK(service.log == "play\n" && !currentPlayer()->browserVisible_);
+
+  key(' ');
+  CHECK(service.log == "play\ntoggle\n");
 
   // The status line names the reason for silence, the most serious one first.
   smf.tempoScalePermille = 1000;
@@ -716,6 +727,32 @@ int main() {
   endpoint = {};
   endpoint.registered = endpoint.mounted = true;
   CHECK(status_is("USB READY") && !shows("NO MIDI OUT") && !shows("NO OUTPUT"));
+  // The active External MIDI switch overrides even physically open ports.
+  const auto enabledProfile = midiDeviceProfileRuntime().settings();
+  auto disabledProfile = enabledProfile;
+  disabledProfile.enabled = false;
+  midiDeviceProfileRuntime().initialize(disabledProfile);
+  CHECK(status_is("NO MIDI OUT: EXTERNAL MIDI OFF") && !shows("USB READY"));
+  key(' ');
+  CHECK(toast() == "NO MIDI OUT: EXTERNAL MIDI OFF");
+  smf.tempoMode = SmfTempoMode::Project;
+  service.log.clear();
+  key(' ');
+  CHECK(service.log.empty() && toast() == "NO MIDI OUT: EXTERNAL MIDI OFF");
+  smf.tempoMode = SmfTempoMode::Original;
+  smf.state = SmfPlayerState::Loading;
+  key(' ');
+  CHECK(service.log == "play\n" && toast() == "NO MIDI OUT: EXTERNAL MIDI OFF");
+  smf.state = SmfPlayerState::Stopped;
+  UI::showToast("", 0);
+  endpoint.dinOutputEnabled = endpoint.dinOpen = true;
+  CHECK(status_is("NO MIDI OUT: EXTERNAL MIDI OFF") && !shows("USB+DIN"));
+  endpoint.usbOutputEnabled = false;
+  CHECK(status_is("NO MIDI OUT: EXTERNAL MIDI OFF") && !shows("DIN OPEN"));
+  endpoint.usbOutputEnabled = true;
+  endpoint.dinOutputEnabled = endpoint.dinOpen = false;
+  midiDeviceProfileRuntime().initialize(enabledProfile);
+  CHECK(status_is("USB READY") && !shows("NO MIDI OUT"));
   endpoint.suspended = true;
   CHECK(status_is("NO MIDI OUT: USB ASLEEP"));
   endpoint.suspended = false;
@@ -764,6 +801,22 @@ int main() {
   }
   CHECK(smfCompleteSessionOpen(merged));
   CHECK(status_is("SOME CHANNELS: NO OUTPUT"));
+
+  // CH1 only sets a program. The notes are all on unrouted CH6.
+  const auto programOnly = smfBeginSessionOpen();
+  smfTrackInspectorState().reset(1);
+  smfTrackMuteState().reset(1);
+  on.kind = SmfEventKind::ProgramChange;
+  on.channel = 0;
+  smfTrackInspectorState().observe(0, on);
+  on.kind = SmfEventKind::NoteOn;
+  on.channel = 5;
+  smfTrackInspectorState().observe(0, on);
+  CHECK(smfCompleteSessionOpen(programOnly));
+  CHECK(status_is("1 OF 1 TRACKS: NO OUTPUT") && !shows("SOME CHANNELS"));
+  key('u');
+  CHECK(status_is("MIDI TRACKS") && shows("OFF"));
+  key('u');
   key('b');
   smf = {};
   endpoint = {};
@@ -802,6 +855,12 @@ int main() {
   CHECK(shows("OTHER PORT IGNORED 47"));
   checkHealthRows();
   CHECK(shows("DIN OPEN = LOCAL PORT ONLY") && !shows("CONNECTED"));
+  const auto reaperProfile = midiDeviceProfileRuntime().settings();
+  midiDeviceProfileRuntime().initialize(disabledProfile);
+  CHECK(status_is("NO MIDI OUT: EXTERNAL MIDI OFF") && !shows("USB READY") && !shows("DIN OPEN"));
+  CHECK(shows("INT + MIDI") && shows("REBOOT"));
+  checkHealthRows();
+  midiDeviceProfileRuntime().initialize(reaperProfile);
   endpoint.suspended = true;
   frame();
   CHECK(shows("USB SLEEP"));

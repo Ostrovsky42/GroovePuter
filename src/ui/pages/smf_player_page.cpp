@@ -36,6 +36,12 @@ void showClockToast(GroovePuterMidi::TransportClockSource source,
     UI::showToast(toast, durationMs);
 }
 
+// Clock and loading instructions only help once the master output is enabled.
+void showPlayerStartHint(const char* hint, int durationMs) {
+    if (GroovePuterUi::playerMidiEnabled()) UI::showToast(hint, durationMs);
+    else UI::showToast(GroovePuterUi::kPlayerMidiDisabled, GroovePuterUi::kPlayerProblemToastMs);
+}
+
 bool smfStateIsActive(GroovePuterMidi::SmfPlayerState state) {
     return state == GroovePuterMidi::SmfPlayerState::Playing ||
            state == GroovePuterMidi::SmfPlayerState::Armed;
@@ -228,16 +234,16 @@ bool SmfPlayerPage::loadMidiPath(const char* path) {
     browserVisible_ = false;
     muteMixerVisible_ = false;
     if (waitsForGroovePuterStart(playerState)) {
-        UI::showToast("LOADING / G THEN SPACE", 1200);
+        showPlayerStartHint("LOADING / G THEN SPACE", 1200);
         return true;
     }
     if (!player_->play()) {
-        UI::showToast("LOADING / SPACE TO PLAY", 1200);
+        showPlayerStartHint("LOADING / SPACE TO PLAY", 1200);
         return true;
     }
     const TransportClockRuntimeSnapshot clock = transportClockRuntime().snapshot();
     if (playerState.tempoMode == SmfTempoMode::Project) {
-        UI::showToast(!isExternalClockSource(clock.source) ? "LOADING / JOINS NEXT BAR"
+        showPlayerStartHint(!isExternalClockSource(clock.source) ? "LOADING / JOINS NEXT BAR"
                       : clock.externalFollowEnabled ? "LOADING / PLAY MASTER"
                                                     : "LOADING / FOLLOW OFF",
                       1200);
@@ -280,16 +286,18 @@ bool SmfPlayerPage::togglePlayerTransport() {
     }
     const TransportClockRuntimeSnapshot clock = transportClockRuntime().snapshot();
     if (!wasActive && waitsForGroovePuterStart(state)) {
-        UI::showToast("G START FIRST / THEN SPACE", 1100);
+        showPlayerStartHint("G START FIRST / THEN SPACE", 1100);
         return true;
     }
     if (state.state == SmfPlayerState::Loading) {
         // Kept behind the load. A second Space must not cancel the first.
-        UI::showToast(player_->play() ? "LOADING / WILL PLAY"
-                                      : smfCommandBusyToast(player_), 900);
+        if (player_->play()) showPlayerStartHint("LOADING / WILL PLAY", 900);
+        else UI::showToast(smfCommandBusyToast(player_), 900);
         return true;
     }
-    const bool queued = player_->togglePlayPause();
+    // STARTING still reports Stopped while the player prepares its first block.
+    // A queued toggle could then pause the file after it starts.
+    const bool queued = wasActive ? player_->togglePlayPause() : player_->play();
     if (!queued) {
         UI::showToast(smfCommandBusyToast(player_), 800);
     } else if (wasActive) {
@@ -297,7 +305,7 @@ bool SmfPlayerPage::togglePlayerTransport() {
     } else if (state.tempoMode == SmfTempoMode::Project) {
         // An armed file joins a running master on the next bar; only a
         // stopped master needs its own Play.
-        UI::showToast(isExternalClockSource(clock.source)
+        showPlayerStartHint(isExternalClockSource(clock.source)
                           ? (!clock.externalFollowEnabled
                                  ? "MIDI ARMED / FOLLOW OFF"
                                  : (clock.externalRunning
@@ -873,7 +881,8 @@ void SmfPlayerPage::drawNowPlaying(IGfx& gfx) {
     constexpr int kStatusY = 81;
     const bool usbBlocked = std::strncmp(state.message, "USB MIDI BLOCKED", 16) == 0;
     const bool startRefused = std::strcmp(state.message, kSmfRoutesMissing) == 0;
-    const char* notice = usbBlocked || startRefused ? state.message
+    const char* notice = problem == GroovePuterUi::kPlayerMidiDisabled ? problem
+        : usbBlocked || startRefused ? state.message
         : followOutputSilenced() ? "GP MUTED"
         : problem ? problem
         : (state.state == SmfPlayerState::Armed && state.message[0]) ||
@@ -1218,10 +1227,15 @@ void SmfPlayerPage::drawPerformance(IGfx& gfx) {
         std::snprintf(depth, sizeof(depth), "%d", static_cast<int>(perf.minQueueDepth));
     // USB is observable. DIN OPEN reports only the local driver and selected
     // route. Each counter pair fits even after a long session.
-    print((usb.usbOutputEnabled && usb.stalled) || (usb.dinOutputEnabled && !usb.dinOpen)
-              ? COLOR_DANGER : p.ink,
-          "USB %s M%u  DIN %s  Q%u", playerUsbState(usb), usb.mounted,
-          usb.dinStatus(), usb.queuedSmfEvents);
+    const bool midiEnabled = GroovePuterUi::playerMidiEnabled();
+    if (midiEnabled) {
+        print((usb.usbOutputEnabled && usb.stalled) || (usb.dinOutputEnabled && !usb.dinOpen)
+                  ? COLOR_DANGER : p.ink,
+              "USB %s M%u  DIN %s  Q%u", playerUsbState(usb), usb.mounted,
+              usb.dinStatus(), usb.queuedSmfEvents);
+    } else {
+        print(COLOR_DANGER, "%s", GroovePuterUi::kPlayerMidiDisabled);
+    }
     print(p.text, "USB TX %lu  RX %lu", (unsigned long)usb.txAccepted, (unsigned long)usb.rxPackets);
     print(perf.minQueueDepth >= 0 && perf.minQueueDepth <= 2 ? COLOR_DANGER : p.text,
           "REJECT %lu  QMIN %s/%u", (unsigned long)usb.txRejected, depth, perf.queueFillLimit);
@@ -1229,6 +1243,13 @@ void SmfPlayerPage::drawPerformance(IGfx& gfx) {
           (unsigned long)usb.txRejectedEndpointBusy, (unsigned long)usb.txRejectedEndpointStalled);
     print(p.text, "OTHER PORT IGNORED %lu", static_cast<unsigned long>(usb.externalRxOtherPortIgnored));
     if (state.state == SmfPlayerState::Unloaded) {
+        if (!midiEnabled) {
+            print(p.ink, "PROJECT > MIDI > EXTERNAL MIDI");
+            print(p.text, "1 SELECT INT + MIDI");
+            print(p.text, "2 ENTER TO SAVE");
+            print(p.text, "3 REBOOT");
+            return;
+        }
         print(p.ink, "DIN OPEN = LOCAL PORT ONLY");
         print(p.text, "STUCK NOTES?");
         print(p.text, "1 RECONNECT CABLE");

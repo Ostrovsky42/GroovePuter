@@ -1,4 +1,4 @@
-# GroovePuter Manual — v0.9.78-dx.15
+# GroovePuter Manual — v0.9.78-dx.15p.1
 
 **Instrument Polish · M5Stack Cardputer ADV**
 
@@ -809,7 +809,7 @@ Target, zero and TILT on/off are per session. `SENS` and the axis choices are ke
 
 ## 10. MIDI Player and HUB MIDI
 
-Open MIDI Player with `Alt+P`. Press `B` to browse files in `/grooveputer/midi/`. Select a file and press `Enter`: it loads and plays. `Space` pauses and resumes. The player drives external instruments over USB or DIN. GroovePuter's own synths do not play the file.
+Open MIDI Player with `Fn+8` or `Alt+P`. Press `B` to browse files in `/grooveputer/midi/`. Select a file and press `Enter`: it loads and plays. During `LOADING` or `STARTING`, another press of `Enter` or `Space` keeps playback requested. Once playback starts, `Space` pauses and resumes. The player drives external instruments over USB or DIN. GroovePuter's own synths do not play the file.
 
 The list shows folders, then `.mid` and `.midi` files, by name. `Left/Right` moves a page. `LONG FILE NAMES HIDDEN` means the folder has a MIDI file whose name is longer than 63 characters. Rename it on a computer.
 
@@ -817,13 +817,14 @@ If you hear nothing, read the line above `1-9 MUTE`:
 
 | Line | What to do |
 | --- | --- |
+| `NO MIDI OUT: EXTERNAL MIDI OFF` | In **PROJECT → MIDI → External MIDI**, select `INT + MIDI`, press `Enter` to save and restart. |
 | `NO MIDI OUT: CONNECT USB OR DIN` | No selected output is open. Connect a USB host, or choose DIN in **PROJECT → MIDI → MIDI OUT**. |
 | `NO USB. SOUND ONLY ON DIN` | USB is not connected. Notes leave through DIN only, and DIN cannot detect a cable. |
 | `3 OF 6 TRACKS: NO OUTPUT` | SEQTRAK routing has no output for the source channels of these tracks. Press `H` to choose one, or `M` for RAW to send every channel unchanged. |
 | `SOME CHANNELS: NO OUTPUT` | The same, for part of a track that uses several channels. |
 | `NO TRACK ROUTES - LOAD AGAIN` | The file did not start. Load it again. |
 
-Each numbered tile is a track and its mute key. A filled tile sounds, an outlined one is muted and a crossed-out one has no output.
+The route check counts channels that contain notes. A Program Change on another channel only supplies the instrument label. Each numbered tile is a track and its mute key. A filled tile sounds, an outlined one is muted and a crossed-out one has no output.
 
 With PROJECT tempo (`T`) and the internal clock, the file follows GroovePuter. If the project is stopped, `Enter` only loads the file. Press `G` to start the project, then `Space`.
 

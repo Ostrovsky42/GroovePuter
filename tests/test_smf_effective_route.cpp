@@ -21,9 +21,48 @@ const char* label(const SmfEffectiveRoute& route) {
     formatEffectiveSmfRoute(route, text, sizeof(text));
     return text;
 }
+
+void testProgramChannelsDoNotRouteNotes() {
+    const auto generation = smfBeginSessionOpen();
+    SmfTrackInspectorState inspector;
+    inspector.reset(4);
+    SmfEvent program{};
+    program.kind = SmfEventKind::ProgramChange;
+    program.channel = 0;  // CH1 would reach SYN1, but carries no notes here.
+    program.data1 = 33;
+    SmfEvent note{};
+    note.kind = SmfEventKind::NoteOn;
+    note.channel = 5;     // CH6 is unmapped on SEQTRAK.
+    note.data2 = 100;
+    inspector.observe(0, program);
+    inspector.observe(0, note);
+    inspector.observe(1, note);
+    note.channel = 2;     // CH3 reaches DX.
+    inspector.observe(1, note);
+    inspector.observe(2, note);
+    program.channel = 5;
+    inspector.observe(2, program);
+    inspector.observe(3, program);
+    inspector.freeze();
+    assert(smfCompleteSessionOpen(generation));
+
+    const auto tracks = inspector.snapshot();
+    const auto& unmapped = tracks.tracks[0];
+    assert(smfTrackReach(false, unmapped, kSmfTrackOutputRouteAuto) == SmfTrackReach::None);
+    assert(unmapped.primaryChannel() == 5 && unmapped.hasProgramChange());
+    assert(unmapped.firstProgram == 33 && std::strcmp(unmapped.name, "Finger Bass") == 0);
+    assert(smfTrackReach(true, unmapped, kSmfTrackOutputRouteAuto) == SmfTrackReach::All);
+    assert(smfTrackReach(false, unmapped, 9) == SmfTrackReach::All);
+    assert(smfTrackReach(false, tracks.tracks[1], kSmfTrackOutputRouteAuto) == SmfTrackReach::Part);
+    assert(smfTrackReach(false, tracks.tracks[2], kSmfTrackOutputRouteAuto) == SmfTrackReach::All);
+    assert(tracks.tracks[2].primaryChannel() == 2);
+    assert(tracks.audibleTrackCount() == 3 && !tracks.tracks[3].audible());
+    assert(tracks.tracks[3].hasProgramChange() && tracks.tracks[3].channelMask == 0);
+}
 }  // namespace
 
 int main() {
+    testProgramChannelsDoNotRouteNotes();
     const SmfTrackInfoSnapshot ch1 = onChannels(1u << 0);
     const SmfTrackInfoSnapshot ch2 = onChannels(1u << 1);
     const SmfTrackInfoSnapshot ch3 = onChannels(1u << 2);

@@ -1,4 +1,4 @@
-# GroovePuter Key Map — Cardputer ADV · v0.9.78-dx.15
+# GroovePuter Key Map — Cardputer ADV · v0.9.78-dx.15p.1
 
 This key map covers the DX hardware candidate. Press `Alt+H` for help on the current page.
 

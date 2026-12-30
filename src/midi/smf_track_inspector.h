@@ -16,7 +16,7 @@ constexpr std::size_t kSmfTrackNameBytes = 16;
 
 struct SmfTrackInfoSnapshot {
     char name[kSmfTrackNameBytes]{};
-    uint16_t channelMask{0};
+    uint16_t channelMask{0};  // Channels with Note On events, used by PLAYER and HUB AUTO.
     uint8_t firstProgram{0};
     uint8_t flags{0};
 
@@ -123,9 +123,7 @@ public:
         }
 
         if (event.kind == SmfEventKind::ProgramChange) {
-            item.channelMask.fetch_or(
-                static_cast<uint16_t>(uint16_t{1} << event.channel),
-                std::memory_order_relaxed);
+            // Keep the instrument label even when this channel has no notes.
             const uint8_t flags = item.flags.load(std::memory_order_acquire);
             if ((flags & SmfTrackInfoSnapshot::kHasProgram) == 0u) {
                 item.firstProgram.store(event.data1, std::memory_order_relaxed);
