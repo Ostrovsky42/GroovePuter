@@ -125,6 +125,7 @@ public:
     const PatternPublishingDrumVoice* operator->() const { return this; }
 
     void reset() { if (voice_) voice_->reset(); }
+    void stopPerc2Cymbal() { if (voice_) voice_->stopPerc2Cymbal(); }
     void setSampleRate(float sampleRate) { if (voice_) voice_->setSampleRate(sampleRate); }
     // Keep the null-safe forwarding layer out of the per-sample call stack
     // even with the Cardputer size-optimized build. Triggers still publish MIDI.
@@ -148,12 +149,16 @@ public:
 
     void triggerPattern(uint8_t logicalVoice,
                         bool accent,
-                        uint8_t velocity) {
+                        uint8_t velocity,
+                        bool cymbal = false) {
         if (!voice_ || logicalVoice >= 8) return;
         if (GroovePuterOutput::allowsInternal(
                 GroovePuterOutput::Track::Drums,
                 GroovePuterOutput::SourceClass::Pattern)) {
-            triggerLocal(logicalVoice, accent, velocity);
+            // PERC 2 changes timbre locally. Both timbres publish once
+            // through the existing high tom MIDI route.
+            if (logicalVoice == HIGH_TOM && cymbal) voice_->triggerCymbal(accent, velocity);
+            else triggerLocal(logicalVoice, accent, velocity);
         }
         // External publication is independent from the local side. The bounded
         // MusicalEventQueue applies the MIDI half of the same OutputMode.
@@ -175,8 +180,8 @@ public:
     void triggerMidTom(bool accent = false, uint8_t velocity = 100) {
         triggerPattern(4, accent, velocity);
     }
-    void triggerHighTom(bool accent = false, uint8_t velocity = 100) {
-        triggerPattern(5, accent, velocity);
+    void triggerPerc2(bool cymbal, bool accent, uint8_t velocity) {
+        triggerPattern(HIGH_TOM, accent, velocity, cymbal);
     }
     void triggerRim(bool accent = false, uint8_t velocity = 100) {
         triggerPattern(6, accent, velocity);
@@ -184,19 +189,15 @@ public:
     void triggerClap(bool accent = false, uint8_t velocity = 100) {
         triggerPattern(7, accent, velocity);
     }
-    void triggerCymbal(bool accent = false, uint8_t velocity = 100) {
-        if (voice_) voice_->triggerCymbal(accent, velocity);
-    }
 
     inline __attribute__((always_inline)) float processKick() { return voice_ ? voice_->processKick() : 0.0f; }
     inline __attribute__((always_inline)) float processSnare() { return voice_ ? voice_->processSnare() : 0.0f; }
     inline __attribute__((always_inline)) float processHat() { return voice_ ? voice_->processHat() : 0.0f; }
     inline __attribute__((always_inline)) float processOpenHat() { return voice_ ? voice_->processOpenHat() : 0.0f; }
     inline __attribute__((always_inline)) float processMidTom() { return voice_ ? voice_->processMidTom() : 0.0f; }
-    inline __attribute__((always_inline)) float processHighTom() { return voice_ ? voice_->processHighTom() : 0.0f; }
+    inline __attribute__((always_inline)) float processPerc2() { return voice_ ? voice_->processPerc2() : 0.0f; }
     inline __attribute__((always_inline)) float processRim() { return voice_ ? voice_->processRim() : 0.0f; }
     inline __attribute__((always_inline)) float processClap() { return voice_ ? voice_->processClap() : 0.0f; }
-    float processCymbal() { return voice_ ? voice_->processCymbal() : 0.0f; }
 
     const Parameter& parameter(DrumParamId id) const { return voice_->parameter(id); }
     void setParameter(DrumParamId id, float value) {

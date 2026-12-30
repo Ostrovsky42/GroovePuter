@@ -36,7 +36,7 @@ In MIDI Player, `C` cycles the same sources while preserving FOLLOW. `G` toggles
 
 ## DX output status
 
-**Check project mutes first.** Press `Fn+5` for HUB OVERVIEW. Underlined keys are muted. Tap `1` for A, `2` for B or `3` for DX to restore a muted part. The drum keys are `4 5 6 7 8 9 0 -`. A flashing key shows a sequencer hit even if the part is muted.
+**Check project mutes first.** Press `Fn+5` for HUB OVERVIEW. Underlined keys are muted. Tap `1` for A, `2` for B or `3` for DX to restore a muted part. The drum keys are `4` Kick, `5` Snare, `6` Clap, `7` Hat 1, `8` Hat 2, `9` Perc 1 and `0` Perc 2. The SEQTRAK profile sends both Perc 1 layers to CH6 and both Perc 2 sounds to CH7. Selecting a local step sound sends no patch change. A flashing key shows a sequencer hit even if the part is muted.
 
 Press `Fn+3` for DX, then `Tab` or `Alt+Tab` to open MIDI. Check the pattern route. `NO ROUTE` means the part has no external MIDI destination. You can still edit, save and [export it](#export-the-committed-song). For external DX, enable `INT + MIDI` with SEQTRAK (CH10) or REAPER (CH3). On the DX page, `Alt+O` toggles a separate local TB-303 for the sequencer. It plays the top note of a chord and leaves MIDI chords intact. It starts off after reboot.
 

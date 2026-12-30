@@ -54,8 +54,8 @@ require("friend class DrumSequencerPage" in DRUM,
         "outer drum page must have explicit access to the retained main grid")
 require("page->focusGrid()" in DRUM,
         "drum pattern and bank shortcuts must restore grid focus")
-require("std::clamp(" in DRUM and "NUM_DRUM_VOICES - 1" in DRUM,
-        "drum vertical arrows must clamp at voice boundaries")
+require("std::clamp(" in DRUM and "kDrumLaneCount - 1" in DRUM,
+        "drum vertical arrows must clamp at visible lane boundaries")
 require("Bank: Ctrl+1 / Ctrl+2" not in DRUM,
         "plain B interceptor must be removed from drum wrapper")
 require("nextBank = (activeBankCursor() + 1) % kBankCount" in DRUM_LEGACY,

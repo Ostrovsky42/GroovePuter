@@ -120,7 +120,7 @@ uint32_t hashSynthPattern(const SynthPattern& pattern) {
 uint32_t hashDrumPattern(const DrumPattern& pattern) {
     uint32_t hash = 2166136261u;
     for (const DrumStep& step : pattern.steps) {
-        hash = hashGenerationByte(hash, step.hit ? 1u : 0u);
+        hash = hashGenerationByte(hash, step.toneFlags() | (step.hit ? 1u : 0u));
         hash = hashGenerationByte(hash, step.accent ? 1u : 0u);
         hash = hashGenerationByte(hash, step.velocity);
         hash = hashGenerationByte(hash, static_cast<uint8_t>(step.timing));

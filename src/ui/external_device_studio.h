@@ -11,6 +11,7 @@
 #include "ui_input.h"
 #include "editor_origin.h"
 #include "editor_pattern_routes.h"
+#include "project_mute_keys.h"
 #if defined(SEQTRAK_EDIT_SIMULATOR) || defined(GROOVEPUTER_SEQTRAK_DIAGNOSTIC)
 #include "seqtrak_drums.h"
 #include "seqtrak_editor.h"
@@ -231,13 +232,16 @@ inline bool openLinked(MiniAcid& engine, AudioGuard guard, const EditorOrigin& o
   const auto routes = editorPatternRoutes();
   const int track = origin.track;
   const bool sampler = track == EditorOrigin::Sampler;
-  const int ch = sampler ? 10 : track >= 0 && track < 10 ? routes.channel[track] : -1;
-  if (!sampler && (track < 2 ? (ch < 7 || ch > 9) : (ch < 0 || ch >= 7))) {
+  const bool dx = track == kDxMuteTrack;
+  const bool synth = track < 2 || dx;
+  const int ch = sampler ? 10 : dx ? routes.dxChannel
+      : track >= 0 && track < kDxMuteTrack ? routes.channel[track] : -1;
+  if (!sampler && (synth ? (ch < 7 || ch > 9) : (ch < 0 || ch >= 7))) {
     UI::showToast("NO ROUTE / FN+M HUB", 1400);
     return true;
   }
   const auto view = sampler || origin.view == EditorView::Hub ? seqtrak::StudioView::Hub
-      : track >= 2 ? seqtrak::StudioView::Drums : seqtrak::StudioView::Melody;
+      : synth ? seqtrak::StudioView::Melody : seqtrak::StudioView::Drums;
   studio.openView(view, engine, guard, voice, ch, &origin);
   return true;
 #else

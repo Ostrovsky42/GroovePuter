@@ -8,12 +8,13 @@
 /**
  * Reusable Drum Sequencer Grid Component.
  * 
- * Displays a step grid with 8 drum voices. Accent is a property of each hit
+ * Projects the eight stored voices onto seven playable lanes. Accent is a property of each hit
  * and is rendered inside the hit cell; there is no aggregate accent row.
  * Supports mouse interaction and visual highlighting.
  */
 class DrumSequencerGridComponent : public Component {
  public:
+  // Callbacks and contexts pass original physical voice IDs, never row indices.
   struct Callbacks {
     std::function<void(int step, int voice)> onToggle;
     std::function<int()> cursorStep;
@@ -60,5 +61,5 @@ class DrumSequencerGridComponent : public Component {
   View view_ = View::Uniform;
 };
 
-// Grid and browser lane name prefixed by its project mute key (4KIK ... -CLP).
+// Grid and browser lane name prefixed by its project mute key (4KIK ... 0PR2).
 const char* drumVoiceKeyLabel(const std::string& engine, int voice);

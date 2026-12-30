@@ -28,11 +28,12 @@ namespace amber = AmberWidgets;
 #include "../key_normalize.h"
 
 namespace {
+// The shared clipboard holds a complete snapshot for both area and pattern
+// copies. Only these bounds differ, so no second buffer is needed for layers.
 struct DrumAreaClipboard {
   bool has_area = false;
-  int step_count = 0;
-  int voice_count = 0;
-  std::vector<DrumStep> steps;
+  int firstLane = 0, lastLane = 0;
+  int firstStep = 0, lastStep = 0;
 };
 
 DrumAreaClipboard g_drum_area_clipboard;
@@ -66,12 +67,19 @@ class DrumSequencerMainPage : public Container {
   void drawAmberStyle(IGfx& gfx);
   int activeDrumPatternCursor() const;
   int activeDrumStep() const;
+  int activeDrumLane() const;
   int activeDrumVoice() const;
+  int voiceAt(const DrumPatternSet& pattern, int lane, int step) const;
+  bool toneAvailable() const;
+  const char* toneName(int voice, const DrumStep& cell) const;
+  void cycleTone(bool reset = false);
+  void toggleHit(int voice, int step);
+  void clearHit(int voice, int step);
   int activeBankCursor() const;
   void setDrumPatternCursor(int cursorIndex);
   void moveDrumCursor(int delta);
   void moveDrumCursorVertical(int delta);
-  bool moveSelectionFrameBy(int deltaVoice, int deltaStep);
+  bool moveSelectionFrameBy(int deltaLane, int deltaStep);
   void focusPatternRow();
   void focusGrid();
   bool patternRowFocused() const;
@@ -79,8 +87,8 @@ class DrumSequencerMainPage : public Container {
   void updateSelection();
   void clearSelection();
   bool hasSelection() const;
-  void getSelectionBounds(int& min_voice, int& max_voice, int& min_step, int& max_step) const;
-  bool isCellSelected(int step, int voice) const;
+  void getSelectionBounds(int& min_lane, int& max_lane, int& min_step, int& max_step) const;
+  bool isCellSelected(int step, int lane) const;
   int patternIndexFromKey(char key) const;
   int bankIndexFromKey(char key) const;
   void setBankIndex(int bankIndex);
@@ -121,7 +129,8 @@ class DrumSequencerMainPage : public Container {
   MiniAcid& mini_acid_;
   AudioGuard audio_guard_;
   int drum_step_cursor_;
-  int drum_voice_cursor_;
+  int drum_lane_cursor_;
+  bool focusRim_ = false;  // Only disambiguates simultaneous PERC 1 hits.
   int drum_pattern_cursor_;
   int bank_index_;
   int bank_cursor_;
@@ -133,7 +142,7 @@ class DrumSequencerMainPage : public Container {
   bool chaining_mode_ = false;
   bool has_selection_ = false;
   int selection_start_step_ = 0;
-  int selection_start_voice_ = 0;
+  int selection_start_lane_ = 0;
   bool selection_locked_ = false;
   bool step_settings_open_ = false;
   uint8_t step_settings_field_ = 0;
@@ -175,7 +184,7 @@ DrumSequencerMainPage::DrumSequencerMainPage(MiniAcid& mini_acid, AudioGuard aud
   : mini_acid_(mini_acid),
     audio_guard_(std::move(audio_guard)),
     drum_step_cursor_(0),
-    drum_voice_cursor_(0),
+    drum_lane_cursor_(0),
     drum_pattern_cursor_(0),
     bank_index_(0),
     bank_cursor_(0),
@@ -186,7 +195,7 @@ DrumSequencerMainPage::DrumSequencerMainPage(MiniAcid& mini_acid, AudioGuard aud
   drum_pattern_cursor_ = drumIdx;
   bank_index_ = mini_acid_.currentDrumBankIndex();
   bank_cursor_ = bank_index_;
-  // Pattern and bank share one row (no caption line) so the eight drum lanes
+  // Pattern and bank share one row (no caption line) so the seven drum lanes
   // get the recovered height.
   pattern_bar_ = std::make_shared<PatternSelectionBarComponent>("");
   bank_bar_ = std::make_shared<BankSelectionBarComponent>("BANK", "AB");
@@ -212,21 +221,15 @@ DrumSequencerMainPage::DrumSequencerMainPage(MiniAcid& mini_acid, AudioGuard aud
   callbacks.onToggle = [this](int step, int voice) {
     focusGrid();
     drum_step_cursor_ = step;
-    drum_voice_cursor_ = voice;
-    commitDrumPatternMutation([&](DrumPatternSet& pattern) {
-      DrumStep& value = pattern.voices[voice].steps[step];
-      value.hit = !value.hit;
-      // Accent is meaningful only for an onset. Toggling the hit is an
-      // explicit topology edit, so do not preserve hidden accent state across
-      // remove/re-add.
-      value.accent = false;
-    });
+    drum_lane_cursor_ = GroovePuterUi::drumVoiceLane(voice);
+    focusRim_ = voice == 6;
+    toggleHit(activeDrumVoice(), step);
   };
   callbacks.cursorStep = [this]() { return activeDrumStep(); };
   callbacks.cursorVoice = [this]() { return activeDrumVoice(); };
   callbacks.gridFocused = [this]() { return !patternRowFocused() && !bankRowFocused(); };
   callbacks.currentStep = [this]() { return mini_acid_.currentStep(); };
-  callbacks.isSelected = [this](int step, int voice) { return isCellSelected(step, voice); };
+  callbacks.isSelected = [this](int step, int voice) { return isCellSelected(step, GroovePuterUi::drumVoiceLane(voice)); };
   grid_component_ = std::make_shared<DrumSequencerGridComponent>(mini_acid_, std::move(callbacks));
   addChild(grid_component_);
 }
@@ -246,11 +249,101 @@ int DrumSequencerMainPage::activeDrumStep() const {
   return idx;
 }
 
+int DrumSequencerMainPage::activeDrumLane() const {
+  return std::clamp(drum_lane_cursor_, 0, GroovePuterUi::kDrumLaneCount - 1);
+}
+
+int DrumSequencerMainPage::voiceAt(const DrumPatternSet& pattern, int lane, int step) const {
+  using namespace GroovePuterUi;
+  if (lane == kPerc1Lane && focusRim_ && drumLayered(pattern, step)) return 6;
+  if (lane != kPerc1Lane) return drumLaneVoice(lane);
+  return drumEditableVoice(pattern, lane, step, mini_acid_.currentDrumEngineName());
+}
+
 int DrumSequencerMainPage::activeDrumVoice() const {
-  int idx = drum_voice_cursor_;
-  if (idx < 0) idx = 0;
-  if (idx >= NUM_DRUM_VOICES) idx = NUM_DRUM_VOICES - 1;
-  return idx;
+  return voiceAt(mini_acid_.sceneManager().getCurrentDrumPattern(),
+                 activeDrumLane(), activeDrumStep());
+}
+
+void DrumSequencerMainPage::toggleHit(int voice, int step) {
+  commitDrumPatternMutation([&](DrumPatternSet& pattern) {
+    DrumStep& value = pattern.voices[voice].steps[step];
+    value.hit = !value.hit;
+    value.accent = false;
+    // Removing a legacy rim must allow Enter to put that rim back.
+    if (voice == 6 && !pattern.voices[4].steps[step].hit)
+      pattern.voices[4].steps[step].setPrefersRim(true);
+  });
+}
+
+void DrumSequencerMainPage::clearHit(int voice, int step) {
+  commitDrumPatternMutation([&](DrumPatternSet& pattern) {
+    auto& cell = pattern.voices[voice].steps[step];
+    if (voice == 6 && cell.hit && !pattern.voices[4].steps[step].hit)
+      pattern.voices[4].steps[step].setPrefersRim(true);
+    cell.hit = cell.accent = false;
+  });
+}
+
+bool DrumSequencerMainPage::toneAvailable() const {
+  const int lane = activeDrumLane();
+  if (has_selection_ && selection_start_lane_ != lane) return false;
+  if (lane == GroovePuterUi::kPerc2Lane) return true;
+  if (lane != GroovePuterUi::kPerc1Lane) return false;
+  // The KPR-77 has no local rim. Keep an existing layer reachable, but
+  // never offer to move an ordinary hit to the silent voice.
+  return mini_acid_.currentDrumEngineName() != "KPR77" ||
+         mini_acid_.sceneManager().getCurrentDrumPattern().voices[6].steps[activeDrumStep()].hit;
+}
+
+const char* DrumSequencerMainPage::toneName(int voice, const DrumStep& cell) const {
+  if (voice == 5) return cell.isCymbal() ? "CYM" : "HIGH TOM";
+  if (voice == 6) {
+    const auto& engine = mini_acid_.currentDrumEngineName();
+    if (engine == "606") return "CYM";
+    return engine == "KPR77" ? "RIM MIDI" : "RIM";
+  }
+  return "MID TOM";
+}
+
+void DrumSequencerMainPage::cycleTone(bool reset) {
+  using namespace GroovePuterUi;
+  if (!toneAvailable()) return;
+  int lane = activeDrumLane(), endLane = lane;
+  int first = activeDrumStep(), last = first;
+  if (has_selection_) getSelectionBounds(lane, endLane, first, last);
+  const auto& current = mini_acid_.sceneManager().getCurrentDrumPattern();
+  // Selecting a layer must not dirty the scene or consume an Undo entry.
+  if (lane == kPerc1Lane && first == last && drumLayered(current, first)) {
+    focusRim_ = !reset && !focusRim_;
+    return;
+  }
+  const bool cymbal = lane == kPerc2Lane;
+  const bool alternate = !reset && (cymbal ? !current.voices[5].steps[first].isCymbal()
+      : mini_acid_.currentDrumEngineName() != "KPR77" && drumCellVoice(current, lane, first) != 6);
+  bool skipped = false;
+  commitDrumPatternMutation([&](DrumPatternSet& pattern) {
+    for (int step = first; step <= last; ++step) {
+      if (cymbal) {
+        pattern.voices[5].steps[step].setCymbal(alternate);
+      } else if (drumLayered(pattern, step)) {
+        skipped = true;
+      } else if ((drumCellVoice(pattern, lane, step) == 6) != alternate) {
+        auto& mid = pattern.voices[4].steps[step];
+        auto& rim = pattern.voices[6].steps[step];
+        // Move all musical fields, even those on the quiet step. Reserved
+        // flags (including Song ownership) stay at their original address.
+        const auto midFlags = mid.unused;
+        const auto rimFlags = rim.unused;
+        std::swap(mid, rim);
+        mid.unused = midFlags;
+        rim.unused = rimFlags;
+        mid.setPrefersRim(alternate);
+      }
+    }
+  });
+  if (skipped) UI::showToast("LAYERED HITS KEPT", 900);
+  if (!toneAvailable()) step_settings_field_ = 0;
 }
 
 int DrumSequencerMainPage::activeBankCursor() const {
@@ -318,21 +411,20 @@ void DrumSequencerMainPage::moveDrumCursorVertical(int delta) {
     return;
   }
 
-  int voice = activeDrumVoice();
-  int newVoice = voice + delta;
-  if (newVoice < 0 || newVoice >= NUM_DRUM_VOICES) {
+  const int newLane = activeDrumLane() + delta;
+  if (newLane < 0 || newLane >= GroovePuterUi::kDrumLaneCount) {
     drum_pattern_focus_ = true;
     drum_pattern_cursor_ = activeDrumStep() % Bank<DrumPatternSet>::kPatterns;
     return;
   }
-  drum_voice_cursor_ = newVoice;
+  drum_lane_cursor_ = newLane;
 }
 
 void DrumSequencerMainPage::startSelection() {
   has_selection_ = true;
   selection_locked_ = false;
   selection_start_step_ = activeDrumStep();
-  selection_start_voice_ = activeDrumVoice();
+  selection_start_lane_ = activeDrumLane();
 }
 
 void DrumSequencerMainPage::updateSelection() {
@@ -348,7 +440,7 @@ bool DrumSequencerMainPage::hasSelection() const {
   return has_selection_;
 }
 
-void DrumSequencerMainPage::getSelectionBounds(int& min_voice, int& max_voice, int& min_step, int& max_step) const {
+void DrumSequencerMainPage::getSelectionBounds(int& min_lane, int& max_lane, int& min_step, int& max_step) const {
   int a_step = selection_start_step_;
   if (a_step < 0) a_step = 0;
   if (a_step >= SEQ_STEPS) a_step = SEQ_STEPS - 1;
@@ -356,42 +448,38 @@ void DrumSequencerMainPage::getSelectionBounds(int& min_voice, int& max_voice, i
   if (b_step < 0) b_step = 0;
   if (b_step >= SEQ_STEPS) b_step = SEQ_STEPS - 1;
 
-  int a_voice = selection_start_voice_;
-  if (a_voice < 0) a_voice = 0;
-  if (a_voice >= NUM_DRUM_VOICES) a_voice = NUM_DRUM_VOICES - 1;
-  int b_voice = drum_voice_cursor_;
-  if (b_voice < 0) b_voice = 0;
-  if (b_voice >= NUM_DRUM_VOICES) b_voice = NUM_DRUM_VOICES - 1;
+  const int a_lane = std::clamp(selection_start_lane_, 0, GroovePuterUi::kDrumLaneCount - 1);
+  const int b_lane = activeDrumLane();
 
   min_step = std::min(a_step, b_step);
   max_step = std::max(a_step, b_step);
-  min_voice = std::min(a_voice, b_voice);
-  max_voice = std::max(a_voice, b_voice);
+  min_lane = std::min(a_lane, b_lane);
+  max_lane = std::max(a_lane, b_lane);
 }
 
-bool DrumSequencerMainPage::isCellSelected(int step, int voice) const {
+bool DrumSequencerMainPage::isCellSelected(int step, int lane) const {
   if (!has_selection_) return false;
-  int min_voice, max_voice, min_step, max_step;
-  getSelectionBounds(min_voice, max_voice, min_step, max_step);
-  return voice >= min_voice && voice <= max_voice &&
+  int min_lane, max_lane, min_step, max_step;
+  getSelectionBounds(min_lane, max_lane, min_step, max_step);
+  return lane >= min_lane && lane <= max_lane &&
          step >= min_step && step <= max_step;
 }
 
-bool DrumSequencerMainPage::moveSelectionFrameBy(int deltaVoice, int deltaStep) {
+bool DrumSequencerMainPage::moveSelectionFrameBy(int deltaLane, int deltaStep) {
   if (!has_selection_) return false;
-  int min_voice, max_voice, min_step, max_step;
-  getSelectionBounds(min_voice, max_voice, min_step, max_step);
+  int min_lane, max_lane, min_step, max_step;
+  getSelectionBounds(min_lane, max_lane, min_step, max_step);
 
-  int dst_min_voice = min_voice + deltaVoice;
-  int dst_max_voice = max_voice + deltaVoice;
+  int dst_min_lane = min_lane + deltaLane;
+  int dst_max_lane = max_lane + deltaLane;
   int dst_min_step = min_step + deltaStep;
   int dst_max_step = max_step + deltaStep;
-  if (dst_min_voice < 0 || dst_max_voice >= NUM_DRUM_VOICES) return false;
+  if (dst_min_lane < 0 || dst_max_lane >= GroovePuterUi::kDrumLaneCount) return false;
   if (dst_min_step < 0 || dst_max_step >= SEQ_STEPS) return false;
 
-  selection_start_voice_ += deltaVoice;
+  selection_start_lane_ += deltaLane;
   selection_start_step_ += deltaStep;
-  drum_voice_cursor_ += deltaVoice;
+  drum_lane_cursor_ += deltaLane;
   drum_step_cursor_ += deltaStep;
   return true;
 }
@@ -406,7 +494,7 @@ void DrumSequencerMainPage::focusGrid() {
   drum_pattern_focus_ = false;
   bank_focus_ = false;
   drum_step_cursor_ = activeDrumStep();
-  drum_voice_cursor_ = activeDrumVoice();
+  drum_lane_cursor_ = activeDrumLane();
 }
 
 bool DrumSequencerMainPage::patternRowFocused() const {
@@ -445,7 +533,10 @@ void DrumSequencerMainPage::setContext(int context) {
     int voice = (context >> 8) & 0xFF;
     int step = context & 0xFF;
     
-    if (voice >= 0 && voice < NUM_DRUM_VOICES) drum_voice_cursor_ = voice;
+    if (voice >= 0 && voice < NUM_DRUM_VOICES) {
+      drum_lane_cursor_ = GroovePuterUi::drumVoiceLane(voice);
+      focusRim_ = voice == 6;
+    }
     if (step >= 0 && step < SEQ_STEPS) drum_step_cursor_ = step;
     
     // Sync cursors with engine
@@ -466,97 +557,62 @@ bool DrumSequencerMainPage::handleEvent(UIEvent& ui_event) {
   if (ui_event.event_type == GROOVEPUTER_APPLICATION_EVENT) {
     switch (ui_event.app_event_type) {
       case GROOVEPUTER_APP_EVENT_COPY: {
-        const bool* hits[NUM_DRUM_VOICES] = {
-          mini_acid_.patternKickSteps(),
-          mini_acid_.patternSnareSteps(),
-          mini_acid_.patternHatSteps(),
-          mini_acid_.patternOpenHatSteps(),
-          mini_acid_.patternMidTomSteps(),
-          mini_acid_.patternHighTomSteps(),
-          mini_acid_.patternRimSteps(),
-          mini_acid_.patternClapSteps()
-        };
-        const bool* accents[NUM_DRUM_VOICES] = {
-          mini_acid_.patternKickAccentSteps(),
-          mini_acid_.patternSnareAccentSteps(),
-          mini_acid_.patternHatAccentSteps(),
-          mini_acid_.patternOpenHatAccentSteps(),
-          mini_acid_.patternMidTomAccentSteps(),
-          mini_acid_.patternHighTomAccentSteps(),
-          mini_acid_.patternRimAccentSteps(),
-          mini_acid_.patternClapAccentSteps()
-        };
+        const auto& current = mini_acid_.sceneManager().getCurrentDrumPattern();
+        std::memcpy(g_drum_pattern_clipboard.pattern.voices, current.voices, sizeof(current.voices));
+        auto& area = g_drum_area_clipboard;
+        area.has_area = has_selection_;
+        g_drum_pattern_clipboard.has_pattern = !has_selection_;
         if (has_selection_) {
-          int min_voice, max_voice, min_step, max_step;
-          getSelectionBounds(min_voice, max_voice, min_step, max_step);
-          g_drum_area_clipboard.voice_count = max_voice - min_voice + 1;
-          g_drum_area_clipboard.step_count = max_step - min_step + 1;
-          g_drum_area_clipboard.steps.clear();
-          g_drum_area_clipboard.steps.reserve(g_drum_area_clipboard.voice_count * g_drum_area_clipboard.step_count);
-          for (int v = min_voice; v <= max_voice; ++v) {
-            for (int i = min_step; i <= max_step; ++i) {
-              DrumStep s{};
-              s.hit = hits[v][i];
-              s.accent = accents[v][i];
-              g_drum_area_clipboard.steps.push_back(s);
-            }
-          }
-          g_drum_area_clipboard.has_area = true;
+          getSelectionBounds(area.firstLane, area.lastLane, area.firstStep, area.lastStep);
           selection_locked_ = true;
-          g_drum_pattern_clipboard.has_pattern = false;
-          {
-            char msg[32];
-            std::snprintf(msg, sizeof(msg), "COPIED %d CELLS",
-                          g_drum_area_clipboard.voice_count * g_drum_area_clipboard.step_count);
-            UI::showToast(msg, 800);
-          }
-          return true;
+          char msg[32];
+          std::snprintf(msg, sizeof(msg), "COPIED %d CELLS",
+                        (area.lastLane - area.firstLane + 1) * (area.lastStep - area.firstStep + 1));
+          UI::showToast(msg, 800);
+        } else {
+          UI::showToast("COPIED PATTERN", 800);
         }
-
-        for (int v = 0; v < NUM_DRUM_VOICES; ++v) {
-          for (int i = 0; i < SEQ_STEPS; ++i) {
-            g_drum_pattern_clipboard.pattern.voices[v].steps[i].hit = hits[v][i];
-            g_drum_pattern_clipboard.pattern.voices[v].steps[i].accent = accents[v][i];
-          }
-        }
-        g_drum_pattern_clipboard.has_pattern = true;
-        g_drum_area_clipboard.has_area = false;
-        UI::showToast("COPIED PATTERN", 800);
         return true;
       }
       case GROOVEPUTER_APP_EVENT_PASTE: {
-        if (!g_drum_pattern_clipboard.has_pattern && !g_drum_area_clipboard.has_area) return false;
-        const DrumPatternSet& src = g_drum_pattern_clipboard.pattern;
-        const bool areaPaste = g_drum_area_clipboard.has_area;
-        int start_step = activeDrumStep();
-        int start_voice = activeDrumVoice();
+        using namespace GroovePuterUi;
+        const auto& area = g_drum_area_clipboard;
+        const bool whole = g_drum_pattern_clipboard.has_pattern;
+        if (!whole && !area.has_area) return false;
+        const auto& src = g_drum_pattern_clipboard.pattern;
+        int row = activeDrumLane(), step = activeDrumStep();
         if (has_selection_) {
-          int min_voice, max_voice, min_step, max_step;
-          getSelectionBounds(min_voice, max_voice, min_step, max_step);
-          start_step = min_step;
-          start_voice = min_voice;
+          int endLane, endStep;
+          getSelectionBounds(row, endLane, step, endStep);
+        }
+        if (!whole && row != area.firstLane && area.firstLane <= kPerc1Lane &&
+            area.lastLane >= kPerc1Lane) {
+          for (int s = area.firstStep; s <= area.lastStep; ++s) {
+            if (drumLayered(src, s)) {
+              UI::showToast("TWO LAYERS: PASTE TO PR1", 1000);
+              return true;
+            }
+          }
         }
         const bool changed = commitDrumPatternMutation([&](DrumPatternSet& pattern) {
-          if (areaPaste) {
-            int idx = 0;
-            for (int v = 0; v < g_drum_area_clipboard.voice_count; ++v) {
-              for (int i = 0; i < g_drum_area_clipboard.step_count; ++i) {
-                if (idx >= static_cast<int>(g_drum_area_clipboard.steps.size())) break;
-                const int tv = start_voice + v;
-                const int ts = start_step + i;
-                if (tv >= 0 && tv < NUM_DRUM_VOICES && ts >= 0 && ts < SEQ_STEPS) {
-                  const DrumStep& d = g_drum_area_clipboard.steps[idx];
-                  pattern.voices[tv].steps[ts].hit = d.hit;
-                  pattern.voices[tv].steps[ts].accent = d.accent && d.hit;
-                }
-                ++idx;
-              }
-            }
-          } else {
-            for (int v = 0; v < NUM_DRUM_VOICES; ++v) {
-              for (int i = 0; i < SEQ_STEPS; ++i) {
-                pattern.voices[v].steps[i].hit = src.voices[v].steps[i].hit;
-                pattern.voices[v].steps[i].accent = src.voices[v].steps[i].accent && src.voices[v].steps[i].hit;
+          if (whole) {
+            pasteDrumSteps(pattern, src);
+            return;
+          }
+          for (int lane = area.firstLane; lane <= area.lastLane; ++lane) {
+            const int destLane = row + lane - area.firstLane;
+            if (destLane >= kDrumLaneCount) break;
+            const int v = drumLaneVoice(destLane);
+            for (int s = area.firstStep; s <= area.lastStep; ++s) {
+              const int dst = step + s - area.firstStep;
+              if (dst >= SEQ_STEPS) break;
+              const int source = lane == destLane ? v : drumCellVoice(src, lane, s);
+              pasteDrumStep(pattern.voices[v].steps[dst], src.voices[source].steps[s],
+                            v, lane == destLane);
+              if (destLane == kPerc1Lane) {
+                auto& rim = pattern.voices[6].steps[dst];
+                if (lane == kPerc1Lane) pasteDrumStep(rim, src.voices[6].steps[s], 6, true);
+                else rim.hit = rim.accent = false;
               }
             }
           }
@@ -667,9 +723,9 @@ bool DrumSequencerMainPage::handleEvent(UIEvent& ui_event) {
 
   if (key == '\n' || key == '\r') {
     if (has_selection_) {
-      int min_voice, max_voice, min_step, max_step;
-      getSelectionBounds(min_voice, max_voice, min_step, max_step);
-      if (min_voice == max_voice && min_step == max_step) {
+      int min_lane, max_lane, min_step, max_step;
+      getSelectionBounds(min_lane, max_lane, min_step, max_step);
+      if (min_lane == max_lane && min_step == max_step) {
         clearSelection();
         return true;
       }
@@ -681,16 +737,7 @@ bool DrumSequencerMainPage::handleEvent(UIEvent& ui_event) {
       int cursor = activeDrumPatternCursor();
       withAudioGuard([&]() { mini_acid_.setDrumPatternIndex(cursor); });
     } else {
-      int step = activeDrumStep();
-      int voice = activeDrumVoice();
-      commitDrumPatternMutation([&](DrumPatternSet& pattern) {
-      DrumStep& value = pattern.voices[voice].steps[step];
-      value.hit = !value.hit;
-      // Accent is meaningful only for an onset. Toggling the hit is an
-      // explicit topology edit, so do not preserve hidden accent state across
-      // remove/re-add.
-      value.accent = false;
-    });
+      toggleHit(activeDrumVoice(), activeDrumStep());
     }
     return true;
   }
@@ -735,9 +782,9 @@ bool DrumSequencerMainPage::handleEvent(UIEvent& ui_event) {
     // Ctrl+A: select every voice and step of the pattern.
     focusGrid();
     selection_start_step_ = 0;
-    selection_start_voice_ = 0;
+    selection_start_lane_ = 0;
     drum_step_cursor_ = SEQ_STEPS - 1;
-    drum_voice_cursor_ = NUM_DRUM_VOICES - 1;
+    drum_lane_cursor_ = GroovePuterUi::kDrumLaneCount - 1;
     has_selection_ = true;
     selection_locked_ = false;
     UI::showToast("ALL STEPS SELECTED", 800);
@@ -826,8 +873,12 @@ bool DrumSequencerMainPage::handleEvent(UIEvent& ui_event) {
         commitDrumPatternMutation([&](DrumPatternSet& pattern) {
             for (int v = min_v; v <= max_v; ++v) {
                 for (int s = min_s; s <= max_s; ++s) {
-                    pattern.voices[v].steps[s].hit = false;
-                    pattern.voices[v].steps[s].accent = false;
+                    auto& cell = pattern.voices[GroovePuterUi::drumLaneVoice(v)].steps[s];
+                    cell.hit = cell.accent = false;
+                    if (v == GroovePuterUi::kPerc1Lane) {
+                      auto& rim = pattern.voices[6].steps[s];
+                      rim.hit = rim.accent = false;
+                    }
                 }
             }
         });
@@ -838,10 +889,7 @@ bool DrumSequencerMainPage::handleEvent(UIEvent& ui_event) {
         int voice = activeDrumVoice();
         int step = activeDrumStep();
         if (!patternRowFocused() && !bankRowFocused()) {
-            commitDrumPatternMutation([&](DrumPatternSet& pattern) {
-                pattern.voices[voice].steps[step].hit = false;
-                pattern.voices[voice].steps[step].accent = false;
-            });
+            clearHit(voice, step);
             return true;
         }
     }
@@ -880,17 +928,18 @@ void DrumSequencerMainPage::openStepSettings() {
 
 void DrumSequencerMainPage::adjustStepSetting(int field, int direction) {
   namespace Edit = GroovePuterUndo::DrumStepEdit;
+  if (field == Edit::kFieldCount) return cycleTone();
   if (field < 0 || field >= Edit::kFieldCount) return;
-  int min_voice = activeDrumVoice(), max_voice = min_voice;
+  int min_lane = activeDrumLane(), max_lane = min_lane;
   int min_step = activeDrumStep(), max_step = min_step;
-  if (has_selection_) getSelectionBounds(min_voice, max_voice, min_step, max_step);
+  if (has_selection_) getSelectionBounds(min_lane, max_lane, min_step, max_step);
   // One press is one canonical drum mutation, so one Undo step. The first
   // cell of the area decides the new value (same rule as synth Alt+E).
   commitDrumPatternMutation([&](DrumPatternSet& pattern) {
-    const DrumStep anchor = pattern.voices[min_voice].steps[min_step];
-    for (int v = min_voice; v <= max_voice; ++v) {
+    const DrumStep anchor = pattern.voices[voiceAt(pattern, min_lane, min_step)].steps[min_step];
+    for (int v = min_lane; v <= max_lane; ++v) {
       for (int s = min_step; s <= max_step; ++s) {
-        Edit::applyField(pattern.voices[v].steps[s], anchor, field, direction);
+        Edit::applyField(pattern.voices[voiceAt(pattern, v, s)].steps[s], anchor, field, direction);
       }
     }
   });
@@ -901,14 +950,15 @@ void DrumSequencerMainPage::adjustStepSetting(int field, int direction) {
 void DrumSequencerMainPage::resetStepSetting(int field) {
   namespace Edit = GroovePuterUndo::DrumStepEdit;
   namespace Marks = GroovePuterUndo::StepSettingMarks;
+  if (field == Edit::kFieldCount) return cycleTone(true);
   if (field >= Edit::kFieldCount) return;
-  int min_voice = activeDrumVoice(), max_voice = min_voice;
+  int min_lane = activeDrumLane(), max_lane = min_lane;
   int min_step = activeDrumStep(), max_step = min_step;
-  if (has_selection_) getSelectionBounds(min_voice, max_voice, min_step, max_step);
+  if (has_selection_) getSelectionBounds(min_lane, max_lane, min_step, max_step);
   commitDrumPatternMutation([&](DrumPatternSet& pattern) {
-    for (int v = min_voice; v <= max_voice; ++v) {
+    for (int v = min_lane; v <= max_lane; ++v) {
       for (int s = min_step; s <= max_step; ++s) {
-        DrumStep& st = pattern.voices[v].steps[s];
+        DrumStep& st = pattern.voices[voiceAt(pattern, v, s)].steps[s];
         if (field < 0 || field == Edit::kFieldProb)
           st.probability = static_cast<uint8_t>(Marks::kDefaultProbability);
         if (field < 0 || field == Edit::kFieldTiming)
@@ -936,13 +986,18 @@ bool DrumSequencerMainPage::handleStepSettingsKey(const UIEvent& ui_event) {
     resetStepSetting(ui_event.ctrl ? -1 : static_cast<int>(step_settings_field_));
     return true;
   }
+  if (isDrumToneKey(ui_event)) {
+    if (!ui_event.repeat) cycleTone();
+    return true;
+  }
+  const int fields = Edit::kFieldCount + (toneAvailable() ? 1 : 0);
   const int nav = UIInput::navCode(ui_event);
   if (nav == GROOVEPUTER_UP) {
     step_settings_field_ = static_cast<uint8_t>(
-        (step_settings_field_ + Edit::kFieldCount - 1) % Edit::kFieldCount);
+        (step_settings_field_ + fields - 1) % fields);
   } else if (nav == GROOVEPUTER_DOWN) {
     step_settings_field_ = static_cast<uint8_t>(
-        (step_settings_field_ + 1) % Edit::kFieldCount);
+        (step_settings_field_ + 1) % fields);
   } else if (nav == GROOVEPUTER_LEFT || ui_event.key == '-') {
     adjustStepSetting(step_settings_field_, -1);
   } else if (nav == GROOVEPUTER_RIGHT || ui_event.key == '=' ||
@@ -959,20 +1014,27 @@ void DrumSequencerMainPage::drawStepSettings(IGfx& gfx) const {
   if (!step_settings_open_) return;
   const auto p = UI::arrangementStyle();
   gfx.fillRect(0, Layout::CONTENT.y, gfx.width(), Layout::FOOTER.y - Layout::CONTENT.y, p.background);
-  int min_voice = activeDrumVoice(), max_voice = min_voice;
+  int min_lane = activeDrumLane(), max_lane = min_lane;
   int min_step = activeDrumStep(), max_step = min_step;
-  if (has_selection_) getSelectionBounds(min_voice, max_voice, min_step, max_step);
-  const int count = (max_voice - min_voice + 1) * (max_step - min_step + 1);
-  const DrumStep& st = mini_acid_.sceneManager().getCurrentDrumPattern()
-                           .voices[min_voice].steps[min_step];
+  if (has_selection_) getSelectionBounds(min_lane, max_lane, min_step, max_step);
+  const int count = (max_lane - min_lane + 1) * (max_step - min_step + 1);
+  const auto& pat = mini_acid_.sceneManager().getCurrentDrumPattern();
+  const int voice = voiceAt(pat, min_lane, min_step);
+  const DrumStep& st = pat.voices[voice].steps[min_step];
+  const bool tone = toneAvailable();
+  bool mixedTone = false;
   bool mixed[Edit::kFieldCount] = {false, false, false, false};
   if (count > 1) {
-    const auto& pat = mini_acid_.sceneManager().getCurrentDrumPattern();
-    for (int v = min_voice; v <= max_voice; ++v) {
+    for (int v = min_lane; v <= max_lane; ++v) {
       for (int s = min_step; s <= max_step; ++s) {
+        const int other = voiceAt(pat, v, s);
+        const auto& cell = pat.voices[other].steps[s];
+        if (tone && (voice != other || cell.isCymbal() != st.isCymbal() ||
+                     (v == GroovePuterUi::kPerc1Lane && GroovePuterUi::drumLayered(pat, s))))
+          mixedTone = true;
         for (int f = 0; f < Edit::kFieldCount; ++f) {
           if (GroovePuterUndo::StepSettingMarks::drumFieldDiffers(
-                  st, pat.voices[v].steps[s], f))
+                  st, cell, f))
             mixed[f] = true;
         }
       }
@@ -983,7 +1045,7 @@ void DrumSequencerMainPage::drawStepSettings(IGfx& gfx) const {
   char line[32];
   if (count > 1) std::snprintf(line, sizeof(line), "SEL %d", count);
   else std::snprintf(line, sizeof(line), "%.3s   STEP %02d",
-                     drumVoiceKeyLabel(mini_acid_.currentDrumEngineName(), min_voice) + 1,
+                     drumVoiceKeyLabel(mini_acid_.currentDrumEngineName(), voice) + 1,
                      min_step + 1);
   gfx.setTextColor(p.text);
   gfx.drawText(8, 21, line);
@@ -999,7 +1061,7 @@ void DrumSequencerMainPage::drawStepSettings(IGfx& gfx) const {
   }
   static const char* const kLabels[Edit::kFieldCount] = {"PROB", "TIMING", "VEL", "FLAM/ROLL"};
   for (int i = 0; i < Edit::kFieldCount; ++i) {
-    const int ry = 41 + i * 20;
+    const int ry = tone ? 39 + i * 16 : 41 + i * 20;
     const bool sel = i == step_settings_field_;
     const bool custom = GroovePuterUndo::StepSettingMarks::drumFieldCustom(st, i) || mixed[i];
     if (sel) gfx.fillRect(5, ry - 3, 230, 13, p.cursor);
@@ -1015,7 +1077,7 @@ void DrumSequencerMainPage::drawStepSettings(IGfx& gfx) const {
           gfx.fillRect(x, y - 4, 1, 9, sel ? p.background : p.ink);
           gfx.fillRect(x - 1, y - 5, 3, 2, sel ? p.background : p.ink);
         }
-        if (sel) {
+        if (sel && !tone) {
           gfx.setTextColor(p.secondary);
           gfx.drawText(75, y + 8, "EARLY");
           gfx.drawText(144, y + 8, "LATE");
@@ -1028,6 +1090,18 @@ void DrumSequencerMainPage::drawStepSettings(IGfx& gfx) const {
     }
     gfx.setTextColor(sel ? p.background : custom ? p.warning : p.text);
     gfx.drawText(206 - textWidth(gfx, values[i]) / 2, ry, values[i]);
+  }
+  if (tone) {
+    const bool layered = count == 1 && min_lane == GroovePuterUi::kPerc1Lane &&
+                         GroovePuterUi::drumLayered(pat, min_step);
+    const bool sel = step_settings_field_ == Edit::kFieldCount;
+    if (sel) gfx.fillRect(5, 100, 230, 13, p.cursor);
+    gfx.setTextColor(sel ? p.background : p.secondary);
+    gfx.drawText(8, 103, layered ? (voice == 6 ? "LAYER 2/2" : "LAYER 1/2") : "TONE");
+    gfx.drawText(119, 103, "V");
+    const char* name = mixedTone ? "MIXED" : toneName(voice, st);
+    gfx.setTextColor(sel ? p.background : p.warning);
+    gfx.drawText(206 - textWidth(gfx, name) / 2, 103, name);
   }
 }
 

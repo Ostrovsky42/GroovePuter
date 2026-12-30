@@ -132,6 +132,8 @@ bool isStableSynthEngineName(const std::string& name) {
 
 void clearDrumPattern(DrumPattern& pattern) {
   for (int i = 0; i < DrumPattern::kSteps; ++i) {
+    pattern.steps[i].setCymbal(false);
+    pattern.steps[i].setPrefersRim(false);
     pattern.steps[i].hit = false;
     pattern.steps[i].accent = false;
     pattern.steps[i].velocity = 100;
@@ -293,6 +295,10 @@ void serializeDrumBank(const Bank<DrumPatternSet>& bank, ArduinoJson::JsonArray 
       ArduinoJson::JsonObject voice = voices.add<ArduinoJson::JsonObject>();
       serializeDrumPattern(bank.patterns[p].voices[v], voice);
     }
+    const auto rimChoice = bank.patterns[p].rimChoiceMask();
+    const auto cymbal = bank.patterns[p].cymbalMask();
+    if (rimChoice) patObj["rimPref"] = rimChoice;
+    if (cymbal) patObj["cym"] = cymbal;
     // Automation lanes — only write if any lane is active
     bool hasLanes = false;
     for (int l = 0; l < DrumPatternSet::kMaxLanes; ++l) {
@@ -469,6 +475,10 @@ bool deserializeDrumPatternSet(ArduinoJson::JsonVariantConst value, DrumPatternS
       if (!deserializeDrumPattern(voice, patternSet.voices[v])) return false;
       ++v;
     }
+    if ((obj["rimPref"].is<ArduinoJson::JsonVariantConst>() && !obj["rimPref"].is<uint16_t>()) ||
+        (obj["cym"].is<ArduinoJson::JsonVariantConst>() && !obj["cym"].is<uint16_t>())) return false;
+    patternSet.setRimChoiceMask(obj["rimPref"] | 0);
+    patternSet.setCymbalMask(obj["cym"] | 0);
     // Optional: automation lanes
     ArduinoJson::JsonArrayConst lanesArr = obj["lanes"].as<ArduinoJson::JsonArrayConst>();
     if (!lanesArr.isNull()) {
@@ -726,6 +736,12 @@ SceneJsonObserver::SceneJsonObserver(Scene& scene, float defaultBpm)
   }
 }
 
+bool SceneJsonObserver::drumToneField() const {
+  return stackSize_ && stack_[stackSize_ - 1].path == Path::DrumPatternSet &&
+         stack_[stackSize_ - 1].type == Context::Type::Object &&
+         (lastKey_ == "cym" || lastKey_ == "rimPref");
+}
+
 bool SceneJsonObserver::dxField() const {
   if (!stackSize_) return false;
   const auto path = stack_[stackSize_ - 1].path;
@@ -843,7 +859,7 @@ void SceneJsonObserver::popContext() {
 
 void SceneJsonObserver::onObjectStart() {
   if (error_) return;
-  if (dxField() || songExportMapField()) { error_ = true; return; }
+  if (dxField() || songExportMapField() || drumToneField()) { error_ = true; return; }
   Path path = Path::Unknown;
   if (stackSize_ == 0) {
     path = Path::Root;
@@ -913,7 +929,7 @@ void SceneJsonObserver::onObjectEnd() {
 
 void SceneJsonObserver::onArrayStart() {
   if (error_) return;
-  if (songExportMapField()) { error_ = true; return; }
+  if (songExportMapField() || drumToneField()) { error_ = true; return; }
   if (dxField()) {
     if (stack_[stackSize_ - 1].path == Path::Root && lastKey_ == "dxm1") {
       if (dxMelodiesSeen_) { error_ = true; return; }
@@ -1012,6 +1028,19 @@ void SceneJsonObserver::handlePrimitiveNumber(double value, bool isInteger) {
   if (error_ || stackSize_ == 0) return;
   if (songExportMapField()) { error_ = true; return; }
   Path path = stack_[stackSize_ - 1].path;
+  if (drumToneField()) {
+    const int bank = std::max(0, currentIndexFor(Path::DrumBanks));
+    const int pattern = currentIndexFor(Path::DrumBank);
+    if (!isInteger || value < 0 || value > UINT16_MAX || bank >= kBankCount ||
+        pattern < 0 || pattern >= Bank<DrumPatternSet>::kPatterns) {
+      error_ = true;
+      return;
+    }
+    auto& set = target_.drumBanks[bank].patterns[pattern];
+    if (lastKey_ == "cym") set.setCymbalMask(static_cast<uint16_t>(value));
+    else set.setRimChoiceMask(static_cast<uint16_t>(value));
+    return;
+  }
   if (dxField()) {
     if (!isInteger || value < 0 || value > 255) { error_ = true; return; }
     if (path == Path::DxBank) {
@@ -1574,7 +1603,7 @@ void SceneJsonObserver::handlePrimitiveNumber(double value, bool isInteger) {
 }
 
 void SceneJsonObserver::handlePrimitiveBool(bool value) {
-  if (dxField() || songExportMapField()) { error_ = true; return; }
+  if (dxField() || songExportMapField() || drumToneField()) { error_ = true; return; }
   if (error_ || stackSize_ == 0) return;
   Path path = stack_[stackSize_ - 1].path;
   // The streaming writer keeps project state in "state"; the older document
@@ -1704,7 +1733,7 @@ void SceneJsonObserver::onNumber(double value) { handlePrimitiveNumber(value, fa
 
 void SceneJsonObserver::onBool(bool value) { handlePrimitiveBool(value); }
 
-void SceneJsonObserver::onNull() { if (dxField() || songExportMapField()) error_ = true; }
+void SceneJsonObserver::onNull() { if (dxField() || songExportMapField() || drumToneField()) error_ = true; }
 
 void SceneJsonObserver::onString(const std::string& value) {
   if (error_ || stackSize_ == 0) return;
@@ -1712,7 +1741,7 @@ void SceneJsonObserver::onString(const std::string& value) {
     error_ = !decodeDxMelody(value.data(), value.size(), target_.dxMelodies);
     return;
   }
-  if (dxField()) { error_ = true; return; }
+  if (dxField() || drumToneField()) { error_ = true; return; }
   if (songExportMapField()) {
     error_ = !decodeSongExportMap(value.data(), value.size(), target_.songExportMap);
     return;

@@ -1,12 +1,23 @@
 #include <cassert>
+#include <initializer_list>
 #include <cstdio>
 #include "src/performance/live_control_mix.h"
+#include "src/ui/project_mute_keys.h"
 
 using Mix = GroovePuterPerformance::LiveControlMix;
 int main() {
-  assert(Mix::trackBit('1') == 1 && Mix::trackBit('0') == 512);
-  assert(Mix::trackBit('9', true) == 512 && Mix::trackBit('0', true) == 256);
-  assert(Mix::trackBit('x') == 0);
+  using namespace GroovePuterUi;
+  constexpr int tracks[] = {0, 1, 10, 2, 3, 9, 4, 5, 6, 7};
+  for (int i = 0; i < 10; ++i) {
+    const char key = "1234567890"[i];
+    assert(projectRowTrack(i) == tracks[i]);
+    assert(projectMuteKey(tracks[i]) == key);
+    assert(projectMuteTrack(key) == tracks[i]);
+    assert(projectSoloMask(1 << i) == projectTrackMask(tracks[i]));
+  }
+  assert(projectMuteKey(8) == '9' && projectMuteTrack('-') == -1);
+  assert(projectSoloMask(0x3ffu) == 0x7ffu);
+  assert(projectSoloMask(0x104) == 0x540);
   Mix mix;
   mix.open(0x3fe);
   assert(!mix.has(0) && !mix.recall(0));
@@ -26,5 +37,19 @@ int main() {
   assert(mix.effective() == 0 && mix.has(1));
   assert(mix.save(2) && mix.recall(2));
   assert(!mix.save(4) && !mix.recall(4) && !mix.has(31));
+  // A legacy scene can mute just one of the two voices on PERC 1.
+  for (uint16_t active : {0x440, 0x500, 0x540}) {
+    mix.open(active);
+    mix.toggle(0x140);
+    assert(mix.effective() == 0x400);
+    assert(mix.save(3));
+    mix.open(0);
+    assert(mix.recall(3));
+    mix.toggle(0x140);
+    assert(mix.effective() == active);
+  }
+  mix.open(0);
+  mix.toggle(0x140);
+  assert(mix.effective() == 0x140);
   std::puts("Live Control mix: PASS");
 }

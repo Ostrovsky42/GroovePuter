@@ -44,25 +44,29 @@ int main() {
       screen.text.clear();
       screen.fills.clear();
       UI::drawMutesOverlay(screen, engine);
-      assert(screen.text == "1\n2\n3\n4\n5\n6\n7\n8\n9\n0\n-\n");
+      assert(screen.text == "1\n2\n3\n4\n5\n6\n7\n8\n9\n0\n");
       unsigned flashes = 0, underlines = 0;
       for (auto& fill : screen.fills) {
         if (fill.w == 6 && fill.h == 1) {
           const int dx = fill.x - Layout::PERFORMANCE_MUTE_X;
-          assert(dx >= 0 && dx <= 90 && dx % 9 == 0);
+          assert(dx >= 0 && dx <= 81 && dx % 9 == 0);
           assert(fill.y == Layout::PERFORMANCE_HUD.y + Layout::PERFORMANCE_HUD.h - 1);
           underlines |= 1u << (dx / 9);
           continue;
         }
         assert(fill.w == 8 && fill.h == 8);
         const int dx = fill.x + 1 - Layout::PERFORMANCE_MUTE_X;
-        assert(dx >= 0 && dx <= 90 && dx % 9 == 0);
+        assert(dx >= 0 && dx <= 81 && dx % 9 == 0);
         assert(fill.y == Layout::PERFORMANCE_HUD.y && fill.rgb != 0);
         flashes |= 1u << (dx / 9);
       }
       // Display order is A, B, DX, then drums. Engine IDs stay stable.
       const auto hudBits = [](unsigned mask) {
-        return (mask & 3u) | ((mask & 0x3fcu) << 1) | ((mask & 0x400u) >> 8);
+        unsigned result = 0;
+        constexpr unsigned groups[] = {1u, 2u, 1024u, 4u, 8u, 512u, 16u, 32u, 320u, 128u};
+        for (int i = 0; i < 10; ++i)
+          if (mask & groups[i]) result |= 1u << i;
+        return result;
       };
       assert(underlines == hudBits(muted));
       assert(flashes == hudBits(expected));
@@ -83,6 +87,14 @@ int main() {
       frame += count;
     }
   };
+  engine.setTrackMuted(6, true);
+  check(0);  // Rim is still audible, so the lane remains enabled.
+  engine.setTrackMuted(8, true);
+  muted |= 0x140;
+  check(0);
+  engine.setTrackMuted(6, false);
+  engine.setTrackMuted(8, false);
+  muted &= ~0x140;
   engine.start();
   check(0);
   renderTo(0);
@@ -120,6 +132,6 @@ int main() {
   renderTo(18);  // 47 ms, long enough for one Cardputer refresh at fast tempos.
   check((1u << 0) | (1u << 2));
   engine.reset();
-  muted = (~engine.liveControlActiveMask()) & 0x3ffu;
+  muted = (~engine.liveControlActiveMask()) & 0x7ffu;
   check(0);
 }

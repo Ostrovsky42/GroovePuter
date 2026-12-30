@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../ui_core.h"
+#include "../drum_lane_order.h"
 #include "../pages/help_dialog.h"
 #include "../ui_colors.h"
 #include "../ui_utils.h"
@@ -38,12 +39,12 @@ class DrumSequencerPage : public DrumSequencerLegacyMultiPage,
   struct BrowserBuffers {
     RhythmBrowser::Workspace workspace{};
     RhythmBrowser::Candidate candidate{};
-    // Miniature of the selected rhythm: per drum voice, a bit per step. soft
+    // Miniature of the selected rhythm: per visible lane, a bit per step. soft
     // marks hits below the ghost velocity. Keyed by what was materialized, so
     // it is rebuilt only when the selection, variant or scene revision changes.
     struct Miniature {
-      uint16_t hit[8] = {};
-      uint16_t soft[8] = {};
+      uint16_t hit[GroovePuterUi::kDrumLaneCount] = {};
+      uint16_t soft[GroovePuterUi::kDrumLaneCount] = {};
       uint8_t index = 0;
       uint8_t variant = 0;
       uint32_t revision = 0;

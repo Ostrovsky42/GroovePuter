@@ -154,7 +154,7 @@ bool sameDrumMaterial(const DrumPatternSet& left,
     for (int step = 0; step < DrumPattern::kSteps; ++step) {
       const DrumStep& a = left.voices[voice].steps[step];
       const DrumStep& b = right.voices[voice].steps[step];
-      if (a.hit != b.hit || a.accent != b.accent ||
+      if (a.hit != b.hit || a.accent != b.accent || a.toneFlags() != b.toneFlags() ||
           a.velocity != b.velocity || a.timing != b.timing ||
           a.fx != b.fx || a.fxParam != b.fxParam ||
           a.probability != b.probability) {

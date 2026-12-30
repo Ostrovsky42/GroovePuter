@@ -35,6 +35,8 @@
 #include "../amber_ui_theme.h"
 #include "../ui_widgets.h"
 #include "../ui_clipboard.h"
+#include "../drum_clipboard.h"
+#include "../drum_lanes.h"
 #include "../../debug_log.h"
 #include "../key_normalize.h"
 #include "../live_control_editor_keys.h"
@@ -74,6 +76,11 @@ bool isDrumOutputCycleKey(const UIEvent& event) {
       ? static_cast<char>(std::tolower(static_cast<unsigned char>(event.key)))
       : 0;
   return key == 'o' || event.scancode == GROOVEPUTER_O;
+}
+
+bool isDrumToneKey(const UIEvent& event) {
+  return !event.alt && !event.ctrl && !event.meta &&
+         (event.key == 'v' || event.key == 'V' || event.scancode == GROOVEPUTER_V);
 }
 
 // Alt+E (no Ctrl/Meta) opens DRUMS STEP SETTINGS on the grid tab.
@@ -173,8 +180,11 @@ void DrumSequencerPage::refreshBrowserMiniature_() {
       const DrumStep& cell = drums.voices[voice].steps[step];
       if (!cell.hit) continue;
       const uint16_t bit = static_cast<uint16_t>(1u << step);
-      mini.hit[voice] |= bit;
-      if (cell.velocity < kGhostVelocity) mini.soft[voice] |= bit;
+      const int lane = GroovePuterUi::drumVoiceLane(voice);
+      // A regular hit wins over a ghost note on the other percussion layer.
+      if (cell.velocity >= kGhostVelocity) mini.soft[lane] &= ~bit;
+      else if (!(mini.hit[lane] & bit)) mini.soft[lane] |= bit;
+      mini.hit[lane] |= bit;
     }
   }
 }
@@ -222,7 +232,7 @@ bool DrumSequencerPage::applyBrowserCandidate_() {
   });
   char toast[40];
   if (changed) {
-    std::snprintf(toast, sizeof(toast), "ALL 8 VOICES -> %c%d CTRL+Z",
+    std::snprintf(toast, sizeof(toast), "ALL 7 LANES -> %c%d CTRL+Z",
                   bank == 1 ? 'B' : 'A', slot + 1);
   } else {
     std::snprintf(toast, sizeof(toast), "%s",
@@ -384,8 +394,8 @@ void DrumSequencerPage::drawBrowser_(IGfx& gfx) {
         const int x = 124 + step * 7;
         const unsigned bit = 1u << step;
         if (step == playhead) gfx.fillRect(x - 1, 36, 1, 57, p.live);
-        for (int row = 0; row < NUM_DRUM_VOICES; ++row) {
-          const int y = 38 + row * 7;
+        for (int row = 0; row < GroovePuterUi::kDrumLaneCount; ++row) {
+          const int y = 38 + row * 8;
           const bool soft = mini.soft[row] & bit;
           if (mini.hit[row] & bit)
             gfx.fillRect(x, y + (soft ? 1 : 0), 5, soft ? 2 : 4,
@@ -400,7 +410,7 @@ void DrumSequencerPage::drawBrowser_(IGfx& gfx) {
   }
   gfx.fillRect(5, 33, 230, 1, p.rule);
   gfx.fillRect(5, 97, 230, 1, p.rule);
-  std::snprintf(line, sizeof(line), pending ? "GP DR %c%d  ALL 8" : "GP DR %c%d  ALL 8 VOICES",
+  std::snprintf(line, sizeof(line), pending ? "GP DR %c%d  ALL 7" : "GP DR %c%d  ALL 7 LANES",
                 bank == 1 ? 'B' : 'A', slot + 1);
   gfx.setTextColor(p.text);
   gfx.drawText(5, 104, line);
@@ -445,18 +455,33 @@ void DrumSequencerPage::draw(IGfx& gfx) {
       return;
     }
     const char* hint = "ALT+H HELP";
-    char position[9];
+    const char* action = GroovePuterState::sceneDirty() ? "* ALT+R RHYTHMS" : "ALT+R RHYTHMS";
+    char position[24];
     if (!page->patternRowFocused() && !page->bankRowFocused()) {
-      const char* lane = drumVoiceKeyLabel(page->mini_acid_.currentDrumEngineName(),
-                                           page->activeDrumVoice());
-      const uint8_t step = page->activeDrumStep() + 1;
-      std::snprintf(position, sizeof(position), "%.3s  %02d", lane + 1, step);
+      const auto& engine = page->mini_acid_.currentDrumEngineName();
+      const int voice = page->activeDrumVoice();
+      const int step = page->activeDrumStep();
+      const bool perc1 = page->activeDrumLane() == GroovePuterUi::kPerc1Lane;
+      if (perc1 || voice == 5) {
+        const auto& pat = page->mini_acid_.sceneManager().getCurrentDrumPattern();
+        const char* name = page->toneName(voice, pat.voices[voice].steps[step]);
+        const char* key = page->toneAvailable() ? "V " : "";
+        if (perc1 && GroovePuterUi::drumLayered(pat, step))
+          key = voice == 6 ? "V 2/2 " : "V 1/2 ";
+        std::snprintf(position, sizeof(position), "%s%s %02d", key, name, step + 1);
+        if (perc1) action = page->mini_acid_.isTrackActive(voice + 2)
+                            ? "M MUTE  ALT+E EDIT" : "M UNMUTE  ALT+E EDIT";
+      } else {
+        const char* lane = voice == 7 && engine == "606" ? "CLP MIDI"
+                                                          : drumVoiceKeyLabel(engine, voice) + 1;
+        std::snprintf(position, sizeof(position), "%s  %02d", lane, step + 1);
+      }
       hint = position;
     }
 #ifdef GROOVEPUTER_SEQTRAK_DIAGNOSTIC
     if (seqtrak::DrumPatterns::offered()) hint = "Alt+T SEQTRAK";
 #endif
-    UI::publishShellInfo(GroovePuterState::sceneDirty() ? "* ALT+R RHYTHMS" : "ALT+R RHYTHMS", hint);
+    UI::publishShellInfo(action, hint);
     UI::publishShellFooter("Alt+R RHYTHMS", "Alt+H HELP");
   }
 }
@@ -550,6 +575,27 @@ bool DrumSequencerPage::handleEvent(UIEvent& ui_event) {
          ui_event.scancode == GROOVEPUTER_R)) {
       openRhythmBrowser_();
       return true;
+    }
+    if (mainPage && !mainPage->patternRowFocused() && !mainPage->bankRowFocused()) {
+      if (isDrumToneKey(ui_event)) {
+        if (!ui_event.repeat) mainPage->cycleTone();
+        return true;
+      }
+      if (!ui_event.alt && !ui_event.ctrl && !ui_event.meta &&
+          (ui_event.key == 'm' || ui_event.key == 'M' || ui_event.scancode == GROOVEPUTER_M) &&
+          mainPage->activeDrumLane() == GroovePuterUi::kPerc1Lane) {
+        if (ui_event.repeat) return true;
+        const int voice = mainPage->activeDrumVoice();
+        const bool mute = mainPage->mini_acid_.isTrackActive(voice + 2);
+        mainPage->withAudioGuard([&]() { mainPage->mini_acid_.setTrackMuted(voice + 2, mute); });
+        const auto& pat = mainPage->mini_acid_.sceneManager().getCurrentDrumPattern();
+        char label[24];
+        std::snprintf(label, sizeof(label), "%s %s",
+                      mainPage->toneName(voice, pat.voices[voice].steps[mainPage->activeDrumStep()]),
+                      mute ? "MUTED" : "ON");
+        UI::showToast(label, 750);
+        return true;
+      }
     }
     if (mainPage && isDrumStepSettingsChord(ui_event)) {
       mainPage->openStepSettings();
@@ -675,14 +721,18 @@ owner.togglePrepared<GroovePuterUndo::DrumPatternUndoPayload>(
       UI::showToast("ROTATE: FOCUS DRUM LANE", 1000);
       return true;
     }
-    const int voice = page->activeDrumVoice();
+    const int lane = page->activeDrumLane();
     bool prepared = false;
     bool differs = false;
     const bool changed = page->commitDrumPatternMutation([&](DrumPatternSet& pattern) {
       prepared = true;
-      const DrumPattern before = pattern.voices[voice];
-      GroovePuterLiveControl::rotateDrumLane(pattern, voice, rotation);
-      differs = std::memcmp(&before, &pattern.voices[voice], sizeof(before)) != 0;
+      const auto rotate = [&](int voice) {
+        const DrumPattern before = pattern.voices[voice];
+        GroovePuterLiveControl::rotateDrumLane(pattern, voice, rotation);
+        differs |= std::memcmp(&before, &pattern.voices[voice], sizeof(before)) != 0;
+      };
+      rotate(GroovePuterUi::drumLaneVoice(lane));
+      if (lane == GroovePuterUi::kPerc1Lane) rotate(6);
     });
     if (changed) {
       if (page->has_selection_) page->clearSelection();
@@ -700,12 +750,7 @@ owner.togglePrepared<GroovePuterUndo::DrumPatternUndoPayload>(
   const bool singleCellBackspace = ui_event.key == '\b' || ui_event.key == 0x7F;
   if (singleCellBackspace && !ui_event.alt && !ui_event.ctrl && !page->has_selection_ &&
       !page->patternRowFocused() && !page->bankRowFocused()) {
-    const int voice = page->activeDrumVoice();
-    const int step = page->activeDrumStep();
-    page->commitDrumPatternMutation([&](DrumPatternSet& pattern) {
-      pattern.voices[voice].steps[step].hit = false;
-      pattern.voices[voice].steps[step].accent = false;
-    });
+    page->clearHit(page->activeDrumVoice(), page->activeDrumStep());
     return true;
   }
 
@@ -741,8 +786,8 @@ owner.togglePrepared<GroovePuterUndo::DrumPatternUndoPayload>(
       page->drum_step_cursor_ = step;
     } else {
       const int delta = nav == GROOVEPUTER_DOWN ? 1 : -1;
-      page->drum_voice_cursor_ = std::clamp(
-          page->activeDrumVoice() + delta, 0, NUM_DRUM_VOICES - 1);
+      page->drum_lane_cursor_ = std::clamp(
+          page->activeDrumLane() + delta, 0, GroovePuterUi::kDrumLaneCount - 1);
     }
     return true;
   }

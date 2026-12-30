@@ -47,7 +47,7 @@ protected:
     
     Mode mode_ = Mode::OVERVIEW;
     FocusLane focus_ = FocusLane::GRID;
-    int selectedTrack_ = 0; // 0-9: 2 synth + 8 drums
+    int selectedTrack_ = 0; // Visible row: A/B/DX, then the seven drum lanes.
     int overviewScroll_ = 0;
     
     // Cursors
@@ -80,8 +80,8 @@ protected:
     bool synthStepsReadOnly();
 
     // Helpers
-    bool isDrumTrack(int trackIdx) { return trackIdx >= 2; }
-    int getDrumVoiceIndex(int trackIdx) { return trackIdx - 2; }
+    bool isDrumTrack(int trackIdx) { return trackIdx >= 3; }
+    int getDrumVoiceIndex(int trackIdx);
     void syncOverviewScroll();
     
     template <typename F>

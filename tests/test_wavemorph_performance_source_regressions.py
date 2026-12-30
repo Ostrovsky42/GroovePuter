@@ -302,9 +302,12 @@ def test_tr606_shared_clock_is_not_owned_by_kick() -> None:
     require("6200.0f" in source and "0.55f" in source and
             "fast_tanh(metalSignal * 1.6f)" in source,
             "TR-606 cymbal must retain the tamed 22.05 kHz profile")
-    require('engine == "606"' in grid and '"CYM"' in grid and '"---"' in grid and
+    page = (ROOT / "src/ui/pages/drum_sequencer_page.cpp").read_text(encoding="utf-8")
+    editor = (ROOT / "src/ui/pages/drum_sequencer_page_legacy.h").read_text(encoding="utf-8")
+    require('engine == "606"' in editor and '"CYM"' in editor and
+            'voice == 7 && engine == "606" ? "CLP MIDI"' in page and
             "GroovePuterUi::projectMuteKey(" in grid,
-            "the 606 grid must label its actual cymbal and unavailable clap lane")
+            "the 606 grid must distinguish its cymbal and the MIDI-only clap lane")
 
 
 if __name__ == "__main__":

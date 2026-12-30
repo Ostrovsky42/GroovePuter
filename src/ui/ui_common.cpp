@@ -733,7 +733,6 @@ namespace UI {
         const auto p = arrangementStyle();
         const bool amber = currentStyle == VisualStyle::AMBER;
         const auto mutedColor = amber ? IGfxColor(AmberTheme::NEON_ORANGE) : themePalette().danger;
-        const bool sp12 = mini_acid.currentDrumEngineName() == "SP12";
         const uint16_t active = mini_acid.liveControlActiveMask();
         const uint16_t pulses = mini_acid.trackPulseMask();
         const int y = Layout::PERFORMANCE_HUD.y;
@@ -741,10 +740,9 @@ namespace UI {
         for (int i = 0; i < GroovePuterUi::kProjectMuteCount; ++i) {
             const int x = Layout::PERFORMANCE_MUTE_X + i * 9;
             const char digit[] = {GroovePuterUi::kProjectMuteKeys[i], 0};
-            const int track = GroovePuterUi::projectMuteTrack(digit[0], sp12);
-            const auto bit = 1u << track;
-            const bool muted = track == GroovePuterUi::kDxMuteTrack
-                ? !mini_acid.dxAudible() : !(active & bit);
+            const int track = GroovePuterUi::projectRowTrack(i);
+            const auto bit = GroovePuterUi::projectTrackMask(track);
+            const bool muted = !(active & bit);
             const bool hit = pulses & bit;
             const auto normal = amber ? IGfxColor(AmberTheme::NEON_CYAN) : p.track(track);
             const auto color = muted ? mutedColor : normal;

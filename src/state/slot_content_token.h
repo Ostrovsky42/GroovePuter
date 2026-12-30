@@ -8,7 +8,7 @@
 
 // PML-C: content token of one resident pattern slot across every lane the musician can edit
 // (Synth A, Synth B, drum voices, drum automation, pattern groove). Field-wise, so padding and
-// service bits (`unused`, including the Song ownership bit) never take part. Any edit changes it;
+// service bits (including the Song ownership bit) never take part. Any edit changes it;
 // an identical rewrite does not; it is reproduced exactly after a save/load (proved in tools/pml).
 namespace GroovePuterMaterial {
 
@@ -26,7 +26,7 @@ inline uint64_t drumContentToken(const DrumPatternSet& d) {
   for (int v = 0; v < DrumPatternSet::kVoices; ++v) {
     for (int s = 0; s < DrumPattern::kSteps; ++s) {
       const DrumStep& t = d.voices[v].steps[s];
-      h((uint64_t(t.hit) << 1) | t.accent);
+      h((uint64_t(t.toneFlags()) << 2) | (uint64_t(t.hit) << 1) | t.accent);
       h(t.velocity); h(uint8_t(t.timing)); h(t.fx); h(t.fxParam); h(t.probability);
     }
   }
@@ -60,7 +60,7 @@ inline uint64_t slotContentToken(const DrumPatternSet& d,
   for (int v = 0; v < DrumPatternSet::kVoices; ++v) {
     for (int s = 0; s < DrumPattern::kSteps; ++s) {
       const DrumStep& t = d.voices[v].steps[s];
-      h((uint64_t(t.hit) << 1) | t.accent);
+      h((uint64_t(t.toneFlags()) << 2) | (uint64_t(t.hit) << 1) | t.accent);
       h(t.velocity); h(uint8_t(t.timing)); h(t.fx); h(t.fxParam); h(t.probability);
     }
   }

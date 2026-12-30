@@ -535,7 +535,7 @@ int main() {
     gfx.maxRight = 0;
     drumPage.draw(gfx);
     char target[32];
-    std::snprintf(target, sizeof(target), "GP DR %c%d  ALL 8 VOICES",
+    std::snprintf(target, sizeof(target), "GP DR %c%d  ALL 7 LANES",
                   bank == 1 ? 'B' : 'A', slot + 1);
     assert(gfx.text.find(target) != std::string::npos);
     assert(std::strstr(UI::publishedShellInfoRight(), "ENT APPLY") &&
@@ -600,7 +600,7 @@ int main() {
     std::puts("Rhythm Browser APPLY + undo: PASS");
   }
 
-  // Audition mutes: 1/2 song synths, 3..0 the candidate's drum voices. They
+  // Audition mutes: 1/2/3 song synths, 4..0 the candidate's drum lanes. They
   // reuse the engine track mutes, end with the audition and restore the state
   // from before HEAR; APPLY still writes all 8 voices.
   {
@@ -652,7 +652,7 @@ int main() {
     };
 
     assert(drumPage.handleEvent(open));
-    UIEvent kickKey = key('3');
+    UIEvent kickKey = key('4');
     assert(drumPage.handleEvent(kickKey));  // not hearing yet: no change
     assert(!engine.isKickMuted());
     gfx.text.clear();
@@ -675,13 +675,16 @@ int main() {
                  miniWorkspace, miniExpected) == RhythmBrowser::Status::Ok);
       int loud = 0;
       int soft = 0;
-      for (int voice = 0; voice < DrumPatternSet::kVoices; ++voice)
+      for (int voice : {0, 1, 7, 2, 3, 4, 5}) {
         for (int step = 0; step < DrumPattern::kSteps; ++step) {
-          const DrumStep& cell = miniExpected.drums.voices[voice].steps[step];
-          if (!cell.hit) continue;
-          if (cell.velocity < 64) ++soft;
-          else ++loud;
+          const auto& cell = miniExpected.drums.voices[voice].steps[step];
+          const auto& rim = miniExpected.drums.voices[6].steps[step];
+          const bool rimHit = voice == 4 && rim.hit;
+          if (!cell.hit && !rimHit) continue;
+          if ((cell.hit && cell.velocity >= 64) || (rimHit && rim.velocity >= 64)) ++loud;
+          else ++soft;
         }
+      }
       assert(loud + soft > 0);
       gfx.miniHits = gfx.miniSoft = 0;
       drumPage.draw(gfx);
@@ -702,7 +705,7 @@ int main() {
 
     assert(drumPage.handleEvent(kickKey));
     assert(engine.isKickMuted());
-    UIEvent snareKey = key('4');
+    UIEvent snareKey = key('5');
     assert(drumPage.handleEvent(snareKey));
     assert(!engine.isSnareMuted());
     countDrumHits(768, counts);
@@ -710,6 +713,15 @@ int main() {
     int otherHeard = 0;
     for (int v = 2; v < 8; ++v) otherHeard += counts[v];
     assert(otherHeard > 0);  // unmuted voices still sound
+
+    // Temporary mutes cover DX and both physical voices of PERC 1.
+    UIEvent dxKey = key('3');
+    const bool dxWasActive = engine.isTrackActive(10);
+    assert(drumPage.handleEvent(dxKey));
+    assert(engine.isTrackActive(10) != dxWasActive);
+    UIEvent percKey = key('9');
+    assert(drumPage.handleEvent(percKey));
+    assert(!engine.isTrackActive(6) && !engine.isTrackActive(8));
 
     // Song tracks: 1 mutes SYN-A, whose onsets then stop reaching the output.
     UIEvent synthKey = key('1');
@@ -745,8 +757,8 @@ int main() {
     drumPage.draw(gfx);
     assert(gfx.text.find("1SYN-A") == std::string::npos);
     assert(gfx.text.find("2SYN-B") == std::string::npos);
-    assert(gfx.text.find("3KIK") == std::string::npos);
-    assert(gfx.text.find("0CLP") == std::string::npos);
+    assert(gfx.text.find("4KIK") == std::string::npos);
+    assert(gfx.text.find("6CLP") == std::string::npos);
     assert(gfx.maxRight <= 240);
     assert(gfx.bandRight < 124);
     assert(gfx.miniHits + gfx.miniSoft > 0);
@@ -792,7 +804,7 @@ int main() {
     assert(drumPage.handleEvent(listen));
     engine.processSequencerEvents(0);
     assert(drumPage.handleEvent(kickKey));
-    UIEvent hatKey = key('5');
+    UIEvent hatKey = key('7');
     assert(drumPage.handleEvent(hatKey));
     assert(engine.isKickMuted() && engine.isHatMuted());
     UIEvent enter{};
@@ -1006,8 +1018,8 @@ int main() {
       std::memcpy(bytes.data(), &engine.sceneManager().currentScene(), sizeof(Scene));
       return bytes;
     }();
-    bool mutedBefore[10];
-    for (int i = 0; i < 10; ++i) mutedBefore[i] = !engine.isTrackActive(i);
+    bool mutedBefore[11];
+    for (int i = 0; i < 11; ++i) mutedBefore[i] = !engine.isTrackActive(i);
     const auto undoKindBefore = GroovePuterUndo::undoOwner().kind();
     const auto undoSizeBefore = GroovePuterUndo::undoOwner().payloadSize();
     const auto assertQuiet = [&]() {
@@ -1022,7 +1034,7 @@ int main() {
     };
     const auto assertUntouched = [&]() {
       assert(std::memcmp(sceneBefore.data(), &engine.sceneManager().currentScene(), sizeof(Scene)) == 0);
-      for (int i = 0; i < 10; ++i) assert(engine.isTrackActive(i) == !mutedBefore[i]);
+      for (int i = 0; i < 11; ++i) assert(engine.isTrackActive(i) == !mutedBefore[i]);
       assert(GroovePuterUndo::undoOwner().kind() == undoKindBefore);
       assert(GroovePuterUndo::undoOwner().payloadSize() == undoSizeBefore);
     };

@@ -99,7 +99,7 @@ inline bool drumPatternSetIsStrictlyEmpty(const DrumPatternSet& pattern) {
     for (int voice = 0; voice < DrumPatternSet::kVoices; ++voice) {
         for (int step = 0; step < DrumPattern::kSteps; ++step) {
             const DrumStep& value = pattern.voices[voice].steps[step];
-            if (value.hit || value.accent || value.velocity != 100 ||
+            if (value.hit || value.accent || value.toneFlags() || value.velocity != 100 ||
                 value.timing != 0 || value.fx != 0 || value.fxParam != 0 ||
                 value.probability != 100) {
                 return false;

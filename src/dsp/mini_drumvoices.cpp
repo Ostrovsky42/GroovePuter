@@ -786,6 +786,10 @@ void TR909DrumSynthVoice::reset() {
   clapAccentDistortion = false;
   clapBandpass.reset();
 
+  cymbalActive = false;
+  cymbalHp = 0.0f;
+  cymbalPrev = 0.0f;
+
   accentDistortion.setEnabled(true);
   accentDistortion.setDrive(2.2f);
 
@@ -1258,10 +1262,8 @@ void TR606DrumSynthVoice::reset() {
   hatNoiseLpCoeff = onePoleCoeff(8000.0f);
   hatMetalLpCoeff = onePoleCoeff(6000.0f);
 
-  cymbalEnv = 0.0f;
-  cymbalActive = false;
-  cymbalDecay = decayCoeff(0.600f);
-  cymbalBandpass.reset();
+  rimActive = cymbalActive = false;
+  rimCymbal = percCymbal = {};
 
   accentEnv = 0.35f;
   accentDecay = decayCoeff(0.110f);
@@ -1275,7 +1277,8 @@ void TR606DrumSynthVoice::reset() {
     Parameter("vol", "", 0.0f, 1.0f, 0.8f, 1.0f / 128);
 
   updateHatFilters(accentEnv);
-  updateCymbalFilter(accentEnv, cymbalBandpass);
+  updateCymbalFilter(accentEnv, rimCymbal.filter);
+  updateCymbalFilter(accentEnv, percCymbal.filter);
 }
 
 void TR606DrumSynthVoice::setSampleRate(float sampleRateHz) {
@@ -1296,17 +1299,18 @@ void TR606DrumSynthVoice::setSampleRate(float sampleRateHz) {
   openHatDecay = decayCoeff(0.280f);
   hatNoiseLpCoeff = onePoleCoeff(8000.0f);
   hatMetalLpCoeff = onePoleCoeff(6000.0f);
-  cymbalDecay = decayCoeff(0.600f);
+  rimCymbal.decay = percCymbal.decay = decayCoeff(0.600f);
   accentDecay = decayCoeff(0.110f);
   updateHatFilters(accentEnv);
-  updateCymbalFilter(accentEnv, cymbalBandpass);
+  updateCymbalFilter(accentEnv, rimCymbal.filter);
+  updateCymbalFilter(accentEnv, percCymbal.filter);
 }
 
 void TR606DrumSynthVoice::beginSample() {
   accentEnv *= accentDecay;
   // The six-oscillator metal bank only feeds the hats and the cymbal: running
   // it on every sample while they are silent made the 606 the costliest kit.
-  if (hatActive || openHatActive || cymbalActive) updateMetalBank();
+  if (hatActive || openHatActive || rimActive || cymbalActive) updateMetalBank();
 }
 
 void TR606DrumSynthVoice::triggerKick(bool accent, uint8_t velocity) {
@@ -1364,16 +1368,21 @@ void TR606DrumSynthVoice::triggerHighTom(bool accent, uint8_t velocity) {
 }
 
 void TR606DrumSynthVoice::triggerRim(bool accent, uint8_t velocity) {
-  triggerCymbal(accent, velocity);
+  rimActive = true;
+  startCymbal(rimCymbal, accent, velocity);
 }
 
 void TR606DrumSynthVoice::triggerCymbal(bool accent, uint8_t velocity) {
+  cymbalActive = true;
+  startCymbal(percCymbal, accent, velocity);
+}
+
+void TR606DrumSynthVoice::startCymbal(CymbalState& state, bool accent, uint8_t velocity) {
   setAccent(accent);
   float vel = velocity / 100.0f;
-  cymbalActive = true;
-  cymbalEnv = (1.0f + accentEnv * 0.5f) * vel;
-  cymbalDecay = decayCoeff(0.600f * (1.0f + accentEnv * 0.5f));
-  updateCymbalFilter(accentEnv, cymbalBandpass);
+  state.env = (1.0f + accentEnv * 0.5f) * vel;
+  state.decay = decayCoeff(0.600f * (1.0f + accentEnv * 0.5f));
+  updateCymbalFilter(accentEnv, state.filter);
 }
 
 void TR606DrumSynthVoice::triggerClap(bool accent, uint8_t velocity) {
@@ -1507,22 +1516,23 @@ float TR606DrumSynthVoice::processHighTom() {
 }
 
 float TR606DrumSynthVoice::processRim() {
-  return processCymbal();
+  return renderCymbal(rimCymbal, rimActive);
 }
 
 float TR606DrumSynthVoice::processCymbal() {
-  if (!cymbalActive)
-    return 0.0f;
+  return renderCymbal(percCymbal, cymbalActive);
+}
 
-  cymbalEnv *= cymbalDecay;
-  if (cymbalEnv < 0.0002f) {
-    cymbalActive = false;
+inline __attribute__((always_inline)) float TR606DrumSynthVoice::renderCymbal(
+    CymbalState& state, bool& active) {
+  if (!active) return 0.0f;
+  state.env *= state.decay;
+  if (state.env < 0.0002f) {
+    active = false;
     return 0.0f;
   }
-
   float clipped = fast_tanh(metalSignal * 1.6f);
-  float out = cymbalBandpass.process(clipped) * cymbalEnv * 0.55f;
-  return out;
+  return state.filter.process(clipped) * state.env * 0.55f;
 }
 
 float TR606DrumSynthVoice::processClap() {
@@ -1618,6 +1628,7 @@ void CR78DrumSynthVoice::reset() {
   rimEnv = 0.0f; rimPhase = 0.0f;
   clapEnv = 0.0f; 
   cymbalEnv = 0.0f; cymbalPhase = 0.0f;
+  cymbalActive = false;
   
   params[static_cast<int>(DrumParamId::MainVolume)] = Parameter("vol", "", 0.0f, 1.0f, 0.8f, 1.0f/128);
 }
@@ -1755,9 +1766,15 @@ float CR78DrumSynthVoice::processClap() {
   return noise * clapEnv * (scrap * 0.5f + 0.5f);
 }
 
-void CR78DrumSynthVoice::triggerCymbal(bool accent, uint8_t velocity) { cymbalEnv = velocity/127.0f; }
+void CR78DrumSynthVoice::triggerCymbal(bool accent, uint8_t velocity) {
+  cymbalActive = true;
+  cymbalEnv = velocity/127.0f;
+}
 float CR78DrumSynthVoice::processCymbal() {
-  if (cymbalEnv < 0.001f) return 0.0f;
+  if (cymbalEnv < 0.001f) {
+    cymbalActive = false;
+    return 0.0f;
+  }
   cymbalEnv *= decay700ms;
   float out = (lcgFrand() + (hatMetalPhase[0] > 0.5f ? 0.5f : -0.5f)) * 0.5f; 
   return out * cymbalEnv * 0.3f;
@@ -1779,7 +1796,8 @@ void KPR77DrumSynthVoice::reset() {
   hatEnv=0;
   tomEnv[0]=0; tomEnv[1]=0;
   clapEnv=0; clapState=0; clapPulseTimer=0;
-  cymbalEnv=0;
+  cymbalActive = false;
+  cymbalEnv = cymbalLp = 0.0f;
   
   params[static_cast<int>(DrumParamId::MainVolume)] = Parameter("vol", "", 0.0f, 1.0f, 0.8f, 1.0f/128);
 }
@@ -1794,6 +1812,7 @@ void KPR77DrumSynthVoice::setSampleRate(float sr) {
   decay180ms = decayCoef(180.0f);
   decay200ms = decayCoef(200.0f);
   decay250ms = decayCoef(250.0f);
+  cymbalDecay = decayCoef(700.0f);
   snareStep = 180.0f / sampleRate;
   highTomStep = 150.0f / sampleRate;
 }
@@ -1882,9 +1901,25 @@ float KPR77DrumSynthVoice::processClap() {
   return bp * clapEnv * 1.5f; 
 }
 float KPR77DrumSynthVoice::processRim() { return 0.0f; } 
-float KPR77DrumSynthVoice::processCymbal() { return 0.0f; } 
 void KPR77DrumSynthVoice::triggerRim(bool a, uint8_t v) {}
-void KPR77DrumSynthVoice::triggerCymbal(bool a, uint8_t v) {}
+// The two hats share an envelope on this kit. Keep the longer cymbal
+// independent so a closed hat cannot silence it.
+void KPR77DrumSynthVoice::triggerCymbal(bool accent, uint8_t velocity) {
+  cymbalActive = true;
+  cymbalEnv = velocity / 127.0f * (accent ? 1.3f : 1.0f);
+}
+
+float KPR77DrumSynthVoice::processCymbal() {
+  if (cymbalEnv < 0.001f) {
+    cymbalActive = false;
+    return 0.0f;
+  }
+  cymbalEnv *= cymbalDecay;
+  const float noise = lcgFrand();
+  cymbalLp += 0.45f * (noise - cymbalLp);
+  const float out = (noise - cymbalLp) * cymbalEnv * 0.65f;
+  return lofiEnabled ? lofi.process(out, CYMBAL) : out;
+}
 
 
 // -----------------------------------------------------------------------------
@@ -1900,6 +1935,7 @@ SP12DrumSynthVoice::SP12DrumSynthVoice(float sampleRate) : sampleRate(sampleRate
 }
 
 void SP12DrumSynthVoice::reset() {
+  cymbalActive = false;
   for(int i=0; i<9; i++) {
     voices[i].curPos = -1;
   }
@@ -1987,6 +2023,7 @@ void SP12DrumSynthVoice::triggerRim(bool a, uint8_t v) {
   voices[RIM].reconLP = 0.0f;
 }
 void SP12DrumSynthVoice::triggerCymbal(bool a, uint8_t v) {
+  cymbalActive = true;
   voices[CYMBAL].curData = SP12Rom::kHat; voices[CYMBAL].curLen = 1000; voices[CYMBAL].phase=0; voices[CYMBAL].curPos=0; voices[CYMBAL].volume = vel01(v) * 1.2f;
   voices[CYMBAL].reconLP = 0.0f;
 }
@@ -1999,4 +2036,8 @@ float SP12DrumSynthVoice::processMidTom() { return processPCM(MID_TOM); }
 float SP12DrumSynthVoice::processHighTom() { return processPCM(HIGH_TOM); }
 float SP12DrumSynthVoice::processRim() { return processPCM(RIM); }
 float SP12DrumSynthVoice::processClap() { return processPCM(CLAP); }
-float SP12DrumSynthVoice::processCymbal() { return processPCM(CYMBAL); }
+float SP12DrumSynthVoice::processCymbal() {
+  const float sample = processPCM(CYMBAL);
+  cymbalActive = voices[CYMBAL].curPos >= 0;
+  return sample;
+}

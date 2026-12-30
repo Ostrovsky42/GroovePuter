@@ -1,14 +1,16 @@
 # GroovePuter
 
-**A pocket groovebox for the M5Stack Cardputer ADV.** Jam with two built-in synths, eight drum lanes and a DX MIDI part with an optional local TB-303 voice. Lift a melody from a MIDI file and export your song to a DAW.
+**A pocket groovebox for the M5Stack Cardputer ADV.** Jam with three synth tracks (A, B and DX) and seven drum lanes. DX can also drive a local TB-303. Lift a melody from a MIDI file and export your song to a DAW.
 
-**Experimental MIDI branch · 0.9.78-dx.11** · Open [DX](MANUAL.md#dx-midi-track) with `Fn+3` or `Alt+3`. Edit STEPS or MELODY and [export the Song](MANUAL.md#12-export-midi) even with MIDI output disabled. On DX, press `Alt+O` to toggle the local TB-303. On the DX MIDI tab, press `D` for timing, `P` for the audio breakdown or `C` for core usage. Cardputer starts in DUAL if available. Press `Enter` on C while stopped to compare SERIAL, DUAL and DETAIL. Use `J` for DUAL timings and `T` for outgoing Clock counts. To play an external instrument, choose SEQTRAK (CH10) or REAPER (CH3) and enable INT + MIDI. In `Alt+Y` choose INTERNAL, USB or DIN for clock. Older external-clock settings load as USB. DIN users need to select DIN once.
+**Experimental MIDI branch · 0.9.78-dx.12** · Open [DX](MANUAL.md#dx-midi-track) with `Fn+3` or `Alt+3`. Edit STEPS or MELODY and [export the Song](MANUAL.md#12-export-midi) even with MIDI output disabled. On DX, press `Alt+O` to toggle the local TB-303. On the DX MIDI tab, press `D` for timing, `P` for the audio breakdown or `C` for core usage. Cardputer starts in DUAL if available. Press `Enter` on C while stopped to compare SERIAL, DUAL and DETAIL. Use `J` for DUAL timings and `T` for outgoing Clock counts. To play an external instrument, choose SEQTRAK (CH10) or REAPER (CH3) and enable INT + MIDI. In `Alt+Y` choose INTERNAL, USB or DIN for clock. Older external-clock settings load as USB. DIN users need to select DIN once.
 
 **Try different engines on A and B.** Open either synth, choose MORE → TYPE and press `Enter`. You can switch during playback. The two sounds overlap for 10 ms, so a switch briefly costs more CPU. All seven engines and all 49 A/B pairings were tested on desktop. Timing on Cardputer ADV still needs a hardware check.
 
 **If the beat slows down or keys lag**, try the busiest part of your song with the same sounds and effects. After Stop, open `Fn+3 → Tab → D` to see how often audio ran late. Press `P` to see which parts took the most time in the slowest block. If you use external DX, turning off its local voice with `Alt+O` keeps the MIDI part playing. [How to compare runs at 97 BPM](docs/testing/DX_MIDI_11.ru.md).
 
-**Project mutes.** In HUB OVERVIEW (`Fn+5`), tap `1` for A, `2` for B, `3` for DX or `4 5 6 7 8 9 0 -` for the eight drum lanes. Tap again to unmute. An underline marks a muted track. To open a page, hold `Fn` or `Alt` before pressing its digit.
+**Project mutes.** In HUB OVERVIEW (`Fn+5`), tap `1` for A, `2` for B or `3` for DX. The drum keys are `4` Kick, `5` Snare, `6` Clap, `7` Hat 1, `8` Hat 2, `9` Perc 1 and `0` Perc 2. Tap again to unmute. `-` and `=` adjust the selected level where available.
+
+On the DRUMS grid, select a Perc step and press `V` to change its sound. Perc 1 switches between Mid Tom and Rim, Perc 2 between High Tom and Cymbal. You can choose the sound before placing a hit with `Enter`. Old projects keep both Mid Tom and Rim when they share a step. [How to edit layers](MANUAL.md#percussion-step-sounds)
 
 [DX hardware checklist](docs/testing/DX_MIDI_11.ru.md) · [Целевая архитектура MIDI в C4](docs/architecture/GROOVEPUTER_MIDI_C4.ru.md) · [План и статус P0–P3](docs/superpowers/plans/2026-12-29-midi-routing.md)
 
@@ -59,9 +61,9 @@ HUB MIDI shows up to nine layers. [GRAB](MANUAL.md#hub-midi) accepts up to eight
 
 ## Try a beat and move the snare
 
-Open **DRUMS** with `Alt+4`. Press `Alt+R` and use ↑/↓ to pick a rhythm and ←/→ to try its variations. Press `Tab` to hear it with your track. Wait for **WITH SONG** before judging the groove. Press `Esc` to keep your original beat or `Enter` to replace **all eight drum lanes** in the displayed slot.
+Open **DRUMS** with `Alt+4`. Press `Alt+R` and use ↑/↓ to pick a rhythm and ←/→ to try its variations. Press `Tab` to hear it with your track. Wait for **WITH SONG** before judging the groove. Press `Esc` to keep your original beat or `Enter` to replace **all seven drum lanes** in the displayed slot.
 
-| DRUMS · edit hits | SOUND · set the groove |
+| DRUMS · edit hits (pre-DX layout) | SOUND · set the groove |
 | --- | --- |
 | ![Eight drum lanes on a sixteen-step grid](docs/screenshots/0.9.78-dev/drums.png) | ![Drum swing at 25% and humanization set to AUTO](docs/screenshots/0.9.78-dev/swing.png) |
 

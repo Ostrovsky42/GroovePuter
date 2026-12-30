@@ -7,6 +7,7 @@
 #include "../dsp/miniacid_engine.h"
 #include "../midi/transport_clock_runtime.h"
 #include "../output/output_ownership.h"
+#include "project_mute_keys.h"
 #include "ui_common.h"
 #include "ui_core.h"
 
@@ -109,47 +110,36 @@ class RhythmAuditionSession {
     return actualSolo ? "SOLO" : "WITH SONG";
   }
 
-  // Audition-only mutes (1/2 SYN-A/SYN-B, 3..0 the drum voices, SP12 swaps 9/0
-  // in this ten-track view). They reuse the engine track mutes; the state before
-  // the first change is kept here and put back when the session ends, on every
-  // way out. Not a scene edit. Returns the engine track toggled, -1 when not
-  // hearing or not a mute key.
-  static bool isMuteKey(char key) { return key >= '0' && key <= '9'; }
-  // The engine track (0..9) a 1..0 key means: 1/2 SYN-A/SYN-B, 3..0 the drum
-  // voices, SP12 swaps 9 and 0. Also used for Studio Fn+digits.
-  static int trackForKey(char key, bool sp12) {
-    if (!isMuteKey(key)) return -1;
-    int track = key == '0' ? 9 : key - '1';
-    if (key == '9' && sp12) track = 9;
-    else if (key == '0' && sp12) track = 8;
-    return track;
-  }
+  // The engine restores the physical flags when this session ends, including
+  // an external Stop that can trigger recovery before the browser ticks.
+  static bool isMuteKey(char key) { return GroovePuterUi::isProjectMuteKey(key); }
   static const char* trackName(int track) {
-    static const char* const names[10] = {"SYN-A", "SYN-B", "KICK", "SNARE", "HAT",
-                                          "OHAT", "MTOM", "HTOM", "RIM", "CLAP"};
-    return track >= 0 && track < 10 ? names[track] : "";
+    static const char* const names[] = {"SYN-A", "SYN-B", "KICK", "SNARE", "HAT1",
+                                       "HAT2", "PERC1", "PERC2", "RIM", "CLAP", "DX"};
+    return track >= 0 && track <= GroovePuterUi::kDxMuteTrack ? names[track] : "";
   }
   // showToast: "KICK MUTED" / "KICK ON" (the SEQTRAK screens show no tracks).
   int toggleMute(char key, bool showToast = false) {
     if (id_ == 0 || !isMuteKey(key)) return -1;
-    const int track = trackForKey(key, engine_->currentDrumEngineName() == "SP12");
+    const int track = GroovePuterUi::projectMuteTrack(key);
+    bool toggled = false;
     guard_([&]() {
-      if (!muteSnapshotValid_) {
-        for (int i = 0; i < 10; ++i) muteSnapshot_[i] = !engine_->isTrackActive(i);
-        muteSnapshotValid_ = true;
-      }
-      engine_->setTrackMuted(track, engine_->isTrackActive(track));
+      toggled = engine_->toggleTrackMask(GroovePuterUi::projectTrackMask(track), id_);
     });
-    if (showToast) toastMute(engine_, track, "HEAR");
+    // Stop can invalidate the session between key-down and the next UI tick.
+    // Still consume that digit so Studio cannot fall through to a project mute.
+    if (toggled && showToast) toastMute(engine_, track, "HEAR");
     return track;
   }
   static void toastMute(const MiniAcid* engine, int track, const char* owner = "GP MUTE") {
     char text[28];
     std::snprintf(text, sizeof(text), "%s %s %s", owner, trackName(track),
-                  engine->isTrackActive(track) ? "ON" : "MUTED");
+                  (engine->liveControlActiveMask() & GroovePuterUi::projectTrackMask(track)) ? "ON" : "MUTED");
     UI::showToast(text, 700);
   }
-  bool trackMuted(int track) const { return engine_ && !engine_->isTrackActive(track); }
+  bool trackMuted(int track) const {
+    return engine_ && !(engine_->liveControlActiveMask() & GroovePuterUi::projectTrackMask(track));
+  }
 
   // Control-side poll. Returns true when the session ended by itself (the
   // engine invalidated it, or a deviceOnly session lost its transport owner).
@@ -179,7 +169,6 @@ class RhythmAuditionSession {
   void endKeepingTransport() {
     if (id_ == 0) return;
     guard_([&]() {
-      restoreMutes_();
       (void)engine_->endRhythmAudition(id_);
     });
     id_ = 0;
@@ -187,13 +176,6 @@ class RhythmAuditionSession {
   }
 
  private:
-  // Inside the guard.
-  void restoreMutes_() {
-    if (!muteSnapshotValid_) return;
-    muteSnapshotValid_ = false;
-    for (int i = 0; i < 10; ++i) engine_->setTrackMuted(i, muteSnapshot_[i]);
-  }
-
   void holdDeviceOnly_(bool on) {
     GroovePuterMidi::transportClockRuntime().setOutboundTransportSuppressed(on);
     GroovePuterOutput::setAuditionExternalOnly(on);
@@ -204,7 +186,6 @@ class RhythmAuditionSession {
   // transport: it started it, and a Start must never follow the flag clear.
   void finish_(bool stopTransport) {
     guard_([&]() {
-      restoreMutes_();
       const bool valid = engine_->rhythmAuditionContextValid(id_);
       (void)engine_->endRhythmAudition(id_);
       if (engine_->isPlaying() &&
@@ -223,8 +204,6 @@ class RhythmAuditionSession {
   bool pending_ = false;
   bool solo_ = false;
   bool deviceOnly_ = false;
-  bool muteSnapshotValid_ = false;
-  bool muteSnapshot_[10] = {};
 };
 
 #endif  // GROOVEPUTER_UI_RHYTHM_AUDITION_SESSION_H

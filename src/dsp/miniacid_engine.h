@@ -2,6 +2,7 @@
 #ifndef MINIACID_ENGINE_H
 #define MINIACID_ENGINE_H
 
+#include "src/performance/live_control_mix.h"
 #include "../platform/cardputer_capabilities.h"
 
 #include "src/state/material_slot.h"
@@ -840,7 +841,7 @@ public:
   uint16_t trackPulseMask() const {
     return trackPulseMask_.load(std::memory_order_relaxed);
   }
-  // DX has no internal voice. Zero means no sounding pattern, 1..16 are
+  // DX pattern 0 means no sounding pattern, 1..16 are
   // the project slots latched at the last bar boundary.
   uint16_t dxMelodyTick(uint16_t length) const {
     return length ? (currentTick_ - dxOriginTick_) % length : 0;
@@ -848,13 +849,14 @@ public:
   uint8_t dxPlayingPattern() const { return dxPattern_.load(std::memory_order_relaxed); }
   bool dxLocalEnabled() const { return dxLocalEnabled_; }
   void setDxLocalEnabled(bool enabled);
-  bool dxAudible() const { return isTrackActive(10) && !dxLiveMuted_; }
-  void setDxLiveMuted(bool muted);
+  bool dxAudible() const { return !playbackTrackMuted_(10, !isTrackActive(10)); }
   void setDxMelodyActive(bool enable);
   // Same index as isTrackActive (0 SYN-A, 1 SYN-B, 2..9 drums, 10 DX); goes
   // through the existing toggles, so LED and synth barrier behave as 1..0 do.
   // Control side, under AudioGuard.
   void setTrackMuted(int index, bool muted);
+  // With a session id, only that audition owns these changes until it ends.
+  bool toggleTrackMask(uint16_t mask, uint32_t auditionSession = 0);
   // Control-side, under AudioGuard. Applies a playback-only active-track mask;
   // the persisted scene mute flags and normal mixer remain unchanged.
   uint16_t liveControlActiveMask() const;
@@ -1163,6 +1165,12 @@ private:
   volatile bool muteClap;
   static constexpr uint16_t kNoLiveControlMask = 0x8000u;
   uint16_t liveControlMask_ = kNoLiveControlMask;
+  GroovePuterPerformance::GroupMute projectGroupMute_;
+  struct AuditionMutes {
+    GroovePuterPerformance::GroupMute group;
+    uint16_t touched{};
+    uint16_t activeBefore{};
+  } auditionMutes_;
   bool playbackTrackMuted_(int index, bool baseMuted) const {
     return liveControlMask_ == kNoLiveControlMask
         ? baseMuted : (liveControlMask_ & (1u << index)) == 0;
@@ -1193,7 +1201,6 @@ private:
   PhraseRuntime::RuntimeSynthPlaybackState dxPlayback_{};
   uint32_t dxOriginTick_ = 0;
   uint32_t dxRandom_ = 0x4d595df4u;
-  bool dxLiveMuted_ = false;
   std::unique_ptr<TB303Voice> dxVoice_;
   bool dxLocalEnabled_ = false;
   int dxLocalNote_ = -1;
@@ -1415,6 +1422,7 @@ private:
     int countRemaining = 0;
     bool active = false;
     uint8_t flamGhostVelocity = 0;
+    bool cymbal = false;  // Remember the source hit, even across a grid boundary.
     int rollTotal = 0;
   };
 

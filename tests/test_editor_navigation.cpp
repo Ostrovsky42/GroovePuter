@@ -142,7 +142,7 @@ int main() {
   show();
   const auto revision = GroovePuterState::sceneRevisionSnapshot().currentRevision;
   const auto undo = GroovePuterUndo::undoOwner().committedRevision();
-  for (int i = 0; i < 7; ++i) press(makeScan(GROOVEPUTER_DOWN));
+  for (int i = 0; i < 2; ++i) press(makeScan(GROOVEPUTER_DOWN));  // CLAP
   for (int i = 0; i < 4; ++i) press(makeScan(GROOVEPUTER_RIGHT));
   press(altT);
   assert(drumPatterns().open());
@@ -206,17 +206,22 @@ int main() {
   verify(gfx.text.find("CLAP STEP 1/16") != std::string::npos, "stale slot after retry");
   press(altT);
   engine.setDrumEngine("SP12");
+  for (int i = 0; i < 3; ++i) press(makeScan(GROOVEPUTER_DOWN));  // PERC 1
+  auto& pattern = engine.sceneManager().editCurrentDrumPattern();
+  const auto original = pattern;
   for (int voice : {6,4}) {
-    press(makeScan(GROOVEPUTER_UP));
-    if (voice == 4) press(makeScan(GROOVEPUTER_UP));
+    pattern.voices[6].steps[4].hit = voice == 6;
+    pattern.voices[4].steps[4].hit = voice == 4;
     press(altT);
     scan(16);
     assert(gfx.text.find("PERC1 STEP 5/16") != std::string::npos);
     assert(gfx.text.find("SHARED") != std::string::npos);
     press(altT);
   }
+  pattern = original;
   engine.setDrumEngine("808");
   routes.channel[6] = -1;
+  routes.channel[8] = -1;
   GroovePuterMidi::publishPatternRouteView(routes);
   press(altT);
   assert(!studio().anyOpen());
@@ -249,6 +254,26 @@ int main() {
   press(altT);
   assert(!studio().anyOpen() && display.currentPageIndex() == WorkflowPages::kPattern);
   pair("gp-hub");
+  // DX uses its dedicated route, never channel[10] or a drum destination.
+  press(makeScan(GROOVEPUTER_DOWN));
+  for (int channel : {-1, 2, 9, 8}) {
+    routes.dxChannel = channel;
+    GroovePuterMidi::publishPatternRouteView(routes);
+    press(altT);
+    show();
+    if (channel < 7) {
+      assert(!studio().anyOpen() && gfx.text.find("NO ROUTE") != std::string::npos);
+    } else {
+      assert(studio().hubOpen());
+      const char* selected = channel == 9 ? "CH10 DX\n--\n--" : "CH09 SYNTH 2\n--\n--";
+      assert(gfx.text.find(selected) != std::string::npos);
+      press(altT);
+      assert(!studio().anyOpen());
+    }
+    assert(!dev.writes);
+  }
+  routes.dxChannel = -1;
+  GroovePuterMidi::publishPatternRouteView(routes);
   display.goToPage(WorkflowPages::kSynthA);
   show();
   for (int i = 0; i < 4; ++i) press(makeScan(GROOVEPUTER_RIGHT));
@@ -444,7 +469,7 @@ int main() {
   const bool kick = engine.isTrackActive(2);
   press(altT);
   pumpMelody();
-  press(makeKey('3', false, false, true));
+  press(makeKey('4', false, false, true));
   show();
   assert(engine.isTrackActive(2) != kick && gfx.text.find("GP MUTE") != std::string::npos);
   int cc23 = 0;
@@ -453,7 +478,7 @@ int main() {
       [](uint8_t, uint8_t, uint8_t) { return true; },
       [&](uint8_t, uint8_t cc, uint8_t) { cc23 += cc == 23; return true; });
   assert(!cc23 && !dev.writes);
-  press(makeKey('3', false, false, true));
+  press(makeKey('4', false, false, true));
   assert(engine.isTrackActive(2) == kick);
   press(altT);
   // An unmatched D4 must not silently select the held C4 for a destructive action.

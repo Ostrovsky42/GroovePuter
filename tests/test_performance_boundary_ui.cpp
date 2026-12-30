@@ -198,17 +198,24 @@ int main() {
     const auto beforeRevision = GroovePuterState::sceneRevisionState().currentRevision;
     auto groupSave = key('a'); groupSave.ctrl = true;
     assert(display.handleEvent(groupSave));
-    auto muteKick = key('3'); muteKick.ctrl = true;
+    auto muteKick = key('4'); muteKick.ctrl = true;
     assert(display.handleEvent(muteKick));
     assert(engine.liveControlActiveMask() == (beforeMix ^ 4));
     assert(engine.isTrackActive(2) == ((beforeMix & 4) != 0));
-    assert(display.handleEvent(key('1')) && display.handleEvent(key('3')));
+    assert(display.handleEvent(key('1')) && display.handleEvent(key('4')));
     assert(engine.liveControlActiveMask() == 5);
-    assert(display.reconcileLiveControlKeys(4, 0, false));
+    assert(display.reconcileLiveControlKeys(8, 0, false));
     assert(engine.liveControlActiveMask() == 4);
     assert(display.reconcileLiveControlKeys(0, 0, false));
     assert(engine.liveControlActiveMask() == (beforeMix ^ 4));
     assert(display.handleEvent(key('a')));
+    assert(engine.liveControlActiveMask() == beforeMix);
+    assert(display.handleEvent(key('3')) && engine.dxAudible());
+    assert(engine.liveControlActiveMask() == 1024);
+    assert(display.handleEvent(key('9')) && engine.liveControlActiveMask() == 0x540);
+    assert(display.reconcileLiveControlKeys(0x100, 0, false));
+    assert(!engine.dxAudible() && engine.liveControlActiveMask() == 0x140);
+    assert(display.reconcileLiveControlKeys(0, 0, false));
     assert(engine.liveControlActiveMask() == beforeMix);
     auto presetSave = key('z'); presetSave.ctrl = true;
     assert(display.handleEvent(presetSave));
@@ -268,7 +275,7 @@ int main() {
       assert(display.handleEvent(enterLive));
       if (!external) engine.start();  // The panel opened before transport.
       assert(display.handleEvent(muteKick));
-      assert(display.handleEvent(key('1')) && display.handleEvent(key('3')));
+      assert(display.handleEvent(key('1')) && display.handleEvent(key('4')));
       assert(display.handleEvent(key('q')) && display.handleEvent(key('w')));
       assert(engine.liveControlActiveMask() == 5);
       assert(engine.performanceMacroState().tension == 60);

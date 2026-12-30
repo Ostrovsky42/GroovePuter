@@ -108,7 +108,6 @@ private:
   bool liveControlVisible_{false};
   bool liveControlWasPlaying_{false};
   uint32_t liveControlStopCount_{0};
-  bool liveSp12_{false};
   bool liveTiltHeld_{false};
   uint16_t liveHeldDigits_{0};
   uint8_t liveHeldPunches_{0};

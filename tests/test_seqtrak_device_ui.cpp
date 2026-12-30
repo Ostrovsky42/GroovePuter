@@ -306,22 +306,22 @@ int main() {
     // sent to the device, a NEW NOTE draft is not touched, repeat is ignored.
     {
       const auto revision = GroovePuterState::sceneRevisionState().currentRevision;
-      UIEvent fn3{}; fn3.event_type=GROOVEPUTER_KEY_DOWN; fn3.key='3'; fn3.meta=true;
+      UIEvent fn4{}; fn4.event_type=GROOVEPUTER_KEY_DOWN; fn4.key='4'; fn4.meta=true;
       const bool kickActive = engine.isTrackActive(2);
-      assert(display.handleEvent(fn3));
+      assert(display.handleEvent(fn4));
       assert(engine.isTrackActive(2) != kickActive && editor.open() && !screen.open());
       gfx.text.clear(); display.update();
       assert(gfx.text.find("B1.06  ENTER ADD")!=std::string::npos);
       assert(gfx.text.find(kickActive ? "KICK MUTED" : "KICK ON")!=std::string::npos);
-      fn3.repeat=true;
-      assert(display.handleEvent(fn3));
+      fn4.repeat=true;
+      assert(display.handleEvent(fn4));
       assert(engine.isTrackActive(2) != kickActive);
-      fn3.repeat=false;
+      fn4.repeat=false;
       UIEvent altE{}; altE.event_type=GROOVEPUTER_KEY_DOWN; altE.alt=true; altE.key='e';
       assert(display.handleEvent(altE));
       gfx.text.clear(); display.update();
       assert(gfx.text.find("NEW NOTE")!=std::string::npos);
-      assert(display.handleEvent(fn3));
+      assert(display.handleEvent(fn4));
       assert(engine.isTrackActive(2) == kickActive);
       gfx.text.clear(); display.update();
       assert(gfx.text.find("NEW NOTE")!=std::string::npos);

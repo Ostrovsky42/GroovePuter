@@ -15,45 +15,92 @@
 #include "../../debug_log.h"
 #include "../key_normalize.h"
 #include "../project_mute_keys.h"
+#include "../drum_lanes.h"
+#include "../drum_clipboard.h"
+#include "../workflow_mode.h"
+#include <cstring>
 
 namespace {
-constexpr int kHubTrackCount = 10;    // 303A, 303B, D1..D8
-constexpr int kHubVisibleTracks = 6;  // 303A, 303B, D1..D4 on one screen
+constexpr int kHubTrackCount = GroovePuterUi::kProjectMuteCount;
+constexpr int kHubVisibleTracks = 6;
 constexpr int kHubOverviewTopInset = 8;
 
-inline void buildHubTrackLabel(int trackIdx, char* out, size_t outSize, const std::string& engine) {
+inline void buildHubTrackLabel(int trackIdx, char* out, size_t outSize, const std::string&) {
     if (!out || outSize == 0) return;
-    static constexpr const char* names[] = {"A", "B", "BD", "SD", "CH", "OH", "MT", "HT", "RM", "CP"};
+    static constexpr const char* names[] = {"A", "B", "DX", "BD", "SD", "CP", "CH", "OH", "P1", "P2"};
     if (trackIdx < 0 || trackIdx >= kHubTrackCount) {
         out[0] = 0;
         return;
     }
     const char* name = names[trackIdx];
-    if (engine == "606" && trackIdx >= 8) name = trackIdx == 8 ? "CY" : "--";
-    const char key = GroovePuterUi::projectMuteKey(trackIdx, engine == "SP12");
+    const char key = GroovePuterUi::projectMuteKey(GroovePuterUi::projectRowTrack(trackIdx));
     std::snprintf(out, outSize, "%c|%s", key, name);
 }
 
-inline bool hubTrackHitAt(MiniAcid& mini_acid, int trackIdx, int step) {
-    if (trackIdx < 2) {
-        if (const SynthPattern* working =
-                mini_acid.currentWorking303Pattern(trackIdx)) {
-            return working->steps[step].note >= 0;
+inline bool hubTrackHitAt(uint16_t mask, int step) {
+    return mask & (1u << step);
+}
+
+// Read each drum cache or DX event list once per row, not once per cell.
+inline uint16_t hubTrackHits(MiniAcid& engine, int row) {
+    uint16_t hits = 0;
+    if (row < 2) {
+        const auto* working = engine.currentWorking303Pattern(row);
+        const auto* notes = working ? nullptr : engine.pattern303Steps(row);
+        for (int step = 0; step < SEQ_STEPS; ++step)
+            if ((working ? working->steps[step].note : notes[step]) >= 0) hits |= 1u << step;
+        return hits;
+    }
+    if (row == 2) {
+        const auto& scene = engine.sceneManager().currentScene();
+        // The latched slot also follows L (two bars) and pending pattern switches.
+        const int slot = engine.isPlaying() ? int(engine.dxPlayingPattern()) - 1 : scene.dx.selected;
+        if (slot < 0 || slot >= 16) return 0;
+        if (const auto* melody = scene.dxMelodies.active(slot)) {
+            constexpr int bar = PhraseRuntime::kTicksPerBar;
+            const int tick = engine.isPlaying() ? engine.dxMelodyTick(melody->lengthTicks) : 0;
+            const int start = tick - tick % bar;
+            for (unsigned n = 0; n < melody->count; ++n) {
+                const int offset = melody->events[n].startTick - start;
+                if (offset >= 0 && offset < bar) hits |= 1u << (offset / (bar / SEQ_STEPS));
+            }
+        } else {
+            for (int step = 0; step < SEQ_STEPS; ++step)
+                if (scene.dx.patterns[slot].steps[step].note) hits |= 1u << step;
         }
-        return mini_acid.pattern303Steps(trackIdx)[step] >= 0;
+        return hits;
     }
-    int voice = trackIdx - 2;
-    switch (voice) {
-        case 0: return mini_acid.patternKickSteps()[step] > 0;
-        case 1: return mini_acid.patternSnareSteps()[step] > 0;
-        case 2: return mini_acid.patternHatSteps()[step] > 0;
-        case 3: return mini_acid.patternOpenHatSteps()[step] > 0;
-        case 4: return mini_acid.patternMidTomSteps()[step] > 0;
-        case 5: return mini_acid.patternHighTomSteps()[step] > 0;
-        case 6: return mini_acid.patternRimSteps()[step];
-        case 7: return mini_acid.patternClapSteps()[step];
-        default: return false;
+
+    const bool* primary = nullptr;
+    const bool* layer = nullptr;
+    switch (GroovePuterUi::projectRowTrack(row) - 2) {
+        case 0: primary = engine.patternKickSteps(); break;
+        case 1: primary = engine.patternSnareSteps(); break;
+        case 2: primary = engine.patternHatSteps(); break;
+        case 3: primary = engine.patternOpenHatSteps(); break;
+        case 4: primary = engine.patternMidTomSteps(); layer = engine.patternRimSteps(); break;
+        case 5: primary = engine.patternHighTomSteps(); break;
+        case 7: primary = engine.patternClapSteps(); break;
+        default: return 0;
     }
+    for (int step = 0; step < SEQ_STEPS; ++step)
+        if (primary[step] || (layer && layer[step])) hits |= 1u << step;
+    return hits;
+}
+
+inline bool hubTrackActive(const MiniAcid& engine, int row) {
+    const int track = GroovePuterUi::projectRowTrack(row);
+    return engine.isTrackActive(track) ||
+           (track == GroovePuterUi::kPerc1Track && engine.isTrackActive(GroovePuterUi::kRimTrack));
+}
+
+inline float hubTrackVolume(const MiniAcid& engine, int row) {
+    const int track = GroovePuterUi::projectRowTrack(row);
+    if (track == GroovePuterUi::kDxMuteTrack) return 0;  // DX has no mixer fader.
+    const float vol = engine.getTrackVolume(static_cast<VoiceId>(track));
+    return track == GroovePuterUi::kPerc1Track
+        ? std::max(vol, engine.getTrackVolume(static_cast<VoiceId>(GroovePuterUi::kRimTrack)))
+        : vol;
 }
 
 inline void drawHubScrollbar(IGfx& gfx,
@@ -97,6 +144,11 @@ SequencerHubPage::SequencerHubPage(IGfx& gfx, MiniAcid& mini_acid, AudioGuard au
 
     drumGrid_ = std::make_unique<DrumSequencerGridComponent>(mini_acid_, cb);
     syncOverviewScroll();
+}
+
+int SequencerHubPage::getDrumVoiceIndex(int trackIdx) {
+    return GroovePuterUi::drumEditableVoice(mini_acid_.sceneManager().getCurrentDrumPattern(),
+                                            trackIdx - 3, stepCursor_, mini_acid_.currentDrumEngineName());
 }
 
 void SequencerHubPage::draw(IGfx& gfx) {
@@ -155,9 +207,10 @@ void SequencerHubPage::drawTEGridStyle(IGfx& gfx) {
         const char* trackName = "?";
         if (selectedTrack_ == 0) trackName = "A";
         else if (selectedTrack_ == 1) trackName = "B";
+        else if (selectedTrack_ == 2) trackName = "DX";
         else {
             static char drumName[8];
-            snprintf(drumName, sizeof(drumName), "D%d", selectedTrack_ - 1);
+            snprintf(drumName, sizeof(drumName), "D%d", selectedTrack_ - 2);
             trackName = drumName;
         }
         snprintf(titleBuf, sizeof(titleBuf), "SEQ %s P%d", trackName, mini_acid_.currentPageIndex() + 1);
@@ -192,7 +245,7 @@ void SequencerHubPage::drawTEGridStyle(IGfx& gfx) {
             int ry = content_y + row * row_h;
             bool selected = (track_idx == selectedTrack_);
 
-            float vol = mini_acid_.getTrackVolume((VoiceId)track_idx);
+            float vol = hubTrackVolume(mini_acid_, track_idx);
             float vol_norm = vol / 1.2f;
             if (vol_norm < 0.0f) vol_norm = 0.0f;
             if (vol_norm > 1.0f) vol_norm = 1.0f;
@@ -218,7 +271,7 @@ void SequencerHubPage::drawTEGridStyle(IGfx& gfx) {
             gfx.setTextColor(selected ? TE_WHITE : TE_DIM);
             gfx.drawText(x + 4, ry + 2, label);
 
-            bool active = mini_acid_.isTrackActive(track_idx);
+            bool active = hubTrackActive(mini_acid_, track_idx);
             int led_x = x + 30;
             int led_y = ry + row_h / 2 - 2;
             if (active && playing) {
@@ -231,9 +284,10 @@ void SequencerHubPage::drawTEGridStyle(IGfx& gfx) {
             int cell_h = row_h - 4;
             int currentStep = mini_acid_.currentStep();
 
+            const auto hits = hubTrackHits(mini_acid_, track_idx);
             for (int s = 0; s < 16; s++) {
                 int cx = grid_x + s * cell_w;
-                bool hit = hubTrackHitAt(mini_acid_, track_idx, s);
+                const bool hit = hubTrackHitAt(hits, s);
 
                 IGfxColor cellBg = TE_BLACK;
                 if (s == currentStep && playing) cellBg = TE_GRID;
@@ -256,7 +310,8 @@ void SequencerHubPage::drawTEGridStyle(IGfx& gfx) {
 
             char volBuf[8];
             int volPct = (int)(vol * 100.0f + 0.5f);
-            std::snprintf(volBuf, sizeof(volBuf), "%d", volPct);
+            if (track_idx == 2) std::strcpy(volBuf, "--");
+            else std::snprintf(volBuf, sizeof(volBuf), "%d", volPct);
             int volTextW = textWidth(gfx, volBuf);
             gfx.setTextColor(selected ? TE_WHITE : TE_DIM);
             gfx.drawText(x + w - volTextW - 4, ry + 2, volBuf);
@@ -386,29 +441,30 @@ void SequencerHubPage::drawRetroClassicStyle(IGfx& gfx) {
             const int i = overviewScroll_ + row;
             const int ry = rowY + row * rowH;
             const bool selected = i == selectedTrack_;
-            const bool active = mini_acid_.isTrackActive(i);
+            const bool active = hubTrackActive(mini_acid_, i);
             const char synthLabel[] = {GroovePuterUi::projectMuteKey(i), 'S', '-', i == 0 ? 'A' : 'B', 0};
-            const char* label = i < 2 ? synthLabel : drumVoiceKeyLabel(engine, i - 2);
+            const int track = GroovePuterUi::projectRowTrack(i);
+            const char* label = i < 2 ? synthLabel : i == 2 ? "3DX" : drumVoiceKeyLabel(engine, track - 2);
             if (!active) {
                 gfx.setTextColor(style.secondary);
                 gfx.drawText(32, ry, "M");
             } else if (isPlaying) {
-                gfx.fillRect(33, ry + 2, 4, 4, style.track(i));
+                gfx.fillRect(33, ry + 2, 4, 4, style.track(track));
             } else {
                 gfx.drawRect(33, ry + 2, 4, 4, style.rule);
             }
 
-            uint16_t mask = 0;
-            for (int s = 0; s < SEQ_STEPS; ++s)
-                if (hubTrackHitAt(mini_acid_, i, s)) mask |= uint16_t(1u << s);
+            const auto mask = hubTrackHits(mini_acid_, i);
 
             // Levels are scene values, independent of whether this track is muted.
-            const float vol = mini_acid_.getTrackVolume(static_cast<VoiceId>(i));
+            const float vol = hubTrackVolume(mini_acid_, i);
             const int volPct = (int)(vol * 100.0f + 0.5f);
             char volBuf[8];
-            std::snprintf(volBuf, sizeof(volBuf), "%d%%", volPct);
+            if (i == 2) std::strcpy(volBuf, "--");
+            else std::snprintf(volBuf, sizeof(volBuf), "%d%%", volPct);
             TrackRow::draw(gfx, {2, ry, levelRight - 2, rowH},
-                           {label, volBuf, selected, true, mask, stepCursor_, active, i}, style);
+                           {label, volBuf, selected, true, mask, stepCursor_, active, track}, style);
+            if (i == 2) continue;
             const int filled = std::clamp((volPct * meterW + 75) / 150, 0, meterW);
             gfx.fillRect(levelRight - meterW, ry + 9, meterW, 1, style.rule);
             if (filled) gfx.fillRect(levelRight - meterW, ry + 9, filled, 1,
@@ -538,7 +594,7 @@ void SequencerHubPage::drawAmberStyle(IGfx& gfx) {
             if (i == 1) AmberTrackColor = AmberTheme::NEON_MAGENTA;
             else if (i >= 2) AmberTrackColor = AmberTheme::NEON_ORANGE;
 
-            float vol = mini_acid_.getTrackVolume((VoiceId)i);
+            float vol = hubTrackVolume(mini_acid_, i);
             float volNorm = vol / 1.2f;
             if (volNorm < 0.0f) volNorm = 0.0f;
             if (volNorm > 1.0f) volNorm = 1.0f;
@@ -559,7 +615,8 @@ void SequencerHubPage::drawAmberStyle(IGfx& gfx) {
 
             char volBuf[8];
             int volPct = (int)(vol * 100.0f + 0.5f);
-            std::snprintf(volBuf, sizeof(volBuf), "%d%%", volPct);
+            if (i == 2) std::strcpy(volBuf, "--");
+            else std::snprintf(volBuf, sizeof(volBuf), "%d%%", volPct);
             int volTextW = textWidth(gfx, volBuf);
             gfx.setTextColor(selected ? IGfxColor(AmberTheme::TEXT_PRIMARY) : IGfxColor(AmberTheme::TEXT_DIM));
             gfx.drawText(x + w - volTextW - 6, ry + 1, volBuf);
@@ -576,8 +633,9 @@ void SequencerHubPage::drawAmberStyle(IGfx& gfx) {
 
             int maskX = x + 50;
             int cellW = 10;
+            const auto hits = hubTrackHits(mini_acid_, i);
             for (int s = 0; s < 16; s++) {
-                bool hit = hubTrackHitAt(mini_acid_, i, s);
+                const bool hit = hubTrackHitAt(hits, s);
 
                 IGfxColor color = hit ? (selected ? IGfxColor(AmberTrackColor) : IGfxColor(AmberTheme::GRID_MEDIUM)) : IGfxColor(AmberTheme::BG_INSET);
                 if (s == playingStep && isPlaying) {
@@ -606,7 +664,7 @@ void SequencerHubPage::drawAmberStyle(IGfx& gfx) {
                  drawOverviewCursor(gfx, i, stepCursor_, maskX, ry + 2, cellW, rowH - 4);
             }
 
-            bool active = mini_acid_.isTrackActive(i);
+            bool active = hubTrackActive(mini_acid_, i);
             AmberWidgets::drawLED(gfx, x + 42, ry + (rowH/2), 2, active && isPlaying, IGfxColor(AmberTrackColor));
         }
         drawHubScrollbar(gfx,
@@ -728,7 +786,7 @@ void SequencerHubPage::drawTrackRow(IGfx& gfx, int trackIdx, int y, int h, bool 
         stripFill  = IGfxColor(0x3A2818);
     }
 
-    float vol = mini_acid_.getTrackVolume((VoiceId)trackIdx);
+    float vol = hubTrackVolume(mini_acid_, trackIdx);
     float volNorm = vol / 1.2f;
     if (volNorm < 0.0f) volNorm = 0.0f;
     if (volNorm > 1.0f) volNorm = 1.0f;
@@ -747,7 +805,8 @@ void SequencerHubPage::drawTrackRow(IGfx& gfx, int trackIdx, int y, int h, bool 
 
     char volBuf[8];
     int volPct = (int)(vol * 100.0f + 0.5f);
-    std::snprintf(volBuf, sizeof(volBuf), "%d%%", volPct);
+    if (trackIdx == 2) std::strcpy(volBuf, "--");
+    else std::snprintf(volBuf, sizeof(volBuf), "%d%%", volPct);
     int volTextW = textWidth(gfx, volBuf);
     gfx.setTextColor(selected ? COLOR_WHITE : COLOR_MUTED);
     gfx.drawText(rowW - volTextW, y + 1, volBuf);
@@ -757,7 +816,7 @@ void SequencerHubPage::drawTrackRow(IGfx& gfx, int trackIdx, int y, int h, bool 
 
     gfx.setTextColor(selected ? COLOR_WHITE : COLOR_LABEL);
     gfx.drawText(4, y + 1, name);
-    bool active = mini_acid_.isTrackActive(trackIdx);
+    bool active = hubTrackActive(mini_acid_, trackIdx);
     IGfxColor ledColor = (trackIdx == 0) ? COLOR_SYNTH_A : (trackIdx == 1 ? COLOR_SYNTH_B : COLOR_WARN);
     gfx.fillRect(ledX, y + 2, 6, 6, (active && mini_acid_.isPlaying()) ? ledColor : COLOR_BLACK);
     gfx.drawRect(ledX, y + 2, 6, 6, COLOR_GRAY);
@@ -765,8 +824,9 @@ void SequencerHubPage::drawTrackRow(IGfx& gfx, int trackIdx, int y, int h, bool 
     bool isSynth = !isDrumTrack(trackIdx);
     int currentStep = mini_acid_.currentStep();
 
+    const auto hits = hubTrackHits(mini_acid_, trackIdx);
     for (int s = 0; s < SEQ_STEPS; s++) {
-        bool hit = hubTrackHitAt(mini_acid_, trackIdx, s);
+        const bool hit = hubTrackHitAt(hits, s);
 
         IGfxColor baseColor = isSynth ? (trackIdx == 0 ? COLOR_SYNTH_A : COLOR_SYNTH_B) : COLOR_TEXT;
         IGfxColor color = hit ? (selected ? baseColor : COLOR_LIGHT_GRAY) : COLOR_DARKER;
@@ -873,9 +933,11 @@ bool SequencerHubPage::handleEvent(UIEvent& e) {
         using namespace GroovePuterUi;
         if (e.repeat) return true;
         const bool detail = mode_ == Mode::DETAIL;
-        const int track = detail && isDrumTrack(selectedTrack_) ? 2 + voiceCursor_ : selectedTrack_;
+        const int track = isDrumTrack(selectedTrack_)
+            ? 2 + (detail ? voiceCursor_ : getDrumVoiceIndex(selectedTrack_))
+            : projectRowTrack(selectedTrack_);
         const auto view = !detail ? EditorView::Hub :
-            isDrumTrack(track) ? EditorView::Drums : EditorView::Roll;
+            isDrumTrack(selectedTrack_) ? EditorView::Drums : EditorView::Roll;
         return ExternalDeviceStudio::openLinked(mini_acid_, audio_guard_,
             EditorOrigin::atStep(track, detail ? stepCursor_ : -1, view));
     }
@@ -887,6 +949,8 @@ bool SequencerHubPage::handleEvent(UIEvent& e) {
     if (UIInput::isGlobalNav(e)) return false;
 
     if (handleModeSwitch(e)) return true;
+    // DX owns a separate bank and editor. Never pass its row to A/B or drums.
+    if (selectedTrack_ == 2 && e.key != ' ') return handleNavigation(e);
     // B: switch the bank of the selected track (303 A/B or drums), from the hub.
     if (!e.alt && !e.ctrl && !e.meta && !mini_acid_.songModeEnabled() &&
         ((e.key == 'b' || e.key == 'B') || e.scancode == GROOVEPUTER_B)) {
@@ -938,10 +1002,13 @@ bool SequencerHubPage::handleModeSwitch(UIEvent& e) {
             } else if (selectedTrack_ == 1) {
                 requestPageTransition(2, stepCursor_);
                 return true;
+            } else if (selectedTrack_ == 2) {
+                requestPageTransition(WorkflowPages::kDx, 0);
+                return true;
             } else {
                 int voiceIndex = getDrumVoiceIndex(selectedTrack_);
                 int context = (voiceIndex << 8) | stepCursor_;
-                requestPageTransition(5, context);
+                requestPageTransition(WorkflowPages::kDrums, context);
                 return true;
             }
         }
@@ -962,10 +1029,24 @@ bool SequencerHubPage::handleModeSwitch(UIEvent& e) {
 bool SequencerHubPage::handleQuickKeys(UIEvent& e) {
     char lower = std::tolower(e.key);
 
+    const bool clearStep = !e.alt && (e.key == '\b' || e.key == 0x7F);
+    const bool quickEdit = !e.alt && !e.ctrl && !e.meta && (lower == 'x' || lower == 'a');
+    if (selectedTrack_ == 3 + GroovePuterUi::kPerc1Lane && (clearStep || quickEdit) &&
+        GroovePuterUi::drumLayered(mini_acid_.sceneManager().getCurrentDrumPattern(), stepCursor_)) {
+        UI::showToast("TWO HITS: ENTER DRUMS", 1100);
+        return true;
+    }
+
     if (mode_ == Mode::OVERVIEW && !e.alt && !e.ctrl && !e.meta && isDrumTrack(selectedTrack_)) {
         if (lower == 'x') {
-            int voice = getDrumVoiceIndex(selectedTrack_);
-            withAudioGuard([&]() { mini_acid_.toggleDrumStep(voice, stepCursor_); });
+            const int voice = getDrumVoiceIndex(selectedTrack_);
+            withAudioGuard([&]() {
+                mini_acid_.toggleDrumStep(voice, stepCursor_);
+                // A legacy Rim-only hit has no stored preference. A second X
+                // should bring back that timbre, including its step settings.
+                if (voice == 6) mini_acid_.sceneManager().editCurrentDrumPattern()
+                    .voices[4].steps[stepCursor_].setPrefersRim(true);
+            });
             return true;
         }
         if (lower == 'a') {
@@ -989,9 +1070,11 @@ bool SequencerHubPage::handleQuickKeys(UIEvent& e) {
         if (e.alt) {
             withAudioGuard([&]() {
                 if (isDrumTrack(selectedTrack_)) {
-                    int voice = getDrumVoiceIndex(selectedTrack_);
-                    for (int i = 0; i < SEQ_STEPS; ++i) {
-                        mini_acid_.sceneManager().setDrumStep(voice, i, false, false);
+                    const int lane = selectedTrack_ - 3;
+                    for (int voice = 0; voice < NUM_DRUM_VOICES; ++voice) {
+                        if (GroovePuterUi::drumVoiceLane(voice) != lane) continue;
+                        for (int i = 0; i < SEQ_STEPS; ++i)
+                            mini_acid_.sceneManager().setDrumStep(voice, i, false, false);
                     }
                 } else {
                     for (int i = 0; i < SEQ_STEPS; ++i) {
@@ -1006,6 +1089,8 @@ bool SequencerHubPage::handleQuickKeys(UIEvent& e) {
                 if (isDrumTrack(selectedTrack_)) {
                     int voice = getDrumVoiceIndex(selectedTrack_);
                     mini_acid_.sceneManager().setDrumStep(voice, stepCursor_, false, false);
+                    if (voice == 6) mini_acid_.sceneManager().editCurrentDrumPattern()
+                        .voices[4].steps[stepCursor_].setPrefersRim(true);
                 } else {
                     mini_acid_.clear303Step(stepCursor_, selectedTrack_);
                 }
@@ -1077,24 +1162,8 @@ bool SequencerHubPage::handleAppEvent(const UIEvent& e) {
 
     if (e.app_event_type == GROOVEPUTER_APP_EVENT_COPY) {
         if (isDrumTrack(selectedTrack_)) {
-            const bool* hits[NUM_DRUM_VOICES] = {
-                mini_acid_.patternKickSteps(), mini_acid_.patternSnareSteps(),
-                mini_acid_.patternHatSteps(), mini_acid_.patternOpenHatSteps(),
-                mini_acid_.patternMidTomSteps(), mini_acid_.patternHighTomSteps(),
-                mini_acid_.patternRimSteps(), mini_acid_.patternClapSteps()
-            };
-            const bool* accents[NUM_DRUM_VOICES] = {
-                mini_acid_.patternKickAccentSteps(), mini_acid_.patternSnareAccentSteps(),
-                mini_acid_.patternHatAccentSteps(), mini_acid_.patternOpenHatAccentSteps(),
-                mini_acid_.patternMidTomAccentSteps(), mini_acid_.patternHighTomAccentSteps(),
-                mini_acid_.patternRimAccentSteps(), mini_acid_.patternClapAccentSteps()
-            };
-            for (int v = 0; v < NUM_DRUM_VOICES; ++v) {
-                for (int i = 0; i < SEQ_STEPS; ++i) {
-                    g_drum_pattern_clipboard.pattern.voices[v].steps[i].hit = hits[v][i];
-                    g_drum_pattern_clipboard.pattern.voices[v].steps[i].accent = accents[v][i];
-                }
-            }
+            const auto& current = mini_acid_.sceneManager().getCurrentDrumPattern();
+            std::memcpy(g_drum_pattern_clipboard.pattern.voices, current.voices, sizeof(current.voices));
             g_drum_pattern_clipboard.has_pattern = true;
         } else {
             int patIdx = mini_acid_.current303PatternIndex(selectedTrack_);
@@ -1110,11 +1179,7 @@ bool SequencerHubPage::handleAppEvent(const UIEvent& e) {
             if (!g_drum_pattern_clipboard.has_pattern) return false;
             const DrumPatternSet& src = g_drum_pattern_clipboard.pattern;
             withAudioGuard([&]() {
-                for (int v = 0; v < NUM_DRUM_VOICES; ++v) {
-                    for (int i = 0; i < SEQ_STEPS; ++i) {
-                         mini_acid_.sceneManager().setDrumStep(v, i, src.voices[v].steps[i].hit, src.voices[v].steps[i].accent);
-                    }
-                }
+                GroovePuterUi::pasteDrumSteps(mini_acid_.sceneManager().editCurrentDrumPattern(), src);
             });
         } else {
             if (synthStepsReadOnly()) {
@@ -1136,40 +1201,29 @@ bool SequencerHubPage::handleAppEvent(const UIEvent& e) {
 bool SequencerHubPage::handleVolumeInput(UIEvent& e) {
     if (mode_ != Mode::OVERVIEW) return false;
 
-    bool isVolUp = (e.key == '=' || e.key == '+') ||
-                   (e.ctrl && (e.key == '=' || e.key == '+')) ||
-                   ((e.alt || e.ctrl || e.meta) && UIInput::isRight(e));
-    bool isVolDn = (e.key == '-' || e.key == '_') ||
-                   (e.ctrl && (e.key == '-' || e.key == '_')) ||
-                   ((e.alt || e.ctrl || e.meta) && UIInput::isLeft(e));
+    const bool modified = e.alt || e.ctrl || e.meta;
+    const bool up = modified ? UIInput::isRight(e) : e.key == '=' || e.key == '+';
+    const bool down = modified ? UIInput::isLeft(e) : e.key == '-' || e.key == '_';
+    if (!up && !down) return false;
 
-    if (isVolUp || isVolDn) {
-        float vol = mini_acid_.getTrackVolume((VoiceId)selectedTrack_);
-        float step = e.ctrl ? 0.10f : 0.05f;
-        if (isVolDn) {
-            vol -= step;
-            if (vol < 0.0f) vol = 0.0f;
-            withAudioGuard([&]() { mini_acid_.setTrackVolume((VoiceId)selectedTrack_, vol); });
-            char label[12];
-            buildHubTrackLabel(selectedTrack_, label, sizeof(label), mini_acid_.currentDrumEngineName());
-            char toast[32];
-            std::snprintf(toast, sizeof(toast), "%s VOL %d%%", label, (int)(vol * 100.0f + 0.5f));
-            UI::showToast(toast, 700);
-            return true;
-        }
-        if (isVolUp) {
-            vol += step;
-            if (vol > 1.2f) vol = 1.2f;
-            withAudioGuard([&]() { mini_acid_.setTrackVolume((VoiceId)selectedTrack_, vol); });
-            char label[12];
-            buildHubTrackLabel(selectedTrack_, label, sizeof(label), mini_acid_.currentDrumEngineName());
-            char toast[32];
-            std::snprintf(toast, sizeof(toast), "%s VOL %d%%", label, (int)(vol * 100.0f + 0.5f));
-            UI::showToast(toast, 700);
-            return true;
-        }
-    }
-    return false;
+    const int track = GroovePuterUi::projectRowTrack(selectedTrack_);
+    if (track == GroovePuterUi::kDxMuteTrack) return false;
+    const float delta = (down ? -1.0f : 1.0f) * (e.ctrl ? 0.10f : 0.05f);
+    const auto adjust = [&](int id) {
+        const auto voice = static_cast<VoiceId>(id);
+        const float vol = std::clamp(mini_acid_.getTrackVolume(voice) + delta, 0.0f, 1.2f);
+        mini_acid_.setTrackVolume(voice, vol);
+    };
+    withAudioGuard([&]() {
+        adjust(track);
+        if (track == GroovePuterUi::kPerc1Track) adjust(GroovePuterUi::kRimTrack);
+    });
+    char label[12], toast[32];
+    buildHubTrackLabel(selectedTrack_, label, sizeof(label), mini_acid_.currentDrumEngineName());
+    const float vol = hubTrackVolume(mini_acid_, selectedTrack_);
+    std::snprintf(toast, sizeof(toast), "%s VOL %d%%", label, int(vol * 100.0f + 0.5f));
+    UI::showToast(toast, 700);
+    return true;
 }
 
 bool SequencerHubPage::handleNavigation(UIEvent& e) {
@@ -1235,7 +1289,7 @@ void SequencerHubPage::syncOverviewScroll() {
 }
 
 bool SequencerHubPage::synthStepsReadOnly() {
-    return !isDrumTrack(selectedTrack_) &&
+    return selectedTrack_ < 2 &&
            mini_acid_.currentSequencedSource(selectedTrack_) ==
                MiniAcid::SequencedSource::Phrase;
 }

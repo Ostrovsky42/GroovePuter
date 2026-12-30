@@ -473,7 +473,7 @@ int main() {
     const auto checkDrumView = [&](bool browsing) {
       gfx.texts.clear();
       display.update();
-      assert(gfx.has("  ALL 8 VOICES") == browsing);
+      assert(gfx.has("  ALL 7 LANES") == browsing);
       if (browsing) assert(gfx.has("VAR "));
       else assert(std::strstr(UI::publishedShellInfoLeft(), "ALT+R RHYTHMS"));
     };

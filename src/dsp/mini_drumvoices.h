@@ -84,11 +84,23 @@ public:
   virtual float processClap() = 0;
   virtual float processCymbal() = 0;
 
+  // The high tom and cymbal can ring across a change of timbre. Avoid a
+  // second virtual call on every sample when there is no cymbal tail.
+  inline __attribute__((always_inline)) float processPerc2() {
+    const float tom = processHighTom();
+    return cymbalActive ? tom + processCymbal() : tom;
+  }
+
+  void stopPerc2Cymbal() { cymbalActive = false; }
+
   virtual const Parameter& parameter(DrumParamId id) const = 0;
   virtual void setParameter(DrumParamId id, float value) = 0;
 
   virtual void setLoFiMode(bool enabled) = 0;
   virtual void setLoFiAmount(float amount) = 0;
+
+protected:
+  bool cymbalActive = false;
 };
 
 class TR808DrumSynthVoice : public DrumSynthVoice {
@@ -243,7 +255,6 @@ private:
 
   float cymbalEnv;
   float cymbalToneEnv;
-  bool cymbalActive;
   float cymbalHp;
   float cymbalPrev;
   float cymbalPhaseA;
@@ -400,7 +411,6 @@ private:
 
   float cymbalEnv;
   float cymbalToneEnv;
-  bool cymbalActive;
   float cymbalHp;
   float cymbalPrev;
   float cymbalPhaseA;
@@ -535,12 +545,19 @@ private:
   float hatNoiseLpCoeff;
   float hatMetalLpCoeff;
 
-  float cymbalEnv;
-  bool cymbalActive;
-  float cymbalDecay;
-  Biquad cymbalBandpass;
+  // The 606 already mapped the legacy rim lane to a cymbal. The new
+  // PERC 2 cymbal shares its oscillators, never its envelope or filter.
+  struct CymbalState {
+    float env;
+    float decay;
+    Biquad filter;
+  };
+  CymbalState rimCymbal, percCymbal;
+  bool rimActive;
+  void startCymbal(CymbalState& state, bool accent, uint8_t velocity);
+  float renderCymbal(CymbalState& state, bool& active);
 
-  float accentEnv;
+  float accentEnv = 0.35f;
   float accentDecay;
 
   float sampleRate;
@@ -662,7 +679,7 @@ private:
   float tomEnv[2], tomPhase[2]{};
   float clapEnv, clapPulseTimer; // KPR-77 Clap is distinctive
   int clapState; 
-  float cymbalEnv;
+  float cymbalEnv, cymbalLp, cymbalDecay;
 
   // Simple one-pole definitions if needed, or inline
   float decayCoef(float ms);

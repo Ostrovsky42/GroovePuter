@@ -1,4 +1,4 @@
-# GroovePuter Manual — v0.9.78-dx.11
+# GroovePuter Manual — v0.9.78-dx.12
 
 **Instrument Polish · M5Stack Cardputer ADV**
 
@@ -50,8 +50,8 @@ SETTINGS: PROJECT / SETUP
 - `Alt+U` opens LIVE CONTROL on project pages. `Ctrl+1..0` toggles temporary mutes. Hold `1..0` for solo or `Q/W/E/R` for a macro punch. Release to restore the preceding mix or macro values. Closing the panel or leaving the page clears temporary overrides. Use `Space` for normal transport and `Alt+Space` for emergency Panic.
 - `Fn+digit` controls local mutes inside SEQTRAK Studio. In OVERVIEW, `Alt+T` takes the selected channel to HUB. In SONG, `Alt+T` stores marker 4.
 - Hold `Alt` or `Fn` and press a digit to jump to a page. Use `1` for SYNTH A, `2` for SYNTH B, `3` for DX, `4` for DRUMS, `5` for HUB OVERVIEW, `6` for SONG, `7` for PERFORM, `8` for MIDI PLAYER, `9` for GENRE and `0` for PROJECT.
-- **Project mutes.** In HUB OVERVIEW (`Fn+5`), press a plain key to mute or restore a track. `1` and `2` control A and B, `3` controls DX and `4 5 6 7 8 9 0 -` control the eight drum lanes. An underline marks a mute. The key may still flash when a step plays. If A or B goes silent, look under `1` or `2` before changing a MIDI setting.
-- **Local controls.** LIVE CONTROL, rhythm audition and Studio’s `Fn+digit` use the ten built-in tracks. There, `3` is kick and `0` is the last drum key. In NOTE ENTRY and PERFORM, `-` still lowers the octave.
+- **Project mutes.** In HUB OVERVIEW (`Fn+5`), press a plain key to mute or restore a track. `1` and `2` control A and B, `3` controls DX and `4` through `0` control the seven drum lanes. An underline marks a mute. The key may still flash when a step plays. If A or B goes silent, look under `1` or `2` before changing a MIDI setting.
+- **Local controls.** LIVE CONTROL, rhythm audition and Studio’s `Fn+digit` follow the same order across all kits. In HUB, `-` / `=` adjust level, `Ctrl` with either key changes BPM by 1 and `Alt` by 5. DX has no separate level control. In NOTE ENTRY and PERFORM, `-` still lowers the octave.
 - `Alt+Y` opens TEMPO. A page shortcut closes the panel and opens the selected page. On MIDI PLAYER, plain `1..9` mute tracks outside the file browser.
 - `Alt+M` switches between playing the arrangement (`Song: ON`) and repeating the selected patterns (`Song: OFF`).
 - `Alt+\`: switch between the `CLEAN` and `CYBER` themes.
@@ -523,7 +523,15 @@ P             shared request level (P1 / P2 / P3)
 Alt+O         cycle DRUMS output mode (toast DRUMS OUT:)
 ```
 
-The first character on each lane is its project mute key. Kick starts at `4`. The last two labels are `0RIM` and `-CLP`, or `-RIM` and `0CLP` on SP12. On the 606, `0CYM` is the cymbal and `----` marks the unused lane.
+### Percussion step sounds
+
+The first character on a row is its mute key. All kits use `4` Kick, `5` Snare, `6` Clap, `7` Hat 1, `8` Hat 2, `9` Perc 1 and `0` Perc 2.
+
+On the DRUMS grid, select a Perc step and press `V` to change its sound. Perc 1 switches between Mid Tom and Rim, Perc 2 between High Tom and Cymbal. You can choose the sound before placing a hit with `Enter`. An underline below a hit marks the alternate sound. Open `Alt+E` and move up from PROB to TONE to see or change it. On a single row, select several steps with `Ctrl+Left/Right` and press `V` to apply the opposite of the first step’s tone. `Ctrl+Z` undoes the change.
+
+**Existing projects.** A split Perc 1 cell contains both Mid Tom and Rim. `V` selects layer 1 or 2 for editing. Both hits keep their own timing, velocity, probability and effects. A range change skips split hits. `M` on the grid mutes the selected voice across the pattern. `9` mutes the pair and pressing it again restores the previous combination. If both were already muted when you opened the project, `9` turns both on. Copying a split step to a single-voice row is blocked.
+
+**Kit and MIDI limits.** The 606 uses a cymbal in the old Rim slot and its Clap is MIDI only. KPR-77 has no local Rim, so existing Rim steps remain accessible for MIDI. Perc 2 keeps its assigned MIDI note for both sounds. In the SEQTRAK profile, Perc 1 uses channel 6 and Perc 2 channel 7. Changing the local sound does not select a new patch on the external instrument. Keep an original copy before editing. Older firmware ignores new tone choices and can drop them on save.
 
 The grid uses `Q..I` for patterns, `B` for bank, arrows for the cursor, `Enter` for the selected hit and `A` for accent on an existing hit.
 
@@ -541,7 +549,7 @@ On the local DRUMS grid, `Alt+R`, `Opt` or `Aa` opens the browser. `Esc` closes 
 
 1. Choose a rhythm with up/down and a variant with left/right. `G` and `Alt+G` cycle groups. The browser keeps the current rhythm if the next group contains it.
 2. Press `Tab` or `Space` to listen. `1…0` mutes voices and `M` solos during audition.
-3. Check the slot before pressing `Enter`. **APPLY replaces all eight local voices.** The toast shows the affected slot, for example `ALL 8 VOICES -> A1 CTRL+Z`. Use `Ctrl+Z` to undo.
+3. Check the slot before pressing `Enter`. **APPLY replaces all seven lanes, including both Perc 1 layers.** The toast shows the affected slot, for example `ALL 7 LANES -> A1 CTRL+Z`. Use `Ctrl+Z` to undo.
 
 ### SEQTRAK drum edits
 
@@ -581,7 +589,7 @@ The comparison survives leaving the grid while GroovePuter is running. It does n
 
 In SEQTRAK DRUMS, use `Alt+R`, `Opt` or `Aa` for the browser. `Tab` or `Space` plays the proposed rhythm on the device's drum tracks without starting its stored pattern or sending a pattern write. Choose rhythm, variant and group as in the local browser. Changes take effect at the next bar. `M` switches SOLO and WITH SONG.
 
-`Fn+1…0` controls internal tracks across Studio. Keys 1 and 2 select the synths, 3 through 0 the drum voices. SP12 swaps 9 and 0. During audition these keys and plain digits mute voices temporarily. The previous mutes return when audition ends. Outside audition, plain digits select parts, lanes or pads. `M` in HUB requests a device mute.
+`Fn+1…0` controls internal tracks across Studio. Keys 1, 2 and 3 control A, B and DX. Keys 4 through 0 control the seven drum lanes, including on SP12. During audition these keys and plain digits mute voices temporarily. The previous mutes return when audition ends. Outside audition, plain digits select parts, lanes or pads. `M` in HUB requests a device mute.
 
 Press `Enter` once for the import preview. Check the project and seven pattern numbers. `P211111-` means KICK uses pattern 2, tracks 2–6 use pattern 1 and the last lane is skipped. Check omissions and locks. `Esc` cancels. Any REMOVE makes the entire preview read-only. Choose an empty destination. With playback stopped and `REMOVE 0`, press `Enter` again to confirm additions. Review the counts again after `PLAN UPDATED`.
 

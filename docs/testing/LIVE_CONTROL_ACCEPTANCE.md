@@ -35,9 +35,9 @@ Perform on a disposable project, with a copy of the SD card. These items require
 acceptance. The PR does not claim they have passed.
 
 1. Open Alt+U while the project plays. Confirm the ten cells match the normal mixer.
-   Ctrl+3 toggles kick in the panel. Hold 1 and 3, release 1, release 3. Confirm the
+   Ctrl+3 toggles DX and Ctrl+4 toggles kick. Hold 1 and 3, release 1, release 3. Confirm the
    solo union and return to the exact live mix; verify a previously muted track can
-   be temporarily soloed. Test SP12 9/0 mapping.
+   be temporarily soloed. Check that SP12 uses the same keys. Mute just Rim, then toggle Ctrl+9 twice and check that only Rim remains muted.
 2. Save four distinct mixes with Ctrl+A/S/D/F; recall A/S/D/F during playback.
    Close with Esc, and confirm the original project mute flags remain. Save/load a
    project while stopped after using Live Control; confirm no overlay state was saved.

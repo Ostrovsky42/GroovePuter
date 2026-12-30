@@ -319,7 +319,6 @@ void MiniAcidDisplay::update(void (*frameOverlay)()) {
             closeLiveControl();
         } else {
             liveControlWasPlaying_ = mini_acid_.isPlaying();
-            if (liveSp12_ != (mini_acid_.currentDrumEngineName() == "SP12")) applyLiveControl_();
         }
     }
 
@@ -740,20 +739,18 @@ void MiniAcidDisplay::dismissSplash() {
 
 void MiniAcidDisplay::toggleGlobalMute_(int track, bool toast) {
     if (track < 0) return;
-    const bool mute = mini_acid_.isTrackActive(track);
-    withAudioGuard([&]() { mini_acid_.setTrackMuted(track, mute); });
+    withAudioGuard([&]() { mini_acid_.toggleTrackMask(GroovePuterUi::projectTrackMask(track)); });
     IPage* currentPage = getPage_(page_index_);
     // A local mixer recording has ten lanes. DX is stored in the project.
     const bool dx = track == GroovePuterUi::kDxMuteTrack;
     if (dx || !currentPage || !currentPage->recordTrackMute())
         GroovePuterState::markSceneMutated();
-    if (dx) showToast(mute ? "DX MUTED" : "DX UNMUTED", 750);
+    if (dx) showToast(mini_acid_.isTrackActive(track) ? "DX UNMUTED" : "DX MUTED", 750);
     else if (toast) RhythmAuditionSession::toastMute(&mini_acid_, track);
 }
 
 void MiniAcidDisplay::toggleProjectMute_(char key) {
-    toggleGlobalMute_(GroovePuterUi::projectMuteTrack(
-        key, mini_acid_.currentDrumEngineName() == "SP12"), false);
+    toggleGlobalMute_(GroovePuterUi::projectMuteTrack(key), false);
 }
 
 bool MiniAcidDisplay::handleEvent(UIEvent event) {
@@ -846,8 +843,7 @@ bool MiniAcidDisplay::handleEvent(UIEvent event) {
         if (event.event_type == GROOVEPUTER_KEY_DOWN && event.meta && !event.alt &&
             !event.ctrl && RhythmAuditionSession::isMuteKey(event.key)) {
             if (!event.repeat && !GroovePuterUi::ExternalDeviceStudio::toggleAuditionMute(event.key))
-                toggleGlobalMute_(RhythmAuditionSession::trackForKey(
-                    event.key, mini_acid_.currentDrumEngineName() == "SP12"), true);
+                toggleGlobalMute_(GroovePuterUi::projectMuteTrack(event.key), true);
             return true;
         }
         if (event.event_type == GROOVEPUTER_KEY_DOWN && event.key == ' ' &&
@@ -965,20 +961,6 @@ bool MiniAcidDisplay::handleEvent(UIEvent event) {
     if (splash_active_) {
         dismissSplash();
         return true;
-    }
-
-    if (event.event_type == GROOVEPUTER_KEY_DOWN && !event.ctrl && !event.alt) {
-        // Consume both Fn+minus glyphs before local volume or octave handlers.
-        if (event.meta && (event.key == '-' || event.key == '_')) return true;
-        // HUB also accepts minus for volume. Keep Ctrl+minus for that and
-        // let other pages handle their own minus keys before the mute fallback.
-        if (event.key == '-' && page_index_ == WorkflowPages::kPattern) {
-            IPage* page = getPage_(page_index_);
-            if (!page || (!page->capturesTextEntry() && !page->ownsBracketKeys())) {
-                if (!event.repeat) toggleProjectMute_(event.key);
-                return true;
-            }
-        }
     }
 
     if (event.event_type == GROOVEPUTER_KEY_DOWN && event.alt && !event.ctrl &&
@@ -1263,7 +1245,6 @@ bool MiniAcidDisplay::handleEvent(UIEvent event) {
 }
 
 namespace {
-using LiveMix = GroovePuterPerformance::LiveControlMix;
 using MacroControl = GroovePuterPerformance::Macros::Control;
 constexpr MacroControl kLiveControls[] = {
     MacroControl::Tension, MacroControl::Energy, MacroControl::Space, MacroControl::Mutation
@@ -1300,18 +1281,10 @@ void MiniAcidDisplay::openLiveControl_() {
 }
 
 void MiniAcidDisplay::applyLiveControl_() {
-    const bool sp12 = mini_acid_.currentDrumEngineName() == "SP12";
-    liveSp12_ = sp12;
-    uint16_t solo = liveHeldDigits_;
-    if (sp12) {
-        solo = static_cast<uint16_t>((solo & 0xffu) |
-            ((solo & 0x100u) << 1) | ((solo & 0x200u) >> 1));
-    }
-    liveMix_.setSolo(solo);
+    liveMix_.setSolo(GroovePuterUi::projectSoloMask(liveHeldDigits_));
     const auto macros = liveMacros_.effective(liveMacroBase_, liveHeldPunches_);
     withAudioGuard([&]() {
         mini_acid_.setLiveControlActiveMask(liveMix_.effective());
-        mini_acid_.setDxLiveMuted(solo != 0);
         mini_acid_.setPerformanceMacroState(macros);
     });
 #ifdef GROOVEPUTER_TILT
@@ -1341,7 +1314,6 @@ void MiniAcidDisplay::closeLiveControl() {
     liveTiltHeld_ = false;
     withAudioGuard([&]() {
         mini_acid_.clearLiveControlActiveMask();
-        mini_acid_.setDxLiveMuted(false);
         mini_acid_.setPerformanceMacroState(liveMacroBase_);
     });
 #ifdef GROOVEPUTER_TILT
@@ -1389,10 +1361,13 @@ bool MiniAcidDisplay::handleLiveControl_(const UIEvent& event) {
         }
     }
     if (event.alt || event.meta) return true;
-    const uint16_t digit = LiveMix::trackBit(key);
-    if (digit) {
-        if (event.ctrl) liveMix_.toggle(LiveMix::trackBit(key, mini_acid_.currentDrumEngineName() == "SP12"));
-        else liveHeldDigits_ |= digit;
+    if (GroovePuterUi::isProjectMuteKey(key)) {
+        if (event.ctrl) {
+            if (event.repeat) return true;
+            liveMix_.toggle(GroovePuterUi::projectTrackMask(GroovePuterUi::projectMuteTrack(key)));
+        } else {
+            liveHeldDigits_ |= 1u << (key == '0' ? 9 : key - '1');
+        }
         applyLiveControl_();
         return true;
     }
@@ -1441,13 +1416,11 @@ void MiniAcidDisplay::drawLiveControl_() {
     gfx_.drawText(4, 4, "LIVE CONTROL");
     gfx_.setTextColor(mini_acid_.isPlaying() ? p.active : p.secondary);
     gfx_.drawText(w - 52, 4, mini_acid_.isPlaying() ? "PLAY" : "STOP");
-    const bool sp12 = mini_acid_.currentDrumEngineName() == "SP12";
-    const char* labels[] = {"A", "B", "K", "S", "HC", "HO", "TM", "TH",
-                            sp12 ? "CL" : "RM", sp12 ? "RM" : "CL"};
-    const int cell = (w - 8) / 10;
-    for (unsigned i = 0; i < 10; ++i) {
-        const char digit = i == 9 ? '0' : static_cast<char>('1' + i);
-        const auto track = LiveMix::trackBit(digit, sp12);
+    const char* labels[] = {"A", "B", "DX", "K", "S", "CL", "H1", "H2", "P1", "P2"};
+    const int cell = (w - 8) / GroovePuterUi::kProjectMuteCount;
+    for (int i = 0; i < GroovePuterUi::kProjectMuteCount; ++i) {
+        const char digit = GroovePuterUi::kProjectMuteKeys[i];
+        const auto track = GroovePuterUi::projectTrackMask(GroovePuterUi::projectRowTrack(i));
         const bool enabled = (liveMix_.effective() & track) != 0;
         const int x = 4 + cell * i;
         gfx_.fillRect(x, 20, cell - 1, 20, enabled ? p.active : p.inset);

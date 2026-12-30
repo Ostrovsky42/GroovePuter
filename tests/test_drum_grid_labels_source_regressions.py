@@ -47,19 +47,19 @@ constexpr int kHubTrackCount = 10;
 """ + formatters + r"""
 int main() {
     for (const std::string engine : {"808", "SP12", "606"}) {
-        const bool sp12 = engine == "SP12", tr606 = engine == "606";
-        const char* keys = sp12 ? "456789-0" : "4567890-";
-        const char* names[] = {"KIK", "SNR", "HH1", "HH2", "PR1", "PR2",
-                               tr606 ? "CYM" : "RIM", tr606 ? "---" : "CLP"};
-        const char* compact[] = {"BD", "SD", "CH", "OH", "MT", "HT",
-                                 tr606 ? "CY" : "RM", tr606 ? "--" : "CP"};
+        const char* keys = "45789096";
+        const char* names[] = {"KIK", "SNR", "HH1", "HH2", "PR1", "PR2", "PR1", "CLP"};
         for (int v = 0; v < NUM_DRUM_VOICES; ++v) {
             const std::string key(1, keys[v]);
             assert(drumVoiceLabel(engine, v) == key + names[v]);
+            assert(GroovePuterUi::projectMuteTrack(keys[v]) == (v == 6 ? 6 : v + 2));
+        }
+        const char* compact[] = {"1|A", "2|B", "3|DX", "4|BD", "5|SD",
+                                 "6|CP", "7|CH", "8|OH", "9|P1", "0|P2"};
+        for (int row = 0; row < kHubTrackCount; ++row) {
             char label[12]{};
-            buildHubTrackLabel(v + 2, label, sizeof(label), engine);
-            assert(label == key + "|" + compact[v]);
-            assert(GroovePuterUi::projectMuteTrack(keys[v], sp12) == v + 2);
+            buildHubTrackLabel(row, label, sizeof(label), engine);
+            assert(std::string(label) == compact[row]);
         }
     }
 }

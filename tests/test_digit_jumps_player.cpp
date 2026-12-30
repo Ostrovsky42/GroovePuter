@@ -223,7 +223,7 @@ int main() {
     CHECK(ui.handleEvent(shortcut('4')) && ui.currentPageIndex() == WorkflowPages::kDrums);
   }
 
-  // Every project mute changes one physical track. Repeat and modifier
+  // Each digit controls one lane. PERC 1 includes Mid Tom and Rim. Repeat and modifier
   // shortcuts must never leak into the project mixer.
   ui.goToPage(WorkflowPages::kPattern);
   auto activeTracks = [&]() {
@@ -236,13 +236,13 @@ int main() {
   const float volumeBefore = engine.getTrackVolume(VoiceId::SynthA);
   for (const char* kit : {"808", "606", "SP12"}) {
     engine.setDrumEngine(kit);
-    const bool sp12 = engine.currentDrumEngineName() == "SP12";
-    CHECK(sp12 == (std::strcmp(kit, "SP12") == 0));
-    const int tracks[] = {0, 1, 10, 2, 3, 4, 5, 6, 7, sp12 ? 9 : 8, sp12 ? 8 : 9};
-    for (int i = 0; i < 11; ++i) {
-      auto key = keyDown("1234567890-"[i]);
+    CHECK(engine.currentDrumEngineName() == kit);
+    const int tracks[] = {0, 1, 10, 2, 3, 9, 4, 5, 6, 7};
+    for (int i = 0; i < 10; ++i) {
+      auto key = keyDown("1234567890"[i]);
       const auto before = activeTracks();
-      const auto after = before ^ (1u << tracks[i]);
+      const unsigned mask = (1u << tracks[i]) | (i == 8 ? 1u << 8 : 0u);
+      const auto after = (before & mask) ? (before & ~mask) : (before | mask);
       CHECK(ui.handleEvent(key) && activeTracks() == after);
       key.repeat = true;
       CHECK(ui.handleEvent(key) && activeTracks() == after);
@@ -252,13 +252,22 @@ int main() {
   }
   engine.setDrumEngine(originalKit);
   const auto beforeShortcuts = activeTracks();
-  CHECK(ui.handleEvent(fn('-')));
-  CHECK(ui.handleEvent(fn('_')));
+  // Neither Fn glyph is a project mute or a DX shortcut.
+  for (const char glyph : {'-', '_'}) {
+    ui.handleEvent(fn(glyph));
+    CHECK(activeTracks() == beforeShortcuts);
+  }
   CHECK(ui.currentPageIndex() == WorkflowPages::kPattern && !ui.dxEditorVisible());
   CHECK(engine.getTrackVolume(VoiceId::SynthA) == volumeBefore);
+  const auto hubBpmBefore = engine.projectBpm();
   UIEvent minus = keyDown('-');
   minus.ctrl = true;
   CHECK(ui.handleEvent(minus) && activeTracks() == beforeShortcuts);
+  CHECK(engine.projectBpm() == hubBpmBefore - 1);
+  CHECK(engine.getTrackVolume(VoiceId::SynthA) == volumeBefore);
+  minus.key = '=';
+  CHECK(ui.handleEvent(minus) && engine.projectBpm() == hubBpmBefore);
+  CHECK(ui.handleEvent(keyDown('-')) && activeTracks() == beforeShortcuts);
   CHECK(engine.getTrackVolume(VoiceId::SynthA) < volumeBefore);
   engine.setTrackVolume(VoiceId::SynthA, volumeBefore);
   CHECK(ui.handleEvent(fn('3')) && ui.dxEditorVisible());
@@ -281,8 +290,8 @@ int main() {
     ui.goToPage(WorkflowPages::kPlayer);
     closeOverlay();
     CHECK(currentPlayer()->browserVisible_);
-    bool activeBefore[10];
-    for (int t = 0; t < 10; ++t) activeBefore[t] = engine.isTrackActive(t);
+    bool activeBefore[11];
+    for (int t = 0; t < 11; ++t) activeBefore[t] = engine.isTrackActive(t);
     UIEvent plain{};
     plain.event_type = GROOVEPUTER_KEY_DOWN;
     plain.key = *d;
@@ -291,7 +300,7 @@ int main() {
     CHECK(!overlayOpen());
     // No internal track changes state: '1' must not fall through to the global
     // SYN-A mute (a mutant without the browser swallow fails here).
-    for (int t = 0; t < 10; ++t) CHECK(engine.isTrackActive(t) == activeBefore[t]);
+    for (int t = 0; t < 11; ++t) CHECK(engine.isTrackActive(t) == activeBefore[t]);
   }
   for (const char* d = "1234567890"; *d; ++d) {
     ui.goToPage(WorkflowPages::kPlayer);

@@ -20,9 +20,9 @@
 #include "src/dsp/miniacid_engine.h"
 #include "src/ui/pages/drum_sequencer_page.h"
 #include "src/ui/seqtrak_drums.h"
+#include "src/ui/miniacid_display.h"
 #undef private
 #include "src/input/performance_keyboard.h"
-#include "src/ui/miniacid_display.h"
 #include "src/ui/workflow_mode.h"
 #include "src/state/undo_owner.h"
 #include "seqtrak_drum_fixture.h"
@@ -46,7 +46,17 @@ int main() {
   std::filesystem::current_path(root);
   SD.setRoot(root);
   assert(PatternPagingService::setProjectName("test"));
-  SceneStorageSdl storage;
+  struct RecoveryStorage : SceneStorageSdl {
+    unsigned writes{};
+    bool dxMuted{}, midMuted{}, rimMuted{};
+    bool writeSceneAuto(const SceneManager& manager) override {
+      ++writes;
+      dxMuted = manager.currentScene().dx.muted;
+      midMuted = manager.getDrumMute(4);
+      rimMuted = manager.getDrumMute(6);
+      return SceneStorageSdl::writeSceneAuto(manager);
+    }
+  } storage;
   storage.setCurrentSceneName("default");
   MiniAcid engine{44100, &storage};
   engine.init();
@@ -199,8 +209,8 @@ int main() {
   unsigned scanRequests = requests();
   std::vector<unsigned char> sceneBefore(sizeof(Scene));
   std::memcpy(sceneBefore.data(), &engine.sceneManager().currentScene(), sizeof(Scene));
-  bool mutedBefore[10];
-  for (int i = 0; i < 10; ++i) mutedBefore[i] = !engine.isTrackActive(i);
+  bool mutedBefore[11];
+  for (int i = 0; i < 11; ++i) mutedBefore[i] = !engine.isTrackActive(i);
   const auto undoKind = GroovePuterUndo::undoOwner().kind();
   const auto undoSize = GroovePuterUndo::undoOwner().payloadSize();
 
@@ -422,7 +432,7 @@ int main() {
     engine.setTrackMuted(3, true);  // a mute set before hearing: the snare
     assert(display.handleEvent(altR));
     // No hearing: a digit only says how to hear; nothing is muted.
-    assert(display.handleEvent(key('3')));
+    assert(display.handleEvent(key('4')));
     assert(engine.isTrackActive(2) && has("TAB HEAR, THEN 1-0 MUTE"));
     assert(display.handleEvent(space));
     assert(screen.auditioning());
@@ -431,7 +441,7 @@ int main() {
     blocks(300, counts);
     assert(counts.kickHits > 0 && counts.drumHits > counts.kickHits);
     // Mute the kick: no kick NoteOn reaches MIDI, the other voices go on.
-    assert(display.handleEvent(key('3')));
+    assert(display.handleEvent(key('4')));
     assert(!engine.isTrackActive(2));
     assert(has("HEAR KICK MUTED"));
     Counts muted;
@@ -444,33 +454,38 @@ int main() {
     Counts restaged;
     blocks(900, restaged);
     assert(restaged.kickHits == 0 && restaged.drumHits > 0);
-    // Fn+digit in the browser is the same audition mute: Fn+3 brings the kick back.
-    assert(display.handleEvent(fn('3')));
+    // Fn+digit in the browser is the same audition mute: Fn+4 brings the kick back.
+    assert(display.handleEvent(fn('4')));
     assert(engine.isTrackActive(2) && has("KICK ON"));
     Counts back;
     blocks(900, back);
     assert(back.kickHits > 0);
     // Key repeat is ignored.
-    UIEvent rep = fn('3');
+    UIEvent rep = fn('4');
     rep.repeat = true;
     assert(display.handleEvent(rep));
     assert(engine.isTrackActive(2));
     // Mute the kick and the snare (it was muted before hearing: toggle = on).
-    assert(display.handleEvent(key('3')));
     assert(display.handleEvent(key('4')));
+    assert(display.handleEvent(key('5')));
     assert(!engine.isTrackActive(2) && engine.isTrackActive(3));
     assert(display.handleEvent(key('1')));
     assert(!engine.isTrackActive(0) && has("SYN-A MUTED"));
+    assert(display.handleEvent(fn('3')));
+    assert(!engine.isTrackActive(10) && has("HEAR DX MUTED"));
+    assert(display.handleEvent(key('9')));
+    assert(!engine.isTrackActive(6) && !engine.isTrackActive(8));
     // Hearing ends: everything is back as it was before, the snare muted.
     assert(display.handleEvent(space));
     nothingHeld();
     assert(engine.isTrackActive(0) && engine.isTrackActive(2) && !engine.isTrackActive(3));
+    assert(engine.isTrackActive(6) && engine.isTrackActive(8) && engine.isTrackActive(10));
     assert(GroovePuterState::sceneRevisionState().currentRevision == revision);
     assert(requests() == scanRequests);
     // Digits are ignored in the preview.
     assert(display.handleEvent(key('\n')));
     assert(has("MAP 8->7"));
-    assert(!display.handleEvent(key('3')) || engine.isTrackActive(2));
+    assert(!display.handleEvent(key('4')) || engine.isTrackActive(2));
     assert(engine.isTrackActive(2));
     assert(display.handleEvent(esc));
     assert(display.handleEvent(esc));
@@ -478,14 +493,20 @@ int main() {
     for (int how = 0; how < 5; ++how) {
       assert(display.handleEvent(altR));
       assert(display.handleEvent(space));
-      assert(display.handleEvent(key('3')));
-      assert(display.handleEvent(fn('5')));
+      assert(display.handleEvent(key('4')));
+      assert(display.handleEvent(fn('7')));
       assert(!engine.isTrackActive(2) && !engine.isTrackActive(4));
       if (how == 0) assert(display.handleEvent(esc));
       if (how == 1) assert(display.handleEvent(aa));
       if (how == 2) assert(display.handleEvent(opt));
       if (how == 3) assert(display.handleEvent(key('\n')));
-      if (how == 4) { engine.stop(); display.update(); display.update(); }
+      if (how == 4) {
+        engine.stop();
+        assert(display.handleEvent(fn('3')));  // stale HEAR key must not edit the project
+        assert(engine.isTrackActive(10));
+        display.update();
+        display.update();
+      }
       assert(engine.isTrackActive(2) && engine.isTrackActive(4) && !engine.isTrackActive(3));
       assert(!screen.auditioning());
       if (how == 3) assert(display.handleEvent(esc));
@@ -507,11 +528,11 @@ int main() {
     assert(screen.open() && !screen.browsing());
     assert(display.handleEvent(key('5')));  // plain 5 selects a lane
     assert(has("HAT2 STEP"));
-    assert(display.handleEvent(fn('3')));
+    assert(display.handleEvent(fn('4')));
     assert(engine.isTrackActive(2) != before && has("HAT2 STEP"));
     assert(has(before ? "KICK MUTED" : "KICK ON"));
     assert(engine.isTrackActive(2) != before);
-    assert(display.handleEvent(fn('3')));
+    assert(display.handleEvent(fn('4')));
     assert(engine.isTrackActive(2) == before);
     assert(requests() == scanRequests);
     // Plain digits are not mutes here.
@@ -520,18 +541,18 @@ int main() {
     // HUB.
     assert(display.handleEvent(key(']')));  // DRUMS -> HUB
     assert(!screen.open() && GroovePuterUi::ExternalDeviceStudio::hubOpen());
-    assert(display.handleEvent(fn('5')));
+    assert(display.handleEvent(fn('7')));
     assert(!engine.isTrackActive(4) && GroovePuterUi::ExternalDeviceStudio::hubOpen());
-    assert(display.handleEvent(fn('5')));
+    assert(display.handleEvent(fn('7')));
     assert(engine.isTrackActive(4) && requests() == scanRequests);
-    // Studio uses the ten local tracks, with 9 and 0 swapped on SP12.
+    // Local mutes are independent of kit-specific MIDI assignments.
     engine.setDrumEngine("SP12");
     assert(engine.currentDrumEngineName() == "SP12");
     assert(display.handleEvent(fn('9')));
-    assert(!engine.isTrackActive(9) && engine.isTrackActive(8));
+    assert(!engine.isTrackActive(6) && !engine.isTrackActive(8) && engine.isTrackActive(9));
     assert(display.handleEvent(fn('9')));
     assert(display.handleEvent(fn('0')));
-    assert(!engine.isTrackActive(8) && engine.isTrackActive(9));
+    assert(!engine.isTrackActive(7) && engine.isTrackActive(8) && engine.isTrackActive(9));
     assert(display.handleEvent(fn('0')));
     engine.setDrumEngine("808");
     assert(display.handleEvent(fn('9')));
@@ -564,7 +585,7 @@ int main() {
 
   // --- Hearing never touches Scene, Undo, mutes or the device ----------------
   assert(std::memcmp(sceneBefore.data(), &engine.sceneManager().currentScene(), sizeof(Scene)) == 0);
-  for (int i = 0; i < 10; ++i) assert(engine.isTrackActive(i) == !mutedBefore[i]);
+  for (int i = 0; i < 11; ++i) assert(engine.isTrackActive(i) == !mutedBefore[i]);
   assert(GroovePuterUndo::undoOwner().kind() == undoKind);
   assert(GroovePuterUndo::undoOwner().payloadSize() == undoSize);
   assert(requests() == scanRequests);
@@ -610,6 +631,31 @@ int main() {
     assert(!engine.isPlaying());
     local.onExit();
   }
+  // An external STOP can race the first due recovery, before page.tick().
+  // The recovery image must contain the project mix, including a partial P1.
+  display.goToPage(WorkflowPages::kDrums);
+  assert(PatternPagingService::setProjectName(storage.getCurrentSceneName()));
+  engine.setTrackMuted(10, false);
+  engine.setTrackMuted(6, false);
+  engine.setTrackMuted(8, true);
+  GroovePuterState::markSceneMutated();
+  display.update();
+  assert(display.recovery_save_pending_);
+  assert(display.handleEvent(aa));
+  assert(display.handleEvent(space));
+  assert(engine.isPlaying());
+  assert(display.handleEvent(key('3')));
+  assert(display.handleEvent(key('9')));
+  assert(!engine.isTrackActive(10) && !engine.isTrackActive(6) && !engine.isTrackActive(8));
+  const auto beforeWrites = storage.writes;
+  display.recovery_save_due_ms_ = millis();
+  engine.stop();
+  display.update();
+  display.update();
+  assert(engine.isTrackActive(10) && engine.isTrackActive(6) && !engine.isTrackActive(8));
+  assert(storage.writes == beforeWrites + 1);
+  assert(!storage.dxMuted && !storage.midMuted && storage.rimMuted);
+  assert(!display.recovery_save_pending_);
   std::puts("SEQTRAK rhythm audition PASS");
   return 0;
 }

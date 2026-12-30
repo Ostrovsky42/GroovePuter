@@ -29,6 +29,8 @@ struct CellState {
   bool velocityKnown{true};
   bool sounding{false};
   int8_t timing{0};
+  bool alternateTone{false};
+  bool stackedTone{false};
 };
 
 struct ViewConfig {
@@ -201,6 +203,10 @@ void drawEditor(IGfx& gfx, const ViewConfig& cfg, const LayoutMetrics& m, CellFn
       const int hitW = 11 - 2 * inset;
       gfx.fillRect(x + inset, y + 2, hitW, 4,
                    c.velocityKnown ? editorHitInk(p.drums, c.velocity) : p.drums);
+      // Local percussion only. A bar beneath a hit marks the alternate
+      // tone. A split hit represents two independent, coincident voices.
+      if (c.stackedTone) gfx.fillRect(x + 5, y + 2, 1, 4, p.background);
+      if (c.alternateTone || c.stackedTone) gfx.fillRect(x + 2, y + 6, 7, 1, p.warning);
       if (c.sounding) gfx.fillRect(x + 2, y + 6, 7, 1, p.live);
       if (c.customOrLocked) drawLockCornerMark(gfx, x, y, 10, 7, settings);
       if (c.accent) gfx.fillRect(x + 3, y + 4, 5, 1, settings);
@@ -259,6 +265,12 @@ void draw(IGfx& gfx, const ViewConfig& cfg, const LayoutMetrics& m, CellFn&& cel
             drawLockCornerMark(gfx, cx, cy, cellW, cellH,
                                IGfxColor(AmberTheme::NEON_ORANGE));
           }
+        }
+        if (c.hit && cellH >= 5) {
+          if (c.stackedTone) gfx.fillRect(cx + cellW / 2, cy + 1, 1, cellH - 2,
+                                          IGfxColor(AmberTheme::BG_DEEP_BLACK));
+          if (c.alternateTone || c.stackedTone)
+            gfx.fillRect(cx + 2, cy + cellH - 2, cellW - 4, 1, IGfxColor(AmberTheme::NEON_ORANGE));
         }
         if (cfg.playheadCol == col) {
           AmberWidgets::drawGlowBorder(gfx, cx, cy, cellW, cellH,

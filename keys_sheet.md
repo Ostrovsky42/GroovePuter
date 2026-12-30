@@ -1,8 +1,8 @@
 # SEQTRAK Studio keys · 0.9.75-polish.1
 
-**Project DX · 0.9.78-dx.11** · `Fn+3` or `Alt+3` opens the [DX track](MANUAL.md#dx-midi-track). `Opt` or `Alt+R` switches between STEPS and MELODY. Use `Alt+O` on DX to toggle local sound. Press `Tab` for MIDI, then `M` for memory, `D` for timing, `P` for DSP or `C` for cores. On C, press `Enter` while stopped to change mode. Use `J` for DUAL timings, `K` for DETAIL voices and `T` for outgoing Clock. Press `Fn+6` for SONG and assign a slot in the DX column with `B` and `Q..I`. In the project’s HUB OVERVIEW, `3` mutes DX and `Ctrl+-` lowers the selected local volume. [DX test guide](docs/testing/DX_MIDI_11.ru.md).
+**Project DX · 0.9.78-dx.12** · `Fn+3` or `Alt+3` opens the [DX track](MANUAL.md#dx-midi-track). `Opt` or `Alt+R` switches between STEPS and MELODY. Use `Alt+O` on DX to toggle local sound. Press `Tab` for MIDI, then `M` for memory, `D` for timing, `P` for DSP or `C` for cores. On C, press `Enter` while stopped to change mode. Use `J` for DUAL timings, `K` for DETAIL voices and `T` for outgoing Clock. Press `Fn+6` for SONG and assign a slot in the DX column with `B` and `Q..I`. In the project’s HUB OVERVIEW, `3` mutes DX and `-` lowers the selected local volume. [DX test guide](docs/testing/DX_MIDI_11.ru.md).
 
-**Project vs. Studio.** Plain project mutes run from `1` A, `2` B and `3` DX through `4 5 6 7 8 9 0 -` for drums. Inside SEQTRAK Studio, `Fn+1..0` controls the ten local tracks. `Fn+3` there mutes kick.
+**Project and Studio mutes.** `1` A, `2` B, `3` DX, `4` Kick, `5` Snare, `6` Clap, `7` Hat 1, `8` Hat 2, `9` Perc 1 and `0` Perc 2. Use plain digits in HUB OVERVIEW and `Fn+digit` in SEQTRAK Studio. In DRUMS (`Fn+4`), `V` changes the sound on one Perc step. For a split Perc 1 cell it selects a layer. `M` mutes that layer, `9` mutes both.
 
 **DX output** · `NO ROUTE` means no pattern destination. `USB OFFLINE` and `DIN OPEN` describe the local ports. You can [export the Song](docs/user/MIDI_SETUP.md#export-the-committed-song) in any of these states. On **Export MIDI**, press `Enter` to review the first map and again to write the file.
 
@@ -51,7 +51,7 @@ In the local Melody Roll, use `Shift+J` to zoom between one, two and four bars, 
 | R | Read the pattern again. CHANGED, STALE and TIMEOUT never trigger a page reload by themselves; after STOP SEQTRAK the pattern is read again once the SEQTRAK has stopped. |
 | 4 on Cardputer | Inspect SEQTRAK drums from Melody. Esc returns to the same melody. Alt+T leaves Studio. |
 | [ / ] | Cycle `HUB ↔ MELODY ↔ DRUMS` inside SEQTRAK Studio (when no draft/modal is open) |
-| Fn+1..0 | Internal mutes on HUB, MELODY, DRUMS and the rhythm browser (1/2 SYN-A/SYN-B, 3..0 drum voices, SP12 swaps 9/0). A toast identifies the voice, for example `KICK MUTED` or `KICK ON`. While a rhythm is heard it is the audition mute (restored when hearing ends, scene not marked). Key repeat is ignored; no drafts, modals or SysEx are touched. Plain digits keep their meaning |
+| Fn+1..0 | Internal mutes on HUB, MELODY, DRUMS and the rhythm browser (1/2/3 A/B/DX, 4..0 drums on every kit). A toast identifies the voice, for example `KICK MUTED` or `KICK ON`. While a rhythm is heard it is the audition mute (restored when hearing ends, scene not marked). Key repeat is ignored; no drafts, modals or SysEx are touched. Plain digits keep their meaning |
 | Alt+H | Open contextual SEQTRAK Studio help |
 | Esc | Cancel a draft/modal or leave SEQTRAK Studio |
 | Space | Toggle GroovePuter transport and send MIDI Start/Stop when GroovePuter is master. With external clock follow, toggle output mute. |

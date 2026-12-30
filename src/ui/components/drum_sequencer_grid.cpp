@@ -3,6 +3,7 @@
 #include "drum_grid_geometry.h"
 #include "step_timing_mark.h"
 #include "../project_mute_keys.h"
+#include "../drum_lanes.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -24,25 +25,24 @@ bool hasStepSettingsDot(const DrumStep& step) {
          Marks::drumFieldCustom(step, 3);
 }
 
-const char* drumVoiceLabel(const std::string& engine, int voice) {
+const char* drumVoiceLabel(const std::string&, int voice) {
   if (voice < 0 || voice >= NUM_DRUM_VOICES) return "----";
 
-  // Keep the physical voice order and stable label pointers for the whole grid.
+  // The public callback and label API still use physical voices. Both
+  // percussion layers share the PR1 row and its project mute key.
   struct Labels {
     char text[NUM_DRUM_VOICES][5]{};
-    constexpr Labels(bool sp12, bool tr606) {
+    constexpr Labels() {
       const char* names[] = {"KIK", "SNR", "HH1", "HH2", "PR1", "PR2",
-                             tr606 ? "CYM" : "RIM", tr606 ? "---" : "CLP"};
+                             "PR1", "CLP"};
       for (int v = 0; v < NUM_DRUM_VOICES; ++v) {
-        text[v][0] = GroovePuterUi::projectMuteKey(v + 2, sp12);
+        text[v][0] = GroovePuterUi::projectMuteKey(v + 2);
         for (int i = 0; i < 3; ++i) text[v][i + 1] = names[v][i];
       }
     }
   };
-  static constexpr Labels standard(false, false), sp12(true, false), tr606(false, true);
-  if (engine == "SP12") return sp12.text[voice];
-  if (engine == "606") return tr606.text[voice];
-  return standard.text[voice];
+  static constexpr Labels labels{};
+  return labels.text[voice];
 }
 
 void drawLocalGridWithView(IGfx& gfx,
@@ -55,9 +55,10 @@ void drawLocalGridWithView(IGfx& gfx,
                            bool editor = false) {
   const DrumPatternSet& patternSet = miniAcid.sceneManager().getCurrentDrumPattern();
   const std::string engine = miniAcid.currentDrumEngineName();
-  const char* labels[NUM_DRUM_VOICES]{};
-  for (int v = 0; v < NUM_DRUM_VOICES; ++v) {
-    labels[v] = drumVoiceLabel(engine, v);
+  using namespace GroovePuterUi;
+  const char* labels[kDrumLaneCount]{};
+  for (int row = 0; row < kDrumLaneCount; ++row) {
+    labels[row] = drumVoiceLabel(engine, drumLaneVoice(row));
   }
   DrumGridView::ViewConfig cfg{};
   cfg.style = style;
@@ -66,23 +67,29 @@ void drawLocalGridWithView(IGfx& gfx,
   cfg.boundsW = bounds.w;
   cfg.boundsH = bounds.h;
   cfg.labelWidth = kLaneLabelWidth;
-  cfg.rowCount = NUM_DRUM_VOICES;
+  cfg.rowCount = kDrumLaneCount;
   cfg.firstStepNumber = 1;
   cfg.cursorCol = callbacks.cursorStep ? callbacks.cursorStep() : 0;
-  cfg.cursorRow = callbacks.cursorVoice ? callbacks.cursorVoice() : 0;
+  const int cursorVoice = callbacks.cursorVoice ? callbacks.cursorVoice() : 0;
+  cfg.cursorRow = drumVoiceLane(cursorVoice);
   cfg.gridFocused = callbacks.gridFocused ? callbacks.gridFocused() : false;
   cfg.playheadCol = highlightCol;
   cfg.labels = labels;
 
   const auto cellAt = [&](int col, int row) {
-    const DrumStep& stepData = patternSet.voices[row].steps[col];
+    const bool layered = row == kPerc1Lane && drumLayered(patternSet, col);
+    const int voice = layered && cfg.cursorCol == col && cfg.cursorRow == row
+                          ? cursorVoice : drumCellVoice(patternSet, row, col);
+    const DrumStep& stepData = patternSet.voices[voice].steps[col];
     DrumGridView::CellState c{};
     c.hit = stepData.hit != 0;
     c.accent = stepData.accent;
     c.velocity = effectiveVelocity(stepData);
     c.timing = stepData.timing;
     c.settingsDot = c.hit && hasStepSettingsDot(stepData);
-    c.selected = callbacks.isSelected ? callbacks.isSelected(col, row) : false;
+    c.selected = callbacks.isSelected ? callbacks.isSelected(col, voice) : false;
+    c.alternateTone = voice == 6 || (voice == 5 && stepData.isCymbal());
+    c.stackedTone = layered;
     return c;
   };
   if (editor) DrumGridView::drawEditor(gfx, cfg, metrics, cellAt);
@@ -109,8 +116,13 @@ bool DrumSequencerGridComponent::handleEvent(UIEvent& ui_event) {
   }
 
   if (ui_event.y < layout.grid_y || ui_event.y >= layout.grid_bottom) return false;
-  int voice = (ui_event.y - layout.grid_y) / layout.stripe_h;
-  if (voice < 0 || voice >= NUM_DRUM_VOICES) return false;
+  const int lane = (ui_event.y - layout.grid_y) / layout.stripe_h;
+  if (lane < 0 || lane >= GroovePuterUi::kDrumLaneCount) return false;
+  const auto& pattern = mini_acid_.sceneManager().getCurrentDrumPattern();
+  int voice = GroovePuterUi::drumCellVoice(pattern, lane, step);
+  if (lane == GroovePuterUi::kPerc1Lane && GroovePuterUi::drumLayered(pattern, step) &&
+      callbacks_.cursorVoice && callbacks_.cursorVoice() == 6 &&
+      callbacks_.cursorStep && callbacks_.cursorStep() == step) voice = 6;
   if (callbacks_.onToggle) callbacks_.onToggle(step, voice);
   return true;
 }
@@ -195,11 +207,11 @@ bool DrumSequencerGridComponent::computeLayout(GridLayout& layout) const {
   if (layout.cell_w < 1) layout.cell_w = 1;
 
   // Accent is a property of an individual hit, rendered inside its cell.
-  // The height below the step header belongs to the eight drum lanes, but
+  // The height below the step header belongs to the seven drum lanes, but
   // never to the shell-owned performance HUD/footer band.
   layout.grid_x = bounds.x + labelWidth;
   layout.stripe_h = DrumGridGeometry::laneHeight(
-      bounds.y, bounds.h, kStepHeaderHeight, NUM_DRUM_VOICES);
+      bounds.y, bounds.h, kStepHeaderHeight, GroovePuterUi::kDrumLaneCount);
 
   layout.grid_y = bounds.y + kStepHeaderHeight;
 
@@ -211,7 +223,7 @@ bool DrumSequencerGridComponent::computeLayout(GridLayout& layout) const {
     layout.cell_w = kEditorStepWidth;
     layout.grid_w = kEditorWidth;
   }
-  layout.grid_h = layout.stripe_h * NUM_DRUM_VOICES;
+  layout.grid_h = layout.stripe_h * GroovePuterUi::kDrumLaneCount;
 
   layout.grid_right = layout.grid_x + layout.grid_w;
   layout.grid_bottom = layout.grid_y + layout.grid_h;

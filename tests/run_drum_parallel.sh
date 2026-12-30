@@ -8,9 +8,10 @@ export TMPDIR="$GP_WORK" SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy
 out="$GP_WORK/obj"
 make -s -C platform_sdl -j"${JOBS:-3}" -f - OUT="$out" \
     SEQTRAK_FLAGS='-Os -DGROOVEPUTER_DUAL_HOST -pthread' \
-    "$out/test_drum_parallel" "$out/test_dx_editor" <<'MAKE'
+    "$out/test_drum_parallel" "$out/test_drum_step_timbre" "$out/test_dx_editor" <<'MAKE'
 include ../tests/seqtrak_sdl.mk
 $(eval $(call compile,../tests/test_drum_parallel.cpp))
+$(eval $(call compile,../tests/test_drum_step_timbre.cpp))
 $(eval $(call compile,../tests/test_dx_editor.cpp))
 MAKE
 for mode in 0 1 2; do
@@ -23,5 +24,6 @@ for mode in 0 1 2; do
   fi
 done
 export GROOVEPUTER_LEARN_PATH="$GP_WORK/cc.dat"
+isolated_run "$out/test_drum_step_timbre"
 isolated_run "$out/test_dx_editor"
 echo "Serial, dual and detailed rendering match. DX mode selection PASS"

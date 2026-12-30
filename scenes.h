@@ -102,12 +102,29 @@ struct DrumStep {
   uint8_t hit : 1 {0};
   uint8_t accent : 1 {0};
   uint8_t unused : 6 {0};
+
+  // The low flag is reserved for Song ownership. Keep the six-byte step
+  // layout of existing SD pages and use the high flag for PERC 2 only.
+  static constexpr uint8_t kRimChoice = 0x10;
+  static constexpr uint8_t kCymbal = 0x20;
+  constexpr bool prefersRim() const { return (unused & kRimChoice) != 0; }
+  constexpr void setPrefersRim(bool on) {
+    unused = static_cast<uint8_t>((unused & ~kRimChoice) | (on ? kRimChoice : 0));
+  }
+  constexpr uint8_t toneFlags() const { return unused & (kRimChoice | kCymbal); }
+  constexpr bool isCymbal() const { return (unused & kCymbal) != 0; }
+  constexpr void setCymbal(bool on) {
+    unused = static_cast<uint8_t>((unused & ~kCymbal) | (on ? kCymbal : 0));
+  }
+
   uint8_t velocity = 100;
   int8_t timing = 0;
   uint8_t fx = 0;
   uint8_t fxParam = 0;
   uint8_t probability = 100;
 };
+
+static_assert(sizeof(DrumStep) == 6, "Drum step page layout changed");
 
 struct DrumPattern {
   static constexpr int kSteps = 16;
@@ -147,6 +164,29 @@ struct DrumPatternSet {
   DrumPattern voices[kVoices];
   AutomationLane lanes[kMaxLanes];
   PatternGroove groove;
+
+  // Only edits to the timbre selection need extra JSON. The actual mid tom
+  // and rim hits, including overlaps, stay in their original voice arrays.
+  uint16_t rimChoiceMask() const {
+    uint16_t mask = 0;
+    for (int i = 0; i < DrumPattern::kSteps; ++i)
+      if (voices[4].steps[i].prefersRim()) mask |= 1u << i;
+    return mask;
+  }
+  uint16_t cymbalMask() const {
+    uint16_t mask = 0;
+    for (int i = 0; i < DrumPattern::kSteps; ++i)
+      if (voices[5].steps[i].isCymbal()) mask |= 1u << i;
+    return mask;
+  }
+  void setRimChoiceMask(uint16_t mask) {
+    for (int i = 0; i < DrumPattern::kSteps; ++i)
+      voices[4].steps[i].setPrefersRim(mask & (1u << i));
+  }
+  void setCymbalMask(uint16_t mask) {
+    for (int i = 0; i < DrumPattern::kSteps; ++i)
+      voices[5].steps[i].setCymbal(mask & (1u << i));
+  }
   bool isEmpty() const;
 };
 
@@ -731,6 +771,7 @@ private:
   void popContext();
   void handlePrimitiveNumber(double value, bool isInteger);
   void handlePrimitiveBool(bool value);
+  bool drumToneField() const;
   bool dxField() const;
   bool songExportMapField() const;
 
@@ -1102,6 +1143,11 @@ bool SceneManager::writeSceneJson(TWriter&& writer) const {
         if (!writeDrumPattern(patternSet.voices[v])) return false;
       }
       if (!writeChar(']')) return false;
+
+      const auto rimChoice = patternSet.rimChoiceMask();
+      const auto cymbal = patternSet.cymbalMask();
+      if (rimChoice && (!writeLiteral(",\"rimPref\":") || !writeInt(rimChoice))) return false;
+      if (cymbal && (!writeLiteral(",\"cym\":") || !writeInt(cymbal))) return false;
 
       bool hasLanes = false;
       for (int l = 0; l < DrumPatternSet::kMaxLanes; ++l) {

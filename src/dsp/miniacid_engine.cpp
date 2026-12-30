@@ -476,7 +476,8 @@ void MiniAcid::init() {
 }
 
 void MiniAcid::reset() {
-  dxLiveMuted_ = false;
+  projectGroupMute_ = {};
+  auditionMutes_ = {};
   clearTrackPulses_();
   endLiveWindow();
   matrixPhase_ = 0;
@@ -1218,6 +1219,13 @@ bool MiniAcid::endRhythmAudition(uint32_t session) {
   using namespace GroovePuterRhythm::QuantizedGenerationDetail;
   if (g_auditionContext.owner != this) return false;
   if (!endAuditionSession(session)) return false;
+  // A hardware or MIDI Stop can end HEAR before the browser ticks. Restore
+  // here so the first recovery write after Stop sees the original project.
+  for (int track = 0; track < kPulseTracks; ++track) {
+    const auto bit = 1u << track;
+    if (auditionMutes_.touched & bit) setTrackMuted(track, !(auditionMutes_.activeBefore & bit));
+  }
+  auditionMutes_ = {};
   if (!g_auditionInvalid.load(std::memory_order_acquire) ||
       !g_auditionCleanupPublished.exchange(true, std::memory_order_acq_rel))
     barrierRhythmAuditionDrums_();
@@ -2170,10 +2178,26 @@ void MiniAcid::setTrackMuted(int index, bool muted) {
   }
 }
 
+bool MiniAcid::toggleTrackMask(uint16_t mask, uint32_t auditionSession) {
+  if (auditionSession && !rhythmAuditionSessionValid(auditionSession)) return false;
+  uint16_t active = 0;
+  for (int track = 0; track < kPulseTracks; ++track)
+    if ((mask & (1u << track)) && isTrackActive(track)) active |= 1u << track;
+  if (auditionSession) {
+    auditionMutes_.activeBefore |= active & ~auditionMutes_.touched;
+    auditionMutes_.touched |= mask;
+  }
+  auto& memory = auditionSession ? auditionMutes_.group : projectGroupMute_;
+  const uint16_t next = memory.toggle(active, mask);
+  for (int track = 0; track < kPulseTracks; ++track)
+    if (mask & (1u << track)) setTrackMuted(track, !(next & (1u << track)));
+  return true;
+}
+
 uint16_t MiniAcid::liveControlActiveMask() const {
   if (liveControlMask_ != kNoLiveControlMask) return liveControlMask_;
   uint16_t active = 0;
-  for (int track = 0; track < 10; ++track) {
+  for (int track = 0; track < kPulseTracks; ++track) {
     if (isTrackActive(track)) active |= static_cast<uint16_t>(1u << track);
   }
   return active;
@@ -2184,6 +2208,7 @@ void MiniAcid::updateLiveControlActiveMask_(uint16_t mask) {
   const uint16_t before = liveControlActiveMask();
   liveControlMask_ = mask;
   const uint16_t silenced = before & ~liveControlActiveMask();
+  if (silenced & (1u << 10)) barrierDx_();
   for (int voice = 0; voice < NUM_303_VOICES; ++voice) {
     if (silenced & (1u << voice)) hardBarrierPatternPlayback_(voice);
   }
@@ -2193,7 +2218,7 @@ void MiniAcid::updateLiveControlActiveMask_(uint16_t mask) {
 }
 
 void MiniAcid::setLiveControlActiveMask(uint16_t active) {
-  updateLiveControlActiveMask_(active & 0x03ffu);
+  updateLiveControlActiveMask_(active & GroovePuterPerformance::LiveControlMix::kAll);
 }
 
 void MiniAcid::clearLiveControlActiveMask() {
@@ -3172,11 +3197,6 @@ void MiniAcid::setDxMelodyActive(bool enable) {
   scene.dxMelodies.enabled ^= 1u << slot;
 }
 
-void MiniAcid::setDxLiveMuted(bool muted) {
-  dxLiveMuted_ = muted;
-  if (muted) barrierDx_();
-}
-
 void MiniAcid::setDxLocalEnabled(bool enabled) {
   dxLocalEnabled_ = enabled && dxVoice_ != nullptr;
   if (!dxLocalEnabled_) {
@@ -3627,7 +3647,7 @@ struct MiniAcid::DrumBatch {
       if constexpr (detailed) cycles.finish(DspTiming::MidTom, renderCycles());
     }
     if (!playbackMuteHighTom) {
-      drumsMix += drums->processHighTom() * trackVolumes[(int)VoiceId::DrumTomH];
+      drumsMix += drums->processPerc2() * trackVolumes[(int)VoiceId::DrumTomH];
       if constexpr (detailed) cycles.finish(DspTiming::HighTom, renderCycles());
     }
     if (!playbackMuteRim) {
@@ -3755,6 +3775,9 @@ void MiniAcid::generateAudioBuffer(int16_t *buffer, size_t numSamples) {
   const bool playbackMuteHighTom = playbackTrackMuted_(7, muteHighTom);
   const bool playbackMuteRim = playbackTrackMuted_(8, muteRim);
   const bool playbackMuteClap = playbackTrackMuted_(9, muteClap);
+  // Muted lanes skip their render calls. Discard the new cymbal's long
+  // tail at the block boundary so it cannot restart on unmute.
+  if (playbackMuteHighTom) drums->stopPerc2Cymbal();
 
   const float* trackVolumes = sceneManager_.currentScene().trackVolumes;
 #if GROOVEPUTER_ENABLE_TAPE
@@ -3909,7 +3932,7 @@ if(sampleStore) samplerTrack->triggerPad(3, accent?1.0f:0.6f, *sampleStore, step
 if(sampleStore) samplerTrack->triggerPad(4, accent?1.0f:0.6f, *sampleStore, step.fx == (uint8_t)StepFx::Reverse);
 #endif
  } break;
-                     case kDrumHighTomVoice: if (!playbackMuteHighTom) { drums->triggerHighTom(accent, trigVelocity);
+                     case kDrumHighTomVoice: if (!playbackMuteHighTom) { drums->triggerPerc2(retrigDrums_[v].cymbal, accent, trigVelocity);
 #if GROOVEPUTER_ENABLE_SAMPLER
 if(sampleStore) samplerTrack->triggerPad(5, accent?1.0f:0.6f, *sampleStore, step.fx == (uint8_t)StepFx::Reverse);
 #endif
@@ -4676,6 +4699,7 @@ bool MiniAcid::saveSceneToStorage() {
 
 bool MiniAcid::autoSaveSceneRecovery() {
   if (draftMask_ || !sceneStorage_ || playing) return false;
+  if (auditionMutes_.touched) return false;
   syncSceneStateToManager();
   // A resident page takes precedence over JSON on boot. Commit both or keep
   // the previous pair, including when power fails between the two writes.
@@ -4695,6 +4719,8 @@ void MiniAcid::setDeviceMasterVolume(float value) {
 }
 
 void MiniAcid::applySceneStateFromManager() {
+  projectGroupMute_ = {};
+  auditionMutes_ = {};
   if (playing) publishPatternAllNotesOff_();
   sounds_.reset();
   lastLiveHz_[0] = lastLiveHz_[1] = 0;
@@ -5087,8 +5113,11 @@ void PatternGenerator::generateRandomDrumPattern(DrumPatternSet& patternSet) {
 
   for (int v = 0; v < drumVoiceCount; ++v) {
     for (int i = 0; i < stepCount; ++i) {
-      patternSet.voices[v].steps[i].hit = false;
-      patternSet.voices[v].steps[i].accent = false;
+      DrumStep& step = patternSet.voices[v].steps[i];
+      step.hit = false;
+      step.accent = false;
+      step.setCymbal(false);
+      step.setPrefersRim(false);
     }
   }
 
@@ -5985,7 +6014,8 @@ void MiniAcid::triggerDrumVoice_(int voiceIdx, const DrumStep& step) {
         LedManager::instance().onVoiceTriggered(VoiceId::DrumTomM, sceneManager_.currentScene().led);
         break;
     case kDrumHighTomVoice:
-        drums->triggerHighTom(accent, (uint8_t)step.velocity);
+        retrigDrums_[voiceIdx].cymbal = step.isCymbal();
+        drums->triggerPerc2(step.isCymbal(), accent, (uint8_t)step.velocity);
 #if GROOVEPUTER_ENABLE_SAMPLER
         if (sampleStore) samplerTrack->triggerPad(5, accent ? 1.0f : 0.6f, *sampleStore, rev);
 #endif

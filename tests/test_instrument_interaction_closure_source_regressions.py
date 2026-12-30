@@ -122,11 +122,12 @@ def main() -> None:
         "legacy persisted retrig values must use the shared R1..R8 execution bound",
     )
 
-    # Drum grid must fit all eight lanes and map visible names to global mute
+    # Drum grid must fit all seven lanes and map visible names to global mute
     # digits. Accent is an individual hit property, not an aggregate ACC row.
     require(
         "GroovePuterUi::projectMuteKey(" in GRID
-        and 'engine == "SP12"' in GRID
+        and "cfg.rowCount = kDrumLaneCount;" in GRID
+        and 'engine == "SP12"' not in GRID
         and "GroovePuterUi::projectMuteKey(" in HUB,
         "the grid and HUB must share the project mute layout, including SP12",
     )
@@ -140,7 +141,7 @@ def main() -> None:
             and "c.hit && c.accent" in GRID_VIEW,
             "accent state must be visible on the actual hit cell")
     require("layout.grid_y = bounds.y + kStepHeaderHeight;" in GRID,
-            "all height below the step header must belong to the eight drum lanes")
+            "all height below the step header must belong to the seven drum lanes")
 
     accent = between(DRUM, "if (key_a) {", "if (key_b")
     require("activeDrumVoice()" in accent and "activeDrumStep()" in accent,
@@ -153,8 +154,10 @@ def main() -> None:
             "drum A must not accent the entire time column")
 
     require(
-        DRUM.count("value.hit = !value.hit;") == 2
-        and DRUM.count("value.accent = false;") >= 2,
+        "toggleHit(activeDrumVoice(), step);" in DRUM
+        and "toggleHit(activeDrumVoice(), activeDrumStep());" in DRUM
+        and "value.hit = !value.hit;" in DRUM
+        and "value.accent = false;" in DRUM,
         "drum hit toggle must clear accent so remove/re-add cannot resurrect hidden accent",
     )
     engine_toggle = between(
