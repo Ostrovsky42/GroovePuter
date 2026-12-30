@@ -381,15 +381,21 @@ int main() {
     display.goToPage(WorkflowPages::kDrums);
     gfx.texts.clear();
     display.update();
-    assert(!gfx.has("RHYTHMS ["));
+    // The browser title and group are separate labels. The closed grid
+    // also mentions RHYTHMS in its shortcut hint, so match the whole title.
+    const auto browserVisible = [&] {
+      for (const auto& label : gfx.texts) if (label == "RHYTHMS") return true;
+      return false;
+    };
+    assert(!browserVisible());
     assert(display.handleEvent(aa));  // Aa opens the browser on the DRUMS grid
     gfx.texts.clear();
     display.update();
-    assert(gfx.has("RHYTHMS ["));
+    assert(browserVisible() && gfx.has("VAR ") && gfx.has("ESC CLOSE"));
     assert(display.handleEvent(aa));  // and closes it again
     gfx.texts.clear();
     display.update();
-    assert(!gfx.has("RHYTHMS ["));
+    assert(!browserVisible());
     display.goToPage(WorkflowPages::kSynthA);
   }
 
