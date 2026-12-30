@@ -70,7 +70,7 @@ class SelectionPopup final {
       open_ = false;
       return SelectionPopupResult::Confirmed;
     }
-    if (event.key == 0x1B || event.key == 0x08) {
+    if (event.key == 0x1B || event.key == 0x08 || event.scancode == GROOVEPUTER_ESCAPE) {
       open_ = false;
       return SelectionPopupResult::Cancelled;
     }

@@ -113,8 +113,16 @@ assert "You do not need this panel for" in quickstart
 
 assert "../user/QUICKSTART.md" in docs_index or "user/QUICKSTART.md" in docs_index
 assert "first-session guide for v0.9.38" in docs_index
-assert "user workflow manual for the 0.9.58-dev candidate" in docs_index
-assert "Cardputer ADV key map for the 0.9.58-dev candidate" in docs_index
+candidate_version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+assert re.fullmatch(r"\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?(?:\+[A-Za-z0-9.-]+)?", candidate_version)
+assert (ROOT / "keys_sheet.md").read_text(encoding="utf-8").startswith(
+    f"# SEQTRAK Studio keys · {candidate_version}\n"
+)
+assert f"# GroovePuter {candidate_version}\n" in (ROOT / "docs/releases/TAKE_GENRES.md").read_text(encoding="utf-8")
+assert f"## Build and test {candidate_version}" in readme
+assert f"v{candidate_version} integration candidate" in keys
+assert f"user workflow manual for the {candidate_version} candidate" in docs_index
+assert f"Cardputer ADV key map for the {candidate_version} candidate" in docs_index
 assert "(tests/SONG_JAM_CARDPUTER_ADV.md)" in docs_index
 assert "(docs/tests/SONG_JAM_CARDPUTER_ADV.md)" in manual
 assert (ROOT / "docs/tests/SONG_JAM_CARDPUTER_ADV.md").is_file()
@@ -122,7 +130,7 @@ assert "latest packaged GitHub Release is **v0.9.38**" in docs_index
 assert "latest packaged GitHub Release" in docs_index
 assert "older 0.9.1-era manual" not in docs_index
 
-assert manual.startswith("# GroovePuter Manual — v0.9.58-dev integration candidate")
+assert manual.startswith(f"# GroovePuter Manual — v{candidate_version} integration candidate")
 assert "docs/user/QUICKSTART.md" in manual
 assert "GENERATE: GENRE -> FEEL" in manual
 assert "GEN is the optional local generation-target panel inside GENRE" in manual

@@ -1,6 +1,6 @@
 # GroovePuter Key Map — Cardputer ADV
 
-This is the key reference for the unpublished v0.9.58-dev integration candidate. `Alt+H` opens page-aware on-device help; this file is the full expert reference.
+This is the key reference for the unpublished v0.9.65-take.1 integration candidate. `Alt+H` opens page-aware on-device help; this file is the full expert reference.
 
 ## First Five Minutes
 
@@ -18,6 +18,18 @@ You do not need the whole table below before making music. Start with these rule
 These are beginner rules, not global overrides. In particular, `D` means DEVELOP in this first-session vocabulary only on MATERIAL; MATERIAL BANK keeps `D` as derive and Synth pages keep their own development/edit semantics.
 
 `Alt+V` opens GENRE directly.
+
+Compare P2 and P3 with `G` at NORMAL. In Techno listen for the returning bass loop,
+in UK Garage for the pickup and stab. In Breaks and DnB lock A in TAKE if the
+bass should stay fixed. Leave at least one active cell open for a new take.
+For Acid compare accents and slides on A. In Dub/Reggae lock A to try different
+offbeat replies on B. In DnB keep the drums to compare sub gates against the same kick.
+Keep drums in Breaks and Funk/Soul to hear bass placement against the same beat.
+Keep A in Hip-Hop to compare clipped endings and echoes on B.
+Keep A and drums in Synthwave and Rave to compare held notes with quiet repeats on B.
+Keep B and drums in Darksynth and Electro. In Electro compare the single-bar
+GENRE bass at P3 with the second and fourth bars of MATERIAL 4B. In House,
+keep A and listen to the length of the Synth B reply at NORMAL or LIVELY.
 
 For the complete first-session walkthrough see [`../../../docs/user/QUICKSTART.md`](../../../docs/user/QUICKSTART.md).
 
@@ -96,7 +108,7 @@ Move with the arrows. `Enter` toggles KEEP (padlock) and OPEN (no padlock). ALL 
 
 `Tab` on the ALL column opens `TAKE ALL`. Edit GENRE, KEY, MODE and HARMONY here. On KEY use Left/Right for root, Enter to pick a scale, `M` for the next scale and `H` for harmony. Root and scale changes immediately transpose KEEP and OPEN bass and lead in every ON bar by scale degree. Drums stay unchanged. OFF bars catch up when switched on. Chromatic notes keep their offset from the nearest scale degree. Ties use the lower degree. A shorter scale uses its last degree for higher degrees. `CANNOT TRANSPOSE` leaves the previous key and notes intact if a root shift goes outside MIDI range. Use `G` only to reroll OPEN cells.
 
-In either scope, `Tab` or `Esc` returns to the same grid cell. The new key stays in effect for the next roll. Discard restores the key from before the draft.
+In either scope, `Tab` or `Esc` returns to the same grid cell. The new key stays in effect for the next roll. `Ctrl+Z` in the draft discards the entire draft and restores the previous key.
 
 `Esc` in the grid or keeping the last cell opens the summary. In a regular TAKE, OPEN cells become rests. Both modes omit OFF bars. `X` discards, `Esc` goes back and `Enter` opens SONG placement. Choose a row with Up/Down or jump eight with Left/Right. `Enter` places the draft. If any row is occupied, `OVERWRITE ROWS n-m?` asks for confirmation. `Enter` replaces the row references, including Voice and STEPS overrides. The old patterns remain in their slots. `Esc` cancels and returns to the row cursor. Later rows stay put. The song extends as needed up to row 128. `Esc` at the cursor returns to the draft. Leaving the workflow discards the draft. `Ctrl+Z` in SONG undoes placement in one step.
 
@@ -242,39 +254,28 @@ The scrollable INPUT list on PERFORM has three groups, top to bottom: `--- MIDI 
 
 ## GENRE 1/3
 
+In **0.9.65-take.1** the line beside `G` previews the next target. Check `APPLY` separately before pressing `Enter`.
+
 | Key | Action |
 |---|---|
-| `Tab` / `Up/Down` | Select Genre/Variant/Rhythm/Apply field |
-| `Left/Right` | Adjust selected field |
-| `Enter` | Open `RECIPE` or `SCALE` list; otherwise apply selected policy. On `APPLY` with the SEQTRAK profile the genre's sound is also sent (see Sound presets) |
-| `G` | Explicit full Stage 15 generation |
-| `P` | Cycle the request level `P1` -> `P2` -> `P3` (P1 faithful to the classic, canon and recipe; P2 variation, a recognisable pattern with limited changes; P3 rework, freer transformation, default since 0.9.17; only on P3 can MATERIAL `D` develop a phrase, on P2 it shows `P: SET P3, THEN G`) |
-| `Left/Right` on KEY | Choose the project tonic; affects the next generation |
-| `M` on KEY | Cycle the project scale; affects the next generation |
+| `Up/Down`, `Left/Right` | Select a field, then adjust it |
+| `Tab` | Open GEN to change the target. `Esc` returns to GENRE. A second `Tab` opens FEEL. |
+| `G` | Generate the displayed target. STEPS always writes one bar, even in `Profile only`. MELODY writes to A or B. TAKE opens a four-bar [draft](#genre-take-grid) while stopped. |
+| `Enter` on RECIPE or KEY | Open the recipe or scale list. Choose with `Up/Down`, confirm with `Enter` or cancel with `Esc`. |
+| `Enter` elsewhere on GENRE or on GEN | Run APPLY and send a [sound preset](#sound-presets) when available. This can replace steps even when G shows MELODY or TAKE. |
+| `P` | Cycle STYLE through P1 (original), P2 (variation) and P3 (transform). At P3, listen for changes in House stab length or Electro bass timing. |
+| `Left/Right`, `M` on KEY | Change the project root or cycle the scale immediately |
 | `H` on KEY | Open the `LEGACY/AUTO/GRAPH` harmony strategy list (new projects start on `AUTO`) |
-| `N` | Apply the next named preset (Classic Acid, Rave Acid, Synthwave, EBM, Detroit, Darksynth); sets Genre and Variant, then applies per the `APPLY` mode |
-| `M` on other fields | Cycle the `APPLY` mode: `STYLE ONLY`, `NEW TAKE`, `NEW TAKE + TEMPO` |
+| `N` | Choose the next named preset and run APPLY |
+| `M` on other fields | Cycle APPLY. `Profile only` keeps the steps. `New steps` replaces one bar of drums and A+B (`ALL`) or just A+B (`KEEP DR`). The BPM option also sets the displayed tempo. |
 
-During PLAY, accepted full generation publishes at the next real `BAR_START`; while
-stopped it commits immediately. Repeated accepted `G` rerolls the same selected
-musical identity through the bounded session attempt stream.
+`*` marks an edit to genre, recipe, rhythm or harmony. `SCENE` names the active genre and recipe while you browse. Leaving GENRE keeps your genre, recipe and rhythm choices pending here and drops unapplied harmony changes. Other pages use the active profile.
 
-In a selector, `Up/Down` chooses an item, `Enter` confirms it, and `Esc` cancels.
-On the KEY row, `Enter` opens the scale list; `Left/Right` changes the tonic directly.
-GENRE/RECIPE/RHYTHM selections remain pending until the `APPLY` row is confirmed;
-the project `KEY` is changed immediately and affects the next generation.
-The harmony strategy selected with `H` waits for `G` or `APPLY`; leaving GENRE before that
-drops it and shows `H:<choice> NOT APPLIED: STILL <current>`.
+`!` marks a project tempo outside the displayed range. Browsing keeps the tempo. The BPM option affects new steps from APPLY or `G` on STEPS. `G` on MELODY or TAKE leaves BPM unchanged. New steps take effect immediately when stopped. During PLAY, `QUEUED` means they start at the next bar.
 
-### Sound presets (SEQTRAK)
+### Sound presets
 
-ENTER on `APPLY` with the SEQTRAK profile sends the genre's sound to the two synths:
-Synth A on MIDI channel 8, Synth B on channel 9. Five controllers per synth, in this order:
-`CUTOFF` (74), `ATTACK` (73), `RELEASE` (75), `REVERB` (91), `DELAY` (94). `VOLUME` and `PAN`
-are not part of a preset. The steps go out one per frame; each one waits until the
-dispatcher has applied the previous one. The controller selected on the synth page before
-the send is selected again afterwards. Other profiles only show the hint `ENT: STYLE (SOUND: SEQTRAK)`;
-on the SEQTRAK profile the hint is `ENT: STYLE + SOUND`, on the APPLY row.
+An available preset is marked `+SOUND` on APPLY. When `Enter` runs APPLY, the six genres below also send synth settings on the `SEQTRAK`, `GM`, `REAPER`, `FM-1` and `S-1` profiles, even in `Profile only`. `G` skips this send. On SEQTRAK, Synth A uses MIDI channel 8 and Synth B uses channel 9. Each synth receives `CUTOFF` (74), `ATTACK` (73), `RELEASE` (75), `REVERB` (91) and `DELAY` (94) in that order. Volume and pan stay unchanged. The previous controller selection is restored.
 
 | Genre | Synth A | Synth B | Hint |
 |---|---|---|---|
@@ -295,9 +296,9 @@ Listen on the device before judging them.
 | Field | Values | What it does |
 |---|---|---|
 | `TARGET` | `STEPS` / `MELODY A` / `MELODY B` / `TAKE` | Plain `G` with TAKE opens a four-bar draft. `MELODY A/B`: `G` on GENRE writes a phrase into that synth's Melody; `G` on a synth's STEPS writes that synth's Melody. The synth switches to its Melody first; drums and steps stay. |
-| `DRUMS` | `NEW` / `KEEP` | With `TARGET STEPS`: `NEW` makes a whole new TAKE (drums and both synths); `KEEP` rebuilds only the two synths against the drums already in the slot. A Melody never touches the drums. Enter with APPLY NEW TAKE follows it too. |
-| `LENGTH` | `1/2/4/8` bars | Phrase length for a Melody (`G`, `Alt+G`) and for the MATERIAL TAKE; the same value as MATERIAL `LENGTH`. |
-| `LIVELY` | `CALM` / `NORMAL` / `LIVELY` | Which template level Synth B reads (the lead in melodic genres, the chords in chord genres). `CALM` always reads the sparse level (P3 template); `LIVELY` always reads the variation level (P2); `NORMAL` follows the style `P`: P1 the base level, P2 and P3 the variation level. |
+| `DRUMS` | `NEW` / `KEEP` | On STEPS, `NEW` replaces drums and both synths. `KEEP DRUMS` replaces only A+B. APPLY uses this setting whenever it writes steps. MELODY always keeps drums. TAKE uses its own grid. |
+| `LENGTH` | `1/2/4/8` bars | Shared with MATERIAL. A Melody with notes or more than one bar keeps its own length. `SLOT` beside G means the saved Melody must load before its length is known. |
+| `LIVELY` | `CALM` / `NORMAL` / `LIVELY` | Adjust density separately from STYLE. The result depends on the genre and recipe. |
 | `NOTES` | `SHORT` / `MIXED` / `LONG` | How long generated Melody notes ring: the genre's gate, some held on to the next note (more before rests), or all legato. Steps have no note length. |
 
 Settings live for the session.

@@ -182,7 +182,7 @@ for needle in (
     "regenerateWithQuantizedCommit(",
     "if (doRegenerate && mini_acid_.isPlaying())",
     "AudioTask keeps rendering the current bar",
-    'resultLabel = "TAKE -> NEXT BAR";',
+    'resultLabel = "STEPS -> NEXT BAR";',
 ):
     require(GENRE, needle, f"GENRE quantized route changed: {needle}")
 if "mini_acid_.stop();" in GENRE or "mini_acid_.start();" in GENRE:

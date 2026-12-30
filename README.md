@@ -4,7 +4,7 @@
 
 [First five minutes](docs/user/QUICKSTART.md) · [Быстрый старт](docs/user/QUICKSTART.ru.md) · [Manual](MANUAL.md) · [Key map](src/ui/docs/keys.md) · [MIDI setup](docs/user/MIDI_SETUP.md)
 
-**[0.9.58-dev](docs/releases/0_9_58_RELEASE.md)** is the development build shown here. **[v0.9.38](https://github.com/Ostrovsky42/GroovePuter/releases/tag/v0.9.38)** is the latest published and packaged release.
+**[0.9.65-take.1](docs/releases/TAKE_GENRES.md)** is the unpublished integration candidate. Screenshots show the earlier [0.9.58-dev](docs/releases/0_9_58_RELEASE.md) build. **[v0.9.38](https://github.com/Ostrovsky42/GroovePuter/releases/tag/v0.9.38)** is the latest published and packaged release.
 
 <picture>
   <source media="(max-width: 640px)" srcset="docs/screenshots/0.9.58-dev/grooveputer-mobile.png">
@@ -123,13 +123,13 @@ GENERATE has two workflow pages, **GENRE** and **FEEL**. GEN is the optional mid
 
 For M5Launcher, choose **`GroovePuter-0.9.38.bin`**. The full `.merged.bin` image overwrites the first 4 MB, including M5Launcher and your saved USB role. If upgrading from v0.9.24 or earlier, move `scenes`, `patterns`, `projects` and `midi` under `/grooveputer/` after making a backup.
 
-## Build and test 0.9.58-dev
+## Build and test 0.9.65-take.1
 
 The local build uses the pinned Arduino dependencies and the FS1B build script. These commands leave the device untouched.
 
 ```bash
 bash scripts/install_arduino_deps.sh
-GROOVEPUTER_BUILD_VERSION=0.9.58-dev bash scripts/build_cardputer_dynbuffers.sh --warnings all
+bash scripts/build_cardputer_dynbuffers.sh --warnings all
 ```
 
 With SDL2, SDL2_gfx and Python 3 installed, run the host checks and the JAM, GRAB and SEQTRAK scenarios.
@@ -141,7 +141,7 @@ bash tests/run_hub_midi_grab_ui.sh
 bash tests/run_seqtrak.sh
 ```
 
-The [release workflow](.github/workflows/release.yml) sets the product USB role and TILT flags. The [candidate checklist](docs/releases/0_9_58_READINESS.md) records build settings, known test failures and remaining checks on hardware.
+The [release workflow](.github/workflows/release.yml) sets the product USB role and TILT flags. The [earlier TAKE checklist](docs/releases/0_9_58_READINESS.md) records build settings, known test failures and remaining checks on hardware.
 
 ## Contributing
 

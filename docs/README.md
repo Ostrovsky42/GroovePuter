@@ -4,15 +4,15 @@ The latest packaged GitHub Release is **v0.9.38**. For that version use the [ins
 
 ## Start here
 
-### Playing 0.9.58-dev
+### Playing 0.9.65-take.1
 
-This branch contains an unpublished integration candidate. The screenshots show the SDL simulator.
+See the [integration notes](releases/TAKE_GENRES.md) for scope and verification. The screenshots show the earlier 0.9.58-dev SDL simulator.
 
 | I want to… | Open |
 | --- | --- |
 | Write and export a first Song | [First five minutes](user/QUICKSTART.md) · [Быстрый старт](user/QUICKSTART.ru.md) |
-| Learn the whole instrument | [Manual](../MANUAL.md) — user workflow manual for the 0.9.58-dev candidate |
-| Look up a shortcut | [Keys](../src/ui/docs/keys.md) — Cardputer ADV key map for the 0.9.58-dev candidate |
+| Learn the whole instrument | [Manual](../MANUAL.md) — user workflow manual for the 0.9.65-take.1 candidate |
+| Look up a shortcut | [Keys](../src/ui/docs/keys.md) — Cardputer ADV key map for the 0.9.65-take.1 candidate |
 | Repeat a section, make a variation or try JAM | [SONG and JAM](SONG_PAGE_QUICKSTART.md) |
 | Connect a keyboard or SEQTRAK | [MIDI setup and first read](user/MIDI_SETUP.md) · [Studio keys](../keys_sheet.md) |
 | Recover from an error | [Troubleshooting](user/TROUBLESHOOTING.md) |
