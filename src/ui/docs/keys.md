@@ -506,6 +506,8 @@ With Song mode off and PAIR closed, keep any working synth parts with `Alt+Enter
 ## MATERIAL
 
 Automatic creation and development are disabled. Use the slot review to inspect available space.
+
+Older builds could display `CAN'T GROW: SONG F FORM`. The manual route still works. In SONG, select the source rows and press `F`. Review the references before inserting the form.
 ### Make room (MATERIAL, `R`)
 
 Check the FREE count. `Alt+]` opens the next page without clearing this one.
