@@ -81,14 +81,16 @@ int main() {
     state = PhraseNotesCursor::changeGrid(state, +1, eightBars);
     assert(state.grid == Grid::ThirtySecond);
     assert(PhraseNotesCursor::tick(state) == 48);
+    // One control cycles all three SNAP settings. At a common grid
+    // point, wrapping in either direction must preserve absolute time.
     state = PhraseNotesCursor::changeGrid(state, +1, eightBars);
-    assert(state.grid == Grid::ThirtySecond);
+    assert(state.grid == Grid::Eighth && PhraseNotesCursor::tick(state) == 48);
     state = PhraseNotesCursor::changeGrid(state, -1, eightBars);
-    assert(state.grid == Grid::Sixteenth);
+    assert(state.grid == Grid::ThirtySecond && PhraseNotesCursor::tick(state) == 48);
     state = PhraseNotesCursor::changeGrid(state, -1, eightBars);
-    assert(state.grid == Grid::Eighth);
+    assert(state.grid == Grid::Sixteenth && PhraseNotesCursor::tick(state) == 48);
     state = PhraseNotesCursor::changeGrid(state, -1, eightBars);
-    assert(state.grid == Grid::Eighth);
+    assert(state.grid == Grid::Eighth && PhraseNotesCursor::tick(state) == 48);
   }
 
   {

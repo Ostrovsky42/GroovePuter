@@ -16,21 +16,14 @@ assert "phrase_focus_bar_" not in HDR
 old = "std::min<uint16_t>(\n      phrase.lengthTicks, 2 * PhraseRuntime::kTicksPerBar)"
 assert old not in CPP, "Phrase draw must not stay hard-wired to the first two bars"
 
-# The window is still derived rather than hard-wired -- the assertion above
-# guarantees that -- but it is no longer expressed in subticks. The single-lane
-# renderer resolves a bar window and a magnified detail window, both in ticks,
-# so the names to pin are those. windowStartSubtick/windowEndSubtick belonged
-# to the retired lane-packed renderer.
-assert "barStart" in CPP and "barEnd" in CPP, \
-    "the drawn bar window must still be derived from the viewport"
-# The magnified lane is gone: pitch on the vertical axis shows a short note and
-# the melody's shape at once, so a second view of the same bar is no longer
-# needed. The law it served -- every drawn window is derived, never fixed --
-# now applies to the pitch axis instead.
-assert "lowestNote" in CPP and "centreNote" in CPP, \
-    "the pitch window must be derived from the selection, not fixed"
-assert "anchorNote" in CPP, \
-    "the pitch window must follow the selected sound"
+# The shared piano roll now maps the cursor step, zoom and anchored pitch
+# to a visible window. The linked editor and local editor have different rows.
+assert "MelodyRollPitchMap::build<roll.rows>" in CPP
+assert "geometry.firstStep * PhraseNotesView::cell" in CPP
+assert "zoom * PhraseNotesView::bar" in CPP
+assert "viewport.totalBars" in CPP and "cursorTick / 24" in CPP
+assert "noteAt(selected).pitch" in CPP and "first_note_pitch_" in CPP
+assert "roll_view_" in CPP and "MelodyRollCanvas::grid" in CPP
 
 assert "UI::drawStandardFooter" in CPP or "UI::publishShellFooter" in CPP
 # Footer literals moved to plain words with the beginner redesign. Pinned as
