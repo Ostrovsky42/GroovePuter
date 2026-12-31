@@ -1,0 +1,64 @@
+Archive 1bfa0f2c, Linux x86_64, 15.2.0 -O2, SDL 2.32.10, SDL2_gfx 1.0.2
+$ bash tests/run_live_state_experiment.sh --red
+RED: group restored mask only, expected A=100, actual=20
+exit=1
+$ bash tests/run_live_state_experiment.sh run=1
+PASS regression live_control_mix
+PASS regression 0975_fx
+SAVE 3 groups sidecar=94 bytes
+PASS cold load, wrong project, corruption, truncation, atomic rejection
+PASS boundary row=1 tick=96
+PASS enabled delay PCM peak=3719 at frame=1704
+PASS boundary row=2 tick=384
+PASS boundary row=1 tick=480
+PASS solo, release, PERC1, A -> S -> A, bypass plain=0.087489 protected=0.000000
+PASS boundary row=2 tick=576
+CONFIG sample_rate=22050 frames=512 bpm=97
+SIZE host masks=24 states=160 delta=136 sidecar3=94
+COST masks audio512 n=2568 ns p50=113454 p99=121272 max=136344
+COST masks apply n=96 ns p50=81 p99=235 max=235
+COST states audio512 n=2568 ns p50=115339 p99=153928 max=232426
+COST states apply n=1152 ns p50=259 p99=2389 max=5398
+COST states bypass n=48 ns p50=486 p99=1836 max=1836
+PASS stop/restart, stale scene, unsupported voice, callback allocation calls=0
+exit=0
+$ bash tests/run_live_state_experiment.sh run=2
+PASS regression live_control_mix
+PASS regression 0975_fx
+SAVE 3 groups sidecar=94 bytes
+PASS cold load, wrong project, corruption, truncation, atomic rejection
+PASS boundary row=1 tick=96
+PASS enabled delay PCM peak=3719 at frame=1704
+PASS boundary row=2 tick=384
+PASS boundary row=1 tick=480
+PASS solo, release, PERC1, A -> S -> A, bypass plain=0.087489 protected=0.000000
+PASS boundary row=2 tick=576
+CONFIG sample_rate=22050 frames=512 bpm=97
+SIZE host masks=24 states=160 delta=136 sidecar3=94
+COST masks audio512 n=2568 ns p50=114395 p99=124679 max=262878
+COST masks apply n=96 ns p50=73 p99=276 max=276
+COST states audio512 n=2568 ns p50=114927 p99=130102 max=277299
+COST states apply n=1152 ns p50=243 p99=1732 max=4090
+COST states bypass n=48 ns p50=409 p99=1732 max=1732
+PASS stop/restart, stale scene, unsupported voice, callback allocation calls=0
+exit=0
+$ bash tests/run_live_state_experiment.sh run=3
+PASS regression live_control_mix
+PASS regression 0975_fx
+SAVE 3 groups sidecar=94 bytes
+PASS cold load, wrong project, corruption, truncation, atomic rejection
+PASS boundary row=1 tick=96
+PASS enabled delay PCM peak=3719 at frame=1704
+PASS boundary row=2 tick=384
+PASS boundary row=1 tick=480
+PASS solo, release, PERC1, A -> S -> A, bypass plain=0.087489 protected=0.000000
+PASS boundary row=2 tick=576
+CONFIG sample_rate=22050 frames=512 bpm=97
+SIZE host masks=24 states=160 delta=136 sidecar3=94
+COST masks audio512 n=2568 ns p50=112791 p99=121207 max=495956
+COST masks apply n=96 ns p50=78 p99=373 max=373
+COST states audio512 n=2568 ns p50=112511 p99=507970 max=544100
+COST states apply n=1152 ns p50=244 p99=3328 max=7664
+COST states bypass n=48 ns p50=423 p99=3678 max=3678
+PASS stop/restart, stale scene, unsupported voice, callback allocation calls=0
+exit=0
