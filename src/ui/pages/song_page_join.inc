@@ -132,13 +132,23 @@ void SongPage::drawJoin(IGfx& gfx) {
   for (int i = 0; i < 4; ++i) gfx.fillRect(134 + i, 19 + i, 1, 7 - 2 * i, p.ink);
   std::snprintf(label, sizeof label, "SONG %c", 'A' + slot);
   text(4, 99, label, p.text);
-  UI::drawTakeWaveform(gfx, mini_acid_, {49, 95, 128, 13});
+  if (song.positions[first].dx || song.positions[last].dx) {
+    for (int side = 0; side < 2; ++side) {
+      const int number = song.positions[rows[side]].dx;
+      if (number && number <= 16)
+        std::snprintf(label, sizeof label, "DX %c%02d",
+                      scene.dxMelodies.active(number - 1) ? 'M' : 'P', number);
+      else std::snprintf(label, sizeof label, "DX --");
+      text(53 + side * 80, 99, mini_acid_.dxAudible() ? label : "DX MUTE", p.synth(2));
+    }
+  } else UI::drawTakeWaveform(gfx, mini_acid_, {49, 95, 128, 13});
   std::snprintf(label, sizeof label, "BAR %d/%d", (current == rows[1] ? bars : 0) + bar + 1,
                 bars * 2);
   text(236 - gfx.textWidth(label), 99, label, p.secondary);
 
   char back[28];
-  if (preview_.loop)
+  if (!preview_.song) std::snprintf(back, sizeof back, "ESC TO PATTERN");
+  else if (preview_.loop)
     std::snprintf(back, sizeof back, "ESC TO LOOP %02d-%02d", preview_.start + 1, preview_.end + 1);
   else
     std::snprintf(back, sizeof back, "ESC TO SONG");

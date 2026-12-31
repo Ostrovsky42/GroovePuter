@@ -80,6 +80,14 @@ inline void formatSongPatternLabel(const MiniAcid& engine,
                 static_cast<char>('A' + bank), slot);
 }
 
+int dxReferenceCount(const Scene& scene, int number) {
+  if (number <= 0) return 0;
+  int count = 0;
+  for (const auto& song : scene.songs)
+    for (const auto& row : song.positions) count += row.dx == number;
+  return count;
+}
+
 inline int gridPatternAt(const MiniAcid& engine, int slot, int row, SongLane lane) {
   if (!lane.dx) return engine.songPatternAtSlot(slot, row, lane.track);
   const auto& song = engine.sceneManager().currentScene().songs[slot];
@@ -382,6 +390,7 @@ void SongPage::tick() {
 }
 
 void SongPage::onExit() {
+  capture_.row = -1;
   closeLiveMatrix();
   endTransition();
   // Leaving SONG ends a waiting open: it must not fire later against another cell.
@@ -988,7 +997,7 @@ bool SongPage::canRehearse() {
 
 bool SongPage::startTransition() {
   if (!canRehearse()) return true;
-  if (!mini_acid_.songModeEnabled()) { showToast("ALT+M: SONG ON FIRST", 1000); return true; }
+  if (mini_acid_.pairPlayActive(2)) { showToast("END DX PAIR FIRST", 900); return true; }
   if (mini_acid_.activeSongSlot() != mini_acid_.songPlaybackSlot()) {
     showToast("SELECT PLAYING SONG", 900);
     return true;
@@ -1013,11 +1022,17 @@ bool SongPage::startTransition() {
   }
   showToast("", 0);
   withRuntimeAudioGuard([&] {
+    preview_.song = mini_acid_.songModeEnabled();
+    preview_.steps = 0;
+    for (int v = 0; v < 2; ++v)
+      if (mini_acid_.currentSequencedSource(v) == MiniAcid::SequencedSource::Pattern)
+        preview_.steps |= 1 << v;
     preview_.loop = mini_acid_.loopModeEnabled();
     preview_.start = mini_acid_.loopStartRow();
     preview_.end = mini_acid_.loopEndRow();
     preview_.position = mini_acid_.currentSongPosition();
     preview_.active = true;
+    if (!preview_.song) mini_acid_.setSongMode(true);
     mini_acid_.setLoopRange(first, last);
     mini_acid_.setLoopMode(true);
     mini_acid_.setSongPosition(from);
@@ -1032,6 +1047,12 @@ void SongPage::endTransition() {
     if (mini_acid_.isPlaying()) mini_acid_.stop();
     mini_acid_.setLoopRange(preview_.start, preview_.end);
     mini_acid_.setLoopMode(preview_.loop);
+    if (!preview_.song) {
+      mini_acid_.setSongMode(false);
+      for (int v = 0; v < 2; ++v)
+        mini_acid_.setSequencedSource(v, preview_.steps & (1 << v)
+            ? MiniAcid::SequencedSource::Pattern : MiniAcid::SequencedSource::Phrase);
+    }
     mini_acid_.setSongPosition(preview_.position);
     preview_.active = false;
   });
@@ -1507,7 +1528,16 @@ bool SongPage::handleEventLegacyUnowned(UIEvent& ui_event) {
             }
         } else if (trk == SongTrack::Drums) {
             targetPage = 5;
-            if (patIndex >= 0) withAudioGuard([&]() { mini_acid_.setDrumPatternIndex(patIndex); });
+            if (patIndex >= 0) {
+                if (songPatternPage(patIndex) != mini_acid_.currentPageIndex()) {
+                    showToast("OPEN SOURCE PAGE FIRST", 1000);
+                    return true;
+                }
+                withAudioGuard([&]() {
+                    mini_acid_.setDrumBankIndex(songPatternBank(patIndex));
+                    mini_acid_.setDrumPatternIndex(songPatternIndexInBank(patIndex));
+                });
+            }
         }
 
         if (targetPage >= 0) {
@@ -1679,6 +1709,7 @@ const std::string & SongPage::getTitle() const {
 }
 
 void SongPage::draw(IGfx& gfx) {
+  if (capture_.row >= 0) { drawCapture(gfx); return; }
   if (matrixOpen_) { drawLiveMatrix(gfx); return; }
   if (preview_.active) {
     drawJoin(gfx);
@@ -1719,7 +1750,10 @@ void SongPage::draw(IGfx& gfx) {
             mini_acid_) >= 0) {
       songHint = "CTRL+B AGAIN: CANCEL SWITCH";
     } else if (dxFocused) {
-      songHint = dxLinked ? "ENT OPEN  Q-I PAT  B BANK  D LINK" : "ENT OPEN  Q-I PAT  B BANK";
+      songHint = dxLinked ? "ENT OPEN  D LINK  CTRL+D COPY" : "C LOOP>SONG  ENT OPEN  Q-I PAT";
+      if (dxLinked && dxReferenceCount(mini_acid_.sceneManager().currentScene(),
+                                      song.positions[cursorRow()].dx) > 1)
+        songHint = "DX LINKED  CTRL+U SPLIT  ENT OPEN";
     } else if (trackValid &&
                (cellTrack == SongTrack::SynthA || cellTrack == SongTrack::SynthB)) {
       songHint = "ENT OPEN  OPT SRC  CTRL+B PLAY  F FORM";
@@ -1735,8 +1769,6 @@ void SongPage::draw(IGfx& gfx) {
       if (refs > 1) {
         std::snprintf(shared, sizeof(shared), "LINK x%d CTRL+U SPLIT ENT OPEN F FORM", refs);
         songHint = shared;
-      } else if (dxLinked) {
-        songHint = "D LINK  ENT OPEN  L LOOP  F FORM";
       } else if (refs == 1) {
         songHint = "D LINK CTRL+D UNIQUE ENT OPEN F FORM";
       }
@@ -1744,7 +1776,7 @@ void SongPage::draw(IGfx& gfx) {
     if (has_selection_) {
       songHint = "L LOOP SELECTION  ESC CLEAR  K JOIN";
     } else if (trackValid && !dxLinked && mini_acid_.songPatternAt(cursorRow(), cellTrack) < 0) {
-      songHint = "J JAM  K JOIN  L LOOP  Q-I PAT  F FORM";
+      songHint = "C LOOP>SONG  J JAM  K JOIN  F FORM";
     }
     if (mini_acid_.songModeEnabled() && mini_acid_.loopModeEnabled() && !has_selection_ &&
         GroovePuterRhythm::LiveSongArrangementDetail::pendingPlaybackSwitchTarget(mini_acid_) < 0) {
@@ -2412,6 +2444,9 @@ void SongPage::drawRetroClassicStyle(IGfx &gfx) {
     if (mini_acid_.isWaitingForRehearsal()) {
       gfx.setTextColor(p.warning);
       gfx.drawText(statusRight - gfx.textWidth("PAUSE"), y + 1, "PAUSE");
+    } else if (!songMode) {
+      gfx.setTextColor(p.ink);
+      gfx.drawText(statusRight - gfx.textWidth("C LOOP>SONG"), y + 1, "C LOOP>SONG");
     }
   }
   if (liveMix) drawLockIcon(gfx, x + w - 8, y + 2, p.cursor);
@@ -2525,16 +2560,28 @@ void SongPage::drawRetroClassicStyle(IGfx &gfx) {
           if (split_compare_ && gfx.textWidth(value) > cellW &&
               !lane.dx && (lane.track == SongTrack::SynthA || lane.track == SongTrack::SynthB)) ++value;
         }
-        if (selected) gfx.fillRect(tx, ry, cellW - 1, rowH, p.cursor);
+        const bool focused = selected && row == cursorRowValue && t == cursor_track_;
+        if (selected) gfx.fillRect(tx, ry, cellW - 1, rowH, focused ? p.cursor : p.cellBeat);
         const auto ink = editable && (!loop || inLoop)
             ? songLaneInk(p, lane) : p.secondary;
-        gfx.setTextColor(selected ? p.background : pattern == -2 ? p.warning :
+        gfx.setTextColor(focused ? p.background : selected ? p.text : pattern == -2 ? p.warning :
                          pattern < 0 ? p.rule : ink);
         gfx.drawText(tx + (cellW - gfx.textWidth(value)) / 2, ry + 1, value);
       }
       // Final playhead overlay remains visible even on the focused cell.
       if (playingRow)
         gfx.fillRect(paneX, ry, 1, rowH, p.live);
+    }
+    if (editable && has_selection_) {
+      const int left = cellX(minSelTrack), right = cellX(maxSelTrack) + cellWidth(maxSelTrack) - 1;
+      const int top = cellsTop + (std::max(minSelRow, scroll_row_) - scroll_row_) * rowH;
+      const int bottom = cellsTop + (std::min(maxSelRow + 1, scroll_row_ + visibleRows) - scroll_row_) * rowH;
+      if (bottom > top) {
+        gfx.drawRect(left, top, right - left, bottom - top, p.cursor);
+        if (minSelRow < scroll_row_) gfx.fillRect(left + 3, top, right - left - 6, 1, p.rule);
+        if (maxSelRow >= scroll_row_ + visibleRows)
+          gfx.fillRect(left + 3, bottom - 1, right - left - 6, 1, p.rule);
+      }
     }
   };
 
@@ -3168,6 +3215,7 @@ bool SongPage::generateEntireRow() {
 
 #include "song_page_join.inc"
 #include "song_page_form.inc"
+#include "song_page_capture.inc"
 #include "song_page_copy.inc"
 #include "song_page_r4_owner.inc"
 #include "song_live_matrix.h"

@@ -118,6 +118,7 @@ bool SongPage::undoPreparedSongState() {
 bool SongPage::handleEvent(UIEvent& ui_event) {
   using namespace GroovePuterUndo;
 
+  if (capture_.row >= 0) return handleCapture(ui_event);
   if (TakeUi::grid.placing) return handlePlacement(ui_event);
   if (matrixOpen_ || (!ui_event.alt && !ui_event.ctrl && !ui_event.meta &&
       !preview_.active && !form_view_ && !pending_open_.active &&
@@ -405,6 +406,9 @@ bool SongPage::handleEvent(UIEvent& ui_event) {
   }
 
   const char lowerKey = normalizedSongR4Key(ui_event);
+  if (!ui_event.ctrl && !ui_event.alt && !ui_event.meta &&
+      (lowerKey == 'c' || ui_event.scancode == GROOVEPUTER_C))
+    return ui_event.repeat || startCapture();
   if (!ui_event.alt && !ui_event.meta &&
       !UIInput::isArrowCode(ui_event.scancode) &&
       (lowerKey == 'd' || (ui_event.ctrl && lowerKey == 'u'))) {

@@ -231,17 +231,20 @@ void SongPage::drawForm(IGfx& gfx) {
   // pickups, drops and silent cells appear exactly where they will be placed.
   constexpr SongTrack lanes[] = {SongTrack::Drums, SongTrack::SynthA,
                                  SongTrack::SynthB, SongTrack::Voice};
-  const char* names[] = {"DRUM", "BASS", "LEAD", "VOX"};
-  bool voice = false;
-  for (int r = first; r < insertAt; ++r)
+  bool voice = false, dx = false;
+  for (int r = first; r < insertAt; ++r) {
     voice |= GroovePuterUndo::SongEdit::patternAt(song, r, SongTrack::Voice) >= 0;
-  const int laneCount = voice ? 4 : 3;
-  const int top = voice ? 50 : 55;
-  const int pitch = voice ? 10 : 12;
+    dx |= song.positions[r].dx != 0;
+  }
+  const char* names[] = {"DRUM", "BASS", "LEAD", voice ? "VOX" : "DX", "DX"};
+  const int laneCount = 3 + voice + dx;
+  const int dxLane = dx ? laneCount - 1 : -1;
+  const int top = laneCount > 3 ? 50 : 55;
+  const int pitch = laneCount == 5 ? 8 : laneCount == 4 ? 10 : 12;
   auto xFor = [rows](int row) { return 36 + (row * 200 + rows / 2) / rows; };
   put(4, 39, "CURVE", p.secondary);
   for (int lane = 0; lane < laneCount; ++lane)
-    put(4, top + lane * pitch, names[lane], lane < 3 ? p.track(static_cast<int>(lanes[lane])) : p.secondary);
+    put(4, top + lane * pitch, names[lane], lane == dxLane ? p.synth(2) : lane < 3 ? p.track(static_cast<int>(lanes[lane])) : p.secondary);
 
   int offset = 0, prevY = 0;
   for (int i = 0; i < curve.count; ++i) {
@@ -249,7 +252,7 @@ void SongPage::drawForm(IGfx& gfx) {
     const bool selected = i == form_section_;
     const int x = xFor(offset);
     const int width = xFor(offset + section.bars) - x - 1;
-    const int y = top - 5 - (voice ? 2 : 3) * EnergyCurve::energyRank(section.energy);
+    const int y = top - 5 - (laneCount > 3 ? 2 : 3) * EnergyCurve::energyRank(section.energy);
     if (selected) gfx.fillRect(x, 33, width, 57, focus);
     if (i) gfx.fillRect(x - 1, std::min(y, prevY), 1, std::abs(y - prevY) + 1, p.divider);
     gfx.fillRect(x, y, width, selected ? 2 : 1, selected ? p.cursor : p.ink);
@@ -258,10 +261,14 @@ void SongPage::drawForm(IGfx& gfx) {
       const int left = xFor(offset), w = xFor(offset + 1) - left - 1;
       for (int lane = 0; lane < laneCount; ++lane) {
         const int laneY = top + lane * pitch;
-        const int track = GroovePuterUndo::SongEdit::trackIndex(lanes[lane]);
         gfx.fillRect(left, laneY + 1, w, 6, selected ? rail : dim);
-        if (planned.position.patterns[track] >= 0)
-          gfx.fillRect(left, laneY + 2, w, 4, lane < 3 ? p.track(track) : p.text);
+        if (lane == dxLane) {
+          if (planned.position.dx) gfx.fillRect(left, laneY + 2, w, 4, p.synth(2));
+        } else {
+          const int track = GroovePuterUndo::SongEdit::trackIndex(lanes[lane]);
+          if (planned.position.patterns[track] >= 0)
+            gfx.fillRect(left, laneY + 2, w, 4, lane < 3 ? p.track(track) : p.text);
+        }
       }
     }
     if (selected) gfx.fillRect(x, 89, width, 1, p.cursor);

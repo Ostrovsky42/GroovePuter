@@ -60,6 +60,16 @@ class SongPage : public IPage, public IMultiHelpFramesProvider {
   bool handleEventLegacyUnowned(UIEvent& ui_event);
   bool undoPreparedSongState();
   bool copySongRow(bool unique, bool detach);
+  struct LoopCapture {
+    int16_t row = -1;
+    int16_t id[3]{-1, -1, -1};
+    uint16_t enabled = 0;
+    uint8_t slot = 0, dx = 0, melody = 0, steps = 0;
+  } capture_;
+  const char* readLoop(LoopCapture& result) const;
+  bool startCapture();
+  bool handleCapture(const UIEvent& event);
+  void drawCapture(IGfx& gfx);
 
   // slot < 0 edits the active Song slot; a playing slot can be named explicitly.
   template <typename PrepareFn>
@@ -192,7 +202,8 @@ class SongPage : public IPage, public IMultiHelpFramesProvider {
   bool canRehearse();
   struct {
     bool active = false;
-    bool loop = false;
+    bool loop = false, song = false;
+    uint8_t steps = 0;
     uint8_t start = 0, end = 0, position = 0;
   } preview_;
   bool insertRowAtCursor();

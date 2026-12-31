@@ -2,7 +2,21 @@
 // A variation first prepares private slots and verifies Melody payloads, then
 // publishes those slots and their references together in the Song undo edit.
 namespace {
+// Use the fourth bit of the existing copy receipt. DX is project-wide,
+// never a page address or the legacy patterns[3] (Voice) lane.
+constexpr int kCopyDx = 3;
+bool blankDxSlot(const Scene& scene, int slot) {
+  if (scene.dxMelodies.slots[slot] || (scene.dxMelodies.enabled & (1u << slot))) return false;
+  const DxStep blank{};
+  for (const auto& step : scene.dx.patterns[slot].steps)
+    if (step.note || step.velocity != blank.velocity || step.gate != blank.gate) return false;
+  return true;
+}
+
 struct SongRowCopy {
+  int dxFrom = -1, dxTo = -1;
+  std::shared_ptr<DxMelodyBank::Buffer> dxMelody;
+
   int src[3]{-1,-1,-1};
   int dst[3]{-1,-1,-1};
   GroovePuterMaterial::MaterialSlotDescriptor descriptors[2]{};
@@ -40,6 +54,23 @@ struct SongRowCopy {
     auto& fs = MelodyPromotion::defaultFileSystem();
     int firstUndo = -1, undoBars = 0;
     SlotReuse::undoReceiptRange(firstUndo, undoBars);
+    if (row.dx && (onlyTrack < 0 || onlyTrack == kCopyDx)) {
+      if (row.dx > 16) return "BAD DX SLOT";
+      if (engine.pairPlayActive(2)) return "END DX PAIR FIRST";
+      if (onlyTrack == kCopyDx && dxReferenceCount(scene, row.dx) < 2) return "ALREADY UNIQUE";
+      dxFrom = row.dx - 1;
+      if (onlyTrack < 0 && blankDxSlot(scene, dxFrom) && row.patterns[0] < 0 &&
+          row.patterns[1] < 0 && row.patterns[2] < 0) return "EMPTY DX ROW";
+      for (int s = 0; s < 16; ++s) {
+        if (s == scene.dx.selected || !blankDxSlot(scene, s) || dxReferenceCount(scene, s + 1))
+          continue;
+        dxTo = s;
+        break;
+      }
+      if (dxTo < 0) return "NO FREE DX SLOT";
+      // Like Scene snapshots, DX Melody uses copy-on-write on its first edit.
+      dxMelody = scene.dxMelodies.slots[dxFrom];
+    }
     int identities = 0;
     for (int t = 0; t < 3; ++t) {
       if (onlyTrack >= 0 && onlyTrack != t) continue;
@@ -125,6 +156,13 @@ struct SongRowCopy {
     const auto& copied = redo ? receipt.before : engine.song();
     const int row = receipt.copy.row;
     const int original = row - (copied.length != previous.length);
+    if (receipt.copy.tracks & (1 << kCopyDx)) {
+      dxFrom = previous.positions[original].dx - 1;
+      dxTo = copied.positions[row].dx - 1;
+      if (dxFrom < 0 || dxFrom >= 16 || dxTo < 0 || dxTo >= 16 || dxTo == dxFrom ||
+          engine.pairPlayActive(2) || (redo && !blankDxSlot(scene, dxTo))) return false;
+      if (redo) dxMelody = scene.dxMelodies.slots[dxFrom];
+    }
     for (int t = 0; t < 3; ++t) {
       if (!(receipt.copy.tracks & (1 << t))) continue;
       const auto track = editableTrackForIndex(t);
@@ -170,6 +208,13 @@ struct SongRowCopy {
       else out = drumPatternAtLocalSlot(scene, src[2]);
       out.voices[0].steps[0].unused &= ~kSongGeneratedOwnershipBit;
     }
+    if (dxTo >= 0) {
+      scene.dx.patterns[dxTo] = clear ? DxPattern{} : scene.dx.patterns[dxFrom];
+      scene.dxMelodies.slots[dxTo].swap(dxMelody);
+      const auto flag = 1u << dxTo;
+      if (!clear && scene.dxMelodies.active(dxFrom)) scene.dxMelodies.enabled |= flag;
+      else scene.dxMelodies.enabled &= ~flag;
+    }
     published = true;
   }
 };
@@ -187,11 +232,11 @@ bool SongPage::copySongRow(bool unique, bool detach) {
   if (!detach && source.length >= Song::kMaxPositions) return refuse("SONG FULL");
   const SongPosition original = source.positions[row];
   bool valid = false;
-  const int track = SongPatternMaterializer::editableTrackIndex(trackForColumn(cursorTrack(), valid));
-  if (detach && (!valid || track < 0)) return refuse("PICK A / B / DRUMS");
-  if (detach && original.patterns[track] < 0) return refuse("EMPTY CELL");
+  const auto lane = laneForColumn(cursorTrack(), valid);
+  const int track = lane.dx ? kCopyDx : SongPatternMaterializer::editableTrackIndex(lane.track);
+  if (detach && (!valid || track < 0)) return refuse("PICK A / B / DX / DRUMS");
+  if (detach && (lane.dx ? !original.dx : original.patterns[track] < 0)) return refuse("EMPTY CELL");
   if (!detach && !original.dx && !formRowHasMaterial(source, row)) return refuse("EMPTY ROW");
-  if (unique && !detach && original.dx) return refuse("DX: D TO LINK ROW");
   if (unique && !detach && original.patterns[3] >= 0) return refuse("VOICE: USE LINK OR CTRL+U");
   const int originalLength = source.length;
   const int target = detach ? row : row + 1;
@@ -213,6 +258,7 @@ bool SongPage::copySongRow(bool unique, bool detach) {
     if (t < 2) undo.ids[t] = copy->descriptors[t].id.value;
     undo.tracks |= 1 << t;
   }
+  if (copy && copy->dxTo >= 0) undo.tracks |= 1 << kCopyDx;
   const bool committed = commitSongWithMaterial([&](Song& song) {
     if (!detach) {
       GroovePuterUndo::SongEdit::insertRow(song, target);
@@ -224,6 +270,7 @@ bool SongPage::copySongRow(bool unique, bool detach) {
       if (slot >= 0) song.positions[target].patterns[t] =
           songPatternFromPageBankIndex(mini_acid_.currentPageIndex(), slot/8, slot%8);
     }
+    if (copy && copy->dxTo >= 0) song.positions[target].dx = copy->dxTo + 1;
   }, -1, [&]() {
     if (copy) copy->publish(mini_acid_);
     if (!detach && mini_acid_.loopModeEnabled() && row <= undo.loopEnd &&
