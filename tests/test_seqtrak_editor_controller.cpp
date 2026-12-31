@@ -34,13 +34,14 @@ int main() {
     peer.deliver(reader, now++);
     editor.tick(false);
   };
-  auto send = [&](char key, bool ctrl = false, bool alt = false, KeyScanCode sc = GROOVEPUTER_NO_SCANCODE) {
+  auto send = [&](char key, bool ctrl = false, bool alt = false, KeyScanCode sc = GROOVEPUTER_NO_SCANCODE, bool fn = false) {
     UIEvent e{};
     e.event_type = GROOVEPUTER_KEY_DOWN;
     e.key = key;
     e.ctrl = ctrl;
     e.alt = alt;
     e.scancode = sc;
+    e.meta = fn;
     editor.handle(e);
   };
   editor.enter(engine, guard, 0);
@@ -67,6 +68,10 @@ int main() {
   send(0x16, true);
   assert(editor.barPreview() && editor.barPreview()->count == 4);
   assert(editor.current()->count == 2 && peer.packets == 0);
+  send(0x1a, true);
+  assert(!editor.barPreview() && reader.view()->count == 2);
+  send('z', true, false, GROOVEPUTER_Z, true);
+  assert(editor.barPreview() && editor.barPreview()->count == 4 && peer.packets == 0);
   send(0x1a, true);
   assert(!editor.barPreview() && reader.view()->count == 2);
   send(0x19, true);

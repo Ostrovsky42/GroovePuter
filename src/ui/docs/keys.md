@@ -1,6 +1,6 @@
 # GroovePuter Key Map — Cardputer ADV · v0.9.78-rc.1
 
-This key map covers the DX hardware candidate. Press `Alt+H` for help on the current page.
+This key map covers the DX hardware candidate. Press `Alt+H` for help on the current page. Use `Tab` to jump between sections, `Up/Down` to scroll and `Esc` to close.
 
 ### DX track
 
@@ -12,7 +12,7 @@ Open DX with `Fn+3` or `Alt+3`. You can edit, save and export without a MIDI rou
 | `Ctrl+1` / `Ctrl+2` | Select bank A / B |
 | Arrows, `Enter`, Backspace | Move through the 16 steps, toggle a note, clear a step |
 | `A/Z`, `S/X` | Raise/lower a semitone or an octave |
-| `N` | Toggle NOTE ENTRY. `A..L` and `Q..P` enter pitches, `-/=` shift octave and `Enter` advances |
+| `N` | Toggle NOTE ENTRY. `A..L` and `Q..P` enter pitches, `-/=` change octave and `Enter` advances |
 | `Alt+E` on STEPS | Edit VEL (1–127) or GATE (1–24 ticks). Backspace resets a field, Ctrl+Backspace resets both |
 | `Ctrl+arrows`, `Ctrl+A` | Select an area or all steps |
 | `Ctrl+C/V`, `Ctrl+Z/Y` | Copy/paste, Undo/Redo |
@@ -36,13 +36,13 @@ On MIDI, press `O` to see the destination or `NO ROUTE`. Check the [port status]
 
 Start with [your own part](../../../docs/user/QUICKSTART.md). `Space` plays or stops the active transport. `Fn+7` opens PERFORM for recording. `Fn+M` opens the workspace launcher. `Alt+H` shows page help. `D` on SONG repeats a linked row. MATERIAL BANK keeps `D` as derive.
 
-**MELODY on A, B and DX.** Put the cursor at one corner and press `Ctrl+B`. Extend the solid frame with the arrows. `Ctrl+Left/Right` steps across bars. The selection includes notes whose attacks and pitches are inside it. A long note that began to the left stays put. `A/Z` walks the key, `Ctrl+Up/Down` shifts semitones, `S/X` shifts octaves and Backspace deletes the selected attacks. `Ctrl+A` selects the entire bar. `Alt+J` zooms the local Roll through 1, 2 and 4 bars. Plain `J` joins notes.
+**MELODY on A, B and DX.** Put the cursor at one corner and press `Ctrl+B`. Extend the solid frame with the arrows. `Ctrl+Left/Right` steps across bars. The selection includes notes whose attacks and pitches are inside it. A long note that began to the left stays put. `A/Z` walks the key, `Ctrl+Up/Down` moves by semitones, `S/X` moves by octaves and Backspace deletes the selected attacks. `Ctrl+A` selects the entire bar. `Alt+J` zooms the local Roll through 1, 2 and 4 bars. Plain `J` joins notes.
 
 Use `Ctrl+C` to copy or `Ctrl+X` to move. Aim the broken outline with the arrows. `Ctrl+V` commits the preview and `Esc` cancels without cutting the source. A conflict, an incompatible clipboard or a note outside the phrase stops the operation. `Ctrl+Fn+C` is for a whole Melody.
 
 **STEPS on A, B and DX.** Leave NOTE ENTRY. Press `L` for PAIR. Use `Ctrl+A` → `Ctrl+C` → Down → `Ctrl+V` to copy all 16 steps to the next slot. No intermediate Esc is needed. Check the destination before replacing its steps. Use `Ctrl+arrows` for a smaller region. At the last slot, move back to a slot with a neighbour.
 
-**History.** Use `Ctrl+Z` for Undo and `Ctrl+Y` for Redo. Four reversible local edits fit in memory. A block counts as one. A new edit discards the redo branch. A single retained edit also supports the earlier toggle. Loading another project clears history. Leaving a working Melody can drop history that requires that slot. Use `V` for the last looper pass and Save As to keep an independent project. Device writes have no local Undo.
+**History.** Use `Ctrl+Z` for Undo and `Fn+Ctrl+Z` or `Ctrl+Y` for Redo. Hold the modifiers, then tap and release Z once per edit. Four reversible local edits fit in memory. A block counts as one. A new edit discards the redo branch. A single retained edit also supports the earlier toggle. Loading another project clears history. Leaving a working Melody can drop history that requires that slot. Use `V` for the last looper pass and Save As to keep an independent project. Device writes have no local Undo.
 ## Workflows
 
 ```text
@@ -65,7 +65,7 @@ press `Tab` on NOTES for sound editing and `Enter` on LOCAL for MORE.
 |---|---|
 | `Alt+H` | Toggle page-aware help |
 | `Ctrl+Z` | Undo last retained Pattern / Song / Phrase edit, up to four levels |
-| `Ctrl+Y` | Redo a retained edit |
+| `Fn+Ctrl+Z` or `Ctrl+Y` | Redo a retained edit |
 | `Fn+M` | Workspace launcher |
 | `Fn+Tab` | Next workflow |
 | `[` / `]` | Previous / next page inside workflow |
@@ -325,7 +325,7 @@ From NOTES, `Tab` opens LOCAL and `Alt+Tab` opens MIDI.
 | `-` / `=` in NOTE ENTRY | NOTE rows octave: 1-2 .. 5-6 (default 3-4). Steps hold C1..C7; MIDI gets the note as written, the internal synth folds notes above B4 down by octaves |
 | `L` on STEPS | PAIR VIEW + PAIR PLAY (outside NOTE ENTRY, where `L` is a pitch): rows 1-2 are slot N as now, rows 3-4 are slot N+1 of the same synth, header `A 1+2`, footer `L:1 SLOT` (`L:PAIR` when off). The cursor and every edit (note, accent, slide, clear, paste) follow the row and act on that slot with their own Undo. Slot 8 has no N+1: rows 3-4 are empty and not editable. `G`, `Alt+G`, `Ctrl+Backspace` act on slot N only (refused on rows 3-4). Plain `L` also starts PAIR PLAY (below); `L` again stops it and turns the view off. The pair is per synth and sticky: leaving the page or switching to the other synth does not stop it, and re-entering shows its view |
 | PAIR PLAY on STEPS | Started by `L` with the view: this voice plays slot N, then N+1 at the next bar line, and back, as a loop. While the transport plays, the view starts at once but the sound starts at the next bar line (footer `PAIR PLAY: WAIT NEXT BAR`, then `PAIR PLAY 1+2`); stopped, it starts at once. Pattern mode only; refused with Song on (`SONG OFF FIRST`), a Melody slot (`STEPS ONLY`), unsaved edits (`SAVE FIRST`) or a queued GO; the view stays on after a refusal. Stops on `L`, Stop, changing slot, Song on (not on leaving the page). The other synth's page shows `A:PAIR` / `B:PAIR` in the footer. The selected slot does not move. `Ctrl+L` is not used on STEPS |
-| `D` on MELODY | Vary the focused bar in place. Cycle through `ANSWER`, `SEQUENCE`, `SYNCOPATE`, `CONTOUR`, `OCTAVE`, `SHIFT -1/+1` (one sixteenth), `SHIFT -2/+2` (two sixteenths), `REVERSE` (pitch order), `STACCATO` (shorter notes), `LEGATO` (joined notes) and `ORIGINAL`. Unavailable moves are skipped. `Ctrl+Z` undoes the last change |
+| `D` on MELODY | Vary the focused bar in place. Cycle through `ANSWER`, `SEQUENCE`, `SYNCOPATE`, `CONTOUR`, `OCTAVE`, `NUDGE -1/+1` (one sixteenth), `NUDGE -2/+2` (two sixteenths), `REVERSE` (pitch order), `STACCATO` (shorter notes), `LEGATO` (joined notes) and `ORIGINAL`. Unavailable moves are skipped. `Ctrl+Z` undoes the last change |
 | `Alt+R` / `Opt` | Source STEPS <-> MELODY. With no Melody yet, `Alt+R` (or `Opt`) copies the steps into a new Melody (toast `MELODY <- STEPS`); `Ctrl+Z` removes it and returns to STEPS. On SONG, `Opt` on a cell with no Melody refuses (`NO MELODY (ALT+N ON STEPS)`). `Opt` (Cardputer) works from any synth tab |
 | `Alt+N` | New empty Melody in the current slot; its steps are replaced only on `Alt+Enter`; `Ctrl+Z` steps back; unsaved Melody edits block it |
 | `Q..I` on MELODY | In Pattern mode, load the selected slot. From 0.9.76-dev a steps-only slot opens STEPS. Use `Alt+N` for an empty Melody or `Alt+R` to copy those steps. In 0.9.75-polish.1 the empty draft opens immediately. Unsaved Melody edits block the move. |
@@ -474,7 +474,7 @@ On the DRUMS grid, select a Perc step and press `V` to change its sound. Perc 1 
 | `D` | Insert a linked repeat after this row. Changes to the patterns affect every linked cell |
 | `Ctrl+D` | At STOP insert a separate copy in free A/B/DX/Drums slots |
 | `Ctrl+U` | Separate one linked cell in place. Other tracks stay linked |
-| `Ctrl+Z`, `Ctrl+Y` | Undo or redo a linked or independent copy |
+| `Ctrl+Z`, `Fn+Ctrl+Z` or `Ctrl+Y` | Undo or redo a linked or independent copy |
 | `Ctrl+N` / `Ctrl+M` | Insert / remove row |
 | `V` | Cycle lanes ALL -> AB -> DR |
 | `X` | Split compare |
@@ -529,8 +529,8 @@ Capture a section with an independent TO destination.
 | `P` | Cycle derive parent |
 | `Enter` | Capture current Song region |
 | `D` | Derive parent into selected slot |
-| `W` | INSERT saved Phrase before `TO:` and shift following rows |
-| `Alt+W` | REPLACE Phrase lanes at `TO:` without row shift |
+| `W` | INSERT saved Phrase before `TO:` and move following rows down |
+| `Alt+W` | REPLACE Phrase lanes at `TO:` without moving other rows |
 
 A successful `W` advances TO by the phrase length.
 

@@ -81,6 +81,23 @@ int main() {
   (void)page.handleEvent(alt);
   assert(keyboard.scale() == before);
 
+  // PERFORM > KEY shows the real octave controls and both limits on the device.
+  auto tab = arrow(GROOVEPUTER_TAB);
+  auto down = arrow(GROOVEPUTER_DOWN);
+  assert(page.handleEvent(tab));
+  assert(page.handleEvent(down));
+  assert(page.handleEvent(down));
+  gfx.text.clear();
+  page.draw(gfx);
+  assert(gfx.text.find("LEFT/RIGHT  OCTAVE -2..+2") != std::string::npos);
+  for (int i = 0; i < 3; ++i) assert(page.handleEvent(right));
+  assert(keyboard.octaveShift() == 2);
+  for (int i = 0; i < 5; ++i) assert(page.handleEvent(left));
+  assert(keyboard.octaveShift() == -2);
+  for (int i = 0; i < 2; ++i) assert(page.handleEvent(right));
+  auto escape = arrow(GROOVEPUTER_ESCAPE);
+  assert(page.handleEvent(escape));
+
   // The target toast and live header must agree with the startup output lanes.
   using namespace GroovePuterMidi;
   using namespace GroovePuterOutput;

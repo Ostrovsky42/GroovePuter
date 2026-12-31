@@ -1147,7 +1147,7 @@ bool MiniAcidDisplay::handleEvent(UIEvent event) {
             const bool toggle = !owner.undoDepth() && owner.redoDepth() == 1;
             if (!owner.selectHistory(redo || toggle)) {
                 UI::showToast(!owner.hasUndo() ? "REDO: EMPTY" :
-                              redo ? "REDO LIMIT  CTRL+Z UNDO" : "UNDO LIMIT  CTRL+Y REDO", 1000);
+                              redo ? "REDO LIMIT  CTRL+Z UNDO" : "UNDO LIMIT  REDO: FN+CTRL+Z / CTRL+Y", 1000);
                 return true;
             }
         }

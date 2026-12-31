@@ -5,19 +5,25 @@
 
 namespace GroovePuterUndoUx {
 
-inline bool isUndoShortcut(const UIEvent& event) {
-  if (event.event_type != GROOVEPUTER_KEY_DOWN || !event.ctrl ||
-      event.alt || event.meta) {
-    return false;
-  }
+inline bool isHistoryZ(const UIEvent& event) {
   const unsigned char key = static_cast<unsigned char>(event.key);
   return event.scancode == GROOVEPUTER_Z || event.key == 'z' || event.key == 'Z' ||
          key == 26;  // Ctrl+Z control character on terminals/Cardputer paths.
 }
 
+inline bool isUndoShortcut(const UIEvent& event) {
+  if (event.event_type != GROOVEPUTER_KEY_DOWN || !event.ctrl ||
+      event.alt || event.meta) {
+    return false;
+  }
+  return isHistoryZ(event);
+}
+
 inline bool isRedoShortcut(const UIEvent& event) {
   if (event.event_type != GROOVEPUTER_KEY_DOWN || !event.ctrl ||
-      event.alt || event.meta) return false;
+      event.alt) return false;
+  // meta is Fn on Cardputer. Keep Fn+Ctrl+Y unbound.
+  if (event.meta) return isHistoryZ(event);
   return event.scancode == GROOVEPUTER_Y || event.key == 'y' || event.key == 'Y' ||
          static_cast<unsigned char>(event.key) == 25;
 }

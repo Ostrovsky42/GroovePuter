@@ -26,6 +26,7 @@
 #endif
 #include "src/midi/seqtrak/quick_midi.h"
 #ifdef GROOVEPUTER_SEQTRAK_DEVICE_EDIT
+#include "undo_ux.h"
 #include "src/midi/seqtrak/bar_clipboard.h"
 #include "src/phrase/shared_melody_bar_clipboard.h"
 #endif
@@ -528,8 +529,7 @@ class Editor {
         notice_ = "PASTE VERIFYING";
         return true;
       }
-      const bool undo = e.ctrl && !e.alt && !e.meta &&
-          (e.key == 'z' || e.key == 'Z' || e.key == 0x1a || e.scancode == GROOVEPUTER_Z);
+      const bool undo = GroovePuterUndoUx::isUndoShortcut(e);
       if (undo || e.key == 27 ||
           (e.scancode == GROOVEPUTER_ESCAPE && e.key != 8 && e.key != 127)) {
         if (undo && !state_->pasteReplace_) {
@@ -544,8 +544,7 @@ class Editor {
       }
       return true;
     }
-    const bool redoBar = e.ctrl && !e.alt && !e.meta &&
-        (e.key == 'y' || e.key == 'Y' || e.key == 0x19 || e.scancode == GROOVEPUTER_Y);
+    const bool redoBar = GroovePuterUndoUx::isRedoShortcut(e);
     if (redoBar && state_->barPaste_) {
       if (!e.repeat && s && revision_ == s->revision && !refreshPending_ &&
           !deviceReader().editUnknown() && !hardwareApplying_ && !hardwareDelta_ &&

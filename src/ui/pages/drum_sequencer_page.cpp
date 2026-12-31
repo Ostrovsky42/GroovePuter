@@ -703,7 +703,7 @@ owner.togglePrepared<GroovePuterUndo::DrumPatternUndoPayload>(
       if (page->audio_guard_) page->audio_guard_(exchange); else exchange();
     });
       if (result == GroovePuterUndo::UndoResult::Restored) {
-        UI::showToast(redo ? "REDO: DRUMS" : "UNDO: DRUMS", 900);
+        UI::showToast(redo ? "REDO: DRUMS" : "UNDO: DRUMS  FN+CTRL+Z REDO", 900);
         return true;
       }
       if (result == GroovePuterUndo::UndoResult::TargetUnavailable) {

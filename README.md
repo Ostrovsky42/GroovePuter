@@ -1,5 +1,9 @@
 # GroovePuter
 
+**Edit history.** Hold Ctrl and tap Z to undo. Hold Fn and Ctrl and tap Z to redo.
+Ctrl+Y also works. A new edit after Undo replaces the unused redo steps.
+Press `Alt+H` for help on the current page. Use `Tab` to jump between sections, `Up/Down` to scroll and `Esc` to close.
+
 **Local G1 · ANSWER.** In A/B MELODY, play or write one bar, then press
 `Alt+F`. Use Left/Right for Resolve, Continue or Return. Wait for **HEARD**,
 then Enter keeps bar two in Working; Esc cancels. [How it works](docs/G1_MUSIC.md).

@@ -66,7 +66,7 @@ assert '"ARROWS:GRID Q-I:PAT"' in drum
 assert '"C1/2:BANK Alt[]:PAGE"' in drum
 assert '"OPT:RHYTHMS Q-I:PAT B:BANK"' in drum_legacy
 assert '"DRUM Alt[]:PG"' in drum_legacy
-assert '"REF         Mutable pattern references"' in help_content
+assert '"REF        Mutable pattern references"' in help_content
 
 # Runtime workflow truth: 13 active pages. GENERATE still has two top-level
 # pages, GENRE and FEEL. The 0.9.18 GEN 2/3 surface is a local panel inside

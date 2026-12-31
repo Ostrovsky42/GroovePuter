@@ -43,6 +43,11 @@ int main() {
   base.events[1].fxParam = 17;
   auto send = [&](UIEvent e) { assert(display.handleEvent(e)); };
   auto ctrl = [&](char c) { send(keyEvent(c, true)); };
+  auto fnCtrlZ = [&] {
+    auto event = undoEvent();
+    event.meta = true;  // Cardputer Fn
+    assert(display.handleEvent(event));
+  };
   auto right = [&](bool bar = false) { send(scanEvent(GROOVEPUTER_RIGHT, bar)); };
   auto select = [&] { ctrl('b'); right(); right(); };
   auto& owner = GroovePuterUndo::undoOwner();
@@ -84,10 +89,11 @@ int main() {
     assert(same(erased));
 
     ctrl('z'); assert(same(moved));
+    if (voice == 2) frame("UNDO: MELODY  FN+CTRL+Z REDO", "dx-undo");
     ctrl('z'); assert(same(copied));
     ctrl('z'); assert(same(base));
     ctrl('z'); assert(same(base));
-    if (voice == 0) frame("UNDO LIMIT", "oldest");
+    if (voice == 0) frame("UNDO LIMIT  REDO: FN+CTRL+Z / CTRL+Y", "oldest");
     ctrl('y'); assert(same(copied));
     ctrl(25); assert(same(moved));
     send(scanEvent(GROOVEPUTER_Y, true)); assert(same(erased));
@@ -106,15 +112,22 @@ int main() {
       assert(owner.undoDepth() == 4);
       ctrl('z');
       assert(!std::memcmp(&before, &drums, sizeof(before)));
+      frame("UNDO: DRUMS  FN+CTRL+Z REDO", "drum-undo");
       ctrl('z');  // An A melody cannot be undone on the drum page.
       assert(owner.undoDepth() == 3 && owner.redoDepth() == 1);
       assert(same(erased));
       display.goToPage(WorkflowPages::kSynthA);
       ctrl('z'); assert(same(moved));
-      ctrl('y'); assert(same(erased));
+      ctrl('z'); assert(same(copied));
+      ctrl('z'); assert(same(base));
+      assert(owner.undoDepth() == 0 && owner.redoDepth() == 4);
+      fnCtrlZ(); assert(same(copied));
+      ctrl('y'); assert(same(moved));
+      fnCtrlZ(); assert(same(erased));
       display.goToPage(WorkflowPages::kDrums);
-      ctrl('y');
+      fnCtrlZ();
       assert(!std::memcmp(&applied, &drums, sizeof(applied)));
+      assert(owner.undoDepth() == 4 && owner.redoDepth() == 0);
       // Accepting a working melody retires its hidden receipts without
       // touching the newer independent drum operation.
       assert(engine.acceptMaterialWorking(0) == MiniAcid::AcceptResult::Accepted);
@@ -124,6 +137,17 @@ int main() {
       ctrl('z');  // Single-operation compatibility toggle.
       assert(!std::memcmp(&applied, &drums, sizeof(applied)));
       continue;
+    }
+    if (voice == 2) {
+      // A new edit after Undo must discard the old Redo branch for both keys.
+      ctrl('z'); assert(same(moved));
+      select(); ctrl('c'); right(true); ctrl('v');
+      const Buffer forked = live();
+      assert(forked.count == 6 && owner.redoDepth() == 0);
+      fnCtrlZ(); assert(same(forked));
+      ctrl('y'); assert(same(forked));
+      ctrl('z'); assert(same(moved));
+      fnCtrlZ(); assert(same(forked));
     }
     if (voice == 1) engine.stop();
     if (voice != 2) assert(engine.acceptMaterialWorking(voice) == MiniAcid::AcceptResult::Accepted);

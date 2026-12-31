@@ -93,6 +93,10 @@ bool outsideSame(const Buffer& a, const Buffer& b, int bar) {
 }  // namespace
 
 int main() {
+  assert(!std::strcmp(MelodyBarVary::name(MelodyBarVary::ShiftEarlier), "NUDGE -1"));
+  assert(!std::strcmp(MelodyBarVary::name(MelodyBarVary::ShiftLater), "NUDGE +1"));
+  assert(!std::strcmp(MelodyBarVary::name(MelodyBarVary::ShiftEarlierTwo), "NUDGE -2"));
+  assert(!std::strcmp(MelodyBarVary::name(MelodyBarVary::ShiftLaterTwo), "NUDGE +2"));
   const auto root = std::filesystem::temp_directory_path() / "gp_test_melody_vary_bar";
   std::error_code ec;
   std::filesystem::remove_all(root, ec);
@@ -439,7 +443,7 @@ int main() {
   assert(outsideSame(original, engine.currentPhraseBuffer(0), 0));
   assert(!RuntimePhraseEdit::same(engine.currentPhraseBuffer(0), original));
 
-  // Funk keeps the downbeat while SHIFT +1 and +2 move the other groups.
+  // Funk keeps the downbeat while NUDGE +1 and +2 move the other groups.
   engine.genreManager().setGenerativeMode(GenerativeMode::FunkSoul);
   assert(SynthSequencerPage::replaceMelodyFor(engine, AudioGuard{}, 0, original));
   for (int press = 0; press < kTotalPresses; ++press) {

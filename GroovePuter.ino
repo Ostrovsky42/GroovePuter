@@ -1872,7 +1872,11 @@ void loop() {
             const bool isLetter =
                 (u >= 'a' && u <= 'z') || (u >= 'A' && u <= 'Z');
             const bool isCtrlChar = u >= 1 && u <= 26;
-            if ((isLetter || isCtrlChar) && !GroovePuterInput::altTWordOnly(ks, u)) continue;
+            if ((isLetter || isCtrlChar) && !GroovePuterInput::altTWordOnly(ks, u)) {
+              if (!GroovePuterInput::claimHistoryZWord(
+                      ks, previous, hadPrevious, u, dispatchedLetterMask)) continue;
+              inputChar = 'z';
+            }
           }
         }
 

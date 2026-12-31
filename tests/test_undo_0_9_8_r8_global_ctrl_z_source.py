@@ -41,16 +41,20 @@ require("lowerKey == 'x'" in reset_block and "lowerKey == 'c'" in reset_block an
 
 require('"Ctrl+Z      Undo last edit"' in help_content, "on-device global help is stale")
 require('"Ctrl+A/X/C/V Reset parameter"' in help_content, "on-device Synth reset help is stale")
-require("| `Ctrl+Z` | Undo last retained Pattern / Song / Phrase edit. Single level: it takes back only the last key press" in keys,
+require("| `Ctrl+Z` | Undo last retained Pattern / Song / Phrase edit, up to four levels" in keys,
         "external key map is stale")
+require("`Fn+Ctrl+Z` or `Ctrl+Y` | Redo" in keys and
+        "Fn+Ctrl+Z" in help_content and "Ctrl+Y" in help_content,
+        "both redo shortcuts must be documented")
 require("| `Ctrl+Z` | LOOPER undo while it has something to undo (it takes the key first); otherwise the usual `UNDO: EMPTY / NOT HERE` |" in keys,
         "external key map lost the PERFORM LOOPER Ctrl+Z precedence")
 require("| `Ctrl+A/X/C/V` | Reset Cutoff / Resonance / Env Amount / Env Decay |" in keys,
         "external Synth reset key map is stale")
 
 # This is still 0.9.8 Safe Editing: no generation restore ownership is pulled in.
-require("kUndoPayloadBytes = 1536" in owner and "static UndoOwner owner" in owner,
-        "bounded one-level Undo owner changed")
+require("kUndoPayloadBytes = 1536" in owner and "static UndoOwner owner" in owner and
+        "kDepth = 4" in owner,
+        "bounded four-level Undo owner changed")
 for forbidden in ("GenerationUndoPayload", "PendingGeneration", "PendingActivation"):
     require(forbidden not in ux, f"0.9.8 UX pulled generation ownership backward: {forbidden}")
 

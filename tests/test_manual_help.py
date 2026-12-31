@@ -10,13 +10,24 @@ def require(page, *labels):
     for label in labels:
         assert label in pages[page], (page,label)
 
-require("Global", "Ctrl+Z", "Ctrl+Y", "4 edits", "GENERATE [OFF]")
+require("Global", "Ctrl+Z", "Ctrl+Y", "Fn+Ctrl+Z", "4 edits", "GENERATE [OFF]", "Next help section")
+assert "shift" not in source.casefold(), "Use the on-device name for keys and bar variations"
+for file in [*(root / "src/ui").rglob("*"), root / "src/phrase/melody_bar_vary.h"]:
+    if file.suffix in {".cpp", ".h", ".inc"}:
+        for text in re.findall(r'"(?:[^"\\\n]|\\.)*"', file.read_text()):
+            assert not re.search(r'\bshift\b', text, re.I), (file, text)
+for name in ("SynthA","SynthB"):
+    require(name, "Alt+F", "ANSWER", "RESOLVE", "CONTINUE", "RETURN", "HEARD",
+            "NUDGE +/-1", "NUDGE +/-2", "64 notes")
+assert "Alt+F" not in pages["Dx"]
+require("Drum", "RHYTHMS", "Tab/Space", "PENDING", "Replace ALL 7 lanes now", "Muted lanes")
+require("Seqtrak", "Ctrl+Z", "Fn+Ctrl+Z", "Ctrl+Y", "Redo preview")
 require("Hub", "Fn+7")
 for name in ("SynthA","SynthB","Dx"):
     require(name, "Ctrl+B", "Ctrl+C/X", "Ctrl+V", "Alt+J", "PAIR", "Esc", "Ctrl+A")
 require("Genre","INPUT 2/3","GRAB LENGTH","ATLAS 4","KEY","FEEL")
 require("Perform","COUNT IN","CLICK","TO MELODY","TO DRUMS","TARGET","QUANTIZE","Alt+O")
-require("Song","Capture loop","Ctrl+U","Ctrl+D","Ctrl+Y","Z","K","FORM")
+require("Song","Capture loop","Ctrl+U","Ctrl+D","Ctrl+Y","Fn+Ctrl+Z","Z","K","FORM")
 require("Drum","Next group","Ctrl+Arrows")
 require("Project","Generation","ATLAS 4")
 for retired in ("Generate phrase", "Genre/recipe/STYLE gen", "Generate melody", "Generate steps",

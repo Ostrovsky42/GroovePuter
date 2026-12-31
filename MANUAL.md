@@ -83,13 +83,13 @@ There is no active standalone GENERATION, TEXTURE or SOUND workflow page. Every 
 
 ## 2. Blocks and history
 
-**MELODY on A, B and DX.** Put the cursor at one corner and press `Ctrl+B`. Extend the solid frame with the arrows. `Ctrl+Left/Right` steps across bars. The selection includes notes whose attacks and pitches are inside it. A long note that began to the left stays put. `A/Z` walks the key, `Ctrl+Up/Down` shifts semitones, `S/X` shifts octaves and Backspace deletes the selected attacks. `Ctrl+A` selects the entire bar. `Alt+J` zooms the local Roll through 1, 2 and 4 bars. Plain `J` joins notes.
+**MELODY on A, B and DX.** Put the cursor at one corner and press `Ctrl+B`. Extend the solid frame with the arrows. `Ctrl+Left/Right` steps across bars. The selection includes notes whose attacks and pitches are inside it. A long note that began to the left stays put. `A/Z` walks the key, `Ctrl+Up/Down` moves by semitones, `S/X` moves by octaves and Backspace deletes the selected attacks. `Ctrl+A` selects the entire bar. `Alt+J` zooms the local Roll through 1, 2 and 4 bars. Plain `J` joins notes.
 
 Use `Ctrl+C` to copy or `Ctrl+X` to move. Aim the broken outline with the arrows. `Ctrl+V` commits the preview and `Esc` cancels without cutting the source. A conflict, an incompatible clipboard or a note outside the phrase stops the operation. `Ctrl+Fn+C` is for a whole Melody.
 
 **STEPS on A, B and DX.** Leave NOTE ENTRY. Press `L` for PAIR. Use `Ctrl+A` → `Ctrl+C` → Down → `Ctrl+V` to copy all 16 steps to the next slot. No intermediate Esc is needed. Check the destination before replacing its steps. Use `Ctrl+arrows` for a smaller region. At the last slot, move back to a slot with a neighbour.
 
-**History.** Use `Ctrl+Z` for Undo and `Ctrl+Y` for Redo. Four reversible local edits fit in memory. A block counts as one. A new edit discards the redo branch. A single retained edit also supports the earlier toggle. Loading another project clears history. Leaving a working Melody can drop history that requires that slot. Use `V` for the last looper pass and Save As to keep an independent project. Device writes have no local Undo.
+**History.** Use `Ctrl+Z` for Undo and `Fn+Ctrl+Z` or `Ctrl+Y` for Redo. Hold the modifiers, then tap and release Z once per edit. Four reversible local edits fit in memory. A block counts as one. A new edit discards the redo branch. A single retained edit also supports the earlier toggle. Loading another project clears history. Leaving a working Melody can drop history that requires that slot. Use `V` for the last looper pass and Save As to keep an independent project. Device writes have no local Undo.
 
 | Block | Move preview | PAIR destination |
 | --- | --- | --- |
@@ -171,13 +171,13 @@ The window is see-through (a frame with its text on small black labels, so the g
 
 The note stays the target after it moves, passes another note or crosses a cell or bar line. A note of another pitch may share its tick (a chord); a note of the same pitch may not overlap. A move that would pass tick 0, the melody end or an overlap is refused with a toast and nothing changes; on a chord the toast says `CHORD NOTE ONLY`. With a bar selected (`Ctrl+A`) TIME and LENGTH are refused (`SELECT ONE NOTE`). `Backspace` on `TIME` snaps the note to the nearest 1/16 line; on `LENGTH` it sets one cell. `Ctrl+Backspace` resets only VEL, PROB, SLIDE and CHANCE. While the window is open `[` and `]` do nothing.
 
-Each key press is one edit. `Ctrl+Z` takes back one press at a time and `Ctrl+Y` redoes it. The off-grid start is saved and loaded exactly.
+Each key press is one edit. `Ctrl+Z` takes back one press at a time and either `Fn+Ctrl+Z` or `Ctrl+Y` redoes it. The off-grid start is saved and loaded exactly.
 
 ### Develop a synth part with D
 
-On **MELODY**, focus a bar and press `D`. Each version plays in place. The cycle runs through ANSWER, SEQUENCE, SYNCOPATE, CONTOUR, OCTAVE, SHIFT -1, SHIFT +1, SHIFT -2, SHIFT +2, REVERSE, STACCATO and LEGATO, then returns to ORIGINAL. Each variation starts from the same original bar. `Ctrl+Z` undoes the last change.
+On **MELODY**, focus a bar and press `D`. Each version plays in place. The cycle runs through ANSWER, SEQUENCE, SYNCOPATE, CONTOUR, OCTAVE, NUDGE -1, NUDGE +1, NUDGE -2, NUDGE +2, REVERSE, STACCATO and LEGATO, then returns to ORIGINAL. Each variation starts from the same original bar. `Ctrl+Z` undoes the last change.
 
-- **SHIFT** moves each attack one or two sixteenths earlier or later, keeping its pitch and duration. Chords move as a unit. An attack stays put if it would cross a bar line or run into a held note. Funk/Soul keeps a note on beat one in place.
+- **NUDGE** moves each attack one or two sixteenths earlier or later, keeping its pitch and duration. Chords move as a unit. An attack stays put if it would cross a bar line or run into a held note. Funk/Soul keeps a note on beat one in place.
 - **REVERSE** plays the pitches in reverse order on the original rhythm. Paired chords must have the same number of notes.
 - **STACCATO** halves each note up to a maximum of a thirty-second note. **LEGATO** sustains each note until the next attack or the end of the bar. Both leave notes tied into the next bar alone.
 
@@ -274,7 +274,7 @@ Open **DX** with `Fn+3` or `Alt+3`. DX has 16 slots shared across all pattern pa
 
 1. In STEPS, use `B` to choose bank A (01–08) or B (09–16), then `Q` through `I` to choose a slot. `Ctrl+1` and `Ctrl+2` select the banks directly. The arrows move through two rows of eight steps. `Enter` toggles a note. Press `L` for PAIR outside NOTE ENTRY.
 2. Press `N` for NOTE ENTRY. Play a pitch with `A..L` or `Q..P` and press `Enter` to advance. `-` and `=` change octave. Press `N` again to return to editing. `A/Z` change pitch by a semitone and `S/X` by an octave.
-3. Press `Alt+E` for velocity (1–127) and gate (1–24 ticks). Use up/down to choose a field and left/right to change it. `Backspace` resets the field. `Enter` or `Esc` closes the window. To edit several steps together, select them first with `Ctrl` and the arrows. `Ctrl+C` copies the selection and `Ctrl+V` pastes it. `Ctrl+Z` undoes the edit. `Ctrl+Y` redoes it.
+3. Press `Alt+E` for velocity (1–127) and gate (1–24 ticks). Use up/down to choose a field and left/right to change it. `Backspace` resets the field. `Enter` or `Esc` closes the window. To edit several steps together, select them first with `Ctrl` and the arrows. `Ctrl+C` copies the selection and `Ctrl+V` pastes it. `Ctrl+Z` undoes the edit. either `Fn+Ctrl+Z` or `Ctrl+Y` redoes it.
 4. For chords or longer notes, use `Opt` or `Alt+R` to switch to MELODY. `Alt+N` starts a fresh Melody. On an empty grid in A, B or DX, use left/right to choose a step and up/down to choose a pitch. The outline shows where the first note will go. Use `Enter` to insert a note, `Alt+E` to edit its settings, `Alt+Left/Right` to change length and `Ctrl+B` to select a range. `V` switches between the roll and list.
 5. Press `Fn+6` for SONG. Press `V` until ALL is visible, move right to **DX** and choose a row. Use `B` and `Q..I` to assign the slot. For example, bank B and `I` give you 16. `Backspace` unlinks the cell and leaves the slot intact. `Enter` opens the linked slot, or the current slot if the cell is blank.
 
@@ -754,7 +754,7 @@ After an edit, GroovePuter waits for about five seconds of inactivity before att
 - After a restart or Load Scene, GroovePuter tries a readable recovery copy first. If you see `Recovered unsaved project` or `RECOVERED; NEXT CLEARED`, inspect the arrangement. Use Save As with a fresh name to keep that version separately.
 - At `AUTOSAVE FAILED / CHECK SD` or `SAVE FAILED / CHECK SD AND RETRY`, keep the project open. Check the card and available space, then retry Save. Wait for a success message before restarting or removing the card.
 
-**History.** Use `Ctrl+Z` for Undo and `Ctrl+Y` for Redo. Four reversible local edits fit in memory. A block counts as one. A new edit discards the redo branch. A single retained edit also supports the earlier toggle. Loading another project clears history. Leaving a working Melody can drop history that requires that slot. Use `V` for the last looper pass and Save As to keep an independent project. Device writes have no local Undo.
+**History.** Use `Ctrl+Z` for Undo and `Fn+Ctrl+Z` or `Ctrl+Y` for Redo. Hold the modifiers, then tap and release Z once per edit. Four reversible local edits fit in memory. A block counts as one. A new edit discards the redo branch. A single retained edit also supports the earlier toggle. Loading another project clears history. Leaving a working Melody can drop history that requires that slot. Use `V` for the last looper pass and Save As to keep an independent project. Device writes have no local Undo.
 
 ## 12. Export MIDI
 
@@ -773,7 +773,7 @@ If export fails, keep the editable project and check the [export message](docs/u
 
 ## 13. Help and recovery
 
-Use the bottom line for the current action and `Alt+H` for page help. For an unexpected message, check [Troubleshooting](docs/user/TROUBLESHOOTING.md). For a complete list of controls open the [Cardputer key map](src/ui/docs/keys.md).
+Use the bottom line for the current action and `Alt+H` for page help. Use `Tab` to jump between sections, `Up/Down` to scroll and `Esc` to close. For an unexpected message, check [Troubleshooting](docs/user/TROUBLESHOOTING.md). For a complete list of controls open the [Cardputer key map](src/ui/docs/keys.md).
 
 ### Recovery screen after a freeze
 

@@ -45,10 +45,10 @@ inline const char* name(uint8_t kind) {
     case Syncopate: return "SYNCOPATE";
     case Contour: return "CONTOUR";
     case Octave: return "OCTAVE";
-    case ShiftEarlier: return "SHIFT -1";
-    case ShiftLater: return "SHIFT +1";
-    case ShiftEarlierTwo: return "SHIFT -2";
-    case ShiftLaterTwo: return "SHIFT +2";
+    case ShiftEarlier: return "NUDGE -1";
+    case ShiftLater: return "NUDGE +1";
+    case ShiftEarlierTwo: return "NUDGE -2";
+    case ShiftLaterTwo: return "NUDGE +2";
     case Retrograde: return "REVERSE";
     case Staccato: return "STACCATO";
     case Legato: return "LEGATO";

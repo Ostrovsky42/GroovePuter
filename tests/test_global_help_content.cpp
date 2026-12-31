@@ -47,7 +47,7 @@ int main() {
         for (int line = 0; line < total; ++line) {
             const char* text = HelpContent::getLine(page, line);
             assert(text != nullptr);
-            assert(std::strlen(text) <= 38u);
+            assert(std::strlen(text) <= 37u);
         }
     }
 
@@ -77,11 +77,29 @@ int main() {
     assert(sectionContains(WorkflowPages::kSynthB, "Alt+C       Chord -> arpeggio"));
     for (int page : {WorkflowPages::kSynthA, WorkflowPages::kSynthB}) {
         assert(!sectionContains(page, "Vary NEXT"));
-        assert(sectionContains(page, "SHIFT +/-1"));
-        assert(sectionContains(page, "SHIFT +/-2"));
+        assert(sectionContains(page, "NUDGE +/-1  Move by one 16th"));
+        assert(sectionContains(page, "NUDGE +/-2  Move by two 16ths"));
+        assert(HelpContent::findLine(page, "--- MELODY") > 0);
+        assert(HelpContent::findLine(page, "--- ANSWER") > HelpContent::findLine(page, "--- MELODY"));
+        assert(sectionContains(page, "Alt+F       Preview a second bar"));
+        assert(sectionContains(page, "Bar 2 empty"));
+        assert(sectionContains(page, "Keep bar 2 after HEARD"));
+        assert(sectionContains(page, "Esc         Cancel without changes"));
         assert(sectionContains(page, "STACC/LEG"));
         assert(sectionContains(page, "REVERSE"));
     }
+
+    assert(!sectionContains(WorkflowPages::kDx, "Alt+F"));
+    assert(HelpContent::findLine(WorkflowPages::kPattern, "HUB MIDI") > 0);
+    assert(sectionContains(WorkflowPages::kDrums, "Alt+R       RHYTHMS"));
+    assert(sectionContains(WorkflowPages::kDrums, "Replace ALL 7 lanes now"));
+    assert(sectionContains(WorkflowPages::kDrums, "Muted lanes are replaced too"));
+    assert(globalContains("Tab         Next help section"));
+    for (int i = 0; i < HelpContent::getSeqtrakTotalLines(); ++i) {
+        const char* text = HelpContent::getSeqtrakLine(i);
+        assert(text && std::strlen(text) <= 37u);
+    }
+    assert(!HelpContent::getSeqtrakLine(HelpContent::getSeqtrakTotalLines()));
 
     // Every page digit maps to a distinct, non-legacy page.
     {
@@ -118,9 +136,9 @@ int main() {
     assert(sectionContains(WorkflowPages::kPhraseCore, "Ctrl+L/R    Move TO row +/-1"));
     assert(sectionContains(WorkflowPages::kPhraseCore, "Ctrl+U/D    Move TO row +/-8"));
     assert(sectionContains(WorkflowPages::kPhraseCore, "INSERT before TO row"));
-    assert(sectionContains(WorkflowPages::kPhraseCore, "Shifts following rows"));
+    assert(sectionContains(WorkflowPages::kPhraseCore, "Moves following rows"));
     assert(sectionContains(WorkflowPages::kPhraseCore, "REPLACE at TO row"));
-    assert(sectionContains(WorkflowPages::kPhraseCore, "No row shift"));
+    assert(sectionContains(WorkflowPages::kPhraseCore, "Other rows stay put"));
 
     // MATERIAL (generated-Phrase product page) no longer carries MATERIAL BANK's
     // write/insert help text. Placement is APPEND/EXPLICIT via a TO focus.
@@ -171,6 +189,7 @@ int main() {
     assert(sectionContains(WorkflowPages::kPhrase, "Generation OFF"));
     assert(sectionContains(WorkflowPages::kPerform, "TO DRUMS"));
     assert(globalContains("Ctrl+Y"));
+    assert(globalContains("Fn+Ctrl+Z"));
     for (int page : {WorkflowPages::kSynthA, WorkflowPages::kSynthB, WorkflowPages::kDx}) {
         assert(sectionContains(page, "Block, arrows to size"));
         assert(sectionContains(page, "Preview copy/move"));

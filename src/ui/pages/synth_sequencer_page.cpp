@@ -3292,7 +3292,7 @@ bool SynthSequencerPage::handleDxEvent(UIEvent& event) {
     const auto result = GroovePuterUndo::toggleDxMelodyUndo(
         mini_acid_.sceneManager().currentScene(), audio_guard_);
     UI::showToast(result == GroovePuterUndo::UndoResult::Restored
-        ? (redo ? "REDO: MELODY" : "UNDO: MELODY") : "NO DX MELODY UNDO", 900);
+        ? (redo ? "REDO: MELODY" : "UNDO: MELODY  FN+CTRL+Z REDO") : "NO DX MELODY UNDO", 900);
     return true;
   }
   if (melody && app) {

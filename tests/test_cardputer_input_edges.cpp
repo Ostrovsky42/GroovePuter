@@ -3,6 +3,7 @@
 #include <vector>
 
 #include "src/input/cardputer_input_edges.h"
+#include "src/ui/undo_ux.h"
 #include "src/input/cardputer_diagnostic_shortcut.h"
 
 namespace {
@@ -20,6 +21,63 @@ int main() {
   using namespace GroovePuterInput;
 
   FakeKeysState empty{};
+  // ADV Fn maps to meta. Ctrl+Y remains an alternative to Fn+Ctrl+Z.
+  UIEvent history{};
+  history.event_type = GROOVEPUTER_KEY_DOWN;
+  history.ctrl = true;
+  for (char key : {'z', 'Z', char(26), char(0)}) {
+    history.key = key;
+    history.scancode = key ? GROOVEPUTER_NO_SCANCODE : GROOVEPUTER_Z;
+    history.meta = false;
+    assert(GroovePuterUndoUx::isUndoShortcut(history));
+    assert(!GroovePuterUndoUx::isRedoShortcut(history));
+    history.meta = true;
+    assert(!GroovePuterUndoUx::isUndoShortcut(history));
+    assert(GroovePuterUndoUx::isRedoShortcut(history));
+    assert(!mayRepeat(history));
+    auto promoted = history;
+    assert(GroovePuterUndoUx::promoteUndoShortcut(promoted));
+    assert(GroovePuterUndoUx::isUndoEvent(promoted));
+  }
+  history.alt = true;
+  assert(!GroovePuterUndoUx::promoteUndoShortcut(history));
+  history.alt = false;
+  history.ctrl = false;
+  assert(!GroovePuterUndoUx::promoteUndoShortcut(history));
+  history.ctrl = true;
+  history.event_type = GROOVEPUTER_KEY_UP;
+  assert(!GroovePuterUndoUx::promoteUndoShortcut(history));
+  history.event_type = GROOVEPUTER_KEY_DOWN;
+  history.scancode = GROOVEPUTER_Y;
+  assert(!GroovePuterUndoUx::promoteUndoShortcut(history));
+  history.meta = false;
+  assert(GroovePuterUndoUx::isRedoShortcut(history));
+
+  FakeKeysState undoZ{};
+  undoZ.ctrl = true;
+  undoZ.hid_keys = {0x1d};
+  FakeKeysState redoZ = undoZ;
+  redoZ.fn = true;
+  assert(shouldDispatchHid(redoZ, empty, true, 0x1d));
+  assert(!shouldDispatchHid(redoZ, undoZ, true, 0x1d));
+  assert(!shouldDispatchHid(undoZ, redoZ, true, 0x1d));
+  assert(!shouldDispatchHid(redoZ, redoZ, true, 0x1d));
+
+  uint32_t mask = 0;
+  assert(!claimHistoryZWord(redoZ, empty, true, 'z', mask));  // HID owns Z
+  redoZ.hid_keys.clear();
+  redoZ.word = {char(26)};
+  assert(!claimHistoryZWord(redoZ, undoZ, true, 26, mask));  // held across Fn
+  assert(claimHistoryZWord(redoZ, empty, true, 26, mask));
+  assert(!claimHistoryZWord(redoZ, empty, true, 'z', mask));  // one event
+  assert(!shouldDispatchHid(undoZ, redoZ, true, 0x1d));
+  mask = 0;
+  assert(!claimHistoryZWord(redoZ, empty, true, 'x', mask));
+  redoZ.alt = true;
+  assert(!claimHistoryZWord(redoZ, empty, true, 'Z', mask));
+  redoZ.alt = false;
+  assert(claimHistoryZWord(redoZ, empty, true, 'Z', mask));
+
   FakeKeysState altT{};
   altT.alt=true;
   altT.word={'t'};

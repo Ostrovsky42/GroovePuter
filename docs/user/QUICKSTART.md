@@ -18,7 +18,7 @@ Press `Z`, wait for the one-bar COUNT IN and play on the two letter rows. Listen
 
 ## 3. Move a few notes and add drums
 
-In MELODY press `Ctrl+B` at a note, then use the arrows to extend the frame. `Ctrl+X` previews a move. Aim with the arrows and press `Ctrl+V` to place, or `Esc` to cancel. Only notes starting inside the frame move. Use `Ctrl+Z` to undo and `Ctrl+Y` to redo. Keep the edit with `Alt+Enter`.
+In MELODY press `Ctrl+B` at a note, then use the arrows to extend the frame. `Ctrl+X` previews a move. Aim with the arrows and press `Ctrl+V` to place, or `Esc` to cancel. Only notes starting inside the frame move. Use `Ctrl+Z` to undo and `Fn+Ctrl+Z` or `Ctrl+Y` to redo. Hold the modifiers and tap Z once per edit. A new edit after Undo clears the remaining Redo steps. Keep the edit with `Alt+Enter`.
 
 ![Selected notes inside a solid frame](../screenshots/0.9.78-rc.1/clean-block.png)
 ![Destination before placing](../screenshots/0.9.78-rc.1/cyber-destination.png)

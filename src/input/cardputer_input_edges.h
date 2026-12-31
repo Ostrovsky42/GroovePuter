@@ -69,12 +69,21 @@ inline char answerExitEdge(const KeysState& now, const KeysState& before, bool h
   return escape(now) && (!hadBefore || !escape(before)) ? 27 : 0;
 }
 
+// Decide history direction once per Z press, even if Fn changes while it
+// is held or the keyboard reports a different representation next scan.
+template <typename KeysState>
+inline bool heldHistoryZ(const KeysState& keys) {
+  return keys.ctrl && (containsHid(keys, 0x1d) || containsWord(keys, 'z') ||
+                       containsWord(keys, 'Z') || containsWord(keys, char(26)));
+}
+
 template <typename KeysState>
 inline bool shouldDispatchHid(const KeysState& current,
                               const KeysState& previous,
                               bool hadPrevious,
                               uint8_t hid) {
   if (!hadPrevious) return true;
+  if (hid == 0x1d && current.ctrl && heldHistoryZ(previous)) return false;
   if (!containsHid(previous, hid)) return true;
   return modifierActivated(current, previous);
 }
@@ -157,6 +166,17 @@ inline uint32_t letterDispatchMask(char value) {
 template <typename WordChar>
 inline bool wordLetterAlreadyDispatched(WordChar value, uint32_t mask) {
   return (mask & letterDispatchMask(static_cast<char>(value))) != 0u;
+}
+
+// Some keyboard snapshots have text only. Prefer HID when both are present.
+template <typename KeysState>
+inline bool claimHistoryZWord(const KeysState& keys, const KeysState& previous,
+                              bool hadPrevious, unsigned char word, uint32_t& mask) {
+  if (!keys.ctrl || keys.alt || (word != 'z' && word != 'Z' && word != 26) ||
+      containsHid(keys, 0x1d) || (hadPrevious && heldHistoryZ(previous)) ||
+      wordLetterAlreadyDispatched('z', mask)) return false;
+  mask |= letterDispatchMask('z');
+  return true;
 }
 
 // `altVertical`: the current page scrolls with Alt+Up/Down, so that one
