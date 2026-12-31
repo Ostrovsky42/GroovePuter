@@ -44,7 +44,7 @@ struct SongHarmonicParticipant;
 #include "../../scene_storage.h"
 #include "../../scenes.h"
 #include "mono_synth_voice.h"
-#include "clamped_live_note_identity.h"
+#include "local_pitch.h"
 #include "mini_tb303.h"
 #include "swappable_synth_voice.h"
 #include "material_sound.h"
@@ -150,17 +150,20 @@ enum class HarmonyCapture : uint8_t { Unavailable = 0, Invalid, Valid };
 class MiniAcid {
 public:
   static constexpr int kMin303Note = 24; // C1
-  static constexpr int kMax303Note = 71; // B4: top of the internal voice
-  // A Pattern step may hold up to C7. MIDI gets the note as written; the
-  // internal voice plays it folded into its range (internalVoiceNote).
-  static constexpr int kMaxPatternNote = 96;
+  static constexpr int kMaxPatternNote = 96; // C7
+  static constexpr int kMax303Note = kMaxPatternNote;
 
-  // Pitch the internal synth voice plays for a sequenced note: above B4 the
-  // naive 22.05 kHz oscillators alias and the untracked filter mutes the
-  // fundamental, so the note drops whole octaves until it is <= kMax303Note.
-  // Same pitch class, a pure integer fold: no allocation, no lock.
+  // STEPS C1..C7 and the full performance keyboard C0..B6 sound as written.
+  // Only the local oscillator is bounded. Never rewrite project or MIDI data.
   static constexpr int internalVoiceNote(int note) {
-    while (note > kMax303Note) note -= 12;
+    return LocalPitch::oscillator(note);
+  }
+
+  // Preserve the register scoring of existing genre recipes independently of
+  // the live and sequenced oscillators.
+  static constexpr int kLegacyLeadCeiling = 71;
+  static constexpr int legacyLeadRegisterNote(int note) {
+    while (note > kLegacyLeadCeiling) note -= 12;
     return note;
   }
 
@@ -786,6 +789,7 @@ public:
   void setSynthEngine(int voiceIndex, const std::string& engineName);
   std::vector<std::string> getAvailableSynthEngines() const;
   std::string currentSynthEngineName(int voiceIndex) const;
+  int localPitchForDisplay(int voiceIndex, int written) const;
 
   std::vector<std::string> getAvailableDrumEngines() const;
   void setDrumEngine(const std::string& engineName);
@@ -1079,7 +1083,6 @@ private:
   TB303Voice* tb303Voice(int voiceIndex);
   const TB303Voice* tb303Voice(int voiceIndex) const;
   int clamp303Step(int stepIndex) const;
-  int clamp303Note(int note) const;
   bool current303MaterialReference_(
       int voiceIndex, GroovePuterMaterial::MaterialReference& out) const;
   // Shared Pattern->Runtime source acquisition. When `sourceSteps` is non-null
@@ -1223,7 +1226,7 @@ private:
   long gateCountdownA_ = 0;
   long gateCountdownB_ = 0;
   float lastLiveHz_[NUM_303_VOICES]{};
-  ClampedLiveNoteIdentity liveNotes_[NUM_303_VOICES] = {-1, -1};
+  int16_t liveNotes_[NUM_303_VOICES] = {-1, -1};
   PhraseRuntime::RuntimePatternEventBank patternRuntimeBank_;
   // One immutable, heap-backed preview across both synths. Audio may only
   // read it; control publishes and frees it under AudioGuard. STOP and

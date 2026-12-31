@@ -59,8 +59,7 @@ constexpr int kEntryBaseNote = 48;      // C3: lower row at the default octave
 constexpr int kEntryOctaveSpan = 12;    // upper row sits one octave above lower
 // Five octave ranges: 1-2 (C1 reaches the Synth A bass corridor), 2-3, 3-4,
 // 4-5 (upper row C5..A5: C#5 is W, E5 is T) and 5-6 (upper row C6..A6). They
-// reach the Pattern range for external MIDI; the internal voice folds notes
-// above B4 down by octaves (MiniAcid::internalVoiceNote).
+// reach the same C1..C7 range on the internal voice and external MIDI.
 constexpr int kEntryOctaveShiftMin = -2;
 constexpr int kEntryOctaveShiftMax = 2;
 // Pattern step range (kMin303Note..kMaxPatternNote, C1..C7). Notes outside it

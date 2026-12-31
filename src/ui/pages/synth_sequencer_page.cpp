@@ -491,7 +491,15 @@ void SynthSequencerPage::drawPhraseRoll(IGfx& gfx) {
     if (gfx.textWidth("  ENTER ADD") <= room) std::strcat(detail, "  ENTER ADD");
     else if (gfx.textWidth(" ENTER ADD") <= room) std::strcat(detail, " ENTER ADD");
   }
-  gfx.setTextColor(palette.text);
+  const int local = mini_acid_.localPitchForDisplay(voice_index_, anchor);
+  const bool limit = (empty || selected >= 0) && !group && local != anchor;
+  if (limit) {
+    char written[8], heard[8];
+    formatNoteName(anchor, written, sizeof(written));
+    formatNoteName(local, heard, sizeof(heard));
+    std::snprintf(detail, sizeof(detail), "MIDI %s GP %s", written, heard);
+  }
+  gfx.setTextColor(limit ? palette.warning : palette.text);
   gfx.drawText(detailX, infoY, detail);
 
   if (note_settings_open_) {

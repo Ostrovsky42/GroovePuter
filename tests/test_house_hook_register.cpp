@@ -42,7 +42,7 @@ void checkSameEvents(const SynthPattern& before, const SynthPattern& after) {
 }
 
 void checkBoundaries() {
-  static_assert(MiniAcid::internalVoiceNote(71) == 71 && MiniAcid::internalVoiceNote(72) == 60);
+  static_assert(MiniAcid::legacyLeadRegisterNote(71) == 71 && MiniAcid::legacyLeadRegisterNote(72) == 60);
   auto piano = line({67, 72, 71});
   const auto source = piano;
   assert(voice(piano) == Result::Revoiced);
@@ -143,7 +143,7 @@ void allKeys() {
         if (last >= 0) {
           const auto mismatch = [&](const SynthPattern& p) {
             const int a = p.steps[i].note, b = p.steps[last].note;
-            return a - b != MiniAcid::internalVoiceNote(a) - MiniAcid::internalVoiceNote(b);
+            return a - b != MiniAcid::legacyLeadRegisterNote(a) - MiniAcid::legacyLeadRegisterNote(b);
           };
           before += mismatch(raw);
           after += mismatch(result);

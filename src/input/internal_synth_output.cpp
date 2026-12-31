@@ -4,16 +4,6 @@
 #include "src/output/output_ownership.h"
 
 namespace {
-uint8_t clampInternalLiveNote(uint8_t note) {
-    if (note < MiniAcid::kMin303Note) {
-        return static_cast<uint8_t>(MiniAcid::kMin303Note);
-    }
-    if (note > MiniAcid::kMax303Note) {
-        return static_cast<uint8_t>(MiniAcid::kMax303Note);
-    }
-    return note;
-}
-
 bool isPerformanceSource(MusicalEventSource source) {
     return source == MusicalEventSource::PerformanceKeyboard ||
            source == MusicalEventSource::PerformanceKeyboardPoly ||
@@ -59,11 +49,11 @@ void InternalSynthOutput::reconcileLiveProjectionLocked(int voice) {
     }
 
     if (current.active) {
-        engine_.liveNoteOff(voice, clampInternalLiveNote(current.note));
+        engine_.liveNoteOff(voice, current.note);
     }
     if (next.active) {
         engine_.liveNoteOn(
-            voice, clampInternalLiveNote(next.note), next.velocity,
+            voice, next.note, next.velocity,
             next.overlap || (current.active && current.source == next.source),
             next.source != MusicalEventSource::Arpeggiator);
     }

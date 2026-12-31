@@ -697,9 +697,11 @@ def test_synth_pitch_and_live_note_contracts() -> None:
     require('"Oct+"' in sn,
             "the upward octave stack must be named explicitly")
 
-    require('include "clamped_live_note_identity.h"' in engine_header and
-            "ClampedLiveNoteIdentity liveNotes_" in engine_header,
-            "live NoteOff must compare against the same clamp used by NoteOn")
+    engine = (ROOT / "src/dsp/miniacid_engine.cpp").read_text(encoding="utf-8")
+    require("int16_t liveNotes_" in engine_header and
+            "liveNotes_[idx] = static_cast<int16_t>(midiNote)" in engine and
+            "liveNotes_[idx] != static_cast<int16_t>(midiNote)" in engine,
+            "live NoteOff must compare the original key even at oscillator limits")
 
     build_dir = ROOT / "build" / "host-tests"
     build_dir.mkdir(parents=True, exist_ok=True)

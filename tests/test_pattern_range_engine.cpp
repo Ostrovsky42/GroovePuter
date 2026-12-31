@@ -1,7 +1,7 @@
 // Pattern range above B4 (PATTERN_RANGE_MIDI): the STEPS editor writes C#5 and
 // E5 (NOTE ENTRY rows, S/X octave), the step keeps the note as written up to
 // C7, the Pattern player publishes it unchanged toward MIDI, and the internal
-// voice plays it folded into C1..B4 (same pitch class). Old 24..71 notes play
+// voice plays it at the written pitch. Old 24..71 notes play
 // and persist exactly as before.
 #include <cmath>
 #include <cstdio>
@@ -83,21 +83,10 @@ float hzOf(int note) { return 440.0f * std::pow(2.0f, (note - 69) / 12.0f); }
 }  // namespace
 
 int main() {
-  // The fold itself: identity up to B4, whole octaves down above it.
   static_assert(MiniAcid::kMaxPatternNote == 96, "C7 pattern ceiling");
-  static_assert(MiniAcid::internalVoiceNote(24) == 24, "C1 unchanged");
-  static_assert(MiniAcid::internalVoiceNote(71) == 71, "B4 unchanged");
-  static_assert(MiniAcid::internalVoiceNote(72) == 60, "C5 -> C4");
-  static_assert(MiniAcid::internalVoiceNote(73) == 61, "C#5 -> C#4");
-  static_assert(MiniAcid::internalVoiceNote(76) == 64, "E5 -> E4");
-  static_assert(MiniAcid::internalVoiceNote(93) == 69, "A6 -> A4");
-  static_assert(MiniAcid::internalVoiceNote(96) == 60, "C7 -> C4");
-  static_assert(MiniAcid::internalVoiceNote(127) == 67, "G9 -> G4");
   for (int n = 0; n <= 127; ++n) {
-    const int folded = MiniAcid::internalVoiceNote(n);
-    expect(folded <= MiniAcid::kMax303Note, "fold stays at or below B4");
-    expect((n - folded) % 12 == 0, "fold keeps the pitch class");
-    if (n <= MiniAcid::kMax303Note) expect(folded == n, "24..71 never moves");
+    expect(MiniAcid::internalVoiceNote(n) == std::clamp(n, 12, 96),
+           "continuous local pitch, C0..C7");
   }
 
   const auto root = std::filesystem::temp_directory_path() / "gp_test_pattern_range";
@@ -119,6 +108,17 @@ int main() {
   engine.setBpm(120.0f);
   engine.set303PatternIndex(0, 3);
 
+  for (auto pitch : {12, 60, 71, 72, 73, 95, 96, 115}) {
+    engine.liveNoteOn(0, pitch, 100, true, true);
+    auto* tb = engine.tb303Voice(0);
+    expect(tb && nearHz(tb->targetFreq, hzOf(std::min(pitch, 96))), "live pitch follows key");
+    if (pitch == 115) {
+      engine.liveNoteOff(0, 96);
+      expect(engine.liveNote(0) == 115, "a different key at the same limit cannot release this one");
+    }
+    engine.liveNoteOff(0, pitch);
+    expect(engine.liveNotes_[0] == -1, "release follows the original key");
+  }
   // 1. Editor: NOTE ENTRY reaches C#5/E5 one octave shift up; S/X step them.
   NullGfx gfx;
   PatternEditPage page(gfx, engine, AudioGuard{}, 0);
@@ -166,7 +166,7 @@ int main() {
   press(page, 'a');
   expect(stepNote(engine, 4) == 71, "A: A4 -> B4, an old-range note");
 
-  // 2. Playback: MIDI gets the step note as written, internal voice the fold.
+  // 2. Playback: MIDI and the internal voice get the step note as written.
   MusicalEventQueue queue;
   engine.setPatternEventQueue(&queue);
   queue.setPhaseReader(readPhase, &engine);
@@ -204,7 +204,7 @@ int main() {
   }
   expect(wireNotes.size() == 5, "five Pattern NoteOns in the first steps");
   const int expectedWire[5] = {76, 73, 93, 60, 71};
-  const int expectedInternal[5] = {64, 61, 69, 60, 71};
+  const auto& expectedInternal = expectedWire;
   for (std::size_t i = 0; i < wireNotes.size() && i < 5; ++i) {
     char what[96];
     std::snprintf(what, sizeof(what), "step %zu: wire note %d (want %d)", i,
@@ -243,6 +243,6 @@ int main() {
   }
 
   if (!g_ok) return 1;
-  std::puts("Pattern range engine (NOTE ENTRY E5/C#5, S/X to C7, wire = step, internal fold, save/load): PASS");
+  std::puts("Pattern range engine (NOTE ENTRY E5/C#5, S/X to C7, wire = step = internal, save/load): PASS");
   return 0;
 }

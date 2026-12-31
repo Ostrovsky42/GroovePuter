@@ -1941,7 +1941,7 @@ inline LeadFigure leadFigure(const SynthPattern& pattern, uint8_t voicing = 0) {
       const auto i = line.count++;
       line.onset[i] = s;
       line.length[i] = 1;
-      line.pitch[i] = MiniAcid::internalVoiceNote(pattern.steps[s].note - (s >= start ? delta : 0));
+      line.pitch[i] = MiniAcid::legacyLeadRegisterNote(pattern.steps[s].note - (s >= start ? delta : 0));
     } else if (line.count && pattern.steps[s].note != -1) {
       const auto last = line.count - 1;
       if (line.onset[last] + line.length[last] == s) ++line.length[last];
@@ -2411,7 +2411,7 @@ TakeRerollStatus rerollOpenTakeCells(
                                             session.bars[0].leadVoicing);
   }
   bool incompatible = false;
-  static_assert(GenreIdiom::lead_register::high == MiniAcid::kMax303Note);
+  static_assert(GenreIdiom::lead_register::high == MiniAcid::kLegacyLeadCeiling);
   const auto mode = static_cast<GenerativeMode>(recipe.genre.generativeMode);
   const bool join = session.draft && (openMask & 0xf00u) &&
       (mode == GenerativeMode::House || mode == GenerativeMode::Electro ||

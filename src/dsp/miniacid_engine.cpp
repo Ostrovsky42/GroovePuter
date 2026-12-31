@@ -819,7 +819,7 @@ void MiniAcid::continueTransport() {
 void MiniAcid::liveNoteOn(int synthIndex, uint8_t midiNote, uint8_t velocity,
                           bool overlap, bool manual) {
   const int idx = clamp303Voice(synthIndex);
-  const int note = clamp303Note(static_cast<int>(midiNote));
+  const int note = internalVoiceNote(midiNote);
   if (!synthVoices_[idx]) return;
   if (velocity < 1) velocity = 1;
   if (velocity > 127) velocity = 127;
@@ -840,7 +840,7 @@ void MiniAcid::liveNoteOn(int synthIndex, uint8_t midiNote, uint8_t velocity,
   // A played note (built-in or external keyboard) pulses the LED like a sequenced one.
   LedManager::instance().onVoiceTriggered(idx == 0 ? VoiceId::SynthA : VoiceId::SynthB,
                                           sceneManager_.currentScene().led);
-  liveNotes_[idx] = static_cast<int16_t>(note);
+  liveNotes_[idx] = static_cast<int16_t>(midiNote);
   if (idx == 0) gateCountdownA_ = 0;
   else gateCountdownB_ = 0;
 }
@@ -2013,6 +2013,13 @@ std::vector<std::string> MiniAcid::getAvailableSynthEngines() const {
 #endif
 }
 
+int MiniAcid::localPitchForDisplay(int voiceIndex, int written) const {
+  if (voiceIndex < 0 || voiceIndex >= NUM_303_VOICES) return internalVoiceNote(written);
+  const auto type = synthVoices_[voiceIndex].engineType();
+  return LocalPitch::nearestNote(written, type == SynthEngineType::AY,
+                                 type == SynthEngineType::SN76489);
+}
+
 std::string MiniAcid::currentSynthEngineName(int voiceIndex) const {
   int idx = clamp303Voice(voiceIndex);
   if (synthVoices_[idx]) return synthVoices_[idx]->getEngineName();
@@ -2562,12 +2569,6 @@ int MiniAcid::clamp303Step(int stepIndex) const {
   if (stepIndex >= SEQ_STEPS) return SEQ_STEPS - 1;
   return stepIndex;
 }
-int MiniAcid::clamp303Note(int note) const {
-  if (note < kMin303Note) return kMin303Note;
-  if (note > kMax303Note) return kMax303Note;
-  return note;
-}
-
 const SynthPattern& MiniAcid::synthPattern(int synthIndex) const {
   int idx = clamp303Voice(synthIndex);
   return sceneManager_.getCurrentSynthPattern(idx);
@@ -6507,7 +6508,7 @@ void MiniAcid::cancelGoQueue(int voiceIndex) {
 }
 
 namespace {
-// Raw MIDI pitches can differ by an octave yet play the same internal note.
+// Compare the audible pitches at the local oscillator limits.
 bool sameStepSound(const MelodyBarVary::Buffer& a, const MelodyBarVary::Buffer& b) {
   if (a.count != b.count || a.lengthTicks != b.lengthTicks) return false;
   for (uint16_t i = 0; i < a.count; ++i) {

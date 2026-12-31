@@ -4,7 +4,7 @@
 #include <cstdio>
 
 #include "src/dsp/chip_tuning.h"
-#include "src/dsp/clamped_live_note_identity.h"
+#include "src/dsp/local_pitch.h"
 
 namespace {
 
@@ -81,21 +81,17 @@ void testSnStackFoldsRootOnce() {
   assert(std::fabs(centsBetween(frequencies[2], playableRoot * 4.0f)) <= 5.0f);
 }
 
-void testClampedLiveNoteIdentity() {
-  ClampedLiveNoteIdentity note;
-
-  note = ClampedLiveNoteIdentity::normalize(84);
-  assert(static_cast<int16_t>(note) == 71);
-  assert(note == 84);
-  assert(!(note != 84));
-
-  note = ClampedLiveNoteIdentity::normalize(12);
-  assert(static_cast<int16_t>(note) == 24);
-  assert(note == 12);
-  assert(!(note != 12));
-
-  note = -1;
-  assert(note != 84);
+void testLocalPitchLimits() {
+  for (int note = 0; note < 128; ++note) {
+    const int played = note < 12 ? 12 : note > 96 ? 96 : note;
+    assert(LocalPitch::oscillator(note) == played);
+    assert(LocalPitch::nearestNote(note, false, false) == played);
+    const auto midi = [](float hz) { return std::lround(69.0f + 12.0f * std::log2(hz / 440.0f)); };
+    assert(LocalPitch::nearestNote(note, false, true) ==
+           midi(ChipTuning::quantizeSnToneFrequency(midiToHz(played))));
+    assert(LocalPitch::nearestNote(note, true, false) ==
+           midi(ChipTuning::quantizeAyToneFrequency(midiToHz(played))));
+  }
 }
 
 }  // namespace
@@ -104,7 +100,7 @@ int main() {
   testAyChromaticRange();
   testSnLowRegisterPolicy();
   testSnStackFoldsRootOnce();
-  testClampedLiveNoteIdentity();
-  std::puts("chip tuning and live-note identity: OK");
+  testLocalPitchLimits();
+  std::puts("chip tuning and local pitch limits: OK");
   return 0;
 }

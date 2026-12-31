@@ -84,7 +84,7 @@ void exercise(int recipe, int root, int scale, int graph, int depth, Stats& stat
         continue;
       }
       ++stats.notes;
-      stats.folded += MiniAcid::internalVoiceNote(note.note) != note.note;
+      stats.folded += MiniAcid::legacyLeadRegisterNote(note.note) != note.note;
       stats.low += note.note < 60;
     }
   }
@@ -94,7 +94,7 @@ void exercise(int recipe, int root, int scale, int graph, int depth, Stats& stat
 }  // namespace
 
 int main() {
-  static_assert(MiniAcid::internalVoiceNote(71) == 71 && MiniAcid::internalVoiceNote(72) == 60);
+  static_assert(MiniAcid::legacyLeadRegisterNote(71) == 71 && MiniAcid::legacyLeadRegisterNote(72) == 60);
   assert(PatternPagingService::setProjectName("m3-house-register"));
   Stats stats[2]{};
   for (int graph : {0, 1}) {

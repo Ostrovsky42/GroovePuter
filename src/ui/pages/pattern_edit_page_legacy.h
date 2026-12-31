@@ -1417,6 +1417,19 @@ void PatternEditPage::drawMinimalStyle(IGfx& gfx) {
       std::snprintf(right, sizeof(right), "STEP %02d  OPT MELODY", activePatternStep() + 1);
     }
   }
+  if (!dx && !has_selection_) {
+    const int note = mini_acid_.sceneManager().getSynthPattern(
+        voice_index_, editPatternIndex()).steps[activePatternStep()].note;
+    const int sounding = mini_acid_.localPitchForDisplay(voice_index_, note);
+    if (note >= 0 && note != sounding) {
+      char written[8], heard[8];
+      formatNoteName(note, written, sizeof(written));
+      formatNoteName(sounding, heard, sizeof(heard));
+      std::snprintf(left, sizeof(left), "MIDI %s GP %s", written, heard);
+    } else if (note_entry_mode_ && mini_acid_.localPitchForDisplay(voice_index_, 24) != 24) {
+      std::snprintf(left, sizeof(left), "SN LOW <A2: OCT UP");
+    }
+  }
   UI::publishShellInfo(left, right);
 }
 
