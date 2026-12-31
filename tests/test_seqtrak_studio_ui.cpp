@@ -231,7 +231,8 @@ int main() {
   gfx.text.clear();
   display.update();
   assert(gfx.text.find("HELP: SEQTRAK") != std::string::npos);
-  assert(gfx.text.find("=== SEQTRAK STUDIO ===") != std::string::npos);
+  assert(gfx.text.find("\nSEQTRAK STUDIO\n") != std::string::npos);
+  assert(gfx.text.find("Tab Next") != std::string::npos);
   // Close help with Esc, then close Studio with Alt+T back to kGenre.
   assert(display.handleEvent(makeKey(27)));
   assert(display.handleEvent(makeKey('t', true)));

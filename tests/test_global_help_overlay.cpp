@@ -6,6 +6,9 @@
 #include <cstdlib>
 #include <string>
 
+SerialMock Serial;
+SDMock SD;
+
 int main() {
     Screen gfx;
     gfx.begin();

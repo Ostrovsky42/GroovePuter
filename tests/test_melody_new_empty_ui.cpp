@@ -208,7 +208,7 @@ int main() {
   display.handleEvent(altH);
   gfx.texts.clear();
   display.update();
-  assert(gfx.has("--- MELODY (Alt+R / Opt) ---"));
+  assert(gfx.has("MELODY (Alt+R / Opt)") && gfx.has("Tab Next"));
   auto altH2 = altKey('h');
   display.handleEvent(altH2);
 

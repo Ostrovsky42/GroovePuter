@@ -345,6 +345,7 @@ int main(int argc, char** argv) {
   unchanged();
   struct Keys {
     std::vector<uint8_t> hid_keys{0x28};
+    std::vector<char> word{};
     bool alt=false,ctrl=false,shift=false,fn=false;
   } held,shift;
   shift.shift=true;
