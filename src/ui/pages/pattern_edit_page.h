@@ -26,6 +26,7 @@ class PatternEditPage : public IPage, public IMultiHelpFramesProvider {
   bool stepSettingsOpen() const { return step_settings_open_; }
   // Leaving the STEPS page ends its input modes; they are not remembered.
   void resetInputModes() {
+    clearSelection();
     note_entry_mode_ = false;
     chaining_mode_ = false;
     cursor_next_ = false;
@@ -125,6 +126,7 @@ class PatternEditPage : public IPage, public IMultiHelpFramesProvider {
   bool generateDxSteps();
   bool undoDxSteps();
   int stepSettingsFields() const;
+  void formatEditAddress(char* address, size_t size) const;
   void drawMinimalStyle(IGfx& gfx);
   void drawAmberStyle(IGfx& gfx);
 

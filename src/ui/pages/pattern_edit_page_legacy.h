@@ -6,7 +6,6 @@
 #include <cctype>
 #include <string>
 #include <utility>
-#include <vector>
 #include "../ui_common.h"
 #include "../melody_playhead.h"
 
@@ -53,10 +52,10 @@ inline IGfxColor amberVoiceColor(int voiceIndex) {
 
 struct PatternStepAreaClipboard {
   bool has_data = false;
-  bool full_row = false;
+  int sourcePage = 0, sourceBank = 0, sourceSlot = 0, sourceStep = 0;
   int rows = 0;
   int cols = 0;
-  std::vector<SynthStep> steps;
+  SynthStep steps[SEQ_STEPS]{};
   // A/B have no gate field. Keep it alongside the shared rectangle so a
   // DX-to-DX paste preserves articulation, while A/B notes use the default.
   uint8_t gates[SEQ_STEPS]{};
@@ -138,6 +137,7 @@ PatternEditPage::PatternEditPage(IGfx& gfx, MiniAcid& mini_acid, AudioGuard audi
     if (isDx()) { selectDxSlot(bank_index_, index); return; }
     if (mini_acid_.songModeEnabled()) return;
     focusPatternRow();
+    cursor_next_ = false;
     setPatternCursor(index);
     withAudioGuard([&]() { mini_acid_.tryManual303TargetSwitch(voice_index_, index); });
   };
@@ -192,6 +192,7 @@ void PatternEditPage::setBankIndex(int bankIndex) {
     return;
   }
   bank_index_ = bankIndex;
+  cursor_next_ = false;
   withAudioGuard([&]() { mini_acid_.tryManual303BankSwitch(voice_index_, bank_index_); });
 }
 
@@ -355,8 +356,20 @@ bool PatternEditPage::moveSelectionFrameBy(int deltaRow, int deltaCol) {
   int dst_max_row = max_row + deltaRow;
   int dst_min_col = min_col + deltaCol;
   int dst_max_col = max_col + deltaCol;
-  if (dst_min_row < 0 || dst_max_row >= kPatternStepRows ||
-      dst_min_col < 0 || dst_max_col >= kPatternStepColumns) return false;
+  if (dst_min_col < 0 || dst_max_col >= kPatternStepColumns) return false;
+  if (dst_min_row < 0 || dst_max_row >= kPatternStepRows) {
+    // Crossing the divider is one gesture. A rectangle never straddles slots:
+    // its leading edge lands against the divider, keeping the anchor direction.
+    const bool down = deltaRow > 0;
+    if (!pair_view_ || !selection_locked_) return false;
+    if (cursorOnNextSlot() == down || !nextSlotAvailable()) {
+      UI::showToast(down ? "PAIR: NO NEXT SLOT" : "PAIR: NO PREV SLOT", 1000);
+      return false;
+    }
+    deltaRow = down ? -min_row : kPatternStepRows - 1 - max_row;
+    cursor_next_ = down;
+  }
+  UI::showToast("", 0);
   selection_start_step_ += deltaRow * kPatternStepColumns + deltaCol;
   pattern_edit_cursor_ += deltaRow * kPatternStepColumns + deltaCol;
   return true;
@@ -370,7 +383,9 @@ void PatternEditPage::setContext(int context) {
     int step = context;
     if (step < 0) step = 0;
     if (step >= SEQ_STEPS) step = SEQ_STEPS - 1;
+    if (step != activePatternStep()) clearSelection();
     pattern_edit_cursor_ = step;
+    cursor_next_ = false;
     focus_ = Focus::Steps;
     if (isDx()) { syncDxSlot(); return; }
     pattern_row_cursor_ = mini_acid_.current303PatternIndex(voice_index_);
@@ -403,11 +418,9 @@ bool PatternEditPage::handleEvent(UIEvent& ui_event) {
   if (ui_event.event_type == GROOVEPUTER_APPLICATION_EVENT) {
     switch (ui_event.app_event_type) {
       case GROOVEPUTER_APP_EVENT_COPY: {
-        int patIdx = activePatternCursor() + (cursorOnNextSlot() ? 1 : 0);
+        const int patIdx = editPatternIndex();
         const SynthPattern& source = isDx() ? dxGrid(cursorOnNextSlot() ? 1 : 0)
             : mini_acid_.sceneManager().getSynthPattern(voice_index_, patIdx);
-        g_pattern_step_clipboard.has_data = true;
-        g_pattern_step_clipboard.steps.clear();
         // Copy follows the selection: no selection copies the cursor step,
         // one cell copies that cell, an area copies the rectangle. A selection
         // of every step (Ctrl+A) is the whole pattern, which Paste can place.
@@ -416,72 +429,34 @@ bool PatternEditPage::handleEvent(UIEvent& ui_event) {
         int min_col = activePatternStep() % kPatternStepColumns;
         int max_col = min_col;
         if (has_selection_) getSelectionBounds(min_row, max_row, min_col, max_col);
-        g_pattern_step_clipboard.full_row = false;
-        g_pattern_step_clipboard.rows = max_row - min_row + 1;
-        g_pattern_step_clipboard.cols = max_col - min_col + 1;
-        g_pattern_step_clipboard.steps.reserve(g_pattern_step_clipboard.rows * g_pattern_step_clipboard.cols);
+        auto& clip = g_pattern_step_clipboard;
+        clip.sourcePage = mini_acid_.currentPageIndex();
+        clip.sourceBank = bank_index_;
+        clip.sourceSlot = patIdx;
+        clip.sourceStep = min_row * kPatternStepColumns + min_col;
+        clip.rows = max_row - min_row + 1;
+        clip.cols = max_col - min_col + 1;
+        int count = 0;
         for (int r = min_row; r <= max_row; ++r) {
           for (int c = min_col; c <= max_col; ++c) {
             const int i = r * kPatternStepColumns + c;
-            g_pattern_step_clipboard.gates[g_pattern_step_clipboard.steps.size()] =
-                isDx() ? dxTrack().patterns[editPatternIndex()].steps[i].gate : DxStep{}.gate;
-            g_pattern_step_clipboard.steps.push_back(source.steps[i]);
+            clip.gates[count] = isDx() ? dxTrack().patterns[patIdx].steps[i].gate : DxStep{}.gate;
+            clip.steps[count++] = source.steps[i];
           }
         }
-        const bool wholePattern = g_pattern_step_clipboard.rows == kPatternStepRows &&
-                                  g_pattern_step_clipboard.cols == kPatternStepColumns;
-        g_pattern_clipboard.has_pattern = wholePattern;
-        if (wholePattern) {
-          for (int i = 0; i < SEQ_STEPS; ++i) g_pattern_clipboard.pattern.steps[i] = source.steps[i];
-        }
+        clip.has_data = true;
+        g_pattern_clipboard.has_pattern = count == SEQ_STEPS;
+        if (g_pattern_clipboard.has_pattern) g_pattern_clipboard.pattern = source;
         SharedMelodyBarClipboard::clear(SharedMelodyBarClipboard::Kind::Steps);
         if (has_selection_) selection_locked_ = true;
-        {
-          char msg[32];
-          std::snprintf(msg, sizeof(msg), "COPIED %d STEPS",
-                        static_cast<int>(g_pattern_step_clipboard.steps.size()));
-          UI::showToast(msg, 800);
-        }
+        // A toast would hide the persistent copy address during rapid navigation.
+        if (has_selection_) UI::showToast("", 0);
+        else UI::showToast("COPIED 1 STEP", 800);
         return true;
       }
-      case GROOVEPUTER_APP_EVENT_PASTE: {
-        if (!g_pattern_step_clipboard.has_data && !g_pattern_clipboard.has_pattern) return false;
-        withAudioGuard([&]() {
-          int vIdx = (voice_index_ < 0) ? 0 : (voice_index_ >= 2 ? 1 : voice_index_);
-          SynthPattern& dst = mini_acid_.sceneManager().editCurrentSynthPattern(vIdx);
-          if (g_pattern_step_clipboard.has_data) {
-            int start_row = activePatternStep() / kPatternStepColumns;
-            int start_col = activePatternStep() % kPatternStepColumns;
-            if (has_selection_) {
-              int min_row, max_row, min_col, max_col;
-              getSelectionBounds(min_row, max_row, min_col, max_col);
-              start_row = min_row;
-              start_col = min_col;
-            }
-
-            int idx = 0;
-            for (int r = 0; r < g_pattern_step_clipboard.rows; ++r) {
-              for (int c = 0; c < g_pattern_step_clipboard.cols; ++c) {
-                if (idx >= static_cast<int>(g_pattern_step_clipboard.steps.size())) break;
-                int tr = start_row + r;
-                int tc = start_col + c;
-                if (tr < 0 || tr >= kPatternStepRows ||
-                    tc < 0 || tc >= kPatternStepColumns) {
-                  ++idx;
-                  continue;
-                }
-                int step = tr * kPatternStepColumns + tc;
-                dst.steps[step] = g_pattern_step_clipboard.steps[idx++];
-              }
-            }
-          } else {
-            const SynthPattern& src = g_pattern_clipboard.pattern;
-            for (int i = 0; i < SEQ_STEPS; ++i) dst.steps[i] = src.steps[i];
-          }
-        });
-        if (has_selection_) clearSelection();
-        return true;
-      }
+      case GROOVEPUTER_APP_EVENT_PASTE:
+        // All writes go through the prepared mutation and its Undo receipt.
+        return handleEventLegacy(ui_event);
       case GROOVEPUTER_APP_EVENT_UNDO: {
         using GroovePuterUndo::SynthPatternUndoPayload;
         using GroovePuterUndo::UndoKind;
@@ -1142,6 +1117,7 @@ void PatternEditPage::draw(IGfx& gfx) {
   }
   if (step_settings_open_) {
     UI::drawStandardFooter(gfx, "UP/DN:FIELD L/R:VALUE", "ENT/ESC:CLOSE");
+    UI::publishShellInfo("UP/DN:FIELD L/R:VALUE", "ENT/ESC:CLOSE");
   }
   drawStepSettings(gfx);
 }
@@ -1248,6 +1224,37 @@ void PatternEditPage::drawStepSettings(IGfx& gfx) const {
 
 namespace {
 
+constexpr int stepColumnX(int col) {
+  return 3 + col * 29 + (col >= 4 ? 3 : 0);
+}
+
+// The one-pixel gutter keeps the outline off pitches and articulation marks.
+// A solid selection becomes a dashed copy, then a dotted paste destination.
+void drawStepFrame(IGfx& gfx, int x, int y, int right, int bottom,
+                   int dash, IGfxColor color) {
+  if (dash == 0) {
+    gfx.drawRect(x, y, right - x + 1, bottom - y + 1, color);
+  } else {
+    for (int i = x + 6; i <= right - 6; i += dash + 3) {
+      const int width = std::min(dash, right - 5 - i);
+      gfx.fillRect(i, y, width, 1, color);
+      gfx.fillRect(i, bottom, width, 1, color);
+    }
+    for (int i = y + 5; i <= bottom - 5; i += dash + 3) {
+      const int height = std::min(dash, bottom - 4 - i);
+      gfx.fillRect(x, i, 1, height, color);
+      gfx.fillRect(right, i, 1, height, color);
+    }
+  }
+  for (int cornerX : {x, right}) {
+    for (int cornerY : {y, bottom}) {
+      gfx.fillRect(cornerX == x ? x : right - 4, cornerY, 5, 1, color);
+      gfx.fillRect(cornerX == x ? x - 1 : right, cornerY == y ? y : bottom - 3,
+                   2, 4, color);
+    }
+  }
+}
+
 void drawSynthStepCell(IGfx& gfx, const UI::ArrangementStyle& p,
                        const Rect& cell, const SynthStep* step,
                        bool focused, bool selected, bool playing, IGfxColor voice,
@@ -1260,8 +1267,8 @@ void drawSynthStepCell(IGfx& gfx, const UI::ArrangementStyle& p,
   const bool pitched = step && (step->note >= 0 || step->note == -2);
   if (focused) {
     gfx.fillRect(x, y, cell.w, cell.h, p.cursor);
-  } else if (pitched) {
-    gfx.fillRect(x, y, cell.w, cell.h, p.cellOff);
+  } else if (pitched || selected) {
+    gfx.fillRect(x, y, cell.w, cell.h, selected ? p.cellBeat : p.cellOff);
     if (!compact)
       gfx.drawRect(x, y, cell.w, cell.h, p.cellBeat);
   } else {
@@ -1313,12 +1320,11 @@ void drawSynthStepCell(IGfx& gfx, const UI::ArrangementStyle& p,
   }
   if (focused && !compact)
     gfx.fillRect(x + 5, y + (retrig ? 8 : 28), 17, 1, p.background);
-  if (selected)
-    gfx.fillRect(x, y + cell.h - 1, cell.w, 1, focused ? p.background : p.cursor);
   // The playhead remains distinct when playback crosses the edit cursor.
   if (playing) {
-    gfx.fillRect(x, y - 2, cell.w, 1, p.live);
+    gfx.fillRect(x, y, cell.w, 1, p.live);
     gfx.fillRect(x, y, 1, cell.h, p.live);
+    gfx.fillRect(x + 9, y + 1, 9, 2, p.live);
   }
 }
 
@@ -1372,7 +1378,7 @@ void PatternEditPage::drawMinimalStyle(IGfx& gfx) {
     for (int i = 0; i < SEQ_STEPS; ++i) {
       const int col = i % kPatternStepColumns;
       const int row = i / kPatternStepColumns;
-      const int x = 3 + col * 29 + (col >= 4 ? 3 : 0);
+      const int x = stepColumnX(col);
       const int y = gridTop + slot * (slotH + 4) + row * (cellH + row_spacing);
       drawSynthStepCell(gfx, p, Rect{x, y, 27, cellH}, shown ? &shown->steps[i] : nullptr,
                         editing && i == pattern_edit_cursor_, editing && isStepSelected(i),
@@ -1381,8 +1387,30 @@ void PatternEditPage::drawMinimalStyle(IGfx& gfx) {
     }
   }
 
-  char left[40], right[24];
-  if (dx) {
+  char left[40], right[32];
+  if (has_selection_ && stepFocus) {
+    int r0, r1, c0, c1;
+    getSelectionBounds(r0, r1, c0, c1);
+    const int slot = editPatternIndex();
+    const int first = r0 * kPatternStepColumns + c0;
+    const auto& clip = g_pattern_step_clipboard;
+    const bool preview = selection_locked_ &&
+        (slot != clip.sourceSlot || first != clip.sourceStep ||
+         (!dx && (mini_acid_.currentPageIndex() != clip.sourcePage ||
+                  bank_index_ != clip.sourceBank)));
+    const int top = gridTop + cursorSlot * (slotH + 4);
+    drawStepFrame(gfx, stepColumnX(c0) - 1, top + r0 * (cellH + row_spacing) - 1,
+                  stepColumnX(c1) + 27, top + r1 * (cellH + row_spacing) + cellH,
+                  !selection_locked_ ? 0 : preview ? 2 : 6, p.cursor);
+    char address[8];
+    formatEditAddress(address, sizeof(address));
+    const int count = (r1 - r0 + 1) * (c1 - c0 + 1);
+    std::snprintf(left, sizeof(left), "%s %d STEP%s",
+                  !selection_locked_ ? "SELECT" : preview ? "PASTE" : "COPY",
+                  count, count == 1 ? "" : "S");
+    std::snprintf(right, sizeof(right), "%s  S%02d  %s", address, first + 1,
+                  selection_locked_ ? "CTRL+V" : "CTRL+C");
+  } else if (dx) {
     const auto& step = dxTrack().patterns[editPatternIndex()].steps[activePatternStep()];
     std::snprintf(left, sizeof(left), "DX %02d  V%03d G%02d",
                   editPatternIndex() + 1, step.velocity, step.gate);

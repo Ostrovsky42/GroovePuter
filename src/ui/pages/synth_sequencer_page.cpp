@@ -222,7 +222,7 @@ void SynthSequencerPage::drawTabIndicator(IGfx& gfx) const {
   // Parameter editors own the entire mode line, including engine or CC route.
   if (synth_tab_ != SynthTab::Notes) return;
   if (isDx() && !note_settings_open_ && !pattern_page_->stepSettingsOpen() &&
-      !pattern_page_->noteEntryActive()) {
+      !pattern_page_->noteEntryActive() && (usesMelody() || !pattern_page_->hasSelection())) {
     const auto& manager = mini_acid_.sceneManager();
     const auto& song = manager.currentScene().songs[mini_acid_.songPlaybackSlot()];
     const int row = manager.getSongPosition();

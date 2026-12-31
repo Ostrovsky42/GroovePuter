@@ -8,7 +8,6 @@
 #include <cstdio>
 #include <string>
 #include <utility>
-#include <vector>
 
 #include "../ui_common.h"
 #include "../retro_ui_theme.h"
@@ -252,6 +251,16 @@ int PatternEditPage::editPatternIndex() const {
   return cursorOnNextSlot() ? current + 1 : current;
 }
 
+void PatternEditPage::formatEditAddress(char* address, size_t size) const {
+  const int slot = editPatternIndex();
+  if (isDx()) {
+    std::snprintf(address, size, "DX %c%d", 'A' + slot / 8, 1 + slot % 8);
+  } else {
+    formatPatternAddressParts(address, size, mini_acid_.currentPageIndex(),
+                              mini_acid_.current303BankIndex(voice_index_), slot);
+  }
+}
+
 // NEXT and GO are voice-local and bound to the selected slot, even while
 // pair playback alternates. The second row group has its own edit target.
 bool PatternEditPage::blockOtherSlotDevelopment(const UIEvent& event) const {
@@ -467,12 +476,29 @@ bool PatternEditPage::handleEventLegacy(UIEvent& ui_event) {
       }
       return true;
     }
-    if (!g_pattern_step_clipboard.has_data && !g_pattern_clipboard.has_pattern) {
+    const auto& clip = g_pattern_step_clipboard;
+    const bool area = clip.has_data &&
+        SharedMelodyBarClipboard::kind() == SharedMelodyBarClipboard::Kind::Steps;
+    if (!area && !g_pattern_clipboard.has_pattern) {
       UI::showToast("CLIPBOARD EMPTY", 900);
-      return handleEventLegacyUnowned(ui_event);
+      return true;
     }
-
-    commitPatternMutation([&](auto& dst) {
+    const int rows = area ? clip.rows : kPatternStepRows;
+    const int cols = area ? clip.cols : kPatternStepColumns;
+    int startRow = 0, startCol = 0;
+    int endRow = kPatternStepRows - 1, endCol = kPatternStepColumns - 1;
+    if (has_selection_) {
+      getSelectionBounds(startRow, endRow, startCol, endCol);
+    } else if (rows != kPatternStepRows || cols != kPatternStepColumns) {
+      // A whole slot always lands at step 1 when the frame was dismissed.
+      startRow = activePatternStep() / kPatternStepColumns;
+      startCol = activePatternStep() % kPatternStepColumns;
+    }
+    if (startRow + rows > endRow + 1 || startCol + cols > endCol + 1) {
+      UI::showToast("STEPS: BLOCK DOES NOT FIT", 1100);
+      return true;
+    }
+    const auto result = commitPatternMutation([&](auto& dst) {
       auto put = [&](int index, const SynthStep& source, uint8_t gate) {
         if constexpr (std::is_same_v<std::decay_t<decltype(dst)>, DxPattern>) {
           dst.steps[index] = {static_cast<uint8_t>(std::max<int>(0, source.note)),
@@ -482,37 +508,12 @@ bool PatternEditPage::handleEventLegacy(UIEvent& ui_event) {
           dst.steps[index] = source;
         }
       };
-      if (SharedMelodyBarClipboard::kind() == SharedMelodyBarClipboard::Kind::Steps) {
-        int start_row = activePatternStep() / kPatternStepColumns;
-        int start_col = activePatternStep() % kPatternStepColumns;
-        // A whole-pattern buffer without a selection goes to step 1, so a pattern
-        // copied to another cell lands intact instead of shifting from the cursor.
-        if (!has_selection_ &&
-            g_pattern_step_clipboard.rows == kPatternStepRows &&
-            g_pattern_step_clipboard.cols == kPatternStepColumns) {
-          start_row = 0;
-          start_col = 0;
-        }
-        if (has_selection_) {
-          int min_row, max_row, min_col, max_col;
-          getSelectionBounds(min_row, max_row, min_col, max_col);
-          start_row = min_row;
-          start_col = min_col;
-        }
-
+      if (area) {
         int idx = 0;
-        for (int r = 0; r < g_pattern_step_clipboard.rows; ++r) {
-          for (int c = 0; c < g_pattern_step_clipboard.cols; ++c) {
-            if (idx >= static_cast<int>(g_pattern_step_clipboard.steps.size())) break;
-            const int tr = start_row + r;
-            const int tc = start_col + c;
-            if (tr < 0 || tr >= kPatternStepRows ||
-                tc < 0 || tc >= kPatternStepColumns) {
-              ++idx;
-              continue;
-            }
-            put(tr * kPatternStepColumns + tc, g_pattern_step_clipboard.steps[idx],
-                g_pattern_step_clipboard.gates[idx]);
+        for (int r = 0; r < clip.rows; ++r) {
+          for (int c = 0; c < clip.cols; ++c) {
+            put((startRow + r) * kPatternStepColumns + startCol + c,
+                clip.steps[idx], clip.gates[idx]);
             ++idx;
           }
         }
@@ -521,7 +522,16 @@ bool PatternEditPage::handleEventLegacy(UIEvent& ui_event) {
         for (int i = 0; i < SEQ_STEPS; ++i) put(i, src.steps[i], DxStep{}.gate);
       }
     });
-    UI::showToast("PASTED", 800);
+    if (result == PatternMutationResult::Invalid) {
+      UI::showToast("STEPS: PASTE FAILED", 1100);
+      return true;
+    }
+    char address[8], message[40];
+    formatEditAddress(address, sizeof(address));
+    std::snprintf(message, sizeof(message), "STEPS %s S%02d %s", address,
+                  startRow * kPatternStepColumns + startCol + 1,
+                  result == PatternMutationResult::Committed ? "PASTED" : "UNCHANGED");
+    UI::showToast(message, 800);
     if (has_selection_) clearSelection();
     return true;
   }
@@ -714,7 +724,7 @@ bool PatternEditPage::handleEventLegacy(UIEvent& ui_event) {
       pattern_edit_cursor_ = SEQ_STEPS - 1;
       has_selection_ = true;
       selection_locked_ = false;
-      UI::showToast("ALL STEPS SELECTED", 800);
+      UI::showToast("", 0);  // Keep the selection address and copy hint visible.
       return true;
     }
     if (ui_event.alt) {
@@ -1506,6 +1516,7 @@ bool PatternEditPage::handleEvent(UIEvent& ui_event) {
         UI::showToast("ALT+ENTER SAVE", 1200);
         return true;
       }
+      cursor_next_ = false;
       setPatternCursor(patternIdx);
       withAudioGuard([&]() {
         mini_acid_.tryManual303TargetSwitch(voice_index_, patternIdx);

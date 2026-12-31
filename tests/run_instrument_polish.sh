@@ -14,7 +14,7 @@ if [[ "${GROOVEPUTER_TILT:-0}" == 1 ]]; then
 fi
 mkdir -p "$out"
 cxx="${CXX:-g++}"
-cases=(tempo_sync_ui synth_focus dx_editor dx_steps_shared dx_midi_track dx_engine_switch dx_hub_slots dx_song_ui dx_storage dx_song_export song_export_map_storage song_export_map_ui
+cases=(tempo_sync_ui synth_focus dx_editor dx_steps_shared steps_pair_block steps_pair_sdl dx_midi_track dx_engine_switch dx_hub_slots dx_song_ui dx_storage dx_song_export song_export_map_storage song_export_map_ui
        instrument_session local_melody_compare performance_boundary_ui perform_page_arrows tilt_menu digit_jumps_player
        local_pitch_pcm pattern_range_engine synth_clipboard_mode melody_new_empty_ui melody_slot_navigation more_melody_undo melody_vary_bar cr_phase10_menu
        drum_lanes drum_tone_storage drum_step_timbre drum_sound_groove 0_9_14_pml_e_ui 0_9_14_pml_c_reuse 0_9_9_phw_p1_placement
