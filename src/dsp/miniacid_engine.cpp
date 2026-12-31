@@ -7438,13 +7438,7 @@ MiniAcid::AcceptResult MiniAcid::acceptMaterialWorking(int voiceIndex) {
                                      static_cast<uint8_t>(pattern),
                                      candidate, settings);
 
-    auto& owner = GroovePuterUndo::undoOwner();
-    if (owner.hasUndo() && owner.kind() == GroovePuterUndo::UndoKind::RuntimePhrase) {
-      GroovePuterUndo::RuntimePhraseUndoPayload receipt{};
-      if (owner.read(GroovePuterUndo::UndoKind::RuntimePhrase, receipt) && receipt.voiceIndex == idx) {
-        owner.clear();
-      }
-    }
+    dropRuntimePhraseReceiptFor_(idx);
 
     LOG_PLATFORM_DEBUG("[ACCEPT] stage=ram_publish result=OK\n");
     return AcceptResult::Accepted;
@@ -7530,13 +7524,7 @@ MiniAcid::AcceptResult MiniAcid::acceptMaterialWorking(int voiceIndex) {
     makePhraseSourceBasis_[idx] = {};
     developmentLineage_[idx] = {};
 
-    auto& owner = GroovePuterUndo::undoOwner();
-    if (owner.hasUndo() && owner.kind() == GroovePuterUndo::UndoKind::RuntimePhrase) {
-      GroovePuterUndo::RuntimePhraseUndoPayload receipt{};
-      if (owner.read(GroovePuterUndo::UndoKind::RuntimePhrase, receipt) && receipt.voiceIndex == idx) {
-        owner.clear();
-      }
-    }
+    dropRuntimePhraseReceiptFor_(idx);
 
     LOG_PLATFORM_DEBUG("[ACCEPT] stage=ram_publish result=OK\n");
     return AcceptResult::Accepted;
@@ -8008,14 +7996,9 @@ int MiniAcid::peekNextSongRow_() const {
 void MiniAcid::dropRuntimePhraseReceiptFor_(int voiceIndex) {
   // A retained Runtime Phrase receipt describes the previous slot's Melody;
   // replaying it after a slot change would write that Melody into this slot.
-  auto& owner = GroovePuterUndo::undoOwner();
-  if (owner.hasUndo() && owner.kind() == GroovePuterUndo::UndoKind::RuntimePhrase) {
-    GroovePuterUndo::RuntimePhraseUndoPayload receipt{};
-    if (owner.read(GroovePuterUndo::UndoKind::RuntimePhrase, receipt) &&
-        receipt.voiceIndex == voiceIndex) {
-      owner.clear();
-    }
-  }
+  using Receipt = GroovePuterUndo::RuntimePhraseUndoPayload;
+  GroovePuterUndo::undoOwner().invalidateTarget<Receipt, offsetof(Receipt, voiceIndex)>(
+      GroovePuterUndo::UndoKind::RuntimePhrase, static_cast<uint8_t>(voiceIndex));
 }
 
 // In Song mode the voice's slot follows the row, so "unsaved" cannot mean "not

@@ -34,7 +34,7 @@ def main() -> None:
                       "g_undo_history", "old_patterns"):
         require(forbidden not in song_cpp,
                 f"legacy Song history residue remains: {forbidden}")
-    require("std::vector<int> pattern_indices;" in song_cpp,
+    require("std::vector<SongCellLink> cells;" in song_cpp,
             "Song area clipboard storage must remain available")
     require("GROOVEPUTER_APP_EVENT_UNDO" not in song_cpp,
             "retained Song legacy handler must not own a second Undo route")

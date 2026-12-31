@@ -146,6 +146,9 @@ void testMarkProtectionAndRefusals() {
   CHECK(held & SlotReuse::kHolderUndoReceipt);
   // a second TAKE moves the receipt to 4-7; slot 1 is then an unreferenced, unprotected orphan
   CHECK(f.take(4, 4));
+  // A replaced TAKE owns neither slots nor inverse data. It must not
+  // resurface after the first TAKE's slots have become reusable.
+  CHECK(GroovePuterUndo::undoOwner().undoDepth() == 1);
   f.clearSongRows();
   CHECK(SlotReuse::mark(f.engine, 1) == MarkResult::Marked);
   CHECK(f.engine.reuseMarks().marked(1));
@@ -153,6 +156,13 @@ void testMarkProtectionAndRefusals() {
   SlotReuse::unmark(f.engine, 1);
   CHECK(!f.engine.reuseMarks().marked(1));
   CHECK(SlotReuse::verify(f.engine, f.scene(), 1) == Verdict::NotMarked);
+  auto& owner = GroovePuterUndo::undoOwner();
+  GroovePuterUndo::SynthPatternUndoPayload before{};
+  CHECK(GroovePuterUndo::captureCurrentSynthPatternUndo(f.engine.sceneManager(), 0, before));
+  CHECK(owner.commitPrepared(GroovePuterUndo::UndoKind::Pattern, before, [&] {
+    f.scene().synthABanks[before.bankIndex].patterns[before.patternIndex].steps[0].note = 52;
+  }));
+  CHECK(owner.undoDepth() == 1);
   std::printf("PML-C: mark refuses protected/free slots, unmark works; ReuseMarks = %zu B\n",
               sizeof(GroovePuterMaterial::ReuseMarks));
 }

@@ -82,6 +82,15 @@ class BoundedUndoSlot {
     return true;
   }
 
+  // Inspect a one-byte identity without copying a full receipt on a
+  // transport boundary. Keep the offset and type tied to the caller's layout.
+  template <typename Payload, std::size_t Offset>
+  bool matchesByte(UndoKind kind, uint8_t value) const {
+    static_assert(std::is_standard_layout<Payload>::value &&
+                  Offset < sizeof(Payload), "invalid receipt identity offset");
+    return kind_ == kind && payload_size_ == sizeof(Payload) && payload_[Offset] == value;
+  }
+
   void clear() {
     kind_ = UndoKind::None;
     payload_size_ = 0;

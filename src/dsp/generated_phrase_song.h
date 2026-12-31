@@ -1223,7 +1223,7 @@ Result generate(
               synthBReservation);
         };
         applyGuard(apply);
-      });
+      }, GroovePuterUndo::Retention::Exclusive);
 
   if (!committed) {
     if (engine.isPlaying()) {
@@ -1750,7 +1750,7 @@ CycleResult generateCycle(MiniAcid& engine, Guard&& guard) {
               synthBReservation);
         };
         applyGuard(apply);
-      });
+      }, GroovePuterUndo::Retention::Exclusive);
   if (!committed) {
     if (engine.isPlaying()) {
       GroovePuterRhythm::PhraseLiveArrangementDetail::abortPhraseActivation(
@@ -2821,7 +2821,7 @@ TakeRerollStatus placeTakeDraft(MiniAcid& engine, GroovePuterMaterial::TakeRerol
       else engine.clearGeneratedPhraseRecipe();
       engine.setDraftPreview(-1, 0);
     });
-  });
+  }, GroovePuterUndo::Retention::Exclusive);
   if (!committed) {
     if (graph) (void)PatternPagingService::removeSongHarmonicState(
         r.songSlot, row, ids.idAt(0), staged.participants[0].version);

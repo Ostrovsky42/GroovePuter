@@ -31,7 +31,7 @@ def main() -> None:
             "owner must distinguish receipt publication from later persistent edits")
     require("current.currentRevision != committed_revision_" in OWNER,
             "later persistent mutation must expire stale Undo")
-    require("current.persistedRevision == committed_revision_" in OWNER,
+    require("restored_revision.persistedRevision = current.persistedRevision;" in OWNER,
             "Save-after-edit Undo dirty semantics must be explicit")
     require("GroovePuterState::markSceneMutated();" in OWNER,
             "one successful owner commit must advance Scene revision")
@@ -41,7 +41,7 @@ def main() -> None:
             "R2 must establish one authoritative retained Undo owner")
     require("static UndoOwner owner{}" in OWNER,
             "authoritative owner must have one fixed-lifetime instance")
-    require("static_assert(sizeof(UndoOwner) <= 1552" in OWNER,
+    require("static_assert(sizeof(UndoOwner) <= 6200" in OWNER,
             "authoritative Undo owner DRAM ceiling must be compile-time guarded")
 
     for forbidden in ("std::vector", "std::deque", " malloc(", " new ",

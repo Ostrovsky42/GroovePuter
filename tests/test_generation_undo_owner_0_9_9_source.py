@@ -40,8 +40,8 @@ for forbidden in (
 # must not receive a second page-level revision after UndoOwner committed it.
 apply_block = GENRE_PAGE.split("void GenrePage::applyCurrent", 1)[1]
 apply_block = apply_block.split("void GenrePage::updateFromEngine", 1)[0]
-assert "if (changed && !doRegenerate)" in apply_block
-assert "generationResult == GroovePuterRhythm::QuantizedGenerationResult::CommittedNow" not in apply_block
+assert apply_block.count("markSceneMutated(") == 1
+assert "if (changed && !doRegenerate) GroovePuterState::markSceneMutated();" in apply_block
 
 # Historical direct mutation remains textually present in the renamed reference
 # implementation, but it is no longer selected by the public header.

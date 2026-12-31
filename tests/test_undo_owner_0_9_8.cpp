@@ -29,8 +29,8 @@ int main() {
 
   static_assert(GroovePuterUndo::UndoOwner::payloadCapacity() == 1536,
                 "R2 measured payload capacity changed");
-  static_assert(sizeof(GroovePuterUndo::UndoOwner) <= 1552,
-                "R2 authoritative owner DRAM budget changed");
+  static_assert(sizeof(GroovePuterUndo::UndoOwner) <= 6200,
+                "four-receipt history DRAM budget changed");
 
   // Empty history is a no-op.
   resetState(1, 1);

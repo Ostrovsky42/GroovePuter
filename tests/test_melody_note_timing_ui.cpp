@@ -254,7 +254,7 @@ int main() {
   auto esc = scanEvent(GROOVEPUTER_ESCAPE);
   auto altE = keyEvent('e', false, true);
 
-  // ---- A. Window values, steps, one-receipt undo. Note 67 at tick 96, note 60 at 120.
+  // ---- A. Window values, steps, bounded history. Note 67 at tick 96, note 60 at 120.
   {
     Buffer base{};
     base.lengthTicks = PhraseRuntime::kTicksPerBar;
@@ -308,16 +308,20 @@ int main() {
     // Window focus: the TIME row keeps showing the moved note.
     CHECK(sawText(r, "5 +2"));
     CHECK(r.display->handleEvent(esc));
-    // One receipt: Ctrl+Z takes back only the last press (Alt+Left, 122 -> 98).
+    // Ctrl+Z takes back the last press (Alt+Left, 122 -> 98).
     CHECK(r.display->handleEvent(undoEvent()));
     CHECK(startOf(r, 67) == 122);
-    // A second Ctrl+Z does not walk back further.
+    // Each key contributes one step. Traversing in either direction keeps
+    // the simultaneous note at tick 120 intact.
     CHECK(r.display->handleEvent(undoEvent()));
-    // The second Ctrl+Z redoes the step it took back (undo is a toggle on the one
-    // receipt); a third Ctrl+Z undoes it again.
-    CHECK(startOf(r, 67) == 98);
+    CHECK(startOf(r, 67) == 120);
     CHECK(r.display->handleEvent(undoEvent()));
-    CHECK(startOf(r, 67) == 122);
+    CHECK(startOf(r, 67) == 118);
+    for (int expected : {120, 122, 98}) {
+      CHECK(r.display->handleEvent(keyEvent('y', true)));
+      CHECK(startOf(r, 67) == expected);
+      CHECK(startOf(r, 60) == 120);
+    }
   }
 
   // ---- B. Brackets: window open leaves the page unchanged; closed behaves as before.

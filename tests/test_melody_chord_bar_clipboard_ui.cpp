@@ -73,7 +73,7 @@ int main() {
     auto undoWhole = undoEvent();
     assert(display.handleEvent(undoWhole));
     assert(RuntimePhraseEdit::same(engine.currentPhraseBuffer(0), whole));
-    auto redoWhole = undoEvent();  // Ctrl+Z toggles: the second press is the redo
+    auto redoWhole = keyEvent('y', true);  // Redo exactly the whole-melody paste.
     assert(display.handleEvent(redoWhole));
     assert(RuntimePhraseEdit::same(engine.currentPhraseBuffer(0), pasted));
   }

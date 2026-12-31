@@ -17,6 +17,10 @@ namespace GroovePuterUndo {
 // receipts, including one-row A+B+Drums materialization (1428 B).
 constexpr std::size_t kUndoPayloadBytes = 1536;
 
+// An exclusive commit depends on external state belonging only to the
+// latest edit (for example TAKE's slot reservation and harmonic sidecar).
+enum class Retention : uint8_t { Reversible, Exclusive };
+
 enum class UndoResult : uint8_t {
   NothingToUndo = 0,
   KindMismatch,
@@ -41,16 +45,63 @@ inline void exchangeFixedValue(T& live, T& retained) {
 
 class UndoOwner {
  public:
-  static constexpr std::size_t payloadCapacity() { return kUndoPayloadBytes; }
+  UndoOwner() = default;
+  UndoOwner(const UndoOwner&) = delete;
+  UndoOwner& operator=(const UndoOwner&) = delete;
 
-  bool hasUndo() const { return slot_.hasUndo(); }
-  UndoKind kind() const { return slot_.kind(); }
-  uint16_t payloadSize() const { return slot_.payloadSize(); }
+  static constexpr std::size_t payloadCapacity() { return kUndoPayloadBytes; }
+  static constexpr uint8_t kDepth = 4;
+
+  bool hasUndo() const { return count_ != 0; }
+  UndoKind kind() const { return active().kind(); }
+  uint16_t payloadSize() const { return active().payloadSize(); }
   uint32_t committedRevision() const { return committed_revision_; }
-  bool nextIsRedo() const { return slot_.nextIsRedo(); }
+  bool nextIsRedo() const { return active().nextIsRedo(); }
+
+  // Slots before the cursor contain before-images, those after it the
+  // inverse images. The selected receipt stays on the last exchange so
+  // existing direct toggle callers continue to see its inverse.
+  uint8_t undoDepth() const {
+    return count_ ? selected_ + (nextIsRedo() ? 0 : 1) : 0;
+  }
+  uint8_t redoDepth() const { return count_ - undoDepth(); }
+
+  // Select the adjacent address *before* page dispatch. Neither selection
+  // nor a failed page validation changes the cursor or consumes a receipt.
+  bool selectHistory(bool redo) {
+    const auto cursor = undoDepth();
+    if (redo ? cursor == count_ : cursor == 0) return false;
+    selected_ = redo ? cursor : cursor - 1;
+    return true;
+  }
+
+  // A detached working slot is a barrier in either direction. Keep only
+  // the contiguous history still reachable from the current position.
+  // This path can run on a Song row boundary: scan at most four identity
+  // bytes, without materializing any payload or shifting the remaining slots.
+  template <typename Payload, std::size_t Offset>
+  void invalidateTarget(UndoKind kind, uint8_t value) {
+    const uint8_t cursor = undoDepth();
+    uint8_t begin = 0, end = count_;
+    for (uint8_t i = 0; i < count_; ++i) {
+      if (!slot_[(first_ + i) % kDepth].template matchesByte<Payload, Offset>(kind, value))
+        continue;
+      if (i < cursor) begin = i + 1;
+      else { end = i; break; }
+    }
+    if (begin == 0 && end == count_) return;
+    if (begin == end) return clear();
+    if (selected_ < begin) selected_ = begin;
+    if (selected_ >= end) selected_ = end - 1;
+    selected_ -= begin;
+    first_ = (first_ + begin) % kDepth;
+    count_ = end - begin;
+  }
 
   void clear() {
-    slot_.clear();
+    first_ = count_ = selected_ = 0;
+    active().clear();
+    retention_ = Retention::Reversible;
     committed_revision_ = 0;
   }
 
@@ -64,7 +115,8 @@ class UndoOwner {
   // Admission occurs before apply, so an oversized/invalid receipt leaves the
   // previous valid Undo and Scene revision untouched.
   template <typename Payload, typename ApplyFn>
-  bool commitPrepared(UndoKind kind, const Payload& before, ApplyFn&& apply) {
+  bool commitPrepared(UndoKind kind, const Payload& before, ApplyFn&& apply,
+                      Retention retention = Retention::Reversible) {
     static_assert(std::is_trivially_copyable<Payload>::value,
                   "Undo payloads must remain trivially copyable fixed values");
 
@@ -78,7 +130,7 @@ class UndoOwner {
     // Publishing cannot fail after the identical admission check above. It is
     // done before the infallible commit callback so a successful persistent
     // write can never exist without its retained before-state receipt.
-    if (!slot_.publish(kind, before, revision_before)) return false;
+    append(kind, before, revision_before, retention);
 
     std::forward<ApplyFn>(apply)();
     completePersistentMutation();
@@ -91,8 +143,8 @@ class UndoOwner {
   bool amendPrepared(UndoKind expected_kind, ApplyFn&& apply) {
     static_assert(std::is_trivially_copyable<Payload>::value,
                   "Undo payloads must remain trivially copyable fixed values");
-    if (expected_kind == UndoKind::None || !slot_.hasUndo() ||
-        slot_.kind() != expected_kind || slot_.payloadSize() != sizeof(Payload) ||
+    if (expected_kind == UndoKind::None || !hasUndo() || redoDepth() != 0 ||
+        active().kind() != expected_kind || active().payloadSize() != sizeof(Payload) ||
         sizeof(Payload) > kUndoPayloadBytes) return false;
 
     const GroovePuterState::SceneRevisionState current =
@@ -100,14 +152,14 @@ class UndoOwner {
     if (committed_revision_ == 0 ||
         current.currentRevision != committed_revision_) return false;
     Payload retained{};
-    if (!slot_.read(expected_kind, retained)) return false;
+    if (!active().read(expected_kind, retained)) return false;
 
     std::forward<ApplyFn>(apply)();
     completePersistentMutation();
     return true;
   }
 
-  // Session-only Runtime Phrase uses the same single retained slot but must not
+  // Session-only Runtime Phrase uses the same bounded history but must not
   // manufacture persistent Scene dirt. Scene currentRevision is retained only
   // as an expiration token: any later persistent mutation invalidates this
   // runtime receipt. Revision zero is valid here because slot kind owns receipt
@@ -127,7 +179,7 @@ class UndoOwner {
 
     const GroovePuterState::SceneRevisionState revision_before =
         GroovePuterState::sceneRevisionSnapshot();
-    if (!slot_.publish(kind, before, revision_before)) return false;
+    append(kind, before, revision_before, Retention::Reversible);
 
     // PREPARE/stale checks belong before this entry point. The callback is the
     // bounded, synchronous, infallible runtime commit and must not mutate Scene.
@@ -141,7 +193,7 @@ class UndoOwner {
   // are valid identities, not validity flags.
   template <typename Payload>
   bool read(UndoKind expected_kind, Payload& before) const {
-    return slot_.read(expected_kind, before);
+    return active().read(expected_kind, before);
   }
 
   // User Undo restores the last committed persistent edit, not runtime
@@ -151,8 +203,8 @@ class UndoOwner {
   UndoResult undoPrepared(UndoKind expected_kind,
                           ValidateFn&& validate,
                           RestoreFn&& restore) {
-    if (!slot_.hasUndo()) return UndoResult::NothingToUndo;
-    if (slot_.kind() != expected_kind) return UndoResult::KindMismatch;
+    if (!active().hasUndo()) return UndoResult::NothingToUndo;
+    if (active().kind() != expected_kind) return UndoResult::KindMismatch;
 
     const GroovePuterState::SceneRevisionState current =
         GroovePuterState::sceneRevisionSnapshot();
@@ -162,13 +214,13 @@ class UndoOwner {
     }
 
     Payload before{};
-    if (!slot_.read(expected_kind, before)) return UndoResult::KindMismatch;
+    if (!active().read(expected_kind, before)) return UndoResult::KindMismatch;
     if (!std::forward<ValidateFn>(validate)(before)) {
       return UndoResult::TargetUnavailable;
     }
 
     const GroovePuterState::SceneRevisionState revision_before =
-        slot_.revisionBefore();
+        active().revisionBefore();
     std::forward<RestoreFn>(restore)(before);
 
     GroovePuterState::SceneRevisionState restored_revision = revision_before;
@@ -183,30 +235,29 @@ class UndoOwner {
     return UndoResult::Restored;
   }
 
-  // One-step history toggle. The retained target payload is exchanged with the
-  // live state in-place, then the same fixed slot stores the reverse transition.
-  // No second resident payload and no second full-size stack object are created.
+  // Exchange just the selected receipt with the live state. Traversal does
+  // not copy the ring or build a separate stack of inverse receipts.
   template <typename Payload, typename ValidateFn, typename ExchangeFn>
   UndoResult togglePrepared(UndoKind expected_kind,
                             ValidateFn&& validate,
                             ExchangeFn&& exchange) {
     static_assert(std::is_trivially_copyable<Payload>::value,
                   "Undo payloads must remain trivially copyable fixed values");
-    if (!slot_.hasUndo()) return UndoResult::NothingToUndo;
-    if (slot_.kind() != expected_kind) return UndoResult::KindMismatch;
+    if (!active().hasUndo()) return UndoResult::NothingToUndo;
+    if (active().kind() != expected_kind) return UndoResult::KindMismatch;
 
     const GroovePuterState::SceneRevisionState current =
         GroovePuterState::sceneRevisionSnapshot();
     // Undo of the first edit restores the initial revision (zero). The
     // retained inverse is still valid until another persistent edit occurs.
-    if ((!slot_.nextIsRedo() && committed_revision_ == 0) ||
+    if ((!active().nextIsRedo() && committed_revision_ == 0) ||
         current.currentRevision != committed_revision_) {
       clear();
       return UndoResult::Expired;
     }
 
     Payload retained{};
-    if (!slot_.read(expected_kind, retained)) return UndoResult::KindMismatch;
+    if (!active().read(expected_kind, retained)) return UndoResult::KindMismatch;
     if (!std::forward<ValidateFn>(validate)(retained)) {
       // Wrong owner context is not an Undo operation and must not consume the
       // retained pair. Let the application-level Ctrl+Z fallback report
@@ -214,25 +265,25 @@ class UndoOwner {
       return UndoResult::ContextUnavailable;
     }
 
-    const bool was_redo = slot_.nextIsRedo();
+    const bool was_redo = active().nextIsRedo();
     const GroovePuterState::SceneRevisionState target_revision =
-        slot_.revisionBefore();
+        active().revisionBefore();
     std::forward<ExchangeFn>(exchange)(retained);
 
     GroovePuterState::SceneRevisionState restored_revision = target_revision;
-    if (current.persistedRevision == committed_revision_) {
-      restored_revision.persistedRevision = current.persistedRevision;
-    }
+    // The saved baseline belongs to the session, including across multiple
+    // exchanges before or after Save. A receipt only restores the live side.
+    restored_revision.persistedRevision = current.persistedRevision;
     GroovePuterState::restoreSceneRevision(restored_revision);
 
     // Same admitted payload size/kind, so publication cannot fail here. The
     // retained value now contains the state we just left and current is the
     // revision to restore on the inverse keypress.
-    if (!slot_.publish(expected_kind, retained, current)) {
+    if (!active().publish(expected_kind, retained, current)) {
       clear();
       return UndoResult::Expired;
     }
-    slot_.setNextIsRedo(!was_redo);
+    active().setNextIsRedo(!was_redo);
     committed_revision_ = restored_revision.currentRevision;
     return UndoResult::Restored;
   }
@@ -240,16 +291,16 @@ class UndoOwner {
   // Runtime Phrase toggle deliberately does not restore or advance Scene
   // revision state. It only checks that the persistent revision has not moved
   // since the runtime receipt was published, then exchanges the retained
-  // fixed-size state in the same single slot.
+  // fixed-size state in the selected slot.
   template <typename Payload, typename ValidateFn, typename ExchangeFn>
   UndoResult toggleRuntimePrepared(UndoKind expected_kind,
                                    ValidateFn&& validate,
                                    ExchangeFn&& exchange) {
     static_assert(std::is_trivially_copyable<Payload>::value,
                   "runtime Undo payloads must remain fixed values");
-    if (!slot_.hasUndo()) return UndoResult::NothingToUndo;
+    if (!active().hasUndo()) return UndoResult::NothingToUndo;
     if (expected_kind != UndoKind::RuntimePhrase ||
-        slot_.kind() != expected_kind) {
+        active().kind() != expected_kind) {
       return UndoResult::KindMismatch;
     }
 
@@ -261,32 +312,56 @@ class UndoOwner {
     }
 
     Payload retained{};
-    if (!slot_.read(expected_kind, retained)) return UndoResult::KindMismatch;
+    if (!active().read(expected_kind, retained)) return UndoResult::KindMismatch;
     if (!std::forward<ValidateFn>(validate)(retained)) {
       return UndoResult::ContextUnavailable;
     }
 
-    const bool was_redo = slot_.nextIsRedo();
+    const bool was_redo = active().nextIsRedo();
     std::forward<ExchangeFn>(exchange)(retained);
 
-    if (!slot_.publish(expected_kind, retained, current)) {
+    if (!active().publish(expected_kind, retained, current)) {
       clear();
       return UndoResult::Expired;
     }
-    slot_.setNextIsRedo(!was_redo);
+    active().setNextIsRedo(!was_redo);
     committed_revision_ = current.currentRevision;
     return UndoResult::Restored;
   }
 
  private:
+  using Slot = BoundedUndoSlot<kUndoPayloadBytes>;
+  Slot& active() { return slot_[(first_ + selected_) % kDepth]; }
+  const Slot& active() const { return slot_[(first_ + selected_) % kDepth]; }
+
+  // Called only after admission. A foreign edit expires the entire chain.
+  // Branching truncates the redo suffix. A full ring drops only its oldest
+  // receipt, without moving any of the other payloads.
+  template <typename Payload>
+  void append(UndoKind kind, const Payload& before,
+              const GroovePuterState::SceneRevisionState& revision, Retention retention) {
+    if (revision.currentRevision != committed_revision_ ||
+        retention == Retention::Exclusive || retention_ == Retention::Exclusive) clear();
+    retention_ = retention;
+    count_ = undoDepth();
+    if (count_ == kDepth) {
+      first_ = (first_ + 1) % kDepth;
+      --count_;
+    }
+    selected_ = count_++;
+    active().publish(kind, before, revision);
+  }
+
   void completePersistentMutation() {
     GroovePuterState::markSceneMutated();
     committed_revision_ =
         GroovePuterState::sceneRevisionSnapshot().currentRevision;
   }
 
-  BoundedUndoSlot<kUndoPayloadBytes> slot_{};
+  BoundedUndoSlot<kUndoPayloadBytes> slot_[kDepth]{};
   uint32_t committed_revision_{0};
+  uint8_t first_{0}, count_{0}, selected_{0};
+  Retention retention_{Retention::Reversible};
 };
 
 inline UndoOwner& undoOwner() {
@@ -294,8 +369,8 @@ inline UndoOwner& undoOwner() {
   return owner;
 }
 
-static_assert(sizeof(UndoOwner) <= 1552,
-              "authoritative one-level Undo owner exceeded the measured R2 DRAM budget");
+static_assert(sizeof(UndoOwner) <= 6200,
+              "four-level Undo owner exceeded its fixed DRAM budget");
 
 }  // namespace GroovePuterUndo
 

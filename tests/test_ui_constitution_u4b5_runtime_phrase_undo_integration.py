@@ -27,7 +27,8 @@ assert "markSceneMutated" not in phrase_handler
 handle_start = SYNTH.index("bool SynthSequencerPage::handleEvent")
 handle_end = SYNTH.index("const std::string& SynthSequencerPage::getTitle", handle_start)
 handle = SYNTH[handle_start:handle_end]
-assert "if (phraseNotes && GroovePuterUndoUx::isUndoEvent(ui_event)" in handle, (
+assert "if (synth_tab_ == SynthTab::Notes && GroovePuterUndoUx::isUndoEvent(ui_event)" in handle
+assert "(phraseNotes || (redo && retained.redoFromSteps))" in handle, (
     "runtime Phrase Undo must be gated by authoritative Phrase NOTES context"
 )
 assert "UndoKind::RuntimePhrase" in handle

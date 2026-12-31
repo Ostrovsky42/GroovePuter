@@ -7,6 +7,7 @@
 #include "src/phrase/phrase_core.h"
 #include "src/state/generated_phrase_product_state.h"
 #include "src/state/melody_promotion.h"
+#include "src/state/undo_owner.h"
 #include "src/midi/midi_out_destination.h"
 #include "src/platform/cardputer_usb_midi_service.h"
 #ifdef ARDUINO
@@ -1910,7 +1911,10 @@ static Scene g_mainScene;
 static uint8_t g_sceneReplaceGeneration = 0;
 
 uint8_t SceneManager::replaceGeneration() { return g_sceneReplaceGeneration; }
-void SceneManager::markSceneReplaced() { ++g_sceneReplaceGeneration; }
+void SceneManager::markSceneReplaced() {
+  ++g_sceneReplaceGeneration;
+  GroovePuterUndo::undoOwner().clear();
+}
 
 SceneManager::SceneManager() : scene_(&g_mainScene) {
   PatternPagingService::ensureDirectory();

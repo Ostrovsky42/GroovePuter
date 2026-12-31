@@ -220,6 +220,7 @@ struct RuntimePhraseUndoPayload {
   GroovePuterMaterial::MaterialReference reference{};
   GroovePuterMaterial::DevelopmentLineage lineageBefore{};
   bool hadSourceAnchorSnapshot{false};
+  bool redoFromSteps{false};  // Undo of a conversion returned this voice to STEPS.
 };
 
 static_assert(std::is_trivially_copyable<RuntimePhraseUndoPayload>::value,

@@ -1121,10 +1121,28 @@ bool MiniAcidDisplay::handleEvent(UIEvent event) {
         }
     }
     
-    // R6 exposes one global user gesture while preserving page ownership.
-    // The active page still decides whether it can restore the retained
-    // domain receipt; this layer only promotes Ctrl+Z to APP_EVENT_UNDO.
-    GroovePuterUndoUx::promoteUndoShortcut(event);
+    // Keep page ownership, including PERFORM's independent overdub undo.
+    // SEQTRAK preview keys have already been handled above.
+    const bool redo = GroovePuterUndoUx::isRedoShortcut(event);
+    const bool history = GroovePuterUndoUx::promoteUndoShortcut(event);
+    if (history) {
+        if (event.repeat) return true;
+        auto& owner = GroovePuterUndo::undoOwner();
+        if (page_index_ == WorkflowPages::kPerform) {
+            if (redo) {
+                UI::showToast("REDO: NOT HERE", 900);
+                return true;
+            }
+        } else if (redo || owner.hasUndo()) {
+            // Preserve the original Ctrl+Z toggle for a single operation.
+            const bool toggle = !owner.undoDepth() && owner.redoDepth() == 1;
+            if (!owner.selectHistory(redo || toggle)) {
+                UI::showToast(!owner.hasUndo() ? "REDO: EMPTY" :
+                              redo ? "REDO LIMIT  CTRL+Z UNDO" : "UNDO LIMIT  CTRL+Y REDO", 1000);
+                return true;
+            }
+        }
+    }
 
     IPage* currentPage = getPage_(page_index_);
     if (currentPage) {

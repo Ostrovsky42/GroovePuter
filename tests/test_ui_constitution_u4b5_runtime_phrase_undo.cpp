@@ -56,11 +56,11 @@ int main() {
                 "runtime Phrase receipt must be a bounded fixed value");
   static_assert(sizeof(RuntimePhraseUndoPayload) <=
                     GroovePuterUndo::kUndoPayloadBytes,
-                "runtime Phrase receipt must fit the single existing Undo slot");
+                "runtime Phrase receipt must fit one Undo slot");
   static_assert(GroovePuterUndo::kUndoPayloadBytes == 1536,
-                "U4B5 must not grow the authoritative Undo owner");
-  static_assert(sizeof(UndoOwner) <= 1552,
-                "U4B5 must not add a second resident Undo payload");
+                "payload capacity changed");
+  static_assert(sizeof(UndoOwner) <= 6200,
+                "history exceeds the measured four-receipt budget");
 
   {
     UndoOwner owner{};

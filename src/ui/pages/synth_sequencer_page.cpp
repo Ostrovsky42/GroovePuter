@@ -3426,7 +3426,7 @@ bool SynthSequencerPage::handleEvent(UIEvent& ui_event) {
       synth_tab_ == SynthTab::Notes &&
       usesMelody();
 
-  if (phraseNotes && GroovePuterUndoUx::isUndoEvent(ui_event)) {
+  if (synth_tab_ == SynthTab::Notes && GroovePuterUndoUx::isUndoEvent(ui_event)) {
     auto& owner = GroovePuterUndo::undoOwner();
     if (owner.hasUndo() &&
         owner.kind() == GroovePuterUndo::UndoKind::RuntimePhrase) {
@@ -3436,7 +3436,8 @@ bool SynthSequencerPage::handleEvent(UIEvent& ui_event) {
               GroovePuterUndo::UndoKind::RuntimePhrase,
               [&](const GroovePuterUndo::RuntimePhraseUndoPayload& retained) {
                 return GroovePuterUndo::validRuntimePhraseUndoPayload(retained) &&
-                       retained.voiceIndex == static_cast<uint8_t>(voice_index_);
+                       retained.voiceIndex == static_cast<uint8_t>(voice_index_) &&
+                       (phraseNotes || (redo && retained.redoFromSteps));
               },
               [&](GroovePuterUndo::RuntimePhraseUndoPayload& retained) {
                 const auto exchange = [&]() {
@@ -3446,6 +3447,8 @@ bool SynthSequencerPage::handleEvent(UIEvent& ui_event) {
                   mini_acid_.setSequencedSource(
                       voice_index_,
                       static_cast<MiniAcid::SequencedSource>(retained.source));
+                  retained.redoFromSteps = !redo && retained.source ==
+                      static_cast<uint8_t>(MiniAcid::SequencedSource::Pattern);
                   retained.source = static_cast<uint8_t>(currentSource);
                 };
                 if (audio_guard_) audio_guard_(exchange);

@@ -77,8 +77,8 @@ int main() {
   assert(live == 43);
   assert(GroovePuterState::sceneDirty());
 
-  static_assert(sizeof(UndoOwner) <= 1552,
-      "one-slot toggle must not grow authoritative owner DRAM");
+  static_assert(sizeof(UndoOwner) <= 6200,
+      "toggle must stay within the four-receipt DRAM limit");
   std::printf("R9 one-slot toggle + fork invalidation owner=%zu bytes PASS\n",
               sizeof(UndoOwner));
   return 0;
