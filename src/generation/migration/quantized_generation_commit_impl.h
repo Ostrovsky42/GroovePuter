@@ -2,6 +2,7 @@
 #define GROOVEPUTER_QUANTIZED_GENERATION_COMMIT_IMPL_H
 
 #include <atomic>
+#include "../../state/generation_access.h"
 #include <cstdint>
 
 #include "../../dsp/atlas_runtime.h"
@@ -704,6 +705,7 @@ inline QuantizedGenerationResult regenerateWithQuantizedCommit(
     GrooveboxMode requestedMode,
     bool applyTempo,
     float requestedBpm) {
+  if (!GroovePuterState::legacyGenerationAllowed()) return QuantizedGenerationResult::Failed;
   using namespace QuantizedGenerationDetail;
 
   SceneManager& scenes = engine.sceneManager();
@@ -798,6 +800,7 @@ inline QuantizedGenerationResult regenerateWithQuantizedCommit(
 inline QuantizedGenerationResult regenerateSynthWithQuantizedCommit(
     MiniAcid& engine,
     int voice) {
+  if (!GroovePuterState::legacyGenerationAllowed()) return QuantizedGenerationResult::Failed;
   using namespace QuantizedGenerationDetail;
 
   if (voice < 0 || voice > 1) return QuantizedGenerationResult::Failed;

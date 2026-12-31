@@ -1,3 +1,4 @@
+#include "legacy_generation_fixture.h"
 // PROJECT -> MIDI: the USB role row. L/R previews, ENTER saves (the running role does not change),
 // a second ENTER restarts; a project with unsaved changes is never restarted from here.
 #include <cassert>

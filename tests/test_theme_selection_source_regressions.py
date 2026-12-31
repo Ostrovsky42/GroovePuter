@@ -189,7 +189,10 @@ def test_workflow_local_page_navigation() -> None:
             "FocusRow::VelocityHumanize" in feel,
             "FEEL must navigate timing/velocity rows through the current Up/Down route")
 
-    for label in ("PERFORM", "GENERATE", "HUB", "SONG", "SETTINGS", "HELP"):
+    require('GroovePuterPlatform::generationMode() == GroovePuterPlatform::GenerationMode::Off' in launcher
+            and '? "GENERATE [OFF]" : "GENERATE [A4]"' in launcher,
+            "launcher must identify the actual device generation setting")
+    for label in ("PERFORM", "HUB", "SONG", "SETTINGS", "HELP"):
         require(f'return "{label}";' in launcher,
                 f"launcher must expose workflow label: {label}")
     require("L/R PAGE" in launcher and "PAGE %d/%d" in launcher,

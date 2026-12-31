@@ -1,3 +1,4 @@
+#include "legacy_generation_fixture.h"
 // CALL/RESPONSE phase 6 (music):
 //  1. every answer note keeps its CALL note's velocity (at the answer level),
 //     so accents survive; EVOLVE 0 is unchanged;

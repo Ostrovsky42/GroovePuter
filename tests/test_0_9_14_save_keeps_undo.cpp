@@ -1,3 +1,4 @@
+#include "legacy_generation_fixture.h"
 // 0.9.14 SDL acceptance blocker (48e651f0): D -> Save (PROJECT, Save As dialog) -> back -> Ctrl+Z
 // reported "UNDO: EMPTY" and left the cycle in place. Real display, ProjectPage, Undo owner.
 #include <cassert>

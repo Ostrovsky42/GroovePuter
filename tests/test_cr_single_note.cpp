@@ -1,3 +1,4 @@
+#include "legacy_generation_fixture.h"
 // CALL/RESPONSE phase 3, bug "one note -> the partner answers only once".
 //
 // Cause: a one-note CALL whose note lands on the last sixteenth of its window

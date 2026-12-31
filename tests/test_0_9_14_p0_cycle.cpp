@@ -1,3 +1,4 @@
+#include "legacy_generation_fixture.h"
 // 0.9.14 P0 product path: DEVELOP + BREAK cycle for the kept generated phrase.
 // Real engine, real GeneratedPhraseSong transaction, real Undo owner.
 #include <cassert>

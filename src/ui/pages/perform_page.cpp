@@ -1,4 +1,5 @@
 #include "perform_page.h"
+#include "../generation_access.h"
 #include "src/platform/cardputer_ble_midi.h"
 #include "../midi_learn_view.h"
 #include "src/midi/midi_learn.h"
@@ -1049,6 +1050,7 @@ void PerformPage::toggleSelectedValue() {
 // PARTNER settings rows (session only, not saved). </> and ENTER both cycle.
 // Phase 10: GENRE and LENGTH have no row; the listener keeps AUTO and 100 %.
 void PerformPage::cyclePartnerSetting(uint8_t row, int direction) {
+    if (UI::rejectLegacyGeneration()) return;
     auto& partner = GroovePuterCallResponse::callResponseListener();
     switch (row) {
         case ir(InRow::ReplyBars): partner.cycleAnswerBars(direction); break;
@@ -1126,6 +1128,7 @@ void PerformPage::cycleTiltSetting(uint8_t row, int direction) {
 // stops a sounding LOOPER first (its notes are kept, C plays it again once
 // the PARTNER is OFF).
 void PerformPage::cyclePartnerMode(int direction) {
+    if (UI::rejectLegacyGeneration()) return;
     auto& partner = GroovePuterCallResponse::callResponseListener();
     const bool wasEnabled = partner.enabled();
     auto& loop = GroovePuterLooper::looper();
@@ -1185,7 +1188,7 @@ void PerformPage::cycleLooperSetting(LooperSetting setting, int direction) {
 }
 
 // Target synth of TO MELODY: the A/B picked on the row (LEFT/RIGHT), or the
-// GEN TARGET until one is picked. Picking never changes GEN TARGET.
+// the default input target only if the loop has no recorded target.
 int PerformPage::exportVoiceNow() const {
     const auto& loop = GroovePuterLooper::looper();
     if (!loop.empty()) {
@@ -1198,7 +1201,7 @@ int PerformPage::exportVoiceNow() const {
 }
 
 // TO MELODY: the unmuted layers of the loop become the Working Melody of the
-// synth picked on the row (default GEN TARGET), as played (no Smart Play). ENTER shows what would be taken,
+// synth picked on the row (default loop target), as played (no Smart Play). ENTER shows what would be taken,
 // ENTER again within kExportConfirmMs takes it: one Undo step, nothing is saved
 // (ALT+ENTER on the synth page saves). Main loop only; the converter and the
 // 1284-byte buffer live only for the press (new, nothrow: no memory = a toast).
@@ -1493,7 +1496,8 @@ const char* PerformPage::selectedRowHint() const {
                         !keyboard_.performanceHarmonyAvailable())
                         return "NO HARMONY: USING KEY SCALE";
                     return "HOW LEAD NOTES FIT THE HARMONY";
-                case ir(InRow::Helper): return "MIDI REPLIES TO WHAT YOU PLAY";
+                case ir(InRow::Helper): return GroovePuterState::legacyGenerationAllowed()
+                    ? "MIDI REPLIES TO WHAT YOU PLAY" : UI::kGenerationOffMessage;
                 case ir(InRow::ReplyBars): return "LENGTH OF CALL AND REPLY";
                 case ir(InRow::ReplyChannel): return "DX ROUTE: SAME CH AS PERFORM DX";
                 case ir(InRow::FreezeRiff):
@@ -1845,7 +1849,8 @@ void PerformPage::drawToolsLayer(IGfx& gfx) {
             // PARTNER: HELPER is the listener mode (RIFF = Mode::Loop).
             const auto& partner = GroovePuterCallResponse::callResponseListener();
             drawHeading(inputLine(kPartnerRowFirst) - 1u, "--- HELPER ---");
-            drawRow(ir(InRow::Helper), "HELPER", helperModeName(partner), true);
+            drawRow(ir(InRow::Helper), "HELPER", helperModeName(partner),
+                    GroovePuterState::legacyGenerationAllowed());
             const bool partnerOn = partner.enabled();
             std::snprintf(value, sizeof(value), "%u BAR%s",
                           static_cast<unsigned>(partner.answerBars()),

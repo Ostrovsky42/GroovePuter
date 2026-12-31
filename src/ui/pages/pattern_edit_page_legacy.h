@@ -817,6 +817,7 @@ bool PatternEditPage::handleEvent(UIEvent& ui_event) {
     return true;
   }
   if (key_g) {
+    if (UI::rejectLegacyGeneration()) return true;
     if (cursorOnNextSlot()) {
       UI::showToast("G: ROWS 1-2 ONLY", 900);
       return true;
@@ -1089,7 +1090,7 @@ void PatternEditPage::draw(IGfx& gfx) {
       break;
   }
   if (isDx()) {
-    UI::drawStandardFooter(gfx, note_entry_mode_ ? "N:EXIT  -/=:OCT" : (pair_view_ ? "L:1 BAR G:GEN" : "L:2 BARS N:ENTRY"),
+    UI::drawStandardFooter(gfx, note_entry_mode_ ? "N:EXIT  -/=:OCT" : (pair_view_ ? "L:1 BAR N:ENTRY" : "L:2 BARS N:ENTRY"),
                            note_entry_mode_ ? "A-L Q-P:NOTES" : "Q-I:PAT B:BANK");
   } else if (mini_acid_.songVoiceDisplayState(voice_index_) ==
       MiniAcid::SongVoiceDisplayState::Pattern) {
@@ -1109,6 +1110,8 @@ void PatternEditPage::draw(IGfx& gfx) {
     UI::drawStandardFooter(gfx,
         pairPlaying ? pairPlayBuf
             : note_entry_mode_ ? "G/P:NOTES N:EXIT"
+            : !GroovePuterState::legacyGenerationAllowed() ?
+                (pair_view_ ? "L:1 SLOT N:ENTRY" : "L:PAIR N:ENTRY")
             : (pair_view_ ? "L:1 SLOT P:STYLE G:GEN AltG:LEGACY"
                           : "L:PAIR P:STYLE G:GEN AltG:LEGACY"),
         pairPlaying ? "L:STOP"

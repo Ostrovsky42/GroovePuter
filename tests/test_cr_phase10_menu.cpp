@@ -1,3 +1,4 @@
+#include "legacy_generation_fixture.h"
 // CALL/RESPONSE phase 10: PERFORM > INPUT no longer shows the PARTNER GENRE
 // and LENGTH rows. The listener keeps AUTO (project genre) and 100 %; the
 // setters stay (test_cr_partner_settings.cpp, test_cr_phase9_length.cpp).

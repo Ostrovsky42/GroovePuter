@@ -1,3 +1,4 @@
+#include "legacy_generation_fixture.h"
 // CALL/RESPONSE phase 1: turn-taking and cancellation. A person NoteOn during
 // the answer cancels the future answer NoteOns, releases sounding answer notes at
 // once, and becomes the new CALL. Answer NoteOn/NoteOff stay balanced; the

@@ -1,3 +1,4 @@
+#include "legacy_generation_fixture.h"
 #include <algorithm>
 #include <cassert>
 #include <cstring>

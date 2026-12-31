@@ -1,4 +1,5 @@
 #include "drum_sequencer_page.h"
+#include "../generation_access.h"
 #include "../external_device_studio.h"
 #include "sampler_page.h"
 #include "../ui_common.h"
@@ -834,6 +835,7 @@ owner.togglePrepared<GroovePuterUndo::DrumPatternUndoPayload>(
   // existing Ctrl+Alt modifier pair for the explicit Stage 12 audition/probe.
   // Plain G, Ctrl+G, Alt+G and Ctrl+Alt+G stay four separate contracts.
   if (keyG && ui_event.ctrl && ui_event.alt && !ui_event.meta) {
+    if (UI::rejectLegacyGeneration()) return true;
     if (page->mini_acid_.songModeEnabled()) {
       UI::showToast("AUD: EXIT SONG", 1400);
       return true;
@@ -894,6 +896,7 @@ owner.togglePrepared<GroovePuterUndo::DrumPatternUndoPayload>(
   // the legacy pattern as fallback, then apply selected Stage7/14 RHYTHM + FEEL
   // to drums only. Cardputer may report G by scancode with key == 0.
   if (keyG && !ui_event.ctrl && !ui_event.alt && !ui_event.meta) {
+    if (UI::rejectLegacyGeneration()) return true;
     SceneManager& manager = page->mini_acid_.sceneManager();
     GroovePuterUndo::DrumPatternUndoPayload before{};
     if (!GroovePuterUndo::captureCurrentDrumPatternUndo(manager, before)) {

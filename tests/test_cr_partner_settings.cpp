@@ -1,3 +1,4 @@
+#include "legacy_generation_fixture.h"
 // CALL/RESPONSE phase 3: PARTNER settings (BARS, GENRE, CHANNEL).
 // Phase 9: DELAY removed (every answer starts on the grid); LENGTH is in
 // test_cr_phase9_length.cpp. Phase 10: GENRE and LENGTH have no PERFORM > INPUT

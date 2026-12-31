@@ -1,3 +1,4 @@
+#include "legacy_generation_fixture.h"
 #include "src/state/generation_shape_state.h"
 #include <cassert>
 #include <cstdio>

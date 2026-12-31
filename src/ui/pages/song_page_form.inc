@@ -215,7 +215,7 @@ void SongPage::drawForm(IGfx& gfx) {
   UI::publishShellFooter("UD ENERGY LR SECT", "P:STYLE 1-8 N BS F:GRID");
   if (status != EnergyCurve::Status::Ok && status != EnergyCurve::Status::NoRoom) {
     put(4, 50, EnergyCurve::statusText(status), p.warning);
-    if (status == EnergyCurve::Status::NoSource) put(4, 66, "GENRE > TAKE", p.text);
+    if (status == EnergyCurve::Status::NoSource) put(4, 66, GroovePuterState::legacyGenerationAllowed() ? "GENRE > TAKE" : "Q-I: ASSIGN IN SONG", p.text);
     UI::publishShellInfo("F GRID", "ESC BACK");
     return;
   }

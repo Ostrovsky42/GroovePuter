@@ -9,6 +9,7 @@ void GenrePage::discardDraft() {
 }
 
 bool GenrePage::generateDraft() {
+  if (UI::rejectLegacyGeneration()) return true;
   auto& ui = TakeUi::grid;
   if (ui.take_session_.active) return rollDraft(ui.scopedBar());
   const bool fromSong = ui.fromSong;
@@ -31,6 +32,7 @@ bool GenrePage::generateDraft() {
 }
 
 bool GenrePage::rollDraft(int bar) {
+  if (UI::rejectLegacyGeneration()) return true;
   auto& ui = TakeUi::grid;
   const bool restart = mini_acid_.isPlaying();
   if (restart) mini_acid_.stop();

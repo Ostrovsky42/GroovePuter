@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../arrangement_style.h"
+#include "../../state/generation_access.h"
 #include "../ui_common.h"
 
 namespace GenerationRows {
@@ -32,8 +33,9 @@ inline void strip(IGfx& gfx, const UI::ArrangementStyle& p, UI::Panel panel,
     gfx.drawText(x, kTabY, active ? title : name);
   };
   tab(kLeft, UI::Panel::Genre, "GENRE");
-  tab(69, UI::Panel::Gen, "GEN");
-  tab(121, UI::Panel::Feel, "FEEL");
+  tab(69, UI::Panel::Gen, GroovePuterState::legacyGenerationAllowed() ? "GEN" : "INPUT");
+  tab(panel == UI::Panel::Gen && !GroovePuterState::legacyGenerationAllowed() ? 132 : 121,
+      UI::Panel::Feel, "FEEL");
   if (detail) {
     gfx.setTextColor(p.secondary);
     gfx.drawText(kRight - gfx.textWidth(detail), kTabY, detail);

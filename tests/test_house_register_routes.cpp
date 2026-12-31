@@ -1,3 +1,4 @@
+#include "legacy_generation_fixture.h"
 // Exercise the final notes published by migration, after any graph projection.
 // The range of the written score is independent from the internal oscillator.
 #include <cassert>

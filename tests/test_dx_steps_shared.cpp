@@ -1,3 +1,4 @@
+#include "legacy_generation_fixture.h"
 #include <cassert>
 #include <cstring>
 #include "tests/seqtrak_ui_screen.h"

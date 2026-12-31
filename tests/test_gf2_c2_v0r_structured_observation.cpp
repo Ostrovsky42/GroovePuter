@@ -1,7 +1,9 @@
+#include "legacy_generation_fixture.h"
 #include "../scenes.h"
 #include "../src/generation/migration/strong_rhythm_migration.h"
 #include "../src/phrase/runtime_pattern_event_bank.h"
 #include "../src/state/generation_request_state.h"
+#include "../src/state/generated_pattern_harmony_origin.h"
 #include "support/gf2_generation_observation.h"
 
 #include <atomic>
@@ -75,6 +77,12 @@ class MiniAcid {
   const TestGenreManager& genreManager() const { return genreManager_; }
 
   void regeneratePatternsWithGenre() {}
+  void publishGeneratedPatternHarmony(
+      const GroovePuterMaterial::GeneratedPatternHarmonyOrigin&) {}
+  void clearGeneratedPatternHarmony() {}
+  const PhraseRuntime::RuntimeSynthEventBuffer* readableWorkingMelody(int) const {
+    return nullptr;  // These fixtures use Pattern playback.
+  }
 
   bool rebuildPatternRuntimeEventBank() { return true; }
   bool refreshPatternRuntimeEvents(int, int, int) { return true; }

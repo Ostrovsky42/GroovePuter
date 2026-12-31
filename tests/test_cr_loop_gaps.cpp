@@ -1,3 +1,4 @@
+#include "legacy_generation_fixture.h"
 // CALL/RESPONSE phase 7: LOOP plays without gaps.
 //
 // One question window, then 6 windows without human input. The rig follows

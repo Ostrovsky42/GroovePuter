@@ -1,3 +1,4 @@
+#include "legacy_generation_fixture.h"
 // CALL/RESPONSE phase 4: PARTNER BARS = 4 (capture, 64-bit mask, planner,
 // setting, 4-row harmony lookahead). BARS 1 and 2 are covered unchanged by the
 // phase 0-3 tests; this file only checks the new length and its boundaries.

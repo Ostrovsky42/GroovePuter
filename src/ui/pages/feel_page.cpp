@@ -212,8 +212,10 @@ void FeelPage::draw(IGfx& gfx) {
     GenerationRows::field(gfx, palette, static_cast<int>(row), label, value,
                           focus_ == row, true, detail);
   };
+  const bool generation = GroovePuterState::legacyGenerationAllowed();
+  const char* generationHint = generation ? "NEXT GEN" : "GEN OFF";
   field(FocusRow::Profile, "PROFILE", GroovePuterRhythm::feelProfileName(
-      static_cast<GroovePuterRhythm::FeelProfileId>(scene.feel.timingProfile)), "NEXT GEN");
+      static_cast<GroovePuterRhythm::FeelProfileId>(scene.feel.timingProfile)), generationHint);
 
   const auto meter = [&](FocusRow row, const char* label, int value,
                          int low, int high, const char* detail) {
@@ -230,9 +232,9 @@ void FeelPage::draw(IGfx& gfx) {
   };
   meter(FocusRow::Swing, "SWING OFFBEAT", scene.feel.swingPct, 50, 75, "LIVE");
   meter(FocusRow::TimingHumanize, "FEEL AMOUNT", percent(params.microTimingAmount),
-        0, 100, "NEXT GEN");
+        0, 100, generationHint);
   meter(FocusRow::VelocityHumanize, "VELOCITY VAR", percent(params.velocityRange),
-        0, 100, "NEXT GEN");
+        0, 100, generationHint);
 
   const unsigned bars = normalizedRepeatBars(scene.feel.patternBars);
   char cycle[12];
@@ -243,16 +245,16 @@ void FeelPage::draw(IGfx& gfx) {
   const char* explanation = "LIVE: offbeat playback delay";
   switch (focus_) {
     case FocusRow::Profile:
-      explanation = "NEXT GEN: bounded role timing";
+      explanation = generation ? "NEXT GEN: bounded role timing" : "SAVED PROFILE - GENERATION OFF";
       break;
     case FocusRow::Swing:
       explanation = "LIVE: offbeat playback delay";
       break;
     case FocusRow::TimingHumanize:
-      explanation = "NEXT GEN: profile intensity";
+      explanation = generation ? "NEXT GEN: profile intensity" : "SAVED PROFILE - GENERATION OFF";
       break;
     case FocusRow::VelocityHumanize:
-      explanation = "NEXT GEN: note velocity spread";
+      explanation = generation ? "NEXT GEN: note velocity spread" : "SAVED PROFILE - GENERATION OFF";
       break;
     case FocusRow::Repeats:
       explanation = "LOCAL CYCLE: repeat 1/2/4/8 bars";

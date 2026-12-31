@@ -1,3 +1,4 @@
+#include "legacy_generation_fixture.h"
 // CALL/RESPONSE phase 8 (variety):
 //  A. the answer key's tonic comes from the snapshot (tonal.tonicPc), not the
 //     root of the chord sounding when the CALL closes;

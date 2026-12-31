@@ -1,3 +1,4 @@
+#include "legacy_generation_fixture.h"
 // 0.9.18 G straight into a Melody: GeneratedMelody::generate builds a 1/2/4/8
 // bar phrase for one synth from the TAKE generator. Owns the claims the Alt+G
 // key in the melody editor relies on.

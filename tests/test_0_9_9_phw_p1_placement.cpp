@@ -1,3 +1,4 @@
+#include "legacy_generation_fixture.h"
 // 0.9.9-PHW-P1 own regression coverage for the generated-Phrase product
 // placement workflow (see the PHW-P1 task spec: APPEND/EXPLICIT state
 // machine, FREE/OCCUPIED/NO ROOM admissibility, page-independent Synth-A

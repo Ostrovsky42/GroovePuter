@@ -1,4 +1,5 @@
 #include "src/debug_log.h"
+#include "../state/generation_access.h"
 #include "src/platform/gp_breadcrumb.h"
 #include "miniacid_engine.h"
 #include "drum_timing.h"
@@ -4198,6 +4199,7 @@ void MiniAcid::captureAudioObservation_(const int16_t* buffer, size_t count) {
 }
 
 void MiniAcid::randomize303Pattern(int voiceIndex) {
+  if (!GroovePuterState::legacyGenerationAllowed()) return;
   int idx = clamp303Voice(voiceIndex);
   hardBarrierPatternPlayback_(idx);
   // Use the complete compiled genre profile. GrooveRecipe is a compact legacy
@@ -4239,6 +4241,7 @@ void MiniAcid::adjustParameter(MiniAcidParamId id, int steps) {
 }
 
 void MiniAcid::randomizeDrumPattern() {
+  if (!GroovePuterState::legacyGenerationAllowed()) return;
   const GenerativeParams& genreParams =
       genreManager_.getCompiledGenerativeParams();
   const auto behavior = genreManager_.getBehavior();
@@ -4247,6 +4250,7 @@ void MiniAcid::randomizeDrumPattern() {
 }
 
 void MiniAcid::randomizeDrumVoice(int voiceIndex) {
+  if (!GroovePuterState::legacyGenerationAllowed()) return;
   int idx = clampDrumVoice(voiceIndex);
   const GenerativeParams& genreParams =
       genreManager_.getCompiledGenerativeParams();
@@ -4272,6 +4276,7 @@ void MiniAcid::clear303Step(int stepIndex, int synthIndex) {
 }
 
 void MiniAcid::randomizeDrumPatternChaos() {
+  if (!GroovePuterState::legacyGenerationAllowed()) return;
   const GenerativeParams& genreParams =
       genreManager_.getCompiledGenerativeParams();
 
@@ -4292,6 +4297,7 @@ void MiniAcid::randomizeDrumPatternChaos() {
 }
 
 void MiniAcid::regeneratePatternsWithGenre() {
+  if (!GroovePuterState::legacyGenerationAllowed()) return;
   // NOTE: applyTexture is NOT called here - it's applied separately by UI on texture change
   // This prevents double-application which would cause delta-bias drift
   syncGrooveModeToGenre();
@@ -6554,9 +6560,10 @@ bool sameStepSound(const MelodyBarVary::Buffer& a, const MelodyBarVary::Buffer& 
 
 MiniAcid::NextPrepareResult MiniAcid::developStepVariation(
     int idx, const char*& name) {
+  name = nullptr;
+  if (!GroovePuterState::legacyGenerationAllowed()) return NextPrepareResult::UnsupportedCurrentState;
   namespace Vary = MelodyBarVary;
   namespace Dev = GroovePuterDevelopment;
-  name = nullptr;
   if (idx < 0 || idx >= NUM_303_VOICES) return NextPrepareResult::InvalidVoice;
   if (!sourceAnchorMemoryReady_()) return NextPrepareResult::PendingUnavailable;
   const auto basis = captureCurrentPreparationBasis(idx);
@@ -6656,6 +6663,7 @@ MiniAcid::NextPrepareResult MiniAcid::developWorkingMaterial(
     const GroovePuterDevelopment::DevelopmentRequest& request,
     GroovePuterDevelopment::DevelopmentResult* outResult,
     GroovePuterDevelopmentSemantic::DevelopmentSemanticObservation* semanticOut) {
+  if (!GroovePuterState::legacyGenerationAllowed()) return NextPrepareResult::UnsupportedCurrentState;
   if (semanticOut != nullptr) {
     *semanticOut = GroovePuterDevelopmentSemantic::DevelopmentSemanticObservation{};
   }
@@ -6759,6 +6767,9 @@ MiniAcid::NextPrepareResult MiniAcid::growWorkingMaterial(
     GroovePuterDevelopment::GrowthMode mode,
     const GroovePuterDevelopment::DevelopmentRequest& request,
     GroovePuterDevelopment::DevelopmentResult* outResult) {
+  // REPEAT only copies the supplied phrase, including its event timing.
+  if (mode != GroovePuterDevelopment::GrowthMode::Repeat &&
+      !GroovePuterState::legacyGenerationAllowed()) return NextPrepareResult::UnsupportedCurrentState;
   if (voiceIndex < 0 || voiceIndex >= NUM_303_VOICES) {
     return NextPrepareResult::InvalidVoice;
   }

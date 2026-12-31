@@ -1,3 +1,4 @@
+#include "legacy_generation_fixture.h"
 // 0.9.9-PMB-P1 own regression coverage for the bounded PREPARE/COMMIT
 // redesign (see docs/contracts/0_9_9_PHRASE_PMB_P1_BOUNDED_PREPARE_COMMIT.md).
 // These tests own the specific claims PMB-P1 makes; they do not duplicate

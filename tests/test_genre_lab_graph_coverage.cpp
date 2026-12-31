@@ -1,3 +1,4 @@
+#include "legacy_generation_fixture.h"
 // Genre-lab GRAPH coverage: every generative mode has a harmonic style on BASE, its own
 // genre-lab Corpus recipe and the Psytrance / Chicago Jack / LoFi House variants.
 // Real engine, real MATERIAL G transaction (GeneratedPhraseSong::generate) with

@@ -1,3 +1,4 @@
+#include "legacy_generation_fixture.h"
 // 0.9.14 PML-E: MATERIAL -> ALLOW REPLACEMENT (UI). Real PhrasePage, real engine, real events.
 #include <cassert>
 #include <cstdio>

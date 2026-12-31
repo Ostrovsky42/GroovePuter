@@ -1,3 +1,4 @@
+#include "legacy_generation_fixture.h"
 #include <algorithm>
 #include <cassert>
 #include <cstring>
@@ -17,6 +18,7 @@
 #include "src/ui/workflow_mode.h"
 #include "src/ui/pages/genre_page.h"
 #include "src/ui/pages/take_grid.h"
+#include "src/ui/project_mute_keys.h"
 SerialMock Serial;
 SDMock SD;
 class TextGfx : public IGfx {
@@ -278,7 +280,7 @@ int main() {
     const bool a = engine.is303Muted(), kick = engine.isKickMuted();
     press(display, '1');
     assert(engine.is303Muted() != a && engine.isKickMuted() == kick);
-    press(display, '3');
+    press(display, GroovePuterUi::projectMuteKey(2));
     assert(engine.isKickMuted() != kick);
   };
   const bool initialA = engine.is303Muted(), initialKick = engine.isKickMuted();
@@ -634,7 +636,7 @@ int main() {
 #endif
   assert(keyboard.transportPlaying());
   assert(!memcmp(&beforeJam, &scene.songs[0], sizeof(Song)));
-  press(display, '3');
+  press(display, GroovePuterUi::projectMuteKey(2));
   assert(engine.isKickMuted() != kickBefore);
   press(display, 'j');
   assert(frame("PLACE IN SONG") && frame("4 ROWS   2 BAR/ROW") && frame("ALL ON PARTS") && frame("! ROW IN USE"));

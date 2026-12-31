@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../../scenes.h"
+#include "../state/generation_access.h"
 #include "atlas_runtime.h"
 #include "src/generation/tonal/scale_catalog.h"
 #include "generated_phrase_p1r_materializer.h"
@@ -1058,6 +1059,7 @@ Result generate(
     uint8_t bars,
     int songStart,
     Guard&& guard) {
+  if (!GroovePuterState::legacyGenerationAllowed()) return {};
   Result output{};
   output.phrase.bars = bars;
   output.phrase.songStart = songStart;
@@ -1463,6 +1465,7 @@ inline void offsetGraphExecutionOrdinals(
 
 template <typename Guard>
 CycleResult generateCycle(MiniAcid& engine, Guard&& guard) {
+  if (!GroovePuterState::legacyGenerationAllowed()) return {};
   CycleResult output{};
   using namespace GroovePuterRhythm::QuantizedGenerationDetail;
   const WriteLease lease = acquireWriteLease();
@@ -2312,6 +2315,7 @@ TakeRerollStatus rerollOpenTakeCells(
     MiniAcid& engine, GroovePuterMaterial::TakeRerollSession& session,
     uint16_t openMask, Guard&& guard, const GenreSettings* pending = nullptr,
     bool* fixedDrums = nullptr) {
+  if (!GroovePuterState::legacyGenerationAllowed()) return TakeRerollStatus::InactiveSession;
   if (fixedDrums) *fixedDrums = false;
   session.clipboard.armed = false;
   auto recipe = session.recipe;
@@ -2624,6 +2628,7 @@ TakeRerollStatus rerollOpenTakeCells(
 template<class Guard>
 TakeRerollStatus beginTakeDraft(MiniAcid& engine,
     GroovePuterMaterial::TakeRerollSession& session, const GenreSettings& genre, Guard&& guard) {
+  if (!GroovePuterState::legacyGenerationAllowed()) return TakeRerollStatus::InactiveSession;
   if (engine.isPlaying()) return TakeRerollStatus::StopFirst;
   if (session.active || engine.draftFirstSlot() >= 0 || engine.isPageLoading()) return TakeRerollStatus::TargetChanged;
   auto& scene = engine.sceneManager().currentScene();
@@ -2726,6 +2731,7 @@ template<class Guard>
 TakeRerollStatus placeTakeDraft(MiniAcid& engine, GroovePuterMaterial::TakeRerollSession& session,
     uint16_t kept, int row, Guard&& guard, bool overwrite = false,
     bool preserveProjectPlayback = false) {
+  if (!GroovePuterState::legacyGenerationAllowed()) return TakeRerollStatus::InactiveSession;
   using Status = TakeRerollStatus;
   if (!session.draft || !session.onBars || session.onBars > 15) return Status::InactiveSession;
   const auto valid = validateTakeEdit(engine, session, 0xfff);
@@ -2840,6 +2846,7 @@ inline void finishTakeReroll(GroovePuterMaterial::TakeRerollSession& session) {
 template <typename Guard>
 TakeRerollStatus saveTakeGrid(MiniAcid& engine,
     GroovePuterMaterial::TakeRerollSession& session, uint16_t kept, Guard&& guard) {
+  if (!GroovePuterState::legacyGenerationAllowed()) return TakeRerollStatus::InactiveSession;
   using Status = TakeRerollStatus;
   using GroovePuterUndo::UndoKind;
   const auto& r = session.recipe;

@@ -1,3 +1,4 @@
+#include "legacy_generation_fixture.h"
 // Run separate processes sharing a fresh SDL storage directory.
 // The second export must reproduce the first before the musician continues.
 #include <cassert>

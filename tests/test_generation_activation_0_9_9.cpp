@@ -1,3 +1,4 @@
+#include "legacy_generation_fixture.h"
 #include "../scenes.h"
 #include "../src/phrase/runtime_synth_events.h"
 #include "../src/phrase/runtime_pattern_event_bank.h"

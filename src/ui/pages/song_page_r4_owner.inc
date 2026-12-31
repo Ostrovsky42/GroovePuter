@@ -352,7 +352,7 @@ bool SongPage::handleEvent(UIEvent& ui_event) {
 
   if (!ui_event.ctrl && !ui_event.alt && !ui_event.meta) {
     if (UIInput::isTab(ui_event)) {
-      showToast("ALT+J: TAKE AT THIS ROW", 900);
+      showToast(GroovePuterState::legacyGenerationAllowed() ? "ALT+J: TAKE AT THIS ROW" : "F: FORM  K: JOIN", 900);
       return true;
     }
     if (ui_event.key == '[' || ui_event.key == ']') return true;
@@ -420,6 +420,7 @@ bool SongPage::handleEvent(UIEvent& ui_event) {
     if (ui_event.repeat) return true;
     if (lowerKey == 'l') return toggleLoopMode(true);
     if (lowerKey == 'k') return startTransition();
+    if (UI::rejectLegacyGeneration()) return true;
     if (canRehearse()) requestPageTransition(WorkflowPages::kGenre, TakeUi::kJamContext + cursorRow());
     return true;
   }

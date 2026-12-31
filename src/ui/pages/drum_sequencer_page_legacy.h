@@ -816,6 +816,7 @@ bool DrumSequencerMainPage::handleEvent(UIEvent& ui_event) {
   // Fn+G is no longer reserved by isGlobalNav; it must not fall into the
   // unmodified legacy whole-pattern randomizer.
   if (key_g && !ui_event.meta) {
+    if (UI::rejectLegacyGeneration()) return true;
     if (ui_event.ctrl) {
       int voice = activeDrumVoice();
       withAudioGuard([&]() { mini_acid_.randomizeDrumVoice(voice); });
@@ -1257,7 +1258,7 @@ void DrumSequencerMainPage::drawAmberStyle(IGfx& gfx) {
     grid_component_->setBoundaries(Rect{x, grid_y, w, grid_h});
     grid_component_->draw(gfx);
 
-    UI::drawStandardFooter(gfx, "G:GEN Alt+G:ALL Q-I:PAT B:Bank", "DRUM Alt[]:PG");
+    UI::drawStandardFooter(gfx, "OPT:RHYTHMS Q-I:PAT B:BANK", "DRUM Alt[]:PG");
 }
 #include "../retro_widgets.h"
 #include "../amber_widgets.h"

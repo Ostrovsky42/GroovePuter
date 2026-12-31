@@ -1,3 +1,4 @@
+#include "legacy_generation_fixture.h"
 // CALL/RESPONSE phase 1: answer steps -> dueMicros at 90/120/140 BPM, on the
 // free clock and under PLAY, including micros() wraparound.
 #include <cassert>

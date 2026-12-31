@@ -1,3 +1,4 @@
+#include "legacy_generation_fixture.h"
 // 0.9.14 PML-C: session-only "allow replacement" of Pattern slots.
 // Real engine, real GeneratedPhraseSong transaction, real Undo owner, real page save/load.
 #include <cassert>

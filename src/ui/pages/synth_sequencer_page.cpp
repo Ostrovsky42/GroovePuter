@@ -1,4 +1,5 @@
 #include "src/input/external_step_owner.h"
+#include "../generation_access.h"
 #include "synth_sequencer_page.h"
 #include "../phrase_notes_view.h"
 #include "../components/melody_list_view.h"
@@ -2402,6 +2403,7 @@ bool SynthSequencerPage::generateMelodyFor(MiniAcid& mini_acid,
                                            const AudioGuard& audio_guard,
                                            int voice) {
   if (voice < 0 || voice > 2) return false;
+  if (UI::rejectLegacyGeneration()) return true;
   const auto& scene = mini_acid.sceneManager().currentScene();
   const auto* dx = voice == 2 ? scene.dxMelodies.active(scene.dx.selected) : nullptr;
   if (voice == 2 && !dx) return false;
@@ -2450,6 +2452,7 @@ bool SynthSequencerPage::generateMelodyFor(MiniAcid& mini_acid,
 
 // G (and Alt+G) on the Melody.
 bool SynthSequencerPage::generateMelodyPhrase() {
+  if (UI::rejectLegacyGeneration()) return true;
   melody_bar_selected_ = false;
   const bool handled = generateMelodyFor(mini_acid_, audio_guard_, voice_index_);
   chord_focus_event_ = -1;

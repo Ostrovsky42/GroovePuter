@@ -1,3 +1,4 @@
+#include "legacy_generation_fixture.h"
 // CALL/RESPONSE phase 9: PARTNER LENGTH (replaces PARTNER DELAY).
 //  - every answer note length is multiplied by 100/75/50/25 % and rounded up
 //    to a whole step, never below one step; onsets, pitches and velocities

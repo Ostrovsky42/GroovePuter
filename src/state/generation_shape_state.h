@@ -63,6 +63,13 @@ inline void selectTakeTarget() {
 inline int melodyTargetVoice() {
   return generation_shape_detail::melodyVoiceStorage();
 }
+// The same destination is used by MIDI GRAB and the manual loop transfer.
+// Changing it must never select a generation target or start a take.
+inline void toggleMelodyTargetVoice() {
+  auto& voice = generation_shape_detail::melodyVoiceStorage();
+  voice = voice ? 0 : 1;
+}
+
 
 // TARGET steps STEPS -> MELODY A -> MELODY B -> TAKE (and back with direction < 0).
 inline GenerationTarget cycleGenerationTarget(int direction = 1) {

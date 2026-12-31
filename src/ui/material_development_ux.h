@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdio>
+#include "generation_access.h"
 #ifndef GROOVEPUTER_UI_MATERIAL_DEVELOPMENT_UX_H
 #define GROOVEPUTER_UI_MATERIAL_DEVELOPMENT_UX_H
 
@@ -61,6 +62,7 @@ inline bool handleDevelop(
     int voiceIndex,
     GroovePuterDevelopment::TransformationKind transformation =
         GroovePuterDevelopment::TransformationKind::Revoice) {
+  if (UI::rejectLegacyGeneration()) return true;
   if (engine.currentSequencedSource(voiceIndex) == MiniAcid::SequencedSource::Pattern &&
       engine.retainedWorkingMelody(voiceIndex)) {
     UI::showToast("MELODY KEPT: ALT+R TO RETURN", 1600);

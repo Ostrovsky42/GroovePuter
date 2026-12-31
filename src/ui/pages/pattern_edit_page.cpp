@@ -1,4 +1,5 @@
 #include "pattern_edit_page.h"
+#include "../generation_access.h"
 #include "synth_sequencer_page.h"
 #include "src/state/generation_shape_state.h"
 
@@ -162,6 +163,7 @@ bool PatternEditPage::undoDxSteps() {
 
 // Generate the lead role into scratch. Only the compact DX grid is committed.
 bool PatternEditPage::generateDxSteps() {
+  if (UI::rejectLegacyGeneration()) return true;
   const auto& scene = mini_acid_.sceneManager().currentScene();
   const auto slot = editPatternIndex();
   if (slot >= 16) return true;
@@ -772,6 +774,7 @@ bool PatternEditPage::handleEventLegacy(UIEvent& ui_event) {
   // PLAY arms the old Pattern as audible truth, commits the new Pattern now,
   // then releases that overlay only at BAR_START.
   if (keyG) {
+    if (UI::rejectLegacyGeneration()) return true;
     if (cursorOnNextSlot()) {
       UI::showToast("G: ROWS 1-2 ONLY", 900);
       return true;
@@ -1376,6 +1379,7 @@ bool PatternEditPage::handleEvent(UIEvent& ui_event) {
   // the retained legacy handler.
   if (!note_entry_mode_ && keyG &&
       !ui_event.ctrl && !ui_event.meta && !ui_event.alt) {
+    if (UI::rejectLegacyGeneration()) return true;
     if (cursorOnNextSlot()) {
       UI::showToast("G: ROWS 1-2 ONLY", 900);
       return true;

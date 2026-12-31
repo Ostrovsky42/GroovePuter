@@ -1,3 +1,4 @@
+#include "legacy_generation_fixture.h"
 // CALL/RESPONSE phase 5: LOOP on the grid and the REPLACE threshold.
 //  - every LOOP reply starts on the window downbeat and keeps its last-step
 //    note (phase 5: replays; phase 7: also the first reply after a new loop

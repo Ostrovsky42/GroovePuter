@@ -1,3 +1,4 @@
+#include "legacy_generation_fixture.h"
 // GF2-I2 — Atlas swing stays provenance.
 //
 // GF2-I1 established that Atlas source BPM is corpus provenance and not a
@@ -17,6 +18,7 @@
 #include "../src/generation/migration/strong_rhythm_migration.h"
 #include "../src/phrase/runtime_pattern_event_bank.h"
 #include "../src/state/generation_request_state.h"
+#include "../src/state/generated_pattern_harmony_origin.h"
 #include "../src/state/scene_revision.h"
 #include "../src/state/undo_owner.h"
 
@@ -103,6 +105,12 @@ class MiniAcid {
   // Material-only helper on the legacy immediate path. It must never write a
   // tempo; the I1 contract is asserted on the production owner below.
   void regeneratePatternsWithGenre() {}
+  void publishGeneratedPatternHarmony(
+      const GroovePuterMaterial::GeneratedPatternHarmonyOrigin&) {}
+  void clearGeneratedPatternHarmony() {}
+  const PhraseRuntime::RuntimeSynthEventBuffer* readableWorkingMelody(int) const {
+    return nullptr;  // These fixtures use Pattern playback.
+  }
 
   bool rebuildPatternRuntimeEventBank() { return true; }
   bool refreshPatternRuntimeEvents(int, int, int) { return true; }

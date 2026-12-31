@@ -1,3 +1,4 @@
+#include "legacy_generation_fixture.h"
 #include "src/audio/pattern_paging.h"
 #include <algorithm>
 #include <fstream>

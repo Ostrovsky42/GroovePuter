@@ -2,6 +2,7 @@
 #define GROOVEPUTER_GENERATION_MIGRATION_QUANTIZED_GENERATION_UNDO_OWNER_IMPL_H
 
 #include <cstddef>
+#include "../../state/generation_access.h"
 #include <type_traits>
 
 #include "../../state/undo_owner.h"
@@ -519,6 +520,7 @@ inline QuantizedGenerationResult regenerateWithQuantizedCommit(
     bool applyTempo,
     float requestedBpm,
     bool keepDrums = false) {
+  if (!GroovePuterState::legacyGenerationAllowed()) return QuantizedGenerationResult::Failed;
   using namespace QuantizedGenerationDetail;
 
   SceneManager& scenes = engine.sceneManager();
@@ -613,6 +615,7 @@ inline QuantizedGenerationResult regenerateWithQuantizedCommit(
 inline QuantizedGenerationResult regenerateSynthWithQuantizedCommit(
     MiniAcid& engine,
     int voice) {
+  if (!GroovePuterState::legacyGenerationAllowed()) return QuantizedGenerationResult::Failed;
   using namespace QuantizedGenerationDetail;
 
   if (voice < 0 || voice > 1) return QuantizedGenerationResult::Failed;

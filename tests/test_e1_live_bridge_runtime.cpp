@@ -1,3 +1,4 @@
+#include "legacy_generation_fixture.h"
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>

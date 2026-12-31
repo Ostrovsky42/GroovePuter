@@ -1,4 +1,5 @@
 #include "strong_rhythm_live_bridge.h"
+#include "../../state/generation_access.h"
 
 #include "../../dsp/miniacid_engine.h"
 #include "../../state/generation_request_state.h"
@@ -286,6 +287,7 @@ void printProbe(const PhraseAuditionResult& result) {
 
 StrongRhythmMigrationResult regenerateWithStrongRhythmMigration(
     MiniAcid& engine) {
+  if (!GroovePuterState::legacyGenerationAllowed()) return {};
   StrongRhythmMigrationContext context = liveMigrationContext(engine);
   const Scene& scene = engine.sceneManager().currentScene();
   StrongRhythmMigrationResult allocationFailure{};
@@ -308,6 +310,7 @@ StrongRhythmMigrationResult regenerateWithStrongRhythmMigration(
 
 StrongRhythmMigrationResult regenerateDrumsWithStrongRhythmMigration(
     MiniAcid& engine) {
+  if (!GroovePuterState::legacyGenerationAllowed()) return {};
   StrongRhythmMigrationContext context = liveMigrationContext(engine);
   const Scene& scene = engine.sceneManager().currentScene();
   StrongRhythmMigrationResult allocationFailure{};
@@ -338,6 +341,7 @@ const char* phraseAuditionStatusName(PhraseAuditionStatus status) {
 
 PhraseAuditionResult regeneratePhraseAuditionWithProbe(
     MiniAcid& engine, PhraseAuditionListeningCase listeningCase) {
+  if (!GroovePuterState::legacyGenerationAllowed()) return {};
   PhraseAuditionResult result{};
   result.listeningCase = listeningCase;
   std::unique_ptr<PhraseAuditionScratch> storage(new (std::nothrow) PhraseAuditionScratch{});

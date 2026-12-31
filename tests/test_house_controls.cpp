@@ -1,3 +1,4 @@
+#include "legacy_generation_fixture.h"
 // Build with tools/gen_probe/build.sh tests/test_house_controls.cpp /tmp/test_house_controls.
 // Run in an isolated working directory. The SDL paging service writes to the current directory.
 #include <cassert>

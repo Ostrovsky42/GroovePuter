@@ -153,8 +153,9 @@ def main() -> None:
     require("mini_acid_.stop()" not in generated_action and
             "mini_acid_.start()" not in generated_action,
             "Phrase generation must never hide a stop/generate/restart cycle")
-    require("G:NEW ENT/D/W" in phrase_page,
-            "Material Bank footer does not expose NEW together with its command legend")
+    require("ENT CAPTURE D DERIVE W INSERT" in phrase_page and
+            "G:NEW ENT/D/W" not in phrase_page and "UI::rejectLegacyGeneration()" in generated_action,
+            "Material Bank must advertise only available actions and gate G before generation")
     require("ui_event.ctrl && !ui_event.alt && !ui_event.meta" in phrase_page,
             "Phrase page must still expose the Ctrl+arrow TO/8-bar destination controls")
 

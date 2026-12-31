@@ -402,7 +402,8 @@ def test_recipe_selector_is_visible_and_navigable() -> None:
             "The recipe list must actually render when opened")
 
     left_right_start = page.index(
-        "if (nav == GROOVEPUTER_LEFT || nav == GROOVEPUTER_RIGHT)"
+        "if (nav == GROOVEPUTER_LEFT || nav == GROOVEPUTER_RIGHT)",
+        page.index("bool GenrePage::handleEvent(UIEvent& event)"),
     )
     left_right_end = page.index("const char key =", left_right_start)
     left_right_block = page[left_right_start:left_right_end]

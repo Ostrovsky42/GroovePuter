@@ -3,6 +3,7 @@
 #define GROOVEPUTER_CALL_RESPONSE_LISTENER_H
 
 #include <cmath>
+#include "../state/generation_access.h"
 #include <cstdint>
 
 #include "call_response_motif.h"
@@ -62,6 +63,8 @@ public:
 
     // OFF <-> LISTEN/ANSWER is a new epoch; LISTEN <-> ANSWER keeps the capture.
     void setMode(Mode mode) {
+        if (mode != Mode::Off && mode != Mode::Listen &&
+            !GroovePuterState::legacyGenerationAllowed()) return;
         if (mode == mode_) return;
         const bool wasEnabled = enabled();
         if (mode_ == Mode::Loop && mode != Mode::Loop) { loopValid_ = false; loopHold_ = false; captureResumeStep_ = 0; loopCycle_ = 0; }
@@ -284,6 +287,7 @@ public:
     // right after phrase is free for an answer (the person has not already
     // started it and the clock did not skip windows).
     bool canAnswer(const PhraseCapture::Phrase& phrase) const {
+        if (!GroovePuterState::legacyGenerationAllowed()) return false;
         if ((mode_ != Mode::Answer && mode_ != Mode::Duet && mode_ != Mode::Loop) || source_ == ClockSource::None) return false;
         if (phrase.windowSteps != capture_.windowSteps()) return false;  // BARS changed
         const int32_t answerWindow = phrase.windowStartStep + phrase.windowSteps;

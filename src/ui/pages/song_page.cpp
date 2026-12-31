@@ -1,4 +1,5 @@
 #include "song_page.h"
+#include "../generation_access.h"
 #include "src/midi/transport_clock_runtime.h"
 #include "src/dsp/slot_reuse.h"
 #include "src/state/melody_promotion.h"
@@ -1588,6 +1589,7 @@ bool SongPage::handleEventLegacyUnowned(UIEvent& ui_event) {
   // One-based context keeps zero available for normal GENRE entry.
   if (ui_event.alt && !ui_event.ctrl && !ui_event.meta &&
       (lowerKey == 'j' || ui_event.scancode == GROOVEPUTER_J)) {
+    if (UI::rejectLegacyGeneration()) return true;
     if (mini_acid_.isPlaying()) {
       showToast("STOP FIRST", 1000);
       return true;
@@ -1652,6 +1654,8 @@ bool SongPage::handleEventLegacyUnowned(UIEvent& ui_event) {
         cycleGeneratorMode();
         show_genre_hint_ = true;
         hint_timer_ = millis() + 2000;
+        return true;
+    } else if (UI::rejectLegacyGeneration()) {
         return true;
     } else if (ui_event.alt && has_selection_) {
         // Alt+G with selection - Batch generate
@@ -1758,7 +1762,7 @@ void SongPage::draw(IGfx& gfx) {
                (cellTrack == SongTrack::SynthA || cellTrack == SongTrack::SynthB)) {
       songHint = "ENT OPEN  OPT SRC  CTRL+B PLAY  F FORM";
     } else if (trackValid && cellTrack == SongTrack::Drums) {
-      songHint = "ENT OPEN  Q-I PAT  G GEN  F FORM";
+      songHint = "ENT OPEN  Q-I PAT  F FORM";
     }
     char shared[48];
     if (trackValid && !has_selection_ && !cursorOnPlayheadLabel() &&
@@ -1776,7 +1780,7 @@ void SongPage::draw(IGfx& gfx) {
     if (has_selection_) {
       songHint = "L LOOP SELECTION  ESC CLEAR  K JOIN";
     } else if (trackValid && !dxLinked && mini_acid_.songPatternAt(cursorRow(), cellTrack) < 0) {
-      songHint = "C LOOP>SONG  J JAM  K JOIN  F FORM";
+      songHint = mini_acid_.songModeEnabled() ? "K JOIN  L LOOP  Q-I PAT  F FORM" : "C LOOP>SONG  K JOIN  Q-I PAT  F FORM";
     }
     if (mini_acid_.songModeEnabled() && mini_acid_.loopModeEnabled() && !has_selection_ &&
         GroovePuterRhythm::LiveSongArrangementDetail::pendingPlaybackSwitchTarget(mini_acid_) < 0) {
@@ -1790,7 +1794,7 @@ void SongPage::draw(IGfx& gfx) {
   std::snprintf(materialStatus, sizeof(materialStatus), "A:%s B:%s",
                 songVoiceStateLabel(mini_acid_.songVoiceDisplayState(0)),
                 songVoiceStateLabel(mini_acid_.songVoiceDisplayState(1)));
-  UI::drawStandardFooter(gfx, "Z LIVE J JAM K JOIN", materialStatus);
+  UI::drawStandardFooter(gfx, "Z LIVE K JOIN", materialStatus);
 }
 
 void SongPage::drawMinimalStyle(IGfx &gfx) {

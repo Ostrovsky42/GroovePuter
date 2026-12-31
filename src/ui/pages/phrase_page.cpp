@@ -1,4 +1,5 @@
 #include "phrase_page.h"
+#include "../generation_access.h"
 
 #include <algorithm>
 #include <cctype>
@@ -690,7 +691,8 @@ void PhrasePage::drawProductView(IGfx& gfx) {
 
   if (!live) {
     const char* prompt = "G CREATES A NEW TAKE";
-    if (admissibility == Admissibility::NoSlots)
+    if (!GroovePuterState::legacyGenerationAllowed()) prompt = UI::kGenerationOffMessage;
+    else if (admissibility == Admissibility::NoSlots)
       prompt = space.autoRun >= requestedBars ? "REVIEW UNUSED SLOTS" :
                space.manualRun >= requestedBars ? "CHOOSE SLOTS IN THE GRID" :
                "NEXT PAGE KEEPS YOUR SONG";
@@ -726,6 +728,12 @@ void PhrasePage::drawProductView(IGfx& gfx) {
     }
   }
 
+  if (!GroovePuterState::legacyGenerationAllowed()) {
+    UI::publishShellInfo("TAB SONG  [ ] MATERIAL BANK", "GEN OFF");
+    UI::drawStandardFooter(gfx, "TAB SONG  [ ] BANK", "GENERATION OFF");
+    return;
+  }
+
   // MATERIAL generates in the scene's active genre and never sets the tempo,
   // yet showed neither: a TAKE made after browsing GENRE without applying, or
   // at a tempo the genre does not expect, looked like any other.
@@ -754,6 +762,7 @@ void PhrasePage::drawProductView(IGfx& gfx) {
 }
 
 bool PhrasePage::growKeptPhrase() {
+  if (UI::rejectLegacyGeneration()) return true;
   const auto* recipe = mini_acid_.generatedPhraseRecipe();
   if (recipe != nullptr && recipe->bars != GeneratedPhraseSong::kCycleSectionBars) {
     UI::showToast("SET 4B, PRESS G", 1800);
@@ -1374,6 +1383,10 @@ MaterialTakeOutcome generateMaterialTakeAtRow(MiniAcid& mini_acid,
                                               int songStart,
                                               uint8_t requestedBars) {
   MaterialTakeOutcome out;
+  if (!GroovePuterState::legacyGenerationAllowed()) {
+    std::snprintf(out.message, sizeof(out.message), "%s", UI::kGenerationOffMessage);
+    return out;
+  }
   const GeneratedPhraseSong::Result result = GeneratedPhraseSong::generate(
       mini_acid, requestedBars, songStart,
       [&](auto&& operation) {
@@ -1454,6 +1467,7 @@ MaterialTakeOutcome generateMaterialTakeAtRow(MiniAcid& mini_acid,
 }
 
 bool PhrasePage::generatePhraseToSong() {
+  if (UI::rejectLegacyGeneration()) return true;
   const int songStart = core_mode_
       ? static_cast<int>(destination_row_)
       : resolvedToRow();
@@ -1740,10 +1754,9 @@ void PhrasePage::draw(IGfx& gfx) {
                   static_cast<unsigned>(current.parentId),
                   tracks, songName, destination);
   } else {
-    std::snprintf(line, sizeof(line), "CAP %uB %s  NEW %uB  P:%s",
+    std::snprintf(line, sizeof(line), "CAP %uB %s  P:%s",
                   static_cast<unsigned>(capture_length_),
                   roleShort(capture_role_),
-                  static_cast<unsigned>(GroovePuterState::requestedPhraseBars()),
                   PhraseCore::slotName(parent_slot_));
     const char* source = current.valid ? sourceShort(current.source) : "EMPTY SLOT";
     gfx.drawText(x + width - gfx.textWidth(source), contextY, source);
@@ -1786,10 +1799,10 @@ void PhrasePage::draw(IGfx& gfx) {
     gfx.drawText(x + (width - gfx.textWidth(line)) / 2, shape.y + 25, line);
   }
 
-  UI::publishShellInfo("ENT CAPTURE", current.valid ? "W INSERT" : "G NEW");
+  UI::publishShellInfo("ENT CAPTURE", current.valid ? "W INSERT" : "P PARENT");
   UI::drawStandardFooter(gfx,
                          "1-4:SLOT [L/R]BAR [U/D]LEN",
-                         "G:NEW ENT/D/W");
+                         "ENT CAPTURE D DERIVE W INSERT");
 }
 
 bool PhrasePage::handleEvent(UIEvent& ui_event) {

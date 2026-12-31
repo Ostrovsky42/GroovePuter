@@ -1,3 +1,4 @@
+#include "legacy_generation_fixture.h"
 // GENRE usability (2026-11-10 audit): what the page says about tempo, about
 // the 4-bar path and about a choice that was never applied.
 //
