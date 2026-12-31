@@ -3,6 +3,8 @@
 **A pocket groovebox for the M5Stack Cardputer ADV.** Play A, B and DX, add drums, move notes as a block and turn your loop into a song. Start with [your own playing](docs/user/QUICKSTART.md) · [Своя партия за пять минут](docs/user/QUICKSTART.ru.md).
 
 **Release on hold.** This local candidate needs a check on the device. Generation is OFF. `Fn+M` → GENERATE [OFF] opens PROJECT → DEVICE. The [Atlas 4 data source](docs/atlas4/README.ru.md) is missing. The older catalog cannot turn it on.
+[Release notes and rollback](docs/releases/RC_0_9_78.en.md) · [Изменения и откат](docs/releases/RC_0_9_78.ru.md) · [Cardputer ADV bench sheet](docs/testing/RC_ADV.en.md)
+
 
 **Standalone candidate · 0.9.78-rc.1** · Open [DX](MANUAL.md#dx-midi-track) with `Fn+3` or `Alt+3`. Edit STEPS or MELODY and [export the Song](MANUAL.md#12-export-midi) even with MIDI output disabled. On DX, press `Alt+O` to toggle the local TB-303. On the DX MIDI tab, press `O` for ports, `D` for timing, `P` for the audio breakdown or `C` for core usage. Cardputer starts in DUAL if available. Press `Enter` on C while stopped to compare SERIAL, DUAL and DETAIL. Use `J` for DUAL timings and `T` for outgoing Clock counts. To play an external instrument, choose SEQTRAK (CH10) or REAPER (CH3) and enable INT + MIDI. In `Alt+Y` choose INTERNAL, USB or DIN for clock. Older external-clock settings load as USB. DIN users need to select DIN once.
 

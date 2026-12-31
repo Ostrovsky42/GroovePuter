@@ -1,5 +1,7 @@
 # GroovePuter Documentation
 
+[Standalone candidate and rollback](releases/RC_0_9_78.en.md) · [Изменения и откат](releases/RC_0_9_78.ru.md) · [Device checks](testing/RC_ADV.en.md) · [Протокол ADV](testing/RC_ADV.ru.md)
+
 ## DX hardware candidate · v0.9.78-rc.1
 
 A, B and DX share [LOCAL and MIDI controls](../MANUAL.md#local-and-midi). The DX MIDI page now opens on the controls. Press `O` for output status. See the [current manual](../MANUAL.md), [key map](../src/ui/docs/keys.md) and [Cardputer ADV acceptance steps in Russian](testing/DX_MIDI_11.ru.md). Hardware verification is pending. Use a spare microSD and copies of your projects.
