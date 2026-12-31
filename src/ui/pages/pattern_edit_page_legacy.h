@@ -434,6 +434,7 @@ bool PatternEditPage::handleEvent(UIEvent& ui_event) {
         if (wholePattern) {
           for (int i = 0; i < SEQ_STEPS; ++i) g_pattern_clipboard.pattern.steps[i] = source.steps[i];
         }
+        SharedMelodyBarClipboard::clear(SharedMelodyBarClipboard::Kind::Steps);
         if (has_selection_) selection_locked_ = true;
         {
           char msg[32];

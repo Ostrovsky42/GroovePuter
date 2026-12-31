@@ -22,14 +22,15 @@ using Event = PhraseRuntime::RuntimeSynthEvent;
 using MelodyBarClipboard::PasteStats;
 
 enum class Origin : uint8_t { None = 0, LocalMelody = 1, SeqtrakMelody = 2 };
-// What the single slot holds: one bar (Ctrl+C) or the whole melody (Ctrl+Fn+C).
-enum class Kind : uint8_t { Bar = 0, Melody = 1 };
+// The latest synth copy owns Ctrl+V across pages. Steps and range data live
+// in their editors. Changing owner also invalidates the native Yamaha cache.
+enum class Kind : uint8_t { Bar, Melody, Steps, Pattern, Range, Empty };
 
 struct Storage {
   std::unique_ptr<Buffer> bar;
   uint32_t sequence{0};
   Origin origin{Origin::None};
-  Kind kind{Kind::Bar};
+  Kind kind{Kind::Empty};
 };
 
 inline Storage& storage() {
@@ -52,19 +53,19 @@ inline Kind kind() { return storage().kind; }
 inline bool holdsMelody() { return hasBar() && storage().kind == Kind::Melody; }
 inline uint32_t sequence() { return storage().sequence; }
 
-inline void clear() {
+inline bool holdsSteps() { return kind() == Kind::Steps || kind() == Kind::Pattern; }
+
+inline void clear(Kind next = Kind::Empty) {
   auto& st = storage();
   st.bar.reset();
   st.origin = Origin::None;
+  st.kind = next;
+  ++st.sequence;
 }
 
-inline bool storeFromLocal(const Buffer& oneBarSlice) {
-  if (oneBarSlice.lengthTicks != PhraseRuntime::kTicksPerBar ||
-      !RuntimePhraseEdit::validate(oneBarSlice)) {
-    return false;
-  }
-  auto copy = std::unique_ptr<Buffer>(new (std::nothrow) Buffer(oneBarSlice));
-  if (!copy) {
+inline bool takeLocalBar(std::unique_ptr<Buffer> copy) {
+  if (!copy || copy->lengthTicks != PhraseRuntime::kTicksPerBar ||
+      !RuntimePhraseEdit::validate(*copy)) {
     clear();
     return false;
   }
@@ -74,6 +75,10 @@ inline bool storeFromLocal(const Buffer& oneBarSlice) {
   st.kind = Kind::Bar;
   ++st.sequence;
   return true;
+}
+
+inline bool storeFromLocal(const Buffer& oneBarSlice) {
+  return takeLocalBar(std::unique_ptr<Buffer>(new (std::nothrow) Buffer(oneBarSlice)));
 }
 
 // Whole melody from the local page (Ctrl+Fn+C). Keeps the source length.

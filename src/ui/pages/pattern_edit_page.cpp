@@ -16,6 +16,7 @@
 #include "../amber_ui_theme.h"
 #include "../amber_widgets.h"
 #include "../ui_clipboard.h"
+#include "src/phrase/shared_melody_bar_clipboard.h"
 #include "../ui_input.h"
 #include "../layout_manager.h"
 #include "../help_dialog_frames.h"
@@ -457,6 +458,16 @@ bool PatternEditPage::handleEventLegacy(UIEvent& ui_event) {
   // prepared copy, then publish one receipt and perform one bounded COMMIT.
   if (ui_event.event_type == GROOVEPUTER_APPLICATION_EVENT &&
       ui_event.app_event_type == GROOVEPUTER_APP_EVENT_PASTE) {
+    if (!SharedMelodyBarClipboard::holdsSteps()) {
+      char msg[36];
+      if (SharedMelodyBarClipboard::hasBar()) {
+        std::snprintf(msg, sizeof(msg), "MEL > STEPS %d: ALT+R", editPatternIndex() + 1);
+        UI::showToast(msg, 1400);
+      } else {
+        UI::showToast("CLIPBOARD EMPTY", 900);
+      }
+      return true;
+    }
     if (!g_pattern_step_clipboard.has_data && !g_pattern_clipboard.has_pattern) {
       UI::showToast("CLIPBOARD EMPTY", 900);
       return handleEventLegacyUnowned(ui_event);
@@ -472,7 +483,7 @@ bool PatternEditPage::handleEventLegacy(UIEvent& ui_event) {
           dst.steps[index] = source;
         }
       };
-      if (g_pattern_step_clipboard.has_data) {
+      if (SharedMelodyBarClipboard::kind() == SharedMelodyBarClipboard::Kind::Steps) {
         int start_row = activePatternStep() / kPatternStepColumns;
         int start_col = activePatternStep() % kPatternStepColumns;
         // A whole-pattern buffer without a selection goes to step 1, so a pattern

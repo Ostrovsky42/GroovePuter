@@ -12,6 +12,7 @@
 #include "../amber_ui_theme.h"
 #include "../amber_widgets.h"
 #include "../ui_clipboard.h"
+#include "src/phrase/shared_melody_bar_clipboard.h"
 #include "../../debug_log.h"
 #include "../key_normalize.h"
 #include "../dx_slot_selection.h"
@@ -1201,6 +1202,7 @@ bool SequencerHubPage::handleAppEvent(const UIEvent& e) {
             const SynthPattern& source = mini_acid_.sceneManager().getSynthPattern(selectedTrack_, patIdx);
             g_pattern_clipboard.pattern = source;
             g_pattern_clipboard.has_pattern = true;
+            SharedMelodyBarClipboard::clear(SharedMelodyBarClipboard::Kind::Pattern);
         }
         return true;
     }
@@ -1217,7 +1219,10 @@ bool SequencerHubPage::handleAppEvent(const UIEvent& e) {
                 UI::showToast("MELODY PLAYS: STEPS READ-ONLY", 1000);
                 return true;
             }
-            if (!g_pattern_clipboard.has_pattern) return false;
+            if (!SharedMelodyBarClipboard::holdsSteps() || !g_pattern_clipboard.has_pattern) {
+                UI::showToast("COPY A FULL STEPS SLOT", 1000);
+                return true;
+            }
             const SynthPattern& src = g_pattern_clipboard.pattern;
             withAudioGuard([&]() {
                 mini_acid_.sceneManager().editCurrentSynthPattern(selectedTrack_) = src;

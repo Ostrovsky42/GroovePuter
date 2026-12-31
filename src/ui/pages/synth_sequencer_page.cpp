@@ -606,14 +606,6 @@ void SynthSequencerPage::drawPhraseList(IGfx& gfx) {
                          "U/D PICK NOTE  ALT+L/R SHORTER LONGER");
 }
 
-// On MELODY, Q..I pick a slot of the current bank and B the same slot in the
-// other bank -- but only slots that hold an accepted Melody. Unsaved Working
-// edits block the move instead of being dropped.
-// One bar of melody copied with Ctrl+C (heap, ~1.3 KB while held; not in BSS).
-namespace {
-std::unique_ptr<PhraseRuntime::RuntimeSynthEventBuffer> g_melody_bar_clipboard;
-}
-
 // Ctrl+A selects all notes in the focused bar, Ctrl+C copies the focused bar,
 // Ctrl+V replaces the focused bar with it, Ctrl+D copies the focused bar into
 // the next bar when that bar is empty.
@@ -663,6 +655,12 @@ bool SynthSequencerPage::handleMelodyBarKey(UIEvent& ui_event) {
     return true;
   }
 
+  if (isPaste && SharedMelodyBarClipboard::holdsSteps()) {
+    std::snprintf(msg, sizeof(msg), "STEPS > MEL BAR %d: ALT+R", bar + 1);
+    UI::showToast(msg, 1400);
+    return true;
+  }
+  if (isCopy || isWholeCopy) SharedMelodyBarClipboard::clear();
   if (isWholeCopy) {
     if (phrase.count == 0) {
       UI::showToast("MELODY EMPTY", 900);
@@ -670,11 +668,9 @@ bool SynthSequencerPage::handleMelodyBarKey(UIEvent& ui_event) {
     }
     if (!SharedMelodyBarClipboard::storeMelodyFromLocal(phrase)) {
       SharedMelodyBarClipboard::clear();  // a failed store never leaves the old kind behind
-      g_melody_bar_clipboard.reset();
       UI::showToast("CANNOT COPY MELODY", 1000);
       return true;
     }
-    g_melody_bar_clipboard.reset();
     std::snprintf(msg, sizeof(msg), "COPIED MELODY %d BARS %d NOTES",
                   int(phrase.lengthTicks / PhraseRuntime::kTicksPerBar), int(phrase.count));
     UI::showToast(msg, 900);
@@ -724,10 +720,8 @@ bool SynthSequencerPage::handleMelodyBarKey(UIEvent& ui_event) {
       UI::showToast("CANNOT COPY: NOTE ACROSS BAR", 1200);
       return true;
     }
-    g_melody_bar_clipboard = std::move(slice);
-    if (!SharedMelodyBarClipboard::storeFromLocal(*g_melody_bar_clipboard)) {
+    if (!SharedMelodyBarClipboard::takeLocalBar(std::move(slice))) {
       SharedMelodyBarClipboard::clear();
-      g_melody_bar_clipboard.reset();
       UI::showToast("CANNOT COPY BAR", 1000);
       return true;
     }
@@ -738,13 +732,8 @@ bool SynthSequencerPage::handleMelodyBarKey(UIEvent& ui_event) {
 
   if (isPaste) {
     const bool fromSeqtrak =
-        SharedMelodyBarClipboard::hasBar() &&
-        (!g_melody_bar_clipboard ||
-         SharedMelodyBarClipboard::origin() ==
-             SharedMelodyBarClipboard::Origin::SeqtrakMelody);
-    const PhraseRuntime::RuntimeSynthEventBuffer* clip =
-        fromSeqtrak ? SharedMelodyBarClipboard::buffer()
-                    : g_melody_bar_clipboard.get();
+        SharedMelodyBarClipboard::origin() == SharedMelodyBarClipboard::Origin::SeqtrakMelody;
+    const auto* clip = SharedMelodyBarClipboard::buffer();
     if (!clip) {
       UI::showToast("BAR CLIPBOARD EMPTY", 900);
       return true;

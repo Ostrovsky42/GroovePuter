@@ -25,6 +25,7 @@
 #include "src/state/material_version.h"
 #include "src/state/synth_pattern_edit.h"
 #include "src/ui/ui_clipboard.h"
+#include "src/phrase/shared_melody_bar_clipboard.h"
 #include "src/ui/phrase_chord_focus.h"
 #include "src/ui/project_key.h"
 
@@ -438,6 +439,7 @@ int main() {
   const auto originalSteps = steps;
   assert(stepNotes(originalSteps) > 0);
   // Leave an unrelated step clipboard ready. A slot key cannot paste it.
+  SharedMelodyBarClipboard::clear(SharedMelodyBarClipboard::Kind::Pattern);
   g_pattern_clipboard.has_pattern = true;
   g_pattern_clipboard.pattern = originalSteps;
   g_pattern_clipboard.pattern.steps[0].note = originalSteps.steps[0].note == 60 ? 61 : 60;
