@@ -11,6 +11,7 @@
 #include "../ui_common.h"
 #include "../ui_theme.h"
 #include "../arrangement_style.h"
+#include "../components/area_frame.h"
 #include "../project_mute_keys.h"
 #include "../pattern_matrix_navigation.h"
 #include "../../dsp/atlas_runtime.h"
@@ -186,6 +187,7 @@ struct SongPatternClipboard {
 
 struct SongAreaClipboard {
   bool has_area = false;
+  uint8_t sourceSlot = 0, sourceRow = 0, sourceColumn = 0;
   int rows = 0;
   int tracks = 0;
   std::vector<SongCellLink> cells;
@@ -1116,6 +1118,9 @@ bool SongPage::handleEventLegacyUnowned(UIEvent& ui_event) {
           
           int rows = max_row - min_row + 1;
           int tracks = max_track - min_track + 1;
+          g_song_area_clipboard.sourceSlot = mini_acid_.activeSongSlot();
+          g_song_area_clipboard.sourceRow = min_row;
+          g_song_area_clipboard.sourceColumn = min_track;
           g_song_area_clipboard.rows = rows;
           g_song_area_clipboard.tracks = tracks;
           g_song_area_clipboard.cells.clear();
@@ -1739,6 +1744,12 @@ void SongPage::draw(IGfx& gfx) {
     default:
       drawRetroClassicStyle(gfx);
       break;
+  }
+  if (has_selection_ && (visual_style_ == VisualStyle::MINIMAL ||
+                         visual_style_ == VisualStyle::RETRO_CLASSIC)) {
+    // The grid has already published the visible area, clipboard state and address.
+    UI::publishShellFooter("L LOOP SELECTION", "ESC CLEAR  K JOIN");
+    return;
   }
   // The normal footer shows only publishShellInfo text; the page footer is
   // revealed by holding H. Publish F:FORM here so it is visible by default.
@@ -2581,7 +2592,17 @@ void SongPage::drawRetroClassicStyle(IGfx &gfx) {
       const int top = cellsTop + (std::max(minSelRow, scroll_row_) - scroll_row_) * rowH;
       const int bottom = cellsTop + (std::min(maxSelRow + 1, scroll_row_ + visibleRows) - scroll_row_) * rowH;
       if (bottom > top) {
-        gfx.drawRect(left, top, right - left, bottom - top, p.cursor);
+        const auto& clip = g_song_area_clipboard;
+        const bool atSource = activeSlot == clip.sourceSlot && minSelRow == clip.sourceRow &&
+                              minSelTrack == clip.sourceColumn;
+        const auto phase = !selection_locked_ ? UI::AreaFrame::Select :
+                           atSource ? UI::AreaFrame::Copy : UI::AreaFrame::Paste;
+        UI::drawAreaFrame(gfx, left, top, right - 1, bottom - 1, phase, p.cursor);
+        char address[16];
+        std::snprintf(address, sizeof(address), "%c R%02d %s", 'A' + activeSlot,
+                      minSelRow + 1, trackHeaderLabel(minSelTrack));
+        UI::publishAreaInfo(phase, (maxSelRow - minSelRow + 1) * (maxSelTrack - minSelTrack + 1),
+                            address);
         if (minSelRow < scroll_row_) gfx.fillRect(left + 3, top, right - left - 6, 1, p.rule);
         if (maxSelRow >= scroll_row_ + visibleRows)
           gfx.fillRect(left + 3, bottom - 1, right - left - 6, 1, p.rule);

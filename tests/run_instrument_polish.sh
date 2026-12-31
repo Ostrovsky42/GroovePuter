@@ -18,7 +18,7 @@ cxx="${CXX:-g++}"
 "$out/test_melody_range"
 "$cxx" -std=c++17 -I. tests/test_edit_history.cpp -o "$out/test_edit_history"
 "$out/test_edit_history"
-cases=(generation_off rc_clock edit_history_ui manual_start_ui tempo_sync_ui synth_focus dx_editor dx_steps_shared steps_pair_block steps_pair_sdl dx_midi_track dx_engine_switch dx_hub_slots dx_song_ui song_loop_capture dx_storage dx_song_export song_export_map_storage song_export_map_ui
+cases=(drum_song_frames generation_off rc_clock edit_history_ui manual_start_ui tempo_sync_ui synth_focus dx_editor dx_steps_shared steps_pair_block steps_pair_sdl dx_midi_track dx_engine_switch dx_hub_slots dx_song_ui song_loop_capture dx_storage dx_song_export song_export_map_storage song_export_map_ui
        instrument_session local_melody_compare performance_boundary_ui perform_page_arrows tilt_menu digit_jumps_player
        melody_range_ui local_pitch_pcm pattern_range_engine synth_clipboard_mode melody_new_empty_ui melody_slot_navigation more_melody_undo melody_vary_bar cr_phase10_menu
        drum_lanes drum_tone_storage drum_step_timbre drum_sound_groove 0_9_14_pml_e_ui 0_9_14_pml_c_reuse 0_9_9_phw_p1_placement

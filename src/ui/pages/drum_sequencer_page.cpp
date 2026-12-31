@@ -29,6 +29,7 @@
 #include "../arrangement_style.h"
 #include "../components/drum_sequencer_grid.h"
 #include "../components/drum_grid_view.h"
+#include "../components/area_frame.h"
 #include "../components/rhythm_browser_view.h"
 #include "../retro_widgets.h"
 #include "../amber_widgets.h"
@@ -454,6 +455,11 @@ void DrumSequencerPage::draw(IGfx& gfx) {
       UI::publishPanel(UI::Panel::DrumStep);
       UI::publishShellInfo("UP/DN FIELD  L/R VALUE", "ENT/ESC CLOSE");
       return;
+    }
+    if (page->hasSelection() && (UI::currentStyle == VisualStyle::MINIMAL ||
+                                 UI::currentStyle == VisualStyle::RETRO_CLASSIC)) {
+      UI::publishShellFooter("CTRL+C COPY  CTRL+V PASTE", "ESC CLEAR");
+      return; // The grid published the visible area and its top-left address.
     }
     const char* hint = "ALT+H HELP";
     const char* action = GroovePuterState::sceneDirty() ? "* ALT+R RHYTHMS" : "ALT+R RHYTHMS";

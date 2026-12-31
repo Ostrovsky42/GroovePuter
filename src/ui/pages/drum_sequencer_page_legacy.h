@@ -32,6 +32,7 @@ namespace {
 // copies. Only these bounds differ, so no second buffer is needed for layers.
 struct DrumAreaClipboard {
   bool has_area = false;
+  uint8_t page = 0, bank = 0, pattern = 0;
   int firstLane = 0, lastLane = 0;
   int firstStep = 0, lastStep = 0;
 };
@@ -564,6 +565,9 @@ bool DrumSequencerMainPage::handleEvent(UIEvent& ui_event) {
         g_drum_pattern_clipboard.has_pattern = !has_selection_;
         if (has_selection_) {
           getSelectionBounds(area.firstLane, area.lastLane, area.firstStep, area.lastStep);
+          area.page = mini_acid_.currentPageIndex();
+          area.bank = mini_acid_.currentDrumBankIndex();
+          area.pattern = mini_acid_.currentDrumPatternIndex();
           selection_locked_ = true;
           char msg[32];
           std::snprintf(msg, sizeof(msg), "COPIED %d CELLS",
@@ -1210,6 +1214,28 @@ void DrumSequencerMainPage::drawRetroClassicStyle(IGfx& gfx) {
   constexpr int gridY = Layout::CONTENT.y + 18;
   constexpr int gridBottom = Layout::PERFORMANCE_HUD.y - 3;
   grid_component_->setBoundaries(Rect{bounds.x, gridY, bounds.w, gridBottom - gridY});
+  if (has_selection_) {
+    using namespace DrumGridGeometry;
+    int lane, lastLane, step, lastStep;
+    getSelectionBounds(lane, lastLane, step, lastStep);
+    const auto& area = g_drum_area_clipboard;
+    const bool atSource = lane == area.firstLane && step == area.firstStep &&
+        area.page == mini_acid_.currentPageIndex() && area.bank == mini_acid_.currentDrumBankIndex() &&
+        area.pattern == mini_acid_.currentDrumPatternIndex();
+    const auto phase = !selection_locked_ ? UI::AreaFrame::Select :
+                       atSource ? UI::AreaFrame::Copy : UI::AreaFrame::Paste;
+    constexpr int header = DrumGridView::kStepHeaderHeight;
+    const int h = laneHeight(gridY, gridBottom - gridY, header, GroovePuterUi::kDrumLaneCount);
+    const int x = bounds.x + kEditorLabelWidth;
+    // Draw first so the playhead owns its entire column even at the left edge.
+    UI::drawAreaFrame(gfx, x + editorColumnX(step) - 1, gridY + header + lane * h - 1,
+                      x + editorColumnX(lastStep) + kEditorStepWidth - 1,
+                      gridY + header + (lastLane + 1) * h - 1, phase, UI::arrangementStyle().cursor);
+    char address[16];
+    std::snprintf(address, sizeof(address), "%s S%02d",
+                  drumVoiceKeyLabel(engine, GroovePuterUi::drumLaneVoice(lane)) + 1, step + 1);
+    UI::publishAreaInfo(phase, (lastLane - lane + 1) * (lastStep - step + 1), address);
+  }
   grid_component_->draw(gfx);
 }
 
