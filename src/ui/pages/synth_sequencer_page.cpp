@@ -582,7 +582,8 @@ void SynthSequencerPage::drawPhraseRoll(IGfx& gfx) {
       !pending && !queued && !GroovePuterMidi::externalClockOwnsTransport() &&
       unsaved && mini_acid_.isMelodySlot(voice_index_, bank, slot);
   UI::drawStandardFooter(gfx, empty ? "L/R MOVE  U/D PITCH" : "L/R PICK  U/D PITCH",
-                         canCompare ? "ALT+I COMPARE" : "ALT+J ZOOM");
+                         canCompare ? "ALT+I COMPARE" :
+                         !isDx() && !empty ? "ALT+F ANSWER" : "ALT+J ZOOM");
 }
 
 void SynthSequencerPage::drawPhraseList(IGfx& gfx) {
@@ -2227,7 +2228,106 @@ bool SynthSequencerPage::cycleMelodyGrid() {
   return true;
 }
 
+void SynthSequencerPage::drawAnswer(IGfx& gfx) {
+  const auto& a = *mini_acid_.answerFor(voice_index_);
+  const auto& b = Layout::CONTENT;
+  const auto skin = UI::arrangementStyle();
+  UI::publishPanel(UI::Panel::Steps);
+  UI::publishShellFeelOverlay(false);
+  gfx.fillRect(b.x, b.y, b.w, b.h, skin.background);
+  constexpr const char* names[] = {"RESOLVE", "CONTINUE", "RETURN"};
+  char line[40];
+  std::snprintf(line, sizeof(line), "ANSWER %u/%u   %s", a.selected + 1, a.count,
+                names[a.direction[a.selected]]);
+  gfx.setTextColor(skin.synth(voice_index_));
+  gfx.drawText(b.x+4, b.y+2, line);
+  gfx.setTextColor(skin.text);
+  const bool ready = a.ready();
+  const char* status = ready ? "HEARD   ENTER: KEEP BAR 2" :
+      a.silent ? "WAIT   PROBABILITY 0%" :
+      mini_acid_.answerMuted(voice_index_) ? "WAIT   TRACK MUTED" :
+      "WAIT   LISTEN FOR BAR 2";
+  gfx.drawText(b.x+4, b.y+17, status);
+  const auto& phrase = *a.choices[a.selected];
+  int lo = 127, hi = 0;
+  for (unsigned i = 0; i < phrase.count; ++i) {
+    lo = std::min(lo, int(phrase.events[i].note));
+    hi = std::max(hi, int(phrase.events[i].note));
+  }
+  const int width = b.w - 10;
+  const int y = b.y + 32, height = b.h - 36;
+  gfx.drawLine(b.x + b.w/2, y, b.x + b.w/2, y+height, skin.text);
+  for (unsigned i = 0; i < phrase.count; ++i) {
+    const auto& e = phrase.events[i];
+    gfx.fillRect(b.x+5+e.startTick*width/768, y+(hi-e.note)*(height-3)/std::max(1,hi-lo),
+                 std::max(2, e.durationSubticks*width/(16*768)), 3,
+                 e.startTick < 384 ? skin.text : skin.synth(voice_index_));
+  }
+  UI::publishShellInfo(a.count > 1 ? "L/R CHANGE" : "ONE DISTINCT ANSWER", "ESC CANCEL");
+  UI::drawStandardFooter(gfx, ready ? "ENTER KEEP" : "WAIT FOR ATTACK", "ESC CANCEL");
+}
+
+bool SynthSequencerPage::handleAnswer(const UIEvent& e) {
+  auto* a = mini_acid_.answerFor(voice_index_);
+  if (!a) {
+    if (synth_tab_ != SynthTab::Notes || e.event_type != GROOVEPUTER_KEY_DOWN ||
+        !e.alt || e.ctrl || e.shift || e.meta ||
+        !(e.key == 'f' || e.key == 'F' || e.scancode == GROOVEPUTER_F) || !usesMelody())
+      return false;
+    if (e.repeat) return true;
+    if (hold_active_ || range_ || bar_preview_ || note_settings_open_ || melody_bar_selected_) {
+      UI::showToast("FINISH EDIT FIRST", 950);
+      return true;
+    }
+    audio_guard_([&] {
+      if (const char* why = mini_acid_.beginAnswer(voice_index_)) UI::showToast(why, 1200);
+      else UI::showToast("", 0);
+    });
+    return true;
+  }
+  if (e.event_type != GROOVEPUTER_KEY_DOWN) return false;
+  if (e.repeat) return true;
+  const auto permit = mini_acid_.answerEnterPermit();
+  const bool stop = e.key == ' ' && !e.alt && !e.ctrl && !e.meta;
+  audio_guard_([&] {
+    if (stop || !mini_acid_.answerCurrent(voice_index_) ||
+        e.key == 27 || e.key == '`' || e.scancode == GROOVEPUTER_ESCAPE) {
+      mini_acid_.finishAnswer(voice_index_, false);
+      if (stop && mini_acid_.isPlaying() && !GroovePuterMidi::externalClockOwnsTransport())
+        mini_acid_.stop();
+      return;
+    }
+    if (e.alt || e.ctrl || e.meta || e.shift) return;
+    if (UIInput::isLeft(e) || UIInput::isRight(e)) {
+      a->move(UIInput::isRight(e) ? 1 : -1);
+      return;
+    }
+    if (!UIInput::isConfirm(e) || !mini_acid_.allowAnswerEnter(permit, false) ||
+        a->sounding != a->version ||
+        a->active != a->selected) return;
+    const auto& chosen = *a->choices[a->selected];
+    if (!commitRuntimePhraseEditWithUndo(mini_acid_, {}, voice_index_, editorPhrase(), chosen)) {
+      UI::showToast("CANNOT KEEP / CHECK UNDO", 1200);
+      return;
+    }
+    unsigned first = chosen.count / 2;
+    for (unsigned i = first+1; i < chosen.count; ++i)
+      if (chosen.events[i].startTick < chosen.events[first].startTick) first = i;
+    phrase_selection_ = PhraseSelectionState::at(chosen, first);
+    chord_focus_event_ = first;
+    phrase_cursor_.cell = phrase_selection_.startTick / PhraseNotesCursor::quantumTicks(phrase_cursor_.grid);
+    phrase_selection_.insertTick = PhraseNotesCursor::tick(phrase_cursor_);
+    roll_view_.invalidate();
+    mini_acid_.finishAnswer(voice_index_, true);
+  });
+  return true;
+}
+
 void SynthSequencerPage::draw(IGfx& gfx) {
+  if (mini_acid_.answerFor(voice_index_)) {
+    drawAnswer(gfx);
+    return;
+  }
   if (GroovePuterUi::ExternalDeviceStudio::anyOpen()) {
     GroovePuterUi::ExternalDeviceStudio::draw(gfx);
     return;
@@ -3260,6 +3360,7 @@ bool SynthSequencerPage::handleNotesKey(UIEvent& ui_event, bool phraseNotes) {
 
 bool SynthSequencerPage::handleEvent(UIEvent& ui_event) {
   if (isDx()) return handleDxEvent(ui_event);
+  if (!GroovePuterUi::ExternalDeviceStudio::anyOpen() && handleAnswer(ui_event)) return true;
   if (GroovePuterUi::ExternalDeviceStudio::anyOpen()) {
     namespace Studio = GroovePuterUi::ExternalDeviceStudio;
     return Studio::handleTransition(ui_event, mini_acid_, audio_guard_, voice_index_) ||
@@ -3671,7 +3772,10 @@ void SynthSequencerPage::onExit() {
     resetDxSelection();
     return;
   }
-  const auto end = [&]() { mini_acid_.endAcceptedMelodyAudition(voice_index_); };
+  const auto end = [&]() {
+    mini_acid_.finishAnswer(voice_index_, false);
+    mini_acid_.endAcceptedMelodyAudition(voice_index_);
+  };
   if (audio_guard_) audio_guard_(end);
   else end();
   GroovePuterUi::ExternalDeviceStudio::closeEditors();
@@ -3725,6 +3829,11 @@ void SynthSequencerPage::onEnter(int context) {
 }
 
 void SynthSequencerPage::tick() {
+  if (mini_acid_.answerFor(voice_index_)) {
+    if (!mini_acid_.answerCurrent(voice_index_))
+      audio_guard_([&] { mini_acid_.finishAnswer(voice_index_, false); });
+    return;
+  }
   if (isDx()) {
     extendHeldNote();
     if (synth_tab_ == SynthTab::Notes && !usesMelody()) pattern_page_->tick();
@@ -3752,7 +3861,7 @@ std::unique_ptr<MultiPageHelpDialog> SynthSequencerPage::getHelpDialog() {
 }
 
 int SynthSequencerPage::getHelpFrameCount() const {
-  return 2;
+  return isDx() ? 2 : 3;
 }
 
 void SynthSequencerPage::drawHelpFrame(IGfx& gfx, int frameIndex, Rect bounds) const {
@@ -3764,6 +3873,16 @@ void SynthSequencerPage::drawHelpFrame(IGfx& gfx, int frameIndex, Rect bounds) c
     case 1:
       drawHelpPage303(gfx, bounds.x, bounds.y, bounds.w, bounds.h);
       break;
+    case 2: {
+      auto l = makeHelpLayout(gfx, bounds.x, bounds.y, bounds.w, bounds.h);
+      int y = l.left_y;
+      drawHelpHeading(gfx, l.left_x, y, "MELODY A/B: 1 BAR + EMPTY BAR");
+      drawHelpItem(gfx, l.left_x, y += l.line_h, "ALT+F", "hear answer", COLOR_LABEL);
+      drawHelpItem(gfx, l.left_x, y += l.line_h, "L/R", "change ending", COLOR_LABEL);
+      drawHelpItem(gfx, l.left_x, y += l.line_h, "ENTER", "keep after HEARD", COLOR_LABEL);
+      drawHelpItem(gfx, l.left_x, y += l.line_h, "ESC", "cancel", COLOR_LABEL);
+      break;
+    }
     default:
       break;
   }

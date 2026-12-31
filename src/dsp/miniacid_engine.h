@@ -328,6 +328,55 @@ public:
   }
   void endAcceptedMelodyAudition(int voiceIndex);
 
+  // One control-owned session. Publish/detach under AudioGuard; render only
+  // borrows immutable buffers for a tick. No mailbox can outlive this object.
+  struct Answer {
+    using Buffer = PhraseRuntime::RuntimeSynthEventBuffer;
+    std::unique_ptr<Buffer> choices[3];
+    uint8_t direction[3]{};
+    uint8_t count = 0, selected = 0;
+    uint32_t version = 1, origin = 0;
+    uint32_t session = 0;
+    int voice = -1, slot = -1, drum = -1, drumBank = -1;
+    uint16_t activeSlot = 0, length = 0;
+    uint8_t generation = 0;
+    int root = 0, scale = 0, swing = 0, mask = 0;
+    char project[65]{}, engine[33]{};
+    DrumPattern drums[DrumPatternSet::kVoices];
+    PatternGroove groove;
+    bool temporary = false, silent = true;
+    // Audio writes, UI reads. A -> B -> A needs a NEW attack of A.
+    std::atomic<bool> invalid{false};
+    std::atomic<uint32_t> heard{0};
+    std::atomic<uint32_t> localHeard{0}, midiGeneration{0};
+    const MiniAcid* owner = nullptr;
+    int active = -1;
+    uint32_t sounding = 0;
+    bool ready() const;
+    void move(int delta) {
+      if (count < 2) return;
+      selected = (selected + count + delta) % count;
+      ++version;
+    }
+  };
+  Answer* answerFor(int voice) const {
+    return answer_ && answer_->voice == voice ? answer_.get() : nullptr;
+  }
+  const char* beginAnswer(int voice);
+  // Called on the control thread BEFORE reading keys or waiting on audio.
+  // A permit belongs to this physical edge, not to a later render block.
+  uint64_t answerEnterPermit() const {
+    return answer_ && answer_->ready()
+        ? (uint64_t(answer_->session) << 32) | answer_->version : 0;
+  }
+  bool allowAnswerEnter(uint64_t permit, bool held) const {
+    return !answer_ ? permit == 0 :
+        !held && permit != 0 && permit == answerEnterPermit();
+  }
+  bool answerCurrent(int voice) const;
+  bool answerMuted(int voice) const;
+  void finishAnswer(int voice, bool accepted);
+
   // Unified Song slots. A Song cell names a slot; the slot's kind decides
   // whether the row plays a Pattern or a Melody. Song is a NEXT producer: this
   // control-side service loads the Melody of the next row into the voice's
@@ -1060,24 +1109,24 @@ private:
       int voiceIndex) const;
   void consumePatternPlaybackActions_(
       int synthIdx,
-      const PhraseRuntime::RuntimeSynthPlaybackActions& actions);
+      const PhraseRuntime::RuntimeSynthPlaybackActions& actions, Answer* preview = nullptr);
   void hardBarrierPatternPlayback_(int synthIdx);
   void hardBarrierPatternPlayback_();
   void cleanupLiveNotesForTransportBarrier_(uint8_t patternAuthorityAtEntry);
   uint32_t currentAbsoluteSubtick_() const;
-  void publishPatternNoteOn_(int synthIdx,
+  bool publishPatternNoteOn_(int synthIdx,
                              uint8_t note,
                              uint8_t velocity,
                              bool accent,
                              bool slide);
   void publishPatternNoteOff_(int synthIdx, uint8_t velocity = 0);
-  void publishChordNoteOn_(int synthIdx, uint8_t note, uint8_t velocity,
+  bool publishChordNoteOn_(int synthIdx, uint8_t note, uint8_t velocity,
                            bool accent);
   void publishChordNoteOff_(int synthIdx, uint8_t note);
   // The monophonic synth follows the top note of the sounding chord.
-  void followChordWithInternalVoice_(int synthIdx, bool topRestarted);
+  bool followChordWithInternalVoice_(int synthIdx, bool topRestarted);
   bool translateChordVoiceAction_(
-      int synthIdx, const PhraseRuntime::RuntimeSynthPlaybackAction& action);
+      int synthIdx, const PhraseRuntime::RuntimeSynthPlaybackAction& action, bool& issued);
   void publishPatternAllNotesOff_();
   void triggerDrumVoice_(int voiceIdx, const DrumStep& step);
   void advanceSongBar_();
@@ -1240,6 +1289,9 @@ private:
   // read it; control publishes and frees it under AudioGuard. STOP and
   // material transitions can invalidate it without freeing from audio.
   std::unique_ptr<PhraseRuntime::RuntimeSynthEventBuffer> acceptedMelodyAudition_;
+  std::unique_ptr<Answer> answer_;
+  uint32_t answerSession_ = 0;
+  bool answerConflict_(int voice) const;
   std::atomic<int8_t> acceptedMelodyAuditionVoice_{-1};
   int8_t acceptedMelodyAuditionOwner_ = -1;
   PhraseRuntime::RuntimeSynthPlaybackState patternPlaybackState_[NUM_303_VOICES]{};

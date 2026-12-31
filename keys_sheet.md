@@ -1,5 +1,7 @@
 # GroovePuter · Cardputer ADV and SEQTRAK Studio
 
+**Local MELODY A/B · ANSWER** — `Alt+F` from Notes (internal clock). Left/Right: change ending for the next response. WAIT ignores Enter. HEARD: press Enter again to keep it, Esc to cancel. Ctrl+Z undoes the take; Alt+Enter accepts the slot. Space stops; Alt+Space is Panic.
+
 **Project DX · 0.9.78-rc.1** · `Fn+3` or `Alt+3` opens the [DX track](MANUAL.md#dx-midi-track). `Opt` or `Alt+R` switches between STEPS and MELODY. Use `Alt+O` on DX to toggle local sound. On MIDI, press `O` for ports, `M` for memory, `D` for timing, `P` for DSP or `C` for cores. On C, press `Enter` while stopped to change mode. Use `J` for DUAL timings, `K` for DETAIL voices and `T` for outgoing Clock. In HUB (`Fn+5`), select DX and use `Q..I` to switch slots and `B` to change banks. In SONG (`Fn+6`), use the same keys in the DX column between B and DR to assign a slot. In the project’s HUB OVERVIEW, `3` mutes DX and `-` lowers the selected local volume. [DX test guide](docs/testing/DX_MIDI_11.ru.md).
 
 **A, B and DX** · From NOTES press `Tab` for LOCAL or `Alt+Tab` for MIDI. Left/right select, up/down change, `Ctrl` fine, `Esc` back. `Enter` opens SWEEP on MIDI or MORE on A/B LOCAL. In MORE, choose TYPE or PRESET with left/right, change with up/down and press `Enter` to apply.

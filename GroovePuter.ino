@@ -1283,6 +1283,7 @@ void loop() {
   CardputerBle::service();
 #endif
   GP_PROGRESS(LoopTop, 1);  // phase 1: input, before the codec update
+  const uint64_t answerPermit = g_miniAcid ? g_miniAcid->answerEnterPermit() : 0;
   // Diagnostic only; compiles to (void)0 unless GROOVEPUTER_MELODY_CENSUS is set.
   MELODY_CENSUS_TICK(g_miniAcid && g_miniAcid->isPlaying());
   M5Cardputer.update();
@@ -1742,6 +1743,17 @@ void loop() {
                              const Keyboard_Class::KeysState& previous,
                              bool hadPrevious,
                              uint32_t pressId) -> bool {
+    if (g_miniAcid && (g_miniAcid->answerFor(0) || g_miniAcid->answerFor(1))) {
+      const char exitKey = GroovePuterInput::answerExitEdge(ks, previous, hadPrevious);
+      if (exitKey) {
+        repeatActive = false;
+        UIEvent evt{};
+        evt.key = exitKey;
+        evt.alt = exitKey == ' ' && ks.alt;
+        handleWithFallback(evt, "ANSWER", pressId, false);
+        return true;
+      }
+    }
     bool dispatched = false;
     bool sawEdge = false;
     bool armedRepeat = false;
@@ -1784,6 +1796,8 @@ void loop() {
         evt.scancode = GROOVEPUTER_RIGHT;
         shouldSend = true;
       } else if (hid == 0x28 || hid == 0x58) {
+        const bool held = hadPrevious && GroovePuterInput::containsHid(previous, hid);
+        if (g_miniAcid && !g_miniAcid->allowAnswerEnter(answerPermit, held)) continue;
         evt.key = '\n';
         shouldSend = true;
       } else if (hid == KEY_BACKSPACE) {

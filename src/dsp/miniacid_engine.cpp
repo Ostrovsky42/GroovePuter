@@ -28,6 +28,7 @@
 #include "../input/performance_harmony_bridge.h"
 #include "../midi/project_transport_timeline.h"
 #include "../midi/transport_clock_runtime.h"
+#include "../phrase/melody_answer.h"
 #include "song_cycle_boundary.h"
 #include "../audio/song_page_transition.h"
 
@@ -595,6 +596,10 @@ void MiniAcid::reset() {
 }
 
 void MiniAcid::start() {
+  if (answer_) {
+    answer_->temporary = false;  // another owner has restarted the transport
+    answer_->invalid.store(true);
+  }
   dxPattern_.store(0, std::memory_order_relaxed);
   clearTrackPulses_();
   cancelLiveLaunch();
@@ -657,6 +662,7 @@ bool MiniAcid::userOwnsNext_(int voiceIndex) const {
 }
 
 bool MiniAcid::invalidateSessionNextForProjectChange() {
+  if (answer_) answer_->invalid.store(true);
   acceptedMelodyAuditionVoice_.store(-1, std::memory_order_release);
   bool invalidatedUser = false;
   for (int synth = 0; synth < NUM_303_VOICES; ++synth) {
@@ -700,6 +706,7 @@ void MiniAcid::silenceAwaitingSongVoice_(int voiceIndex) {
 }
 
 void MiniAcid::stop() {
+  if (answer_) answer_->invalid.store(true);
   dxPattern_.store(0, std::memory_order_relaxed);
   clearTrackPulses_();
   cancelLiveLaunch();
@@ -891,7 +898,7 @@ void MiniAcid::setPatternEventQueue(MusicalEventQueue* queue) {
   patternMidiNotes_[1] = -1;
 }
 
-void MiniAcid::publishPatternNoteOn_(int synthIdx,
+bool MiniAcid::publishPatternNoteOn_(int synthIdx,
                                      uint8_t note,
                                      uint8_t velocity,
                                      bool accent,
@@ -899,7 +906,7 @@ void MiniAcid::publishPatternNoteOn_(int synthIdx,
   const int idx = clamp303Voice(synthIdx);
   patternOwnedMask_.fetch_or(
       static_cast<uint8_t>(1u << idx), std::memory_order_release);
-  if (!patternEventQueue_) return;
+  if (!patternEventQueue_) return false;
   // MIDI has no accent message; receivers (SEQTRAK included) read accent as a
   // louder note. The internal voice gets the accent flag via startNote().
   const int wireVelocity = static_cast<int>(velocity) +
@@ -919,7 +926,9 @@ void MiniAcid::publishPatternNoteOn_(int synthIdx,
   };
   if (patternEventQueue_->tryPush(event)) {
     patternMidiNotes_[idx] = static_cast<int16_t>(note);
+    return true;
   }
+  return false;
 }
 
 void MiniAcid::publishPatternNoteOff_(int synthIdx, uint8_t velocity) {
@@ -2349,6 +2358,7 @@ bool MiniAcid::consumePairNoNextNotice(int voiceIndex) {
 
 void MiniAcid::set303PatternIndex(int voiceIndex, int16_t patternIndex) {
   int idx = clamp303Voice(voiceIndex);
+  if (auto* a = answerFor(idx)) a->invalid.store(true);
   hardBarrierPatternPlayback_(idx);
   sceneManager_.setCurrentSynthPatternIndex(idx, patternIndex);
   rebasePairPlayOnSwitch_(idx);
@@ -2356,6 +2366,7 @@ void MiniAcid::set303PatternIndex(int voiceIndex, int16_t patternIndex) {
 }
 void MiniAcid::shift303PatternIndex(int voiceIndex, int delta) {
   int idx = clamp303Voice(voiceIndex);
+  if (auto* a = answerFor(idx)) a->invalid.store(true);
   hardBarrierPatternPlayback_(idx);
   int current = sceneManager_.getCurrentSynthPatternIndex(idx);
   int next = current + delta;
@@ -4669,6 +4680,7 @@ void MiniAcid::loadSceneFromStorage() {
 }
 
 void MiniAcid::resetWorkingMaterialForProjectChange_() {
+  if (answer_) answer_->invalid.store(true);
   for (int voice = 0; voice < NUM_303_VOICES; ++voice) {
     workingMaterial_[voice].clear();
     savedMelodySlot_[voice] = -1;
@@ -5685,7 +5697,14 @@ void MiniAcid::cleanupLiveNotesForTransportBarrier_(
 
 void MiniAcid::consumePatternPlaybackActions_(
     int synthIdx,
-    const PhraseRuntime::RuntimeSynthPlaybackActions& actions) {
+    const PhraseRuntime::RuntimeSynthPlaybackActions& actions, Answer* preview) {
+  // Capture before enqueue: an intervening panic must only make us more
+  // conservative, never validate a queued note from an obsolete generation.
+  const MusicalEventQueue* queue = patternEventQueue_;
+  const uint32_t generation = preview && queue ? queue->generationFor(
+      synthIdx == 0 ? MusicalEventTarget::SynthA : MusicalEventTarget::SynthB) : 0;
+  bool internal = false;
+  bool issued = false;
   const int idx = clamp303Voice(synthIdx);
   // The state has already applied this batch: topAfter is what sounds now.
   const int topAfter = patternPlaybackState_[idx].topNote();
@@ -5702,7 +5721,7 @@ void MiniAcid::consumePatternPlaybackActions_(
     // synth is moved to the top note once the whole batch is translated.
     if ((event.flags & PhraseRuntime::kEventChordVoice) != 0) {
       chordActions = true;
-      if (translateChordVoiceAction_(idx, action) &&
+      if (translateChordVoiceAction_(idx, action, issued) &&
           static_cast<int>(event.note) == topAfter) {
         topRestarted = true;
       }
@@ -5734,11 +5753,11 @@ void MiniAcid::consumePatternPlaybackActions_(
 
       case PhraseRuntime::RuntimeSynthPlaybackActionType::Start:
         if (synthVoices_[idx]) {
-          synthVoices_[idx]->startNote(
+          internal |= synthVoices_[idx]->startNote(
               noteToFreq(internalVoiceNote(event.note)), accent, slide,
               event.velocity);
         }
-        publishPatternNoteOn_(idx, event.note, event.velocity, accent, slide);
+        issued |= publishPatternNoteOn_(idx, event.note, event.velocity, accent, slide);
         LedManager::instance().onVoiceTriggered(
             idx == 0 ? VoiceId::SynthA : VoiceId::SynthB,
             sceneManager_.currentScene().led);
@@ -5763,19 +5782,23 @@ void MiniAcid::consumePatternPlaybackActions_(
     }
   }
 
-  if (!chordActions) return;
-  if (monoStart) {
+  if (chordActions && monoStart) {
     // A one-note onset ended the chord and already took the internal synth.
     chordInternalNote_[idx] = -1;
-    return;
+  } else if (chordActions) {
+    internal |= followChordWithInternalVoice_(idx, topRestarted);
   }
-  followChordWithInternalVoice_(idx, topRestarted);
+  if (preview && (internal || issued)) {
+    if (internal) preview->localHeard.store(preview->sounding, std::memory_order_release);
+    if (issued) preview->midiGeneration.store(generation, std::memory_order_release);
+    preview->heard.store(preview->sounding, std::memory_order_release);
+  }
 }
 
 // One chord-voice action on the MIDI wire. Returns true when it (re)started
 // the note, so the internal synth can re-attack if that note is the top one.
 bool MiniAcid::translateChordVoiceAction_(
-    int synthIdx, const PhraseRuntime::RuntimeSynthPlaybackAction& action) {
+    int synthIdx, const PhraseRuntime::RuntimeSynthPlaybackAction& action, bool& issued) {
   const int idx = clamp303Voice(synthIdx);
   const PhraseRuntime::RuntimeSynthEvent& event = action.event;
   const bool accent = (event.flags & PhraseRuntime::kEventAccent) != 0;
@@ -5786,14 +5809,14 @@ bool MiniAcid::translateChordVoiceAction_(
   if (action.type == PhraseRuntime::RuntimeSynthPlaybackActionType::Retrigger) {
     publishChordNoteOff_(idx, event.note);
   }
-  publishChordNoteOn_(idx, event.note, event.velocity, accent);
+  issued |= publishChordNoteOn_(idx, event.note, event.velocity, accent);
   LedManager::instance().onVoiceTriggered(
       idx == 0 ? VoiceId::SynthA : VoiceId::SynthB,
       sceneManager_.currentScene().led);
   return true;
 }
 
-void MiniAcid::followChordWithInternalVoice_(int synthIdx, bool topRestarted) {
+bool MiniAcid::followChordWithInternalVoice_(int synthIdx, bool topRestarted) {
   const int idx = clamp303Voice(synthIdx);
   const auto& state = patternPlaybackState_[idx];
   const int top = state.topNote();
@@ -5805,14 +5828,15 @@ void MiniAcid::followChordWithInternalVoice_(int synthIdx, bool topRestarted) {
     const uint8_t clearMask =
         static_cast<uint8_t>(~static_cast<uint8_t>(1u << idx));
     patternOwnedMask_.fetch_and(clearMask, std::memory_order_release);
-    return;
+    return false;
   }
-  if (top == chordInternalNote_[idx] && !topRestarted) return;
+  if (top == chordInternalNote_[idx] && !topRestarted) return false;
+  bool issued = false;
   for (uint8_t v = 0; v < state.voiceCount(); ++v) {
     const auto& voice = state.voiceEvent(v);
     if (static_cast<int>(voice.note) != top) continue;
     if (synthVoices_[idx]) {
-      synthVoices_[idx]->startNote(
+      issued = synthVoices_[idx]->startNote(
           noteToFreq(internalVoiceNote(voice.note)),
           (voice.flags & PhraseRuntime::kEventAccent) != 0, false,
           voice.velocity);
@@ -5820,17 +5844,18 @@ void MiniAcid::followChordWithInternalVoice_(int synthIdx, bool topRestarted) {
     break;
   }
   chordInternalNote_[idx] = static_cast<int16_t>(top);
+  return issued;
 }
 
-void MiniAcid::publishChordNoteOn_(int synthIdx, uint8_t note,
+bool MiniAcid::publishChordNoteOn_(int synthIdx, uint8_t note,
                                    uint8_t velocity, bool accent) {
   const int idx = clamp303Voice(synthIdx);
   patternOwnedMask_.fetch_or(
       static_cast<uint8_t>(1u << idx), std::memory_order_release);
-  if (!patternEventQueue_) return;
+  if (!patternEventQueue_) return false;
   const int wireVelocity = static_cast<int>(velocity) +
       (accent ? kPatternMidiAccentVelocityBoost : 0);
-  patternEventQueue_->tryPush(MusicalEvent{
+  return patternEventQueue_->tryPush(MusicalEvent{
       MusicalEventType::NoteOn,
       MusicalEventSource::PatternPlayer,
       idx == 0 ? MusicalEventTarget::SynthA : MusicalEventTarget::SynthB,
@@ -5883,6 +5908,132 @@ const PhraseRuntime::RuntimeSynthEventBuffer* MiniAcid::readableWorkingMelody_(
   return retainedWorkingMelody_(idx);
 }
 
+bool MiniAcid::Answer::ready() const {
+  if (invalid.load() || heard.load(std::memory_order_acquire) != version) return false;
+  if (localHeard.load(std::memory_order_acquire) == version) return true;
+  const MusicalEventQueue* queue = owner->patternEventQueue_;
+  const auto target = voice == 0 ? MusicalEventTarget::SynthA : MusicalEventTarget::SynthB;
+  return queue && queue->generationFor(target) == midiGeneration.load(std::memory_order_acquire) &&
+      GroovePuterOutput::allowsMidi(target, GroovePuterOutput::SourceClass::Pattern);
+}
+
+bool MiniAcid::answerConflict_(int v) const {
+  using namespace GroovePuterRhythm::QuantizedGenerationDetail;
+  return songMode_ || draftMask_ || isPageLoading() || liveQueuedRow() >= 0 ||
+      GroovePuterMidi::externalClockOwnsTransport() || acceptedMelodyAudition_ ||
+      hasPendingMaterial(v) || isGoQueued(v) || pairPlay_[v].armed ||
+      (pairPlay_[v].active && !pairPlay_[v].paused) ||
+      g_auditionSession.load(std::memory_order_acquire) || pendingAudibleActivation(*this);
+}
+
+bool MiniAcid::answerMuted(int v) const {
+  return playbackTrackMuted_(v, v == 0 ? mute303 : mute303_2);
+}
+
+const char* MiniAcid::beginAnswer(int v) {
+  using namespace MelodyAnswer;
+  if (v < 0 || v >= NUM_303_VOICES || answer_ || answerConflict_(v))
+    return "ANSWER: CHECK CLOCK / NEXT";
+  const auto* src = readableWorkingMelody_(v);
+  if (!src || !src->count) return "WRITE BAR 1 FIRST";
+  constexpr unsigned bar = PhraseRuntime::kTicksPerBar;
+  if (src->lengthTicks != bar && src->lengthTicks != 2 * bar) return "NEED 1 OR 2 BARS";
+  if (!RuntimePhraseEdit::validate(*src)) return "CHECK MELODY";
+  for (unsigned i = 0; i < src->count; ++i) {
+    const auto& e = src->events[i];
+    if (e.startTick >= bar) return "BAR 2 OCCUPIED";
+    if (e.durationSubticks > (bar - e.startTick) * PhraseRuntime::kSubticksPerTick)
+      return "NOTE CROSSES BAR 2";
+  }
+  if (src->count * 2 > PhraseRuntime::kMaxSynthEvents) return "ANSWER > 128 NOTES";
+
+  std::unique_ptr<Answer> a(new (std::nothrow) Answer);
+  if (!a) return "NO MEMORY";
+  const auto& name = PatternPagingService::currentProjectName();
+  if (name.size() >= sizeof(a->project) || synthEngineNames_[v].size() >= sizeof(a->engine))
+    return "CHECK PROJECT NAME";
+  std::strcpy(a->project, name.c_str());
+  std::strcpy(a->engine, synthEngineNames_[v].c_str());
+  a->voice = v;
+  a->owner = this;
+  a->slot = current303GlobalSlot_(v);
+  a->activeSlot = activeMaterial_[v].slot;
+  a->drum = currentDrumPatternIndex();
+  a->drumBank = currentDrumBankIndex();
+  a->length = src->lengthTicks;
+  a->generation = SceneManager::replaceGeneration();
+  const auto& scene = sceneManager_.currentScene();
+  a->root = scene.generatorParams.scaleRoot;
+  a->scale = scene.generatorParams.scale;
+  a->swing = scene.feel.swingPct;
+  a->mask = scene.feel.swingMask;
+  const auto& drums = sceneManager_.getCurrentDrumPattern();
+  a->groove = drums.groove;
+  std::memcpy(a->drums, drums.voices, sizeof(a->drums));
+  for (unsigned i = 0; i < src->count; ++i)
+    if (src->events[i].probability) a->silent = false;
+
+  // Scratch becomes published storage. Never allocate another copy for Enter.
+  for (unsigned dir = 0; dir < 3; ++dir) {
+    std::unique_ptr<Buffer> out(new (std::nothrow) Buffer);
+    if (!out) return "NO MEMORY";
+    if (!prepare(*src, drums, ProjectKey::pitchClass(a->root),
+                 static_cast<ProjectKey::ScaleTypeValue>(a->scale), 17,
+                 static_cast<Direction>(dir), *out, a->swing, a->mask) ||
+        !RuntimePhraseEdit::validate(*out))
+      return "CHECK MELODY / KEY";
+    bool duplicate = false;
+    for (unsigned i = 0; i < a->count; ++i)
+      if (RuntimePhraseEdit::same(*out, *a->choices[i])) duplicate = true;
+    if (!duplicate) {
+      a->direction[a->count] = dir;
+      a->choices[a->count++] = std::move(out);
+    }
+  }
+  a->temporary = !playing;
+  a->session = ++answerSession_;
+  if (a->temporary) start();
+  a->origin = currentTick_ < bar ? bar :
+      currentTick_ - phraseRelativeTick_(v, currentTick_, a->length);
+  answer_ = std::move(a);
+  return nullptr;
+}
+
+bool MiniAcid::answerCurrent(int v) const {
+  auto* a = answerFor(v);
+  if (!a || a->invalid.load() || !playing || answerConflict_(v) ||
+      a->generation != SceneManager::replaceGeneration() ||
+      a->slot != current303GlobalSlot_(v) || a->activeSlot != activeMaterial_[v].slot ||
+      a->drum != currentDrumPatternIndex() || a->drumBank != currentDrumBankIndex() ||
+      PatternPagingService::currentProjectName() != a->project ||
+      synthEngineNames_[v] != a->engine) return false;
+  const auto& scene = sceneManager_.currentScene();
+  const auto& d = sceneManager_.getCurrentDrumPattern();
+  const auto* src = readableWorkingMelody_(v);
+  if (!src || src->lengthTicks != a->length || src->count * 2 != a->choices[0]->count ||
+      a->root != scene.generatorParams.scaleRoot || a->scale != scene.generatorParams.scale ||
+      a->swing != scene.feel.swingPct || a->mask != scene.feel.swingMask ||
+      a->groove.swing != d.groove.swing || a->groove.humanize != d.groove.humanize ||
+      std::memcmp(a->drums, d.voices, sizeof(a->drums))) return false;
+  for (unsigned i = 0; i < src->count; ++i) {
+    const auto& before = a->choices[0]->events[i];
+    const auto& now = src->events[i];
+    if (now.startTick != before.startTick ||
+        !RuntimePhraseEdit::sameEventExceptStart(now, before)) return false;
+  }
+  return true;
+}
+
+void MiniAcid::finishAnswer(int v, bool accepted) {
+  if (!answerFor(v)) return;
+  auto a = std::move(answer_);
+  if (accepted) melodyPhaseOriginTick_[v] = a->origin;
+  if (a->temporary && playing && !GroovePuterMidi::externalClockOwnsTransport()) stop();
+  else if (!accepted && playing && a->active >= 0 &&
+           (currentTick_ - a->origin) % 768u >= 384u)
+    hardBarrierPatternPlayback_(v);
+}
+
 const PhraseRuntime::RuntimeSynthEventBuffer* MiniAcid::playbackMelody_(
     int voiceIndex) const {
   if (acceptedMelodyAuditionActive(voiceIndex)) return acceptedMelodyAudition_.get();
@@ -5903,7 +6054,19 @@ void MiniAcid::triggerPhraseOnsets_(int voiceIndex, uint32_t absoluteTick,
                                     const MacroPlaybackContext* macroContext) {
   const auto* phrase = playbackMelody_(voiceIndex);
   if (phrase == nullptr || phrase->lengthTicks == 0) return;
-  const uint16_t phraseTick = phraseRelativeTick_(voiceIndex, absoluteTick, phrase->lengthTicks);
+  uint16_t phraseTick = phraseRelativeTick_(voiceIndex, absoluteTick, phrase->lengthTicks);
+  auto* a = answerFor(voiceIndex);
+  if (a && !a->invalid.load() && absoluteTick >= a->origin) {
+    const uint16_t tick = (absoluteTick - a->origin) % 768u;
+    if (tick == 384) {
+      a->active = a->selected;
+      a->sounding = a->version;
+    }
+    if (tick >= 384 && a->active >= 0) {
+      phraseTick = tick;
+      phrase = a->choices[a->active].get();
+    }
+  }
   const PhraseRuntime::RuntimeSynthEvent* nextEvent = nullptr;
   uint16_t nextEventIndex = 0;
   if (macroContext != nullptr && macroContext->state.tension != 0) {
@@ -5971,13 +6134,15 @@ void MiniAcid::triggerSynthStep_(
       (rand() % 100 >= playbackEvent.probability)) return;
   trackPulseTicks_[synthIdx] = trackPulseLength_;
 
-  consumePatternPlaybackActions_(
-      synthIdx,
-      chordVoice
+  const auto actions = chordVoice
           ? patternPlaybackState_[synthIdx].acceptChordOnset(
                 playbackEvent, absoluteStartSubtick)
           : patternPlaybackState_[synthIdx].acceptOnset(playbackEvent,
-                                                         absoluteStartSubtick));
+                                                         absoluteStartSubtick);
+  auto* a = answerFor(synthIdx);
+  const bool response = a && a->active >= 0 && !a->invalid.load() && event.startTick >= 384 &&
+      &event == &a->choices[a->active]->events[eventIndex];
+  consumePatternPlaybackActions_(synthIdx, actions, response ? a : nullptr);
 
   RetrigState& retrig = synthIdx == 0 ? retrigA_ : retrigB_;
   retrig.active = false;
@@ -6152,6 +6317,7 @@ void MiniAcid::setSequencedSource(int voiceIndex, SequencedSource source) {
           ? GroovePuterMaterial::MaterialKind::Melody
           : GroovePuterMaterial::MaterialKind::Pattern;
   if (activeMaterial_[voice].kind == nextKind) return;
+  if (auto* a = answerFor(voice)) a->invalid.store(true);
   if (acceptedMelodyAuditionActive(voice))
     acceptedMelodyAuditionVoice_.store(-1, std::memory_order_release);
   hardBarrierPatternPlayback_(voice);
@@ -7602,6 +7768,10 @@ void MiniAcid::activatePendingMaterial() {
 void MiniAcid::publishActiveMaterial(int voiceIndex, uint16_t slot,
                                      GroovePuterMaterial::MaterialKind kind) {
   if (voiceIndex < 0 || voiceIndex >= NUM_303_VOICES) return;
+  if (auto* a = answerFor(voiceIndex)) {
+    if (a->activeSlot != slot || kind != GroovePuterMaterial::MaterialKind::Melody)
+      a->invalid.store(true);
+  }
   if (acceptedMelodyAuditionActive(voiceIndex) &&
       (activeMaterial_[voiceIndex].slot != slot ||
        kind != GroovePuterMaterial::MaterialKind::Melody)) {
@@ -7814,6 +7984,9 @@ const MiniAcid::ActiveMaterial& MiniAcid::activeMaterial(int voiceIndex) const {
 
 uint16_t MiniAcid::currentPhrasePlayTick(int voiceIndex) const {
   if (voiceIndex < 0 || voiceIndex >= NUM_303_VOICES) return 0;
+  if (auto* a = answerFor(voiceIndex))
+    if (!a->invalid.load() && currentTick_ >= a->origin)
+      return (currentTick_ - a->origin) % 768u;
   const auto* phrase = playbackMelody_(voiceIndex);
   return phrase ? phraseRelativeTick_(voiceIndex, currentTick_, phrase->lengthTicks) : 0;
 }

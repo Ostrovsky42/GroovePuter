@@ -70,16 +70,17 @@ public:
     void setSampleRate(float sampleRate) {
         if (voice_) voice_->setSampleRate(sampleRate);
     }
-    void startNote(float freqHz,
+    bool startNote(float freqHz,
                    bool accent,
                    bool slideFlag,
                    uint8_t velocity = 100) {
         if (!voice_ ||
             !GroovePuterOutput::allowsInternal(
                 track_, GroovePuterOutput::SourceClass::Pattern)) {
-            return;
+            return false;
         }
         voice_->startNote(freqHz, accent, slideFlag, velocity);
+        return true;
     }
     void release() {
         // Cleanup must never be filtered by the current mode.

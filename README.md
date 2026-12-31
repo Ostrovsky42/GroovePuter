@@ -1,5 +1,9 @@
 # GroovePuter
 
+**Local G1 · ANSWER.** In A/B MELODY, play or write one bar, then press
+`Alt+F`. Use Left/Right for Resolve, Continue or Return. Wait for **HEARD**,
+then Enter keeps bar two in Working; Esc cancels. [How it works](docs/G1_MUSIC.md).
+
 **A pocket groovebox for the M5Stack Cardputer ADV.** Play A, B and DX, add drums, move notes as a block and turn your loop into a song. Start with [your own playing](docs/user/QUICKSTART.md) · [Своя партия за пять минут](docs/user/QUICKSTART.ru.md).
 
 **Release on hold.** This local candidate needs a check on the device. Generation is OFF. `Fn+M` → GENERATE [OFF] opens PROJECT → DEVICE. The [Atlas 4 data source](docs/atlas4/README.ru.md) is missing. The older catalog cannot turn it on.

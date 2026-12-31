@@ -681,7 +681,8 @@ void MiniAcidDisplay::transitionToPage_(int index, int context) {
 
     IPage* oldPage = getPage_(page_index_);
     if (oldPage) oldPage->onExit();
-    if (oldPage && (page_index_ == WorkflowPages::kArrange || page_index_ == WorkflowPages::kGenre))
+    if (oldPage && (page_index_ == WorkflowPages::kArrange || page_index_ == WorkflowPages::kGenre ||
+                    page_index_ == WorkflowPages::kSynthA || page_index_ == WorkflowPages::kSynthB))
         performance_keyboard_.setTransportPlaying(mini_acid_.isPlaying());
 
     previous_page_index_ = page_index_;
@@ -1127,6 +1128,14 @@ bool MiniAcidDisplay::handleEvent(UIEvent event) {
     const bool history = GroovePuterUndoUx::promoteUndoShortcut(event);
     if (history) {
         if (event.repeat) return true;
+        if (page_index_ == WorkflowPages::kSynthA || page_index_ == WorkflowPages::kSynthB) {
+            const int v = page_index_ == WorkflowPages::kSynthA ? 0 : 1;
+            if (mini_acid_.answerFor(v)) {
+                withAudioGuard([&] { mini_acid_.finishAnswer(v, false); });
+                performance_keyboard_.setTransportPlaying(mini_acid_.isPlaying());
+                return true;
+            }
+        }
         auto& owner = GroovePuterUndo::undoOwner();
         if (page_index_ == WorkflowPages::kPerform) {
             if (redo) {
@@ -1148,7 +1157,9 @@ bool MiniAcidDisplay::handleEvent(UIEvent event) {
     if (currentPage) {
         if (UIInput::seqtrakShortcut(event) && currentPage->capturesTextEntry()) return true;
         if (currentPage->handleEvent(event)) {
-            const bool arrangement = page_index_ == WorkflowPages::kArrange ||
+            const bool arrangement = page_index_ == WorkflowPages::kSynthA ||
+                                     page_index_ == WorkflowPages::kSynthB ||
+                                     page_index_ == WorkflowPages::kArrange ||
                                      page_index_ == WorkflowPages::kGenre;
             if (currentPage->hasPageRequest()) {
                 int nextIndex = currentPage->getRequestedPage();

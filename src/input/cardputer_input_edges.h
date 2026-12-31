@@ -54,6 +54,21 @@ inline bool containsWord(const KeysState& state, WordChar value) {
   return false;
 }
 
+// A keyboard snapshot is unordered. Do not let Enter beat a simultaneous
+// Stop/Esc, or lose a fresh control edge when Alt was just released.
+template <typename KeysState>
+inline char answerExitEdge(const KeysState& now, const KeysState& before, bool hadBefore) {
+  const auto space = [](const KeysState& s) {
+    return s.space || containsHid(s, 0x2c) || containsWord(s, ' ');
+  };
+  const auto escape = [](const KeysState& s) {
+    return containsHid(s, 0x29) || containsHid(s, 0x35) ||
+           containsWord(s, '`') || containsWord(s, '~') || containsWord(s, 27);
+  };
+  if (space(now) && (!hadBefore || !space(before) || (now.alt && !before.alt))) return ' ';
+  return escape(now) && (!hadBefore || !escape(before)) ? 27 : 0;
+}
+
 template <typename KeysState>
 inline bool shouldDispatchHid(const KeysState& current,
                               const KeysState& previous,

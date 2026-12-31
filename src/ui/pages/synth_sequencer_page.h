@@ -194,6 +194,8 @@ class SynthSequencerPage : public MultiPage, public IMultiHelpFramesProvider {
   bool handleMelodyBarKey(UIEvent& ui_event);
   // D on MELODY: next variant of the focused bar, in place, one undo step.
   bool varyMelodyBar();
+  bool handleAnswer(const UIEvent& e);
+  void drawAnswer(IGfx& gfx);
   std::unique_ptr<PhraseRuntime::RuntimeSynthEventBuffer> vary_original_;
   std::string vary_project_;
   int16_t vary_slot_ = -1;
