@@ -396,7 +396,9 @@ void testNoFreeSlot() {
         }
     }
     resetRevision(23);
-    const Scene before = scene;
+    // Copy the actual bytes, including padding that a Scene copy may skip.
+    unsigned char before[sizeof(scene)];
+    std::memcpy(before, &scene, sizeof(scene));
     const auto revisionBefore = GroovePuterState::sceneRevisionSnapshot();
 
     TestGenerator generator{};
@@ -411,7 +413,7 @@ void testNoFreeSlot() {
            "full bank did not return NoEmptyPatternSlots");
     expect(result.failedTrackIndex == 0,
            "full bank did not identify the exhausted track");
-    expect(byteEqual(scene, before), "full-bank failure changed Scene bytes");
+    expect(std::memcmp(&scene, before, sizeof(scene)) == 0, "full-bank failure changed Scene bytes");
     expect(byteEqual(GroovePuterState::sceneRevisionSnapshot(), revisionBefore),
            "full-bank failure changed dirty revision");
 }
@@ -442,7 +444,10 @@ void testRowCommitAndRollback(int failOnCall) {
     scene.songs[0].positions[6].patterns[0] = 7;
     scene.songs[0].length = 7;
     resetRevision(40);
-    const Scene before = scene;
+    const Song inactiveBefore = scene.songs[0];
+    // Copy the actual bytes, including padding that a Scene copy may skip.
+    unsigned char before[sizeof(scene)];
+    std::memcpy(before, &scene, sizeof(scene));
     const auto revisionBefore = GroovePuterState::sceneRevisionSnapshot();
 
     TestGenerator generator{};
@@ -457,7 +462,7 @@ void testRowCommitAndRollback(int failOnCall) {
     if (failOnCall > 0) {
         expect(result.error == SongPatternMaterializer::Error::GenerationFailed,
                "injected row failure returned wrong error");
-        expect(byteEqual(scene, before),
+        expect(std::memcmp(&scene, before, sizeof(scene)) == 0,
                "row generation failure left partial Scene changes");
         expect(byteEqual(GroovePuterState::sceneRevisionSnapshot(),
                          revisionBefore),
@@ -468,7 +473,7 @@ void testRowCommitAndRollback(int failOnCall) {
     expect(static_cast<bool>(result), "row generation failed");
     expect(result.generatedTracks == 3,
            "row generation did not commit all editable tracks");
-    expect(byteEqual(scene.songs[0], before.songs[0]),
+    expect(byteEqual(scene.songs[0], inactiveBefore),
            "row generation changed inactive Song A");
     for (int track = 0; track < 3; ++track) {
         expect(scene.songs[1].positions[6].patterns[track] >= 0,

@@ -188,13 +188,16 @@ void testPreviewQueryUsesCommittedValueWithoutMutation() {
   Scene scene = makeScene();
   scene.synthABanks[0].patterns[0].steps[0].note = 48;
   scene.phraseBank = capturePhraseA(scene, 1);
-  const Scene before = scene;
+  // A memberwise Scene copy need not preserve padding. Snapshot this
+  // instance's bytes so only changes during the preview can fail the test.
+  unsigned char before[sizeof(scene)];
+  std::memcpy(before, &scene, sizeof(scene));
 
   PhraseCore::BarPreview preview{};
   assert(PhraseWorkspace::barPreview(
       scene, 0, PhraseCore::SlotId::A, 0, preview));
   assert((preview.synthAMask & 1u) != 0);
-  assert(std::memcmp(&scene, &before, sizeof(Scene)) == 0);
+  assert(std::memcmp(&scene, before, sizeof(scene)) == 0);
 }
 
 }  // namespace

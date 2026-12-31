@@ -140,11 +140,13 @@ int main() {
     Scene live{};
     seedPatterns(live);
     (void)GroovePuterMaterial::setResidentKind(live, 1, 2, MaterialKind::Melody);
-    const Scene before = live;
+    // Copy the actual bytes, including padding that a Scene copy may skip.
+    unsigned char before[sizeof(live)];
+    std::memcpy(before, &live, sizeof(live));
 
     const bool loaded = PatternPagingService::loadPage(3, live);
     expect(!loaded, "a page with an invalid kind was accepted");
-    expect(std::memcmp(&before, &live, sizeof(Scene)) == 0,
+    expect(std::memcmp(before, &live, sizeof(live)) == 0,
            "a rejected page load still modified the scene in memory");
   }
 
