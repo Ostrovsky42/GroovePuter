@@ -1,8 +1,22 @@
-# Generated Phrase -> Song — Cardputer ADV acceptance
+# Phrase -> Song — Generation OFF on Cardputer ADV
+
+The shipping **MATERIAL BANK** (PHRASE CORE) is manual. In STOP and PLAY,
+press `G` on MATERIAL BANK and MATERIAL: expect `GENERATION OFF`, no change
+to the Song, destination, Undo history or transport, and no pending take.
+On MATERIAL BANK, Up/Down changes the next capture length, R its role and P
+the parent. Check that CAP reflects those choices without offering NEW.
+Enter still captures; D derives from the parent; W inserts and Alt+W replaces
+at the visible TO row. See [manual acceptance](../stages/PHRASE_CORE_INSERT_WORKFLOW.md).
+
+## Historical generator reference — host fixture only
+
+The remaining checklist documents the retired workflow. It is **not** a
+hardware acceptance procedure for Generation OFF. Only dedicated host tests
+link the legacy fixture; there is no device opt-in.
 
 ## Purpose
 
-Verify the recovered user-facing `1B` / `2B` / `4B` / `8B` generated Phrase workflow on the current **PHRASE CORE** page after the explicit `TO:` destination UX.
+The legacy `1B` / `2B` / `4B` / `8B` generated Phrase workflow used an explicit `TO:` destination.
 
 PHRASE owns one visible Song destination:
 

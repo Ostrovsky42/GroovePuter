@@ -140,10 +140,46 @@ int main() {
   nav(GROOVEPUTER_RIGHT);
   assert(scene.feel.swingPct != swing);
   display.goToPage(kPhraseCore);
+  // CAP belongs to the manual bank, not to the generator's request or the
+  // last saved slot. Make the three lengths different on purpose.
+  const auto requested = State::requestedPhraseBars();
+  State::setRequestedPhraseBars(8);
+  auto& captureSong = scene.songs[engine.activeSongSlot()];
+  captureSong.length = 1;
+  captureSong.positions[0].patterns[0] = 0;
+  auto bank = [&](const char* capture, const char* action) {
+    UI::showToast("", 0);
+    screen.text.clear();
+    display.update();
+    std::fprintf(stderr, "PHRASE %s: %s / %s\n", engine.isPlaying() ? "PLAY" : "STOP",
+                 capture, UI::publishedShellInfoRight());
+    assert(screen.text.find(capture) != std::string::npos);
+    assert(screen.text.find("NEW") == std::string::npos);
+    assert(!std::strcmp(UI::publishedShellInfoLeft(), "ENT CAPTURE"));
+    assert(!std::strcmp(UI::publishedShellInfoRight(), action));
+    assert(State::requestedPhraseBars() == 8);
+  };
+  bank("CAP 4B MAIN  P:B", "P PARENT");
+  nav(GROOVEPUTER_DOWN);
+  nav(GROOVEPUTER_DOWN);
+  assert(send('\r'));
+  nav(GROOVEPUTER_UP);
+  assert(send('r') && send('p'));
+  bank("CAP 2B VAR  P:C", "W INSERT");
+  assert(screen.text.find("A MAIN\n") != std::string::npos);
+  assert(screen.text.find("1 BAR\n") != std::string::npos);
+  assert(screen.text.find("TO A2") != std::string::npos);
   blocked('g');
+  engine.start();
+  blocked('g');
+  bank("CAP 2B VAR  P:C", "W INSERT");
+  assert(screen.text.find("TO A2") != std::string::npos);
   display.goToPage(kPhrase);
   blocked('g');
+  engine.stop();
+  blocked('g');
   blocked('d');
+  State::setRequestedPhraseBars(requested);
   display.goToPage(kArrange);
   blocked('g');
   blocked('g');

@@ -24,6 +24,13 @@ def require(text: str, needle: str, message: str) -> None:
         raise AssertionError(message)
 
 
+def function_body(signature: str) -> str:
+    """Scope each gate to its owner; nested blocks are indented."""
+    start = CPP.index("{", CPP.index(signature)) + 1
+    lines = CPP[start:CPP.index("\n}", start)].splitlines()
+    return " ".join(line.strip() for line in lines if line.strip())
+
+
 # Fixed-capacity preview cache: no vector/heap or raw event ownership in UI.
 require(HEADER, "std::array<PhraseCore::BarPreview, PhraseCore::kMaxBars>",
         "Phrase page must cache the bounded bar previews in fixed storage")
@@ -44,9 +51,15 @@ require(CPP, '"DR"', "Drums preview label is missing")
 # Honest reference semantics and separate next-capture controls.
 require(CPP, '"REF MUT"', "Mutable reference storage badge is missing")
 require(CPP, '"REF LINKED"', "Linked reference warning is missing")
-require(CPP, '"CAP %uB %s  NEW %uB  P:%s"',
-        "Next capture settings must be visibly separate from saved metadata, "
-        "and distinct from the Generated Phrase request-bars owner")
+core_draw = function_body("void PhrasePage::draw(")
+require(core_draw, '"CAP %uB %s  P:%s"',
+        "Show the next capture length, role and parent separately from saved metadata")
+if "requestedPhraseBars(" in core_draw or "NEW" in core_draw:
+    raise AssertionError("Generation OFF: MATERIAL BANK must not offer a generated length or NEW")
+require(core_draw, 'UI::publishShellInfo("ENT CAPTURE", current.valid ? "W INSERT" : "P PARENT")',
+        "MATERIAL BANK must offer capture and a manual action for the selected slot")
+require(core_draw, '"ENT CAPTURE D DERIVE W INSERT"',
+        "MATERIAL BANK must advertise the available manual actions")
 if any(term in CPP for term in ('"COPIED"', '"RECORDED"', '"EXTRACTED"')):
     raise AssertionError("Phrase UI must not claim independent event ownership")
 
@@ -73,7 +86,9 @@ for needle in (
     "case 'w': return writeToCurrentRow(ui_event.alt);",
     "return clearCurrentSlot();",
     '"1-4:SLOT [L/R]BAR [U/D]LEN"',
-    '"G:NEW ENT/D/W"',
+    "return captureCurrentRegion();",
+    "request.lengthBars = capture_length_;",
+    "request.role = capture_role_;",
 ):
     require(CPP, needle, f"Phrase UI command/legend regression: {needle}")
 # Ctrl+arrow TO/8-bar destination shortcuts still exist in CORE handleEvent;
@@ -82,10 +97,22 @@ for needle in (
 require(CPP, "ui_event.ctrl && !ui_event.alt && !ui_event.meta",
         "Phrase UI Ctrl+arrow destination handling is missing")
 
-# Generated Phrase recovery uses plain G, current 1/2/4/8B length and the same
-# explicit TO destination that W/Alt+W already expose. 0.9.9-D2 deliberately
-# extends this command to PLAY through the canonical bounded activation owner;
-# the UI must not hide a stop/restart cycle or retain the old STOP-only guard.
+# Plain G is consumed even when generation is OFF. Only the host legacy
+# fixture reaches the adapter. Keep testing its independent request length,
+# explicit destination and bounded PLAY lifecycle below.
+action = function_body("bool PhrasePage::generatePhraseToSong()")
+if not action.startswith("if (UI::rejectLegacyGeneration()) return true;"):
+    raise AssertionError("Reject G before changing placement, preview or Song in STOP and PLAY")
+require(action, "const uint8_t requestedBars = GroovePuterState::requestedPhraseBars();",
+        "The legacy adapter must not reuse the manual capture length")
+require(action, "generateMaterialTakeAtRow(mini_acid_, audio_guard_, songStart, requestedBars)",
+        "Pass the independent request length to the guarded adapter")
+adapter = function_body("MaterialTakeOutcome generateMaterialTakeAtRow(")
+guard = adapter[:adapter.index("GeneratedPhraseSong::generate(")]
+require(guard, "if (!GroovePuterState::legacyGenerationAllowed()) {",
+        "Direct material requests must also check Generation OFF before generation")
+require(guard, "UI::kGenerationOffMessage); return out;",
+        "Blocked direct material requests must explain the rejection and return")
 require(HEADER, "bool generatePhraseToSong();",
         "Phrase page must expose the generated Phrase action")
 require(CPP, '#include "src/dsp/generated_phrase_song.h"',
@@ -105,8 +132,10 @@ require(CPP, "GeneratedPhraseSong::LifecycleStatus::PendingNextBar",
         "PLAY Phrase G must visibly distinguish pending next-bar activation")
 if '"STOP PLAYBACK FOR PHRASE"' in CPP:
     raise AssertionError("D2 Phrase G must not retain the old PLAY rejection")
-require(CPP, "!ui_event.ctrl && !ui_event.alt && !ui_event.meta && lower == 'g'",
-        "only plain G may own generated Phrase materialization")
+for handler in ("handleEvent", "handleProductEvent"):
+    require(function_body(f"bool PhrasePage::{handler}("),
+            "if (!ui_event.ctrl && !ui_event.alt && !ui_event.meta && lower == 'g') { return generatePhraseToSong();",
+            f"{handler}: only plain G may dispatch the guarded Phrase action")
 require(CPP, "static_cast<int>(songStart) + static_cast<uint8_t>(out.bars)",
         "successful generated Phrase must advance TO by generated length")
 if "mini_acid_.stop()" in CPP or "mini_acid_.start()" in CPP:
@@ -208,6 +237,7 @@ require(DOC, "`Ctrl+Left` / `Ctrl+Right`",
         "hardware doc must describe fine destination movement")
 require(DOC, "`Ctrl+Up` / `Ctrl+Down`",
         "hardware doc must describe coarse destination movement")
+require(GEN_DOC, "Generation OFF", "Phrase acceptance must distinguish product from legacy generation")
 require(GEN_DOC, "`G` generates a fresh connected phrase",
         "generated Phrase doc must define G against the visible TO destination")
 require(GEN_DOC, "`W` inserts the selected saved Phrase",
