@@ -1,0 +1,55 @@
+# 57f2888a, x86_64 GNU/Linux, i7-13620H, g++ 15.2.0 -O2, SDL 2.32.10 + SDL2_gfx 1.0.2
+$ bash tests/run_polyphony_experiment.sh --red   # exit 1
+A width=4 local=4 MIDI=4 peaks: 60=0.00128 64=0.00006 67=0.00014 71=0.23019
+FAIL: requested four simultaneous local fundamentals
+$ bash tests/run_polyphony_experiment.sh   # run 1, exit 0
+Host bytes AY=320 bank3=1008 bank4=1344
+A width=4 local=1 MIDI=4 peaks: 60=0.00128 64=0.00006 67=0.00014 71=0.23019
+A width=3 local=1 MIDI=3 peaks: 60=0.00010 64=0.00016 67=0.23399
+PASS edges + overload + AY/TB303/AY + Alt-Space, MIDI on/off=21/21
+BENCH n=1 blocks=1278 us p50=131.18 p95=201.37 p99=204.47 max=255.72 midi=256/256 alloc=0 rails=0 peaks A/B/DX/drums=0.2362/0.0802/0.1344/0.4200
+Host bytes AY=320 bank3=1008 bank4=1344
+A width=4 local=3 MIDI=4 peaks: 60=0.00035 64=0.07813 67=0.07801 71=0.08377
+A width=3 local=3 MIDI=3 peaks: 60=0.07793 64=0.07806 67=0.07253
+PASS edges + overload + AY/TB303/AY + Alt-Space, MIDI on/off=21/21
+BENCH n=3 blocks=1278 us p50=146.05 p95=216.18 p99=217.91 max=225.17 midi=256/256 alloc=0 rails=0 peaks A/B/DX/drums=0.2362/0.0802/0.1344/0.4200
+Host bytes AY=320 bank3=1008 bank4=1344
+A width=4 local=4 MIDI=4 peaks: 60=0.05853 64=0.05857 67=0.06371 71=0.06285
+A width=3 local=4 MIDI=3 peaks: 60=0.05857 64=0.05853 67=0.05768
+PASS edges + overload + AY/TB303/AY + Alt-Space, MIDI on/off=21/21
+BENCH n=4 blocks=1278 us p50=152.50 p95=223.22 p99=225.21 max=229.98 midi=256/256 alloc=0 rails=0 peaks A/B/DX/drums=0.2362/0.0802/0.1344/0.4200
+$ bash tests/run_polyphony_experiment.sh   # run 2, exit 0
+Host bytes AY=320 bank3=1008 bank4=1344
+A width=4 local=1 MIDI=4 peaks: 60=0.00128 64=0.00006 67=0.00014 71=0.23019
+A width=3 local=1 MIDI=3 peaks: 60=0.00010 64=0.00016 67=0.23399
+PASS edges + overload + AY/TB303/AY + Alt-Space, MIDI on/off=21/21
+BENCH n=1 blocks=1278 us p50=133.42 p95=203.59 p99=205.22 max=224.53 midi=256/256 alloc=0 rails=0 peaks A/B/DX/drums=0.2362/0.0802/0.1344/0.4200
+Host bytes AY=320 bank3=1008 bank4=1344
+A width=4 local=3 MIDI=4 peaks: 60=0.00035 64=0.07813 67=0.07801 71=0.08377
+A width=3 local=3 MIDI=3 peaks: 60=0.07793 64=0.07806 67=0.07253
+PASS edges + overload + AY/TB303/AY + Alt-Space, MIDI on/off=21/21
+BENCH n=3 blocks=1278 us p50=146.28 p95=216.28 p99=218.23 max=228.56 midi=256/256 alloc=0 rails=0 peaks A/B/DX/drums=0.2362/0.0802/0.1344/0.4200
+Host bytes AY=320 bank3=1008 bank4=1344
+A width=4 local=4 MIDI=4 peaks: 60=0.05853 64=0.05857 67=0.06371 71=0.06285
+A width=3 local=4 MIDI=3 peaks: 60=0.05857 64=0.05853 67=0.05768
+PASS edges + overload + AY/TB303/AY + Alt-Space, MIDI on/off=21/21
+BENCH n=4 blocks=1278 us p50=152.02 p95=222.49 p99=224.36 max=230.05 midi=256/256 alloc=0 rails=0 peaks A/B/DX/drums=0.2362/0.0802/0.1344/0.4200
+$ bash tests/run_polyphony_experiment.sh   # run 3, exit 0
+Host bytes AY=320 bank3=1008 bank4=1344
+A width=4 local=1 MIDI=4 peaks: 60=0.00128 64=0.00006 67=0.00014 71=0.23019
+A width=3 local=1 MIDI=3 peaks: 60=0.00010 64=0.00016 67=0.23399
+PASS edges + overload + AY/TB303/AY + Alt-Space, MIDI on/off=21/21
+BENCH n=1 blocks=1278 us p50=131.03 p95=201.15 p99=203.11 max=205.15 midi=256/256 alloc=0 rails=0 peaks A/B/DX/drums=0.2362/0.0802/0.1344/0.4200
+Host bytes AY=320 bank3=1008 bank4=1344
+A width=4 local=3 MIDI=4 peaks: 60=0.00035 64=0.07813 67=0.07801 71=0.08377
+A width=3 local=3 MIDI=3 peaks: 60=0.07793 64=0.07806 67=0.07253
+PASS edges + overload + AY/TB303/AY + Alt-Space, MIDI on/off=21/21
+BENCH n=3 blocks=1278 us p50=146.25 p95=216.29 p99=220.18 max=224.41 midi=256/256 alloc=0 rails=0 peaks A/B/DX/drums=0.2362/0.0802/0.1344/0.4200
+Host bytes AY=320 bank3=1008 bank4=1344
+A width=4 local=4 MIDI=4 peaks: 60=0.05853 64=0.05857 67=0.06371 71=0.06285
+A width=3 local=4 MIDI=3 peaks: 60=0.05857 64=0.05853 67=0.05768
+PASS edges + overload + AY/TB303/AY + Alt-Space, MIDI on/off=21/21
+BENCH n=4 blocks=1278 us p50=152.34 p95=222.74 p99=224.83 max=231.01 midi=256/256 alloc=0 rails=0 peaks A/B/DX/drums=0.2362/0.0802/0.1344/0.4200
+# Uninstrumented host regressions, both exit 0
+7 engines audible, 84 directed A/B switches with DX + drums at 97 BPM passed
+Melody chord playback: PASS
