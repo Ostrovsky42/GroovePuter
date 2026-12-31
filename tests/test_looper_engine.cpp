@@ -1612,7 +1612,41 @@ void testCountIn() {
     CHECK(playing.lp.state() == State::Stopped && !playing.lp.layer().note(0).held());
 }
 
+static void testClearUndoRestoresInstrument() {
+    using Target = MusicalEventTarget;
+    for (auto original : {Target::SynthA, Target::SynthB, Target::Dx, Target::Drums}) {
+        Rig rig;
+        auto& loop = rig.lp;
+        CHECK(loop.setTarget(original));
+        CHECK(loop.setBars(1) == Result::Done);
+        const bool drums = original == Target::Drums;
+        const int channel = drums ? 0 : 16;
+        loop.setChannel(channel);
+        CHECK(loop.recDub() == Result::Done);
+        auto note = [&](bool on) {
+            if (drums) loop.onPerformanceOutput(MusicalEvent{
+                on ? MusicalEventType::NoteOn : MusicalEventType::NoteOff,
+                MusicalEventSource::PerformanceKeyboard, original, 3, 44, 90});
+            else loop.onPerformanceInputNote(on, 71, 60, 90);
+        };
+        note(true);
+        rig.runUntil(kT0 + 100000);
+        note(false);
+        rig.runUntil(kT0 + 2000000);
+        CHECK(loop.noteCount() == 1 && loop.state() == State::Play);
+        CHECK(loop.clear() == Result::Done);
+        CHECK(loop.setTarget(drums ? Target::SynthA : Target::Drums));
+        CHECK(loop.recDub() == Result::Done);
+        CHECK(loop.recDub() == Result::Done);  // cancel without recording
+        CHECK(loop.undo() == Result::Done);
+        CHECK(loop.target() == original && loop.channel() == channel);
+        CHECK(loop.noteCount() == 1 && loop.layer().note(0).note() == (drums ? 3 : 60));
+        CHECK(loop.panicStop() == Result::Done && rig.silent());
+    }
+}
+
 int main() {
+    testClearUndoRestoresInstrument();
     testClickOutput();
     testCountIn();
     testSuppressionDoesNotLeakAcrossRestart();

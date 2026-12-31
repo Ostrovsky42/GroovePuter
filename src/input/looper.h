@@ -259,6 +259,10 @@ public:
         if (loopEmpty()) {
             stopLoop(now, state_ == State::Armed ? State::Armed : State::Idle);
         } else if (wasEmpty) {  // CLEAR undone
+            // Arming and cancelling another instrument must not reinterpret
+            // the hidden notes (for drums the pitch byte is a lane index).
+            target_ = static_cast<MusicalEventTarget>(clearedRoute_ >> 5);
+            channel_ = clearedRoute_ & 31u;
             if (flag(kClearedPlaying) && !partnerActive()) {
                 resumeNow(now);
             } else {
@@ -286,6 +290,7 @@ public:
             restartPlanNow(now);
             return Result::Done;
         }
+        clearedRoute_ = static_cast<uint8_t>((static_cast<uint8_t>(target_) << 5) | channel_);
         setFlag(kClearedPlaying, state_ == State::Play || state_ == State::Overdub);
         stopLoop(now, State::Idle);
         (void)layer_.clear(active);
@@ -868,10 +873,7 @@ private:
         resumeNow(now);
     }
 
-    // 32-bit layout (xtensa-esp32s3-elf-g++, checked): vptr 4 + layer_ 988
-    // (192 * 5 notes + 6 * 4 open + 3 counters, 2-byte aligned) = 992; ten
-    // one-byte fields = 1002; pad 6 to the 8-byte aligned LoopClock (24) = 1032;
-    // two pointers 8 + two 32-bit words 8 = 1048; budget 1056.
+    // Xtensa builds enforce the 1056-byte budget at the end of the class.
     LoopLayer layer_{};
     uint8_t passCount_{0};     // log only (wraps)
     State state_{State::Idle};
@@ -880,6 +882,8 @@ private:
     AnswerLength length_{AnswerLength::Full};
     uint8_t phaseBars_{0};     // bar of the project grid the loop starts on, mod BARS
     uint8_t flags_{0};
+    // One byte in the alignment gap. Target above five bits for channel 0..16.
+    uint8_t clearedRoute_{0};
     uint16_t nextSegment_{0};  // tick of the next plan of this pass, 0 = none
     uint8_t layerFlags_{0};    // HOLD / MUTE per layer, the active layer (phase 3)
     uint8_t soundMono_{0xff};  // current MONO performance pitch, or none
