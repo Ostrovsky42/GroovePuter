@@ -1,4 +1,6 @@
 #pragma once
+#ifndef GROOVEPUTER_STATE_GENERATION_ACCESS_H
+#define GROOVEPUTER_STATE_GENERATION_ACCESS_H
 
 namespace GroovePuterState {
 
@@ -19,3 +21,5 @@ inline bool legacyGenerationAllowed() {
 }
 
 }  // namespace GroovePuterState
+
+#endif  // GROOVEPUTER_STATE_GENERATION_ACCESS_H
