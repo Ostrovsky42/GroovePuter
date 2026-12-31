@@ -609,8 +609,10 @@ struct PlayHarness {
   }
   bool renderUntil(MusicalEventType type, uint8_t note, int maxBlocks) {
     for (int i = 0; i < maxBlocks; ++i) {
+      const auto first = seen.size();
       render(1);
-      for (const auto& n : seen) if (n.type == type && n.note == note) return true;
+      for (auto j = first; j < seen.size(); ++j)
+        if (seen[j].type == type && seen[j].note == note) return true;
     }
     return false;
   }
@@ -660,7 +662,11 @@ static void keyChangeDuringPlay() {
   PlayHarness play(e);
   e.start();
   assert(play.renderUntil(MusicalEventType::NoteOn, 48, 200));
-  const uint32_t changeBlock = play.block;
+  // render() advances block to the NEXT block. Its events already belong
+  // to the post-change window, even when the gate ends in that very block.
+  const uint32_t lastRendered = play.block - 1;
+  assert(play.count(MusicalEventType::NoteOn, 48, 0) == 1);
+  assert(play.countType(MusicalEventType::NoteOff, 0) == 0);
   const float phaseBefore = e.transportPhaseSteps();
 
   // (1) Key change while PLAY with the C3 still sounding.
@@ -679,9 +685,9 @@ static void keyChangeDuringPlay() {
 
   // (2) The note that was sounding ends at its original pitch; the new key plays on.
   assert(play.renderUntil(MusicalEventType::NoteOff, 48, 200));
-  assert(play.count(MusicalEventType::NoteOff, 48, changeBlock) >= 1);
-  assert(play.count(MusicalEventType::NoteOff, 50, changeBlock) == 0);
-  assert(play.countType(MusicalEventType::AllNotesOff, changeBlock) == 0);
+  assert(play.count(MusicalEventType::NoteOff, 48, lastRendered) == 1);
+  assert(play.count(MusicalEventType::NoteOff, 50, lastRendered) == 0);
+  assert(play.countType(MusicalEventType::AllNotesOff, lastRendered) == 0);
   assert(play.renderUntil(MusicalEventType::NoteOn, 50, 200));
   assert(e.isPlaying());
 
