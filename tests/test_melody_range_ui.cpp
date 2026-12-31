@@ -48,6 +48,7 @@ int main() {
     while (times--) send(scanEvent(k, ctrl));
   };
   const auto zoom = [&] { auto e = keyEvent('j'); e.shift = true; send(e); };
+  const char* track = "";
   const auto frame = [&](const char* name, const char* label) {
     for (auto style : {VisualStyle::MINIMAL, VisualStyle::RETRO_CLASSIC}) {
       UI::currentStyle = style;
@@ -58,7 +59,7 @@ int main() {
       display.update();
       if (const char* dir = std::getenv("GP_MELODY_FRAMES")) {
         const auto prefix = style == VisualStyle::MINIMAL ? "/clean-" : "/cyber-";
-        screen.capture(std::string(dir) + prefix + name + ".bmp");
+        screen.capture(std::string(dir) + prefix + track + name + ".bmp");
       }
       if (screen.text.find(label) == std::string::npos) std::fprintf(stderr, "%s\n", screen.text.c_str());
       assert(screen.text.find(label) != std::string::npos);
@@ -79,6 +80,7 @@ int main() {
     }
   };
   for (int voice : {0, 1, 2}) {
+    track = voice == 2 ? "dx-" : voice == 1 ? "b-" : "a-";
     display.goToPage(voice == 0 ? WorkflowPages::kSynthA :
                      voice == 1 ? WorkflowPages::kSynthB : WorkflowPages::kDx);
     send(keyEvent('n', false, true));
@@ -89,7 +91,7 @@ int main() {
       return voice == 2 ? *scene.dxMelodies.active(scene.dx.selected) : engine.currentPhraseBuffer(voice);
     };
     const auto same = [&] { assert(RuntimePhraseEdit::same(live(), base)); };
-    if (voice == 0) {
+    {
       frame("before", "CTRL+B");
       key('a', true);
       frame("bar", "BAR 1/4 ALL");
@@ -106,16 +108,16 @@ int main() {
       same();
     };
     select();
-    if (voice == 0) {
+    {
       frame("block", "3 NOTES");
       send(keyEvent('j', false, true)); frame("zoom2", "SNAP 1/16 Z2");
       zoom(); frame("zoom4", "3 NOTES");
       zoom();
     }
     key('c', true);
-    if (voice == 0) frame("copy", "COPY");
+    frame("copy", "COPY");
     arrow(GROOVEPUTER_RIGHT, 1, true);
-    if (voice == 0) {
+    {
       frame("destination", "PASTE");
       zoom(); frame("both", "PASTE"); zoom(); zoom();
     }
@@ -130,7 +132,7 @@ int main() {
       expected.startTick += 384;
       assert(!std::memcmp(&live().events[index++], &expected, sizeof(expected)));
     }
-    if (voice == 0) frame("pasted", "BAR 2/4");
+    frame("pasted", "BAR 2/4");
     send(undoEvent());
     same();
     arrow(GROOVEPUTER_LEFT, 1, true);
@@ -171,22 +173,25 @@ int main() {
     // The same display route in PLAY, including an actual transport-boundary
     // frame and one with the playhead inside the box.
     select();
+    auto playhead = [&] {
+      return voice == 2 ? engine.dxMelodyTick(base.lengthTicks) : engine.currentPhrasePlayTick(voice);
+    };
     engine.start();
     assert(engine.advanceStartPhase(1) == 1);
     int16_t samples[128]{};
     engine.generateAudioBuffer(samples, 1);
-    if (voice == 0) {
-      assert(engine.currentPhrasePlayTick(voice) == 24);
+    {
+      assert(playhead() == 24);
       frame("play-edge", "3 NOTES");
       for (int i = 0; i < 160; ++i) engine.generateAudioBuffer(samples, 64);
-      const int tick = engine.currentPhrasePlayTick(voice);
+      const int tick = playhead();
       assert(tick > 24 && tick < 96);
       frame("play-inside", "3 NOTES");
     }
     key('x', true);
     arrow(GROOVEPUTER_RIGHT, 1, true);
     arrow(GROOVEPUTER_DOWN);
-    if (voice == 0) frame("move", "MOVE");
+    frame("move", "MOVE");
     same();
     key('v', true);
     assert(live().count == base.count);
@@ -211,7 +216,7 @@ int main() {
     select();
     arrow(GROOVEPUTER_RIGHT, 1, true);
     arrow(GROOVEPUTER_UP, 12);
-    if (voice == 0) frame("scroll", "BLOCK");
+    frame("scroll", "BLOCK");
     key(27);
     same();
     // A newer edit invalidates the preview, including when no draw has
