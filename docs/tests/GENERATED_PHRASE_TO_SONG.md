@@ -8,11 +8,13 @@ the parent. Check that CAP reflects those choices without offering NEW.
 Enter still captures; D derives from the parent; W inserts and Alt+W replaces
 at the visible TO row. See [manual acceptance](../stages/PHRASE_CORE_INSERT_WORKFLOW.md).
 
-## Historical generator reference — host fixture only
+## Historical generator reference — archive before D2
 
 The remaining checklist documents the retired workflow. It is **not** a
 hardware acceptance procedure for Generation OFF. Only dedicated host tests
-link the legacy fixture; there is no device opt-in.
+link the legacy fixture; there is no device opt-in. In that fixture D2
+supersedes the old STOP-only rule below: PLAY supports pending next-bar
+activation. The product rejects generation in both transport states.
 
 ## Purpose
 

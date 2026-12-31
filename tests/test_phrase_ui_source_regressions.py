@@ -87,10 +87,11 @@ for needle in (
     "return clearCurrentSlot();",
     '"1-4:SLOT [L/R]BAR [U/D]LEN"',
     "return captureCurrentRegion();",
-    "request.lengthBars = capture_length_;",
-    "request.role = capture_role_;",
 ):
     require(CPP, needle, f"Phrase UI command/legend regression: {needle}")
+capture = function_body("bool PhrasePage::captureCurrentRegion()")
+require(capture, "request.lengthBars = capture_length_;", "Capture must use its own length")
+require(capture, "request.role = capture_role_;", "Capture must preserve the selected role")
 # Ctrl+arrow TO/8-bar destination shortcuts still exist in CORE handleEvent;
 # UI-P3B tightened the footer hint to make room for the new V:PRODUCT toggle
 # instead of dropping the shortcuts themselves.
