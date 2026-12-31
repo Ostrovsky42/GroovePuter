@@ -258,7 +258,7 @@ public:
         if (barsBefore != 0) applyBars(barsBefore, now);
         if (loopEmpty()) {
             stopLoop(now, state_ == State::Armed ? State::Armed : State::Idle);
-        } else if (wasEmpty) {  // CLEAR undone
+        } else if (wasEmpty && barsBefore == 0) {  // CLEAR only. A trim can hide every note too.
             // Arming and cancelling another instrument must not reinterpret
             // the hidden notes (for drums the pitch byte is a lane index).
             target_ = static_cast<MusicalEventTarget>(clearedRoute_ >> 5);

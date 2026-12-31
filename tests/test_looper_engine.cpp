@@ -1645,7 +1645,36 @@ static void testClearUndoRestoresInstrument() {
     }
 }
 
+static void testResizeUndoWithSilentFirstBar() {
+    using Target = MusicalEventTarget;
+    for (auto original : {Target::SynthB, Target::Dx}) {
+        for (bool playing : {false, true}) {
+            Rig rig;
+            auto& loop = rig.lp;
+            CHECK(loop.setTarget(original));
+            loop.setChannel(14);
+            loop.setCountIn(true);
+            CHECK(loop.bars() == 2 && loop.recDub() == Result::Done);
+            rig.runUntil(kT0 + 34 * kSixteenth);  // count-in, silent first bar, then a note
+            CHECK(loop.state() == State::Record);
+            loop.onPerformanceInputNote(true, 71, 60, 90);
+            rig.runUntil(kT0 + 35 * kSixteenth);
+            loop.onPerformanceInputNote(false, 71, 60, 90);
+            rig.runUntil(kT0 + 49 * kSixteenth);
+            CHECK(loop.noteCount() == 1 && loop.state() == State::Play);
+            if (!playing) CHECK(loop.playStop() == Result::Done);
+            CHECK(loop.setBars(1) == Result::Done && loop.empty());
+            CHECK(loop.undo() == Result::Done);
+            CHECK(loop.bars() == 2 && loop.noteCount() == 1);
+            CHECK(loop.target() == original && loop.channel() == 14);
+            CHECK(loop.state() == (playing ? State::Play : State::Stopped));
+            CHECK(loop.panicStop() == Result::Done && rig.silent());
+        }
+    }
+}
+
 int main() {
+    testResizeUndoWithSilentFirstBar();
     testClearUndoRestoresInstrument();
     testClickOutput();
     testCountIn();
