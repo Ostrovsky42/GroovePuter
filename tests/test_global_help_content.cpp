@@ -94,6 +94,13 @@ int main() {
     assert(sectionContains(WorkflowPages::kDrums, "Alt+R       RHYTHMS"));
     assert(sectionContains(WorkflowPages::kDrums, "Replace ALL 7 lanes now"));
     assert(sectionContains(WorkflowPages::kDrums, "Muted lanes are replaced too"));
+#if GROOVEPUTER_ENABLE_SAMPLER
+    assert(sectionContains(WorkflowPages::kDrums, "GRID/SOUND/SAMPLES"));
+    assert(sectionContains(WorkflowPages::kDrums, "SAMPLES Enter Preview pad"));
+#else
+    assert(sectionContains(WorkflowPages::kDrums, "GRID / SOUND"));
+    assert(!sectionContains(WorkflowPages::kDrums, "SAMPLES"));
+#endif
     assert(globalContains("Tab         Next help section"));
     for (int i = 0; i < HelpContent::getSeqtrakTotalLines(); ++i) {
         const char* text = HelpContent::getSeqtrakLine(i);

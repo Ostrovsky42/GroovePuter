@@ -2,6 +2,7 @@
 
 #include <cstring>
 #include "src/midi/seqtrak/config.h"
+#include "src/platform/cardputer_capabilities.h"
 
 #include "workflow_mode.h"
 
@@ -60,6 +61,7 @@ constexpr const char* kGenreLines[] = {
     "--- INPUT 2/3 (Tab) ---",
     "TARGET      A/B for MIDI GRAB",
     "GRAB LENGTH 1/2/4/8 bars",
+    "No texture or feel changes",
     "Up/Dn row   Left/Right change",
     "Tab         FEEL",
     "Esc         Back to GENRE",
@@ -337,11 +339,14 @@ constexpr const char* kDrumLines[] = {
 #ifdef GROOVEPUTER_SEQTRAK_DIAGNOSTIC
     "Alt+T       Linked drum + step",
 #endif
-    "Tab         GRID / SOUND / SAMPLES",
+#if GROOVEPUTER_ENABLE_SAMPLER
+    "Tab         GRID/SOUND/SAMPLES",
+#else
+    "Tab         GRID / SOUND",
+#endif
     "Alt+R       RHYTHMS on the grid",
     "SOUND       SWG HUM: L/R, Ent AUTO",
     "SWING       AUTO uses FEEL, 0% even",
-    "            SAMPLES: emulator only",
     "Q..I        Select pattern 1..8",
     "B           Toggle bank A/B",
     "Ctrl+1/2    Bank A/B (direct)",
@@ -375,11 +380,13 @@ constexpr const char* kDrumLines[] = {
     "Bksp/Del    Clear cell/selection",
     "Ctrl+Bksp   Clear whole pattern",
     "Ctrl+C/V    Copy/Paste",
+#if GROOVEPUTER_ENABLE_SAMPLER
     "--- SAMPLES ---",
     "SAMPLES M   Layer ON/OFF",
     "SAMPLES Bksp Clear pad sample",
     "SAMPLES Enter Preview pad",
     "SAMPLES Q-I Audition pads 1..8",
+#endif
     "Space       Transport on every tab",
     "Esc/`       Clear selection",
 };
