@@ -67,6 +67,13 @@ trap 'rm -rf "$WORK"' EXIT
 cd "$WORK"
 SDL_VIDEODRIVER=offscreen "$BUILD/test_g1_answer"
 SDL_VIDEODRIVER=offscreen "$BUILD/test_g1_rhythms"
+node --test "$ROOT/tests/test_my_drums.mjs"
+node "$ROOT/examples/my-drums/export.mjs"
+mkdir "$WORK/custom"
+(
+  cd "$WORK/custom"
+  SDL_VIDEODRIVER=offscreen "$BUILD/test_g1_answer" "$ROOT/examples/my-drums"
+)
 "$CXX" -std=c++17 -Wall -Wextra -Wno-c++20-extensions -I"$ROOT" \
   -I"$ROOT/platform_sdl" -include arduino_compat.h \
   "$ROOT/tests/test_melody_answer.cpp" -o "$BUILD/test_melody_answer"

@@ -1,6 +1,7 @@
 #include <cassert>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -45,6 +46,31 @@ namespace {
 
 using Buffer = PhraseRuntime::RuntimeSynthEventBuffer;
 
+void checkMix(MiniAcid& engine, const std::filesystem::path& dir) {
+  assert(engine.currentDrumBankIndex()==0 && engine.currentDrumPatternIndex()==0);
+  const auto& d=engine.sceneManager().getCurrentDrumPattern();
+  std::ifstream rows(dir/"expected.tsv");
+  std::string header;
+  std::getline(rows,header);
+  bool expected[8][16]{};
+  int v,s,acc,velocity,timing,fx,param,probability,count=0;
+  while (rows>>v>>s>>acc>>velocity>>timing>>fx>>param>>probability) {
+    assert(v>=0 && v<8 && s>=0 && s<16 && !expected[v][s]);
+    expected[v][s]=true;
+    const auto& hit=d.voices[v].steps[s];
+    assert(hit.hit && hit.accent==acc && hit.velocity==velocity && hit.timing==timing &&
+           hit.fx==fx && hit.fxParam==param && hit.probability==probability);
+    ++count;
+  }
+  assert(rows.eof() && count==15);
+  for (int i=0;i<8;++i) for (int j=0;j<16;++j)
+    assert(d.voices[i].steps[j].hit==expected[i][j]);
+  assert(d.rimChoiceMask()==0x0200 && d.voices[5].steps[11].isCymbal());
+  assert(d.groove.swing==0.25f && d.groove.humanize==0.125f);
+  for (const auto& lane:d.lanes) assert(lane.nodeCount==0);
+  std::puts("My Drums: all 15 hits + Mid/Rim + Cymbal + groove PASS");
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -60,6 +86,15 @@ int main(int argc, char** argv) {
   MiniAcid engine{kSampleRate, &storage};
   engine.init();
   engine.setSongMode(false);
+  const bool custom=argc==2;
+  const char* project=custom ? "DRG1MIX01" : "default";
+  if (custom) {
+    const auto dir=fs::path(argv[1]);
+    assert(fs::copy_file(dir/"generated/DRG1MIX01.json",root/"DRG1MIX01.json"));
+    assert(engine.loadSceneByName(project));
+    assert(!engine.lastSceneLoadRecoveredAutosave() && engine.bpm()==126);
+    checkMix(engine,dir);
+  }
   engine.setBpm(120);
   Screen gfx;
   gfx.begin();
@@ -252,9 +287,13 @@ int main(int argc, char** argv) {
   assert(RuntimePhraseEdit::same(saved,chosen));
   assert(engine.saveSceneToStorage());
   engine.currentPhraseBuffer(0).events[0].note=1;
-  assert(engine.loadSceneByName("default"));
+  assert(engine.loadSceneByName(project));
   assert(RuntimePhraseEdit::same(engine.currentPhraseBuffer(0),chosen));
   std::puts("Undo / Redo / ACCEPT / Save / reload PASS");
+  if (custom) {
+    checkMix(engine,argv[1]);
+    return 0;
+  }
   assert(SynthSequencerPage::replaceMelodyFor(engine,guard,0,original));
   for (bool panic : {false,true}) {
     key('f',true);

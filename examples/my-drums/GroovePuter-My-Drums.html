@@ -1,0 +1,349 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src 'none'">
+<title>GroovePuter • Мои ударные</title>
+<style>
+:root{--bg:#111316;--panel:#1a1d21;--line:#33373e;--text:#f4f4ec;--sub:#a4adb6;--green:#c2f377;--mono:ui-monospace,Consolas,'Liberation Mono',monospace;--radius:17px}
+*{box-sizing:border-box}body{margin:0;font:15px/1.45 Inter,system-ui,Arial,sans-serif;background:var(--bg);color:var(--text)}main{max-width:1280px;margin:auto;padding:0 clamp(16px,4vw,52px) 28px}
+h1,h2,p{margin:0}h1{font-size:clamp(31px,3.9vw,46px);font-weight:670;letter-spacing:-.05em;line-height:1.15}h2{font-size:19px;letter-spacing:-.025em;font-weight:630}
+button,input{font:inherit;color:inherit}button{display:inline-flex;align-items:center;justify-content:center;gap:7px;text-align:center;border:1px solid transparent;background:#30353c;padding:9px 14px;border-radius:9px;font-weight:570;cursor:pointer;touch-action:manipulation;line-height:1.35;transition:background .14s,box-shadow .14s;min-height:39px}
+button:disabled{opacity:.42;cursor:default}button:enabled:hover{background:#424953}button:enabled:active{transform:translateY(1px)}button:focus-visible,input:focus-visible{outline:2px solid #fff;outline-offset:2px}svg{flex-shrink:0}button.prime{background:var(--green);color:#172310}button.prime:hover:enabled{background:#dbffa0}button.light{color:#c8cfd6;background:transparent;border-color:var(--line)}button.small{font-size:13px;padding:6px 10px;min-height:34px}button.icon{padding:7px;min-width:35px;min-height:35px}button.text{background:transparent;border:none;color:var(--green);padding:6px 3px;font-size:13px}
+header,.line,.tools,.brand,.row,.tempo,.tags,.info{display:flex;align-items:center;gap:12px}.line{justify-content:space-between}.tools{gap:8px;flex-wrap:wrap}.brand{font-weight:770;font-size:18px;letter-spacing:-.65px}.mark{display:flex;align-items:center;gap:3px;height:31px}.mark i{display:block;width:5px;border-radius:2px;background:var(--green);height:13px}.mark i:nth-child(2){height:27px}.mark i:nth-child(3){height:20px}.mark i:nth-child(4){height:8px}
+header{border-bottom:1px solid var(--line);padding:17px 0;justify-content:space-between}.mono,.kicker,.tag{font:12px/1.3 var(--mono);letter-spacing:.035em}.kicker{color:var(--sub);text-transform:uppercase;letter-spacing:.12em}.tag{border:1px solid var(--line);padding:4px 8px;border-radius:6px;color:#c1c9ce}.sub{color:var(--sub);font-size:14px}.title{padding:29px 0 25px}.title p{margin-top:8px}
+.layout{display:grid;grid-template-columns:263px minmax(0,1fr);gap:17px}.panel{background:var(--panel);border:1px solid #2e3339;border-radius:var(--radius);padding:21px;min-width:0}.editor{padding:21px 23px 18px}.shelf{padding:20px 14px;display:flex;flex-direction:column;gap:14px}.shelf>.line{padding:0 4px}.sourceList{overflow-y:auto;max-height:380px;padding-right:3px;scrollbar-width:thin}.entry{width:100%;border:1px solid var(--line);background:#20242a;margin-bottom:7px;border-radius:11px;display:flex;align-items:center;justify-content:space-between;padding:11px 10px;gap:8px;text-align:left;min-width:0}.entry.on{border-color:var(--green);background:#283225}.entry b,.cut{display:block;text-overflow:ellipsis;white-space:nowrap;overflow:hidden;min-width:0;font-size:14px}.entry small{display:block;color:var(--sub);margin-top:5px;font:11px var(--mono)}.entry>span{min-width:0;flex:1}.entry strong{font:600 14px var(--mono);background:#393e46;padding:6px;border-radius:5px}.entry.on strong{background:var(--green);color:#202920}
+.well{padding:22px 14px;border:1px dashed #484f57;border-radius:12px;text-align:center;display:block;width:100%;background:#202429;font-weight:500;line-height:1.5}.well svg{color:var(--green);display:block;margin:0 auto 13px}.well span{font-size:13px;display:block;margin-top:7px;color:var(--sub)}.tip{margin:auto 4px 0;font-size:13px;line-height:1.55;color:var(--sub)}.tip b{display:block;color:#dfe4d9;margin-bottom:5px}body.drag .well,body.drag .shelf{border-color:var(--green)}
+.tempo{gap:4px;font:13px var(--mono);color:var(--sub);border:1px solid #383e45;padding:0 9px;border-radius:8px;height:39px}.tempo input{font:600 16px var(--mono);width:53px;border:0;background:transparent;color:var(--text);padding:4px 0}#barTitle{font-size:22px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:390px}.ehead>div:first-child{min-width:0;flex:1}.ehead .mono{color:var(--sub);margin-bottom:3px}.toolbar{margin:18px 0 6px}.toolbar .tools{gap:6px}.grid{display:grid;grid-template-columns:112px repeat(16,minmax(0,1fr));gap:6px 4px;align-items:center;margin:12px 0 16px}.num{font:12px/21px var(--mono);color:#8c969f;text-align:center}.drum{justify-content:flex-start;font-size:14px;font-weight:560;padding:2px 4px;background:none;color:#e1e6eb;gap:8px;border:0;min-height:34px}.drum svg{color:#8b949e}.drum.held{background:#34402a;color:var(--green)}.held svg{color:inherit}.pad{position:relative;aspect-ratio:1.09;min-height:28px;max-height:49px;width:100%;border-radius:6px;box-shadow:inset 0 1px #ffffff0b;background:#2e3339;padding:0;min-width:0}.pad.alt{background:#383e45}.pad:hover:enabled{background:#515961}.pad.hit,.pad.hit:hover:enabled{background:var(--ink);box-shadow:0 2px 4px #1113,inset 0 -3px #1112;color:#181e24}.num.beat{color:#e0e3ef;font-weight:700}.pad.accent:before{content:"";position:absolute;height:3px;background:#14191d9e;top:16%;width:46%;border-radius:3px}.pad.detail:after{content:"";position:absolute;right:12%;bottom:13%;background:#1d2630bb;width:5px;height:5px;border-radius:50%}.pad.split{background:linear-gradient(135deg,var(--ink) 47%,#202429 48% 52%,#edc9fd 53%)}.pad.tone{border-bottom:3px solid #f4e8ff}.num.play{background:var(--green);color:#142115;border-radius:4px}.pad.play{outline:1.5px solid #fff;outline-offset:1px}.helpgrid{font-size:13px;color:var(--sub);line-height:1.5}.lower{border-top:1px solid var(--line);margin-top:15px;padding-top:15px;flex-wrap:wrap;gap:9px}#msg{font-size:13px;color:#c9d2db;margin:12px 0 0;overflow-wrap:anywhere}.bad{color:#ffae8e!important}
+.bank{margin-top:17px}.slots{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:7px;margin:15px 0 12px}.slot{position:relative;display:flex;height:58px;min-width:0}.slot>button:first-child,.empty{width:100%;justify-content:flex-start;padding:9px}.empty{border:1px dashed #41474e;border-radius:8px;color:#89939d;display:flex;align-items:center;font:13px var(--mono)}.slot>button:first-child{flex-direction:column;align-items:flex-start;gap:7px;background:#292e34;font:600 13px var(--mono);color:var(--green);min-width:0}.slot>button:first-child:hover{background:#363d42}.slot button.remove{position:absolute;right:1px;top:1px;background:transparent;min-width:26px;min-height:26px;color:#adb7bf;padding:4px;font-size:18px}.slot button.remove:hover{color:#fff;background:#464e54}.stripe{display:flex;width:100%;align-items:end;gap:2px;height:16px}.stripe i{flex:1;background:var(--green);border-radius:1px;min-width:1px}.stripe i.none{height:2px;background:#58606a}.bottom{font-size:13px;color:var(--sub)}.footer{margin:19px 0 0;gap:18px;align-items:flex-start;font-size:12px;color:var(--sub)}.footer>span:first-child{line-height:1.55;max-width:760px}code{font:13px var(--mono);color:var(--green);overflow-wrap:anywhere}
+dialog{padding:24px;max-width:min(530px,94vw);max-height:88vh;color:var(--text);background:#1d2024;border-radius:18px;border:1px solid #454b56}dialog::backdrop{background:#06080abf}dialog p,dialog ol{margin:14px 0;font-size:14px;line-height:1.65;color:#ccd1d7}dialog ol{padding-left:21px}dialog li{margin-bottom:7px}dialog strong{color:#fff}dialog .line{margin-bottom:12px}dialog .prime{width:100%}.narrow{display:none}
+@media(max-width:1020px){.layout{grid-template-columns:215px minmax(0,1fr);gap:12px}.grid{grid-template-columns:94px repeat(16,minmax(0,1fr));gap:5px 3px}.drum{font-size:13px;gap:5px}.editor,.bank{padding:15px}.shelf{padding:15px 10px}main{padding:0 18px 20px}.pad{border-radius:4px;min-height:25px}.title p{max-width:460px}.tools{gap:5px}.entry{padding:10px 7px}.toolbar .tools{gap:5px}}
+@media(max-width:860px){.layout{display:flex;flex-direction:column}.shelf{gap:9px;padding:12px 15px}.sourceList{display:flex;max-height:118px;gap:8px;overflow-x:auto}.entry{flex:0 0 186px;margin:0}.well{padding:12px}.well svg{display:none}.well span{margin-top:2px}.tip{display:none}.title{padding:21px 0 17px}.title p{max-width:396px}.pad{max-height:40px}.title button{flex-shrink:0}.grid{margin-top:7px}}
+@media(max-width:635px){main{padding:0 11px 20px}header{padding:12px 1px}.brand{gap:7px;font-size:17px}.mark{gap:2px}.brand .tag{font-size:10px;padding:4px 5px}.title{align-items:flex-start;flex-wrap:wrap;gap:12px;padding:18px 2px 14px}.title p{font-size:13px;max-width:none}.title button{width:100%;min-height:43px}.editor,.bank{padding:13px}.shelf{padding:12px}.grid{grid-template-columns:87px repeat(8,minmax(0,1fr));gap:5px 3px}.pad{min-height:28px;aspect-ratio:1}.drum{font-size:12px;gap:4px}.narrow{display:inline-flex}.wide{display:none!important}.toolbar{margin-top:12px}.slots{grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}.bank{margin-top:12px}.banktop{flex-wrap:wrap;gap:10px}.banktop .tools{margin-left:auto}.banktop .prime{font-size:14px}.footer{flex-direction:column;gap:9px}.line{gap:6px}#barTitle{font-size:16px}.ehead .mono{font-size:11px}.ehead button{padding:8px 9px}.action{font-size:14px}.tempo{padding:0 6px;font-size:11px}.tempo input{width:44px;font-size:14px}.ehead .tools{flex-wrap:nowrap}.tag{font-size:11px}.lower .tools{gap:5px}.lower .prime{margin-left:auto}.title h1{font-size:32px}.helpgrid,.bottom{font-size:12px}.well{font-size:14px}.well span{font-size:12px}.pad.detail:after{width:4px;height:4px}}
+button.pad.split,button.pad.split.hit:hover:enabled{background:linear-gradient(135deg,var(--ink) 47%,#202429 48% 52%,#edc9fd 53%)}.entry small{font-size:11px;line-height:1.35}.entry b{direction:ltr}.drum{line-height:1.1}.drum:before{content:"";background:var(--ink);width:3px;height:16px;border-radius:1px;flex-shrink:0}.tag{white-space:nowrap}.editor .tools,.editor .ehead{min-width:0}.title h1{line-height:1.19}.slot button,.slot .stripe{max-width:100%}.slot .stripe{overflow:hidden}.empty{background:#171a1d}.sourceList:has(.well){overflow:hidden}
+@media(max-width:410px){.editor .ehead{flex-wrap:wrap}.editor .ehead>div:first-child{flex-basis:100%}.editor .ehead .tools{width:100%;justify-content:space-between}.editor .ehead .mono{margin-bottom:0}#barTitle{font-size:18px}.editor .toolbar{flex-wrap:wrap}.brand{font-size:15px}.brand .tag{padding:3px}.editor .lower{gap:8px}.grid{grid-template-columns:78px repeat(8,minmax(0,1fr))}.grid .drum{padding:0 2px;gap:3px}.shelf .line h2{font-size:16px}.brand .mark{height:25px}.lower .prime{padding:9px 11px}.sourceList{padding-right:0}.toolbar .light.small{padding:6px}.toolbar .small{gap:4px}.banktop h2{font-size:17px}.banktop #download{font-size:13px;padding:7px 9px}}
+</style></head><body><main>
+<header><div class="brand"><span class="mark"><i></i><i></i><i></i><i></i></span>GroovePuter <span class="tag">DX.13</span></div><button class="small light" id="guide">Как перенести</button></header>
+<section class="line title"><div><h1>Мои ударные</h1><p class="sub">Собери один такт из разных проектов и сохрани его для следующего джема.</p></div><button class="prime" id="open" data-icon="folder">Открыть файлы</button><input id="files" type="file" accept=".json,.gpp,application/json" multiple hidden></section>
+<div class="layout">
+<aside class="panel shelf"><div class="line"><h2>Источники</h2><span class="tag" id="nSrc">0</span></div>
+<div class="sourceList" id="sourceList"></div>
+<div class="tip"><b>Как совместить два ритма</b>Выбери первый такт. Закрепи Kick и Snare замками. Выбери второй такт — из него придут остальные дорожки.</div></aside>
+<section class="panel editor">
+<div class="line ehead"><div><p class="mono">4/4 · 1/16 <span class="wide">· ОДИН ТАКТ</span></p><h2 id="barTitle">Новый ритм</h2></div><div class="tools"><label class="tempo"><input id="bpm" value="120" type="number" min="10" max="250" aria-label="Темп BPM">BPM</label><button id="play" class="action" data-icon="play">Слушать</button></div></div>
+<div class="line toolbar"><div class="tools"><button class="light small" id="release" data-icon="unlock">Снять замки</button><span class="tag wide" id="locks">0 / 7</span></div><div class="tools"><button class="small narrow" id="half">1–8 ›</button><button class="small light" id="undo" title="Отменить последнее действие" data-icon="undo">Назад</button></div></div>
+<div id="grid" class="grid"></div>
+<div class="helpgrid">Замок сохраняет дорожку при смене ритма. Нажатие на клетку добавляет или убирает удар.</div>
+<div class="line lower"><div class="tools"><button class="light small" id="fresh">Новый такт</button><button class="light small" id="mid" data-icon="down">MIDI</button></div><button class="prime action" id="add" data-icon="plus">В банк</button></div>
+<div id="msg" role="status" aria-live="polite"></div>
+</section></div>
+<section class="panel bank"><div class="line banktop"><div class="tools"><h2>Банк</h2><span id="nBank" class="tag"></span></div><div class="tools"><button id="download" data-icon="down">Скачать сцену</button></div></div>
+<div class="slots" id="slots"></div><div class="bottom" id="storage"></div></section>
+<div class="line footer"><span>Файлы обрабатываются на этом устройстве. Предпрослушивание использует простые звуки и ровную сетку. В сцене остаются параметры шагов, включая микротайминг и эффекты.</span><span class="mono">Формат 0.9.78-dx.13</span></div>
+<dialog id="dialog"><div class="line"><h2 id="dTitle"></h2><button id="close" class="light icon" aria-label="Закрыть">✕</button></div><div id="body"></div><button class="prime" id="go"></button></dialog>
+</main>
+<script id="my-drums-codec">
+'use strict';
+const template={"songs":[{"length":1,"positions":[{"a":-1,"b":-1,"drums":0,"voice":-1}],"reverse":false},{"length":1,"positions":[{"a":-1,"b":-1,"drums":-1,"voice":-1}],"reverse":false}],"state":{"drumPatternIndex":0,"bpm":120,"songMode":false,"songPosition":0,"activeSongSlot":0,"midiOutDest":2,"songMark0":-1,"songMark1":-1,"songMark2":-1,"songMark3":-1,"loopMode":false,"loopStart":0,"loopEnd":0,"synthPatternIndex":[0,0],"drumBankIndex":0,"drumEngine":"808","synthState":{"version":1,"aType":"TB303","aCount":0,"a":[0,0,0,0,0,0],"bType":"TB303","bCount":0,"b":[0,0,0,0,0,0]},"synthBankIndex":[0,0],"mute":{"drums":[false,false,false,false,false,false,false,false],"synth":[false,false]},"synthDistortion":[false,false],"synthDelay":[false,false],"masterVolume":0.6,"feel":{"grid":16,"tb":1,"bars":1,"swing":50,"mask":65535,"profile":0,"lofi":false,"lofiAmt":50,"drive":false,"driveAmt":70,"tape":false},"genre":{"gen":0,"rcp":0,"mto":0,"mam":0,"regen":false,"tempo":false,"rsm":0,"rid":0,"hsm":0,"hma":true},"generatorParams":{"minNotes":4,"maxNotes":12,"minOctave":36,"maxOctave":60,"swingAmount":0,"velocityRange":0.3,"ghostNoteProbability":0.1,"microTimingAmount":0.5,"preferDownbeats":false,"scaleQuantize":true,"scaleRoot":0,"scale":2},"trackVolumes":[1.5,1.5,0.45,0.45,0.45,0.45,0.45,0.45,0.45,0.45],"samplerPads":[{"id":0,"vol":1,"pch":1,"str":0,"end":0,"chk":0,"rev":false,"lop":false},{"id":0,"vol":1,"pch":1,"str":0,"end":0,"chk":0,"rev":false,"lop":false},{"id":0,"vol":1,"pch":1,"str":0,"end":0,"chk":0,"rev":false,"lop":false},{"id":0,"vol":1,"pch":1,"str":0,"end":0,"chk":0,"rev":false,"lop":false},{"id":0,"vol":1,"pch":1,"str":0,"end":0,"chk":0,"rev":false,"lop":false},{"id":0,"vol":1,"pch":1,"str":0,"end":0,"chk":0,"rev":false,"lop":false},{"id":0,"vol":1,"pch":1,"str":0,"end":0,"chk":0,"rev":false,"lop":false},{"id":0,"vol":1,"pch":1,"str":0,"end":0,"chk":0,"rev":false,"lop":false},{"id":0,"vol":1,"pch":1,"str":0,"end":0,"chk":0,"rev":false,"lop":false},{"id":0,"vol":1,"pch":1,"str":0,"end":0,"chk":0,"rev":false,"lop":false},{"id":0,"vol":1,"pch":1,"str":0,"end":0,"chk":0,"rev":false,"lop":false},{"id":0,"vol":1,"pch":1,"str":0,"end":0,"chk":0,"rev":false,"lop":false},{"id":0,"vol":1,"pch":1,"str":0,"end":0,"chk":0,"rev":false,"lop":false},{"id":0,"vol":1,"pch":1,"str":0,"end":0,"chk":0,"rev":false,"lop":false},{"id":0,"vol":1,"pch":1,"str":0,"end":0,"chk":0,"rev":false,"lop":false},{"id":0,"vol":1,"pch":1,"str":0,"end":0,"chk":0,"rev":false,"lop":false}],"samplerEnabled":true,"tape":{"mode":0,"preset":1,"speed":1,"fxEnabled":false,"wow":12,"age":20,"sat":35,"tone":60,"crush":0,"vol":0.55,"space":0,"movement":0,"groove":0},"led":{"mode":0,"src":0,"clr":[255,128,0],"bri":40,"fls":40},"vocal":{"pch":120,"spd":1,"rob":0.8,"vol":1},"mode":1,"flv":0,"drumFX":{"comp":0,"tAtt":0,"tSus":0,"rMix":0,"rDec":0.5},"phraseCore":[1,1,0,0,0,0,0,0,0,0,0,0,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,0,0,0,0,0,0,0,0,0,0,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,0,0,0,0,0,0,0,0,0,0,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,0,0,0,0,0,0,0,0,0,0,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1],"matKind":"0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0","customPhrases":["","","","","","","","","","","","","","","",""]}};
+const $=id=>document.getElementById(id), copy=x=>JSON.parse(JSON.stringify(x)), arr=(n,f)=>Array.from({length:n},(_,i)=>f(i)), slot=i=>(i<8?'A':'B')+(i%8+1);
+const keys=['hit','accent','vel','tim','fx','fxp','prb'],def=[false,false,100,0,0,0,100],voices=[[0],[1],[7],[2],[3],[4,6],[5]],names=['Kick','Snare','Clap','Hat 1','Hat 2','Perc 1','Perc 2'],inks=['#f89b7a','#fab880','#f2cf87','#b9ee83','#7fe3c2','#a3bffa','#c2acf7'];
+const blank=()=>({v:arr(8,()=>Object.fromEntries(keys.map((k,i)=>[k,Array(16).fill(def[i])])))});
+const count=p=>p.v.reduce((n,v)=>n+v.hit.filter(Boolean).length,0);
+const ensure=(b,m)=>{if(!b)throw Error(m)}, int=(n,a,b)=>Number.isInteger(n)&&n>=a&&n<=b;
+function clean(p){
+ const vs=Array.isArray(p)?p:p?.v;ensure(Array.isArray(vs)&&vs.length===8,'Нужны восемь голосов DX.13.');
+ const out=blank();
+ vs.forEach((v,i)=>keys.forEach((key,f)=>{
+   const z=v?.[key];if(z===undefined&&f>1)return;
+   ensure(Array.isArray(z)&&z.length===16&&z.every(a=>f<2?typeof a==='boolean'||a===0||a===1:int(a,f===3?-23:0,[1,1,127,23,6,255,100][f])),'Некорректное поле '+key+' в партии.');
+   out.v[i][key]=f<2?z.map(Boolean):z.slice();
+ }));
+ for(const k of ['rimPref','cym'])if(p[k]!==undefined){ensure(int(p[k],0,65535),'Неизвестный тембр перкуссии.');if(p[k])out[k]=p[k]}
+ if(p.grv!==undefined){
+  const {sw,hz}=p.grv||{};
+  ensure([sw,hz].every((x,i)=>x===-1||Number.isFinite(x)&&x>=0&&x<=(i?1:0.660001)),'Некорректные SWING или HUMAN.');
+  if(sw>=0||hz>=0)out.grv={sw:+sw.toPrecision(6),hz:+hz.toPrecision(6)};
+ }
+ return out;
+}
+function parseScene(x){
+ const d=x?.drumBanks;ensure(Array.isArray(d)&&d.length===2&&d.every(b=>Array.isArray(b)&&b.length===8),'Нужна сцена GroovePuter с двумя банками по 8 паттернов.');
+ return {patterns:d.flat().map(clean),bpm:x?.state?.bpm,info:'JSON'};
+}
+function parseJson(text){
+ return parseScene(JSON.parse(text.replace(/^\uFEFF/,'')));
+}
+function crc32(u){
+ let c=0xffffffff;for(const b of u){c^=b;for(let j=0;j<8;j++)c=(c>>>1)^((c&1)?0xedb88320:0)}
+ return (c^0xffffffff)>>>0;
+}
+function parsePage(buf){
+ const d=new DataView(buf),u=new Uint8Array(buf),n=i=>d.getUint32(i,true),s=i=>d.getUint16(i,true);
+ ensure(buf.byteLength>=44&&String.fromCharCode(...u.subarray(0,4))==='GPPG','Файл не является страницей GroovePuter.');
+ const ver=s(4),h=s(6);
+ ensure(ver===6&&h===44&&n(8)===22816&&buf.byteLength===22860&&n(16)===270185616&&n(20)===1792&&n(24)===1792&&n(28)===19072&&n(32)===32&&n(36)===128,'Поддерживается страница .gpp версии 6 с разметкой DX.13.');
+ ensure(crc32(u.subarray(h))===n(12),'Контрольная сумма страницы не совпала.');
+ ensure(!u.subarray(h+22656,h+22688).some(x=>x>1),'Неизвестный тип слота.');
+ const patterns=arr(16,index=>{
+   const base=h+3584+1192*index,p=blank();
+   p.v.forEach((v,voice)=>{
+    for(let i=0;i<16;i++){
+     const a=base+96*voice+6*i,flag=u[a];v.hit[i]=!!(flag&1);v.accent[i]=!!(flag&2);v.vel[i]=u[a+1];v.tim[i]=d.getInt8(a+2);v.fx[i]=u[a+3];v.fxp[i]=u[a+4];v.prb[i]=u[a+5];
+     if(voice===4&&(flag&64))p.rimPref=(p.rimPref||0)|(1<<i);
+     if(voice===5&&(flag&128))p.cym=(p.cym||0)|(1<<i);
+    }
+   });
+   p.grv={sw:d.getFloat32(base+1184,true),hz:d.getFloat32(base+1188,true)};
+   return clean(p);
+ });
+ return {patterns,info:'GPP · v6 · №'+n(40)};
+}
+// Editor-only: retain the exact pair behind a temporarily silent Perc 1 cell.
+function toggleStep(p,l,i){
+ const vv=voices[l],bit=1<<i;
+ if(vv.some(v=>p.v[v].hit[i])){
+   if(l===5){
+     p.midOff=((p.midOff||0)&~bit)|(p.v[4].hit[i]?bit:0);
+     p.rimOff=((p.rimOff||0)&~bit)|(p.v[6].hit[i]?bit:0);
+   }
+   vv.forEach(v=>p.v[v].hit[i]=false);
+ }else if(l===5&&((p.midOff|p.rimOff)&bit)){
+   p.v[4].hit[i]=!!(p.midOff&bit);
+   p.v[6].hit[i]=!!(p.rimOff&bit);
+ }else{
+   const v=l===5&&(p.rimPref&bit)?6:vv[0];p.v[v].hit[i]=true;
+ }
+}
+function mix(old,p,locks){
+ if(!locks.size)return copy(p);
+ const r=copy(old);
+ voices.forEach((vv,i)=>{
+   if(locks.has(i))return;
+   for(const v of vv)r.v[v]=copy(p.v[v]);
+   if(i===5)for(const k of ['midOff','rimOff']){if(p[k])r[k]=p[k];else delete r[k]}
+   if(i===5||i===6){const k=i===5?'rimPref':'cym';if(p[k])r[k]=p[k];else delete r[k]}
+ });
+ return r;
+}
+function sceneFrom(patterns,bpm){
+ const scene=copy(template);
+ scene.state.bpm=bpm;
+ const sb=()=>arr(2,()=>arr(8,()=>arr(16,()=>({note:-1,slide:false,accent:false,ghost:false,vel:100,tim:0,fx:0,fxp:0,prb:100}))));
+ scene.synthABanks=sb();scene.synthBBanks=sb();
+ scene.drumBanks=arr(2,b=>arr(8,i=>patterns[b*8+i]?clean(patterns[b*8+i]):blank()));
+ scene.songs[0].length=patterns.length;
+ scene.songs[0].positions=patterns.map((_,drums)=>({a:-1,b:-1,drums,voice:-1}));
+ // Preserve the field order used by the device's streaming writer.
+ return {drumBanks:scene.drumBanks,synthABanks:scene.synthABanks,synthBBanks:scene.synthBBanks,songs:scene.songs,state:scene.state};
+}
+function exportScene(patterns,bpm){
+ ensure(Array.isArray(patterns)&&int(patterns.length,1,16),'В банке должно быть от 1 до 16 тактов.');
+ ensure(int(bpm,10,250),'Темп должен быть от 10 до 250 BPM.');
+ return JSON.stringify(sceneFrom(patterns,bpm));
+}
+</script>
+<script>
+'use strict';
+function makeMidi(p,bpm){
+ const be=(x,n)=>arr(n,i=>(x>>>(8*(n-i-1)))&255);
+ const vlq=x=>{const a=[x&127];while(x>>>=7)a.unshift((x&127)|128);return a};
+ const bytes=[0,255,81,3,...be(Math.round(60000000/bpm),3),0,255,88,4,4,2,24,8];
+ let last=0;
+ for(let s=0;s<16;s++){
+  const attacks=[];
+  p.v.forEach((v,i)=>{if(v.hit[s])attacks.push([[36,38,42,46,43,47,37,39][i],Math.max(1,v.vel[s])])});
+  for(const off of [false,true])for(const [note,vel] of attacks){
+   let tick=s*24+(off?12:0);
+   bytes.push(...vlq(tick-last),off?137:153,note,off?0:vel);last=tick;
+  }
+ }
+ bytes.push(...vlq(384-last),255,47,0);
+ return new Uint8Array([77,84,104,100,0,0,0,6,0,0,0,1,0,96,77,84,114,107,...be(bytes.length,4),...bytes]);
+}
+const paths={folder:'M3 6h7l2 2h9v11H3z M3 8V5h6l2 2',down:'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',plus:'M12 4v16M4 12h16',undo:'m9 4-6 6 6 6M3 10h10q8 0 8 8',unlock:'M6 10h12v10H6z M9 10V7a4 4 0 0 1 8 0 M12 14v2',lock:'M6 10h12v10H6z M8 10V7a4 4 0 0 1 8 0v3 M12 14v2',play:'M6 4v16l13-8z',stop:'M5 5h14v14H5z'};
+function icon(k,size=17){return '<svg aria-hidden="true" viewBox="0 0 24 24" width="'+size+'" height="'+size+'" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" fill="'+(['play','stop'].includes(k)?'currentColor':'none')+'"><path d="'+paths[k]+'"/></svg>'}
+document.querySelectorAll('[data-icon]').forEach(el=>el.insertAdjacentHTML('afterbegin',icon(el.dataset.icon)));
+function notifyUser(msg,bad=false){$('msg').textContent=msg;$('msg').classList.toggle('bad',bad)}
+let draft=blank(),caption='Новый ритм',locks=new Set(),bank=[],sources=[],historyStack=[],sourceId=-1,half=0;
+const mobile=matchMedia('(max-width:635px)'), storeKey='grooveputer.my-drums.bank.13',tempo=()=>Math.min(250,Math.max(10,Math.round(+$('bpm').value||120)));
+function remember(){historyStack.push({draft:copy(draft),locks:[...locks],caption,sourceId,bank:bank.slice()});if(historyStack.length>48)historyStack.shift()}
+function saveBank(){
+ try{localStorage.setItem(storeKey,JSON.stringify({bank,bpm:tempo()}));$('storage').textContent='Банк сохранён в этом браузере. Скачай сцену, чтобы оставить копию на диске. В неё попадут только такты из банка.'}
+ catch(e){$('storage').textContent='Банк хранится в памяти вкладки. Скачай сцену перед закрытием.'}
+}
+function selectPattern(p,name,id){
+ if(locks.size===7){notifyUser('Все дорожки закреплены. Сними хотя бы один замок.',true);return}
+ remember();draft=mix(draft,p,locks);sourceId=id;caption=(locks.size?'Микс · ':'')+name;
+ render();notifyUser(locks.size?'Закреплённые дорожки и настройки SWING / HUMAN остались от первого такта.':'Такт в редакторе. Выбери, какие дорожки оставить, или добавь его в банк.');
+}
+function drawGrid(){
+ const start=mobile.matches?half*8:0,steps=arr(mobile.matches?8:16,i=>start+i);
+ let h='<div class="kicker">Дорожки</div>';
+ for(const i of steps)h+='<div data-step="'+i+'" class="num '+(i%4===0?'beat':'')+'">'+(i+1)+'</div>';
+ voices.forEach((vv,l)=>{
+  const held=locks.has(l);
+  h+='<button class="drum '+(held?'held':'')+'" style="--ink:'+inks[l]+'" data-lock="'+l+'" aria-pressed="'+held+'" title="Закрепить или освободить '+names[l]+'">'+icon(held?'lock':'unlock',16)+names[l]+'</button>';
+  steps.forEach(i=>{
+   const hits=vv.filter(v=>draft.v[v].hit[i]),accent=hits.some(v=>draft.v[v].accent[i]),tone=hits.includes(6)||(hits.includes(5)&&((draft.cym||0)&(1<<i)));
+   const detail=hits.some(v=>{const t=draft.v[v];return t.vel[i]!==100||t.tim[i]||t.prb[i]!==100||t.fx[i]});
+   const label=names[l]+' · '+(i+1)+(hits.length?' · '+hits.map(v=>{const r=draft.v[v];return (v===6?'Rim ':v===4?'Mid ':v===5?(tone?'Cymbal ':'High '):'')+'VEL '+r.vel[i]+' · TIM '+r.tim[i]+' · PROB '+r.prb[i]+'% · FX '+r.fx[i]+'/'+r.fxp[i]}).join(' + '):' · пусто');
+   const cls=['pad',Math.floor(i/4)%2?'':'alt',hits.length?'hit':'',accent?'accent':'',detail?'detail':'',tone?'tone':'',hits.length===2?'split':''].join(' ');
+   h+='<button class="'+cls+'" style="--ink:'+inks[l]+'" data-lane="'+l+'" data-step="'+i+'" title="'+label+'" aria-label="'+label+'" aria-pressed="'+!!hits.length+'"></button>';
+  })
+ });
+ $('grid').innerHTML=h;
+ $('half').textContent=half?'‹ 9–16':'1–8 ›';
+}
+function drawSources(){
+ const list=$('sourceList');let y=list.scrollTop,x=list.scrollLeft;
+ list.replaceChildren();$('nSrc').textContent=sources.length;
+ if(!sources.length){
+  list.innerHTML='<button class="well" id="drop">'+icon('folder',29)+'Выбери файлы с SD<span>Сцены .json или страницы .gpp<br>Можно сразу несколько</span></button>';
+  $('drop').onclick=()=>$('files').click();
+ }else sources.forEach(({name,info,p,index},i)=>{
+  const e=document.createElement('button');e.className='entry'+(sourceId===i?' on':'');
+  e.innerHTML='<strong>'+slot(index)+'</strong><span><b></b><small></small></span>';
+  e.querySelector('b').textContent=name;e.title=name+' · '+slot(index);
+  e.querySelector('small').textContent=info+' · '+count(p)+' уд.';
+  e.onclick=()=>selectPattern(p,name+' · '+slot(index),i);list.append(e);
+ });
+ list.scrollTop=y;list.scrollLeft=x;
+}
+function drawBank(){
+ $('nBank').textContent=bank.length+' / 16';
+ $('slots').innerHTML=arr(16,i=>{
+  if(!bank[i])return '<div class="empty">'+slot(i)+'</div>';
+  const strip=arr(16,s=>bank[i].v.reduce((n,v)=>n+(v.hit[s]?1:0),0)).map(n=>n?'<i style="height:'+Math.min(16,4+n*3)+'px"></i>':'<i class="none"></i>').join('');
+  return '<div class="slot"><button data-pick="'+i+'" title="В редактор · '+slot(i)+'">'+slot(i)+'<span class="stripe">'+strip+'</span></button><button class="remove" data-remove="'+i+'" aria-label="Убрать '+slot(i)+' из банка">×</button></div>'
+ }).join('');
+ $('download').disabled=!bank.length;
+}
+function render(){
+ $('barTitle').textContent=caption;$('barTitle').title=caption;
+ $('release').disabled=!locks.size;$('locks').textContent=locks.size+' / 7';
+ $('undo').disabled=!historyStack.length;
+ const empty=!count(draft);$('mid').disabled=empty;$('add').disabled=empty||bank.length===16;
+ if(empty&&playing)stopPreview();$('play').disabled=empty;
+ drawSources();drawGrid();drawBank();
+}
+$('grid').onclick=e=>{
+ const b=e.target.closest('button');if(!b)return;
+ if(b.hasAttribute('data-lock')){
+   const l=+b.dataset.lock;
+   if(locks.has(l))locks.delete(l);else locks.add(l);
+   notifyUser(locks.size?'Закреплено дорожек — '+locks.size+'. Теперь выбери другой такт.':'Все дорожки открыты.');
+ }else{
+   const l=+b.dataset.lane,i=+b.dataset.step;
+   if(locks.has(l)){notifyUser('Сначала сними замок с '+names[l]+'.');return}
+   remember();toggleStep(draft,l,i);
+   sourceId=-1;caption='Свой вариант';notifyUser('Изменён только рабочий такт. Исходные файлы и банк остались прежними.');
+ }
+ render();
+};
+$('release').onclick=()=>{locks.clear();render();notifyUser('Все дорожки открыты.')};
+$('half').onclick=()=>{half=1-half;drawGrid()};mobile.addEventListener('change',drawGrid);
+$('fresh').onclick=()=>{remember();draft=blank();caption='Новый ритм';locks.clear();sourceId=-1;half=0;render();notifyUser('Поставь удары на сетке или выбери такт из списка.')};
+$('undo').onclick=()=>{const h=historyStack.pop();if(!h)return;({draft,caption,sourceId,bank}=h);locks=new Set(h.locks);saveBank();render();notifyUser('Последнее изменение отменено.')};
+$('add').onclick=()=>{if(bank.length>=16||!count(draft))return;remember();bank.push(copy(draft));saveBank();render();notifyUser('Добавлено в '+slot(bank.length-1)+'. Банк можно скачать как новую сцену DX.13.')};
+$('slots').onclick=e=>{
+ const b=e.target.closest('button');if(!b)return;
+ const i=+(b.dataset.pick??b.dataset.remove);
+ if(b.hasAttribute('data-remove')){remember();bank.splice(i,1);saveBank();render();notifyUser('Такт убран. Следующие такты сдвинуты влево. Кнопка «Назад» отменит изменение.')}
+ else selectPattern(bank[i],'Банк · '+slot(i),-1);
+};
+$('bpm').onchange=()=>{$('bpm').value=tempo();saveBank()};
+let audio,bus,timer,playing=false,cursor=0,next=0,session=0,noise;
+function playHit(v,t,strength,cym){
+ const len=cym ? .28 : [.16,.115,.04,.18,.12,.08,.034,.13][v];
+ const env=audio.createGain();env.gain.setValueAtTime(.15*strength,t);env.gain.exponentialRampToValueAtTime(.0001,t+len);
+ env.connect(bus);let src;
+ if([1,2,3,7].includes(v)||cym){
+  src=audio.createBufferSource();src.buffer=noise;
+  const filter=audio.createBiquadFilter();filter.type='highpass';filter.frequency.value=[0,800,6300,4800,0,3800,0,1300][v];src.connect(filter);filter.connect(env);
+ }else{
+  src=audio.createOscillator();src.type=v===6?'triangle':'sine';
+  const f=[160,0,0,0,200,320,910,0][v];
+  src.frequency.setValueAtTime(f,t);src.frequency.exponentialRampToValueAtTime(v===0?48:f*.7,t+len*.54);src.connect(env);
+ }
+ src.start(t);src.stop(t+len+.01);src.onended=()=>env.disconnect();
+}
+function pulse(){
+ const token=session;
+ if(next<audio.currentTime-.15)next=audio.currentTime+.02;
+ while(next<audio.currentTime+.11){
+  const i=cursor,t=next;
+  draft.v.forEach((r,v)=>{if(r.hit[i])playHit(v,t,(r.vel[i]/127)*(r.accent[i]?1.24:1),v===5&&(draft.cym&(1<<i)))});
+  setTimeout(()=>{if(playing&&token===session){document.querySelectorAll('.play').forEach(e=>e.classList.remove('play'));document.querySelectorAll('[data-step="'+i+'"]').forEach(e=>e.classList.add('play'))}},Math.max(0,(t-audio.currentTime)*1000));
+  next+=15/tempo();cursor=(i+1)%16;
+ }
+}
+function stopPreview(){
+ playing=false;session++;clearInterval(timer);if(bus)bus.disconnect();bus=null;$('play').innerHTML=icon('play')+'Слушать';document.querySelectorAll('.play').forEach(e=>e.classList.remove('play'));
+}
+$('play').onclick=async()=>{
+ if(playing){stopPreview();return}
+ try{
+  if(!audio){audio=new AudioContext();noise=audio.createBuffer(1,Math.ceil(audio.sampleRate*.4),audio.sampleRate);let a=noise.getChannelData(0);for(let i=0;i<a.length;i++)a[i]=Math.random()*2-1}
+  await audio.resume();if(playing||!count(draft))return;bus=audio.createGain();bus.gain.value=.6;bus.connect(audio.destination);cursor=0;next=audio.currentTime+.02;playing=true;session++;
+  $('play').innerHTML=icon('stop')+'Стоп';pulse();timer=setInterval(pulse,25);
+ }catch{stopPreview();notifyUser('Звук недоступен. Открой скачанный файл в Chrome или Firefox.',true)}
+};
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stopPreview()});
+let busy=false;
+async function loadFiles(files){
+ if(busy||!files.length)return;
+ if(files.length>64){notifyUser('За один раз можно открыть до 64 файлов.',true);return}
+ busy=true;stopPreview();const first=sources.length,errors=[];let firstBpm;
+ for(const f of files){
+  try{
+   ensure(f.size<=2500000,'файл больше 2,5 МБ');
+   const data=/\.gpp$/i.test(f.name)?parsePage(await f.arrayBuffer()):parseJson(await f.text());
+   const nonempty=data.patterns.map((p,index)=>({p,index})).filter(o=>count(o.p));
+   ensure(nonempty.length,'нет тактов с ударами');ensure(sources.length+nonempty.length<=512,'в списке помещается 512 тактов');
+   for(const {p,index} of nonempty)sources.push({name:f.name,info:data.info,p,index});
+   if(!firstBpm&&data.bpm>=10&&data.bpm<=250)firstBpm=Math.round(data.bpm);
+  }catch(err){errors.push(f.name+' — '+(err instanceof SyntaxError?'ошибка JSON':err.message))}
+ }
+ if(sources.length>first&&!count(draft)&&!locks.size){
+  if(firstBpm&&!bank.length)$('bpm').value=firstBpm;
+  const a=sources[first];selectPattern(a.p,a.name+' · '+slot(a.index),first);
+ }else drawSources();
+ const n=sources.length-first;
+ notifyUser((n?'Тактов добавлено — '+n+'. ':'')+(errors.length?errors.slice(0,3).join(' · ')+(errors.length>3?' · ещё '+(errors.length-3):''):'Нажми на источник, чтобы сменить открытые дорожки.'),!!errors.length);
+ busy=false;
+}
+$('open').onclick=()=>$('files').click();
+$('files').onchange=e=>{const files=[...e.target.files];e.target.value='';loadFiles(files)};
+window.ondragover=e=>{e.preventDefault();document.body.classList.add('drag')};
+window.ondragleave=e=>{if(!e.relatedTarget)document.body.classList.remove('drag')};
+window.ondrop=e=>{e.preventDefault();document.body.classList.remove('drag');loadFiles([...e.dataTransfer.files])};
+function dialog(title,html,action,fn){
+ stopPreview();$('dTitle').textContent=title;$('body').innerHTML=html;$('go').textContent=action;
+ $('go').onclick=()=>{$('dialog').close();if(fn)fn()};$('dialog').showModal();
+}
+$('close').onclick=()=>$('dialog').close();
+$('guide').onclick=()=>dialog('Свои барабаны на DX.13',
+'<ol><li>На Cardputer останови транспорт, примени ритм в <strong>DRUMS → Alt+R → Enter</strong> и сохрани проект. В браузере устройства Enter заменяет все семь дорожек, даже заглушённые.</li><li>Открой здесь копии <code>/grooveputer/scenes/*.json</code>. В JSON записана одна страница. Дополнительные страницы лежат в <code>/grooveputer/patterns/</code> внутри папки проекта. Поддерживается <code>page_*.gpp</code> версии 6 для DX.13. Каждый файл открывается отдельно. Для A и B выбирай нужный снимок вручную, активную версию с платы здесь определить нельзя.</li><li>Выбери такт, закрой замки у нужных партий и выбери другой источник. Perc 1 переносит Mid и Rim вместе. Вся сетка меняется по кнопке «Новый такт». Точка отмечает параметры шага, полоска сверху — акцент, снизу — другой тембр. Разделённая клетка содержит два удара.</li><li>Нажми «В банк». В банк идут копии тактов. Исходные файлы остаются нетронутыми. При смешивании SWING и HUMAN берутся из первого такта. В прослушивании учитываются удары, скорость и акценты. Вероятность, тайминг и FX проверяй на плате.</li><li>Скачай сцену и перенеси под новым именем на тестовую карту. Для следующего сеанса можно открыть эту сцену здесь как источник.</li></ol><p><strong>Между проектами на устройстве</strong></p><p>На STOP сохрани проект. В DRUMS сними выделение и нажми Ctrl+C. Через Fn+0 → SCENES → Load Scene открой другой проект. В Fn+4 выбери свободный слот, нажми Ctrl+V и сохрани. В пределах одного запуска буфер переживает смену проекта. Грув и автоматизация останутся от целевого слота.</p>','Понятно');
+function saveFile(name,type,bytes){
+ const a=document.createElement('a'),url=URL.createObjectURL(new Blob([bytes],{type}));a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+}
+const unique=()=> 'DR'+Date.now().toString(36).toUpperCase();
+$('download').onclick=()=>{
+ if(!bank.length)return;const name=unique();
+ dialog('Новая сцена GroovePuter',
+ '<p><strong>'+name+'.json</strong> · тактов в банке — '+bank.length+' · '+tempo()+' BPM</p><p>Только банк. Текущий такт нужно заранее добавить кнопкой «В банк». Первая песня воспроизводит слоты по порядку. Включён набор 808, синты пустые. Сохраняются оба слоя Perc 1, выбор тембра, параметры шагов и локальные SWING / HUMAN. Автоматизация, глобальные настройки и звуки исходного проекта не копируются.</p><p>Скопируй файл в <code>/grooveputer/scenes/</code> на тестовой карте. Используй новое имя без старых страниц или автосохранений. Существующие проекты не заменяй. Открой через <strong>Fn+0 → SCENES → Load Scene</strong>. Для последовательного прослушивания включи SONG. В списке устройства помещаются 24 сцены.</p>',
+ 'Скачать .json',()=>{saveFile(name+'.json','application/json',exportScene(bank,tempo()));notifyUser('Сцена '+name+'.json подготовлена. Папка на SD — /grooveputer/scenes/.')})
+};
+$('mid').onclick=()=>{
+ if(!count(draft))return;const name=unique();
+ dialog('Один такт в MIDI','<p>В файл войдёт текущий такт из редактора. Формат SMF 0, канал 10, сетка 1/16. Передаются позиции ударов и velocity. Нулевая скорость заменяется на 1. Тайминг, акценты, вероятность, FX, грув и особый тембр Cymbal остаются в формате сцены. Импортёр пересчитает velocity.</p><p>Скопируй файл в <code>/grooveputer/midi/</code>. Работай на копии проекта. <strong>Fn+0 → PROJECT → Import MIDI → CH10 → DRUMS</strong>. Выбери свободный слот через F в строке Method, проверь Target и Length. Импорт автоматически сохраняет проект.</p>',
+ 'Скачать .mid',()=>saveFile(name+'.mid','audio/midi',makeMidi(draft,tempo())));
+};
+try{
+ const x=JSON.parse(localStorage.getItem(storeKey)||'null');
+ if(x&&Array.isArray(x.bank)&&x.bank.length<=16){bank=x.bank.map(clean);if(int(x.bpm,10,250))$('bpm').value=x.bpm}
+ if(bank.length){draft=copy(bank[0]);caption='Банк · A1'}
+ saveBank();
+}catch{$('storage').textContent='Банк в памяти вкладки. Скачай сцену перед закрытием.'}
+render();
+
+</script></body></html>
