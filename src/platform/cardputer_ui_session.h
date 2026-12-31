@@ -3,6 +3,7 @@
 #include <cstdint>
 
 #include "src/state/ui_session_state.h"
+#include "src/atlas4/provider.h"
 
 namespace GroovePuterPlatform {
 
@@ -10,8 +11,7 @@ namespace GroovePuterPlatform {
 // outside the GPS1 session record so old pages, volume and theme still load.
 enum class GenerationMode : uint8_t { Off = 0, Atlas4 = 4 };
 constexpr bool atlas4Available() {
-    // No verified provider is linked in this candidate.
-    return false;
+    return Atlas4::available();
 }
 constexpr GenerationMode resolveGeneration(uint8_t requested, bool verified) {
     return verified && requested == static_cast<uint8_t>(GenerationMode::Atlas4)
