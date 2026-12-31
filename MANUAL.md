@@ -56,7 +56,7 @@ SETTINGS: PROJECT / SETUP
 - `Alt+M` switches between playing the arrangement (`Song: ON`) and repeating the selected patterns (`Song: OFF`).
 - `Alt+\`: switch between the `CLEAN` and `CYBER` themes.
 
-`Alt+V` opens GENRE directly. In `Fn+M`, use up/down to choose a workspace, left/right to choose its page and `Enter` to open it. Find GENRE under GENERATE. Find MATERIAL and MATERIAL BANK under SONG.
+`Alt+V` opens GENRE directly. In `Fn+M`, use up/down to choose a workspace, left/right to choose its page and `Enter` to open it. GENERATE [OFF] takes you to the device setting. Use `Fn+9` for GENRE. Find MATERIAL and MATERIAL BANK under SONG.
 
 ### Screens and themes
 
@@ -270,12 +270,12 @@ The MIDI page of each synth edits one controller at a time, chosen from a list: 
 
 ### DX MIDI track
 
-Open **DX** with `Fn+3` or `Alt+3`. DX has 16 slots shared across all pattern pages. Each slot can play STEPS or MELODY. For an external instrument, enable **INT + MIDI** with SEQTRAK (CH10) or REAPER (CH3). On DX, press `Alt+O` to turn the local TB-303 on or off. This sequencer voice plays the highest note of each chord, while MIDI carries the full chord. The local voice starts off after reboot. PERFORM DX stays external. You can write and export a part while disconnected.
+Open **DX** with `Fn+3` or `Alt+3`. DX has 16 slots shared across all pattern pages. Each slot can play STEPS or MELODY. For an external instrument, enable **INT + MIDI** with SEQTRAK (CH10) or REAPER (CH3). On DX, press `Alt+O` to turn the local TB-303 on or off. This sequencer voice plays the highest note of each chord, while MIDI carries the full chord. The local voice starts off after reboot. For local playing in PERFORM, choose KEY → TARGET DX and use `Alt+O`. You can write and export a part while disconnected.
 
-1. In STEPS, use `B` to choose bank A (01–08) or B (09–16), then `Q` through `I` to choose a slot. `Ctrl+1` and `Ctrl+2` select the banks directly. The arrows move through two rows of eight steps. `Enter` toggles a note. Outside NOTE ENTRY, `P` cycles generation styles and `G` fills an empty slot with one bar in the project’s genre and key.
+1. In STEPS, use `B` to choose bank A (01–08) or B (09–16), then `Q` through `I` to choose a slot. `Ctrl+1` and `Ctrl+2` select the banks directly. The arrows move through two rows of eight steps. `Enter` toggles a note. Press `L` for PAIR outside NOTE ENTRY.
 2. Press `N` for NOTE ENTRY. Play a pitch with `A..L` or `Q..P` and press `Enter` to advance. `-` and `=` change octave. Press `N` again to return to editing. `A/Z` change pitch by a semitone and `S/X` by an octave.
-3. Press `Alt+E` for velocity (1–127) and gate (1–24 ticks). Use up/down to choose a field and left/right to change it. `Backspace` resets the field. `Enter` or `Esc` closes the window. To edit several steps together, select them first with `Ctrl` and the arrows. `Ctrl+C` copies the selection and `Ctrl+V` pastes it. `Ctrl+Z` toggles the last edit.
-4. For chords or longer notes, use `Opt` or `Alt+R` to switch to MELODY. `Alt+N` starts a fresh Melody. On an empty grid in A, B or DX, use left/right to choose a step and up/down to choose a pitch. The outline shows where the first note will go. Use `Enter` to insert a note, `Alt+E` to edit its settings, `Alt+Left/Right` to change length and `G` to generate a Melody. `V` switches between the roll and list.
+3. Press `Alt+E` for velocity (1–127) and gate (1–24 ticks). Use up/down to choose a field and left/right to change it. `Backspace` resets the field. `Enter` or `Esc` closes the window. To edit several steps together, select them first with `Ctrl` and the arrows. `Ctrl+C` copies the selection and `Ctrl+V` pastes it. `Ctrl+Z` undoes the edit. `Ctrl+Y` redoes it.
+4. For chords or longer notes, use `Opt` or `Alt+R` to switch to MELODY. `Alt+N` starts a fresh Melody. On an empty grid in A, B or DX, use left/right to choose a step and up/down to choose a pitch. The outline shows where the first note will go. Use `Enter` to insert a note, `Alt+E` to edit its settings, `Alt+Left/Right` to change length and `Ctrl+B` to select a range. `V` switches between the roll and list.
 5. Press `Fn+6` for SONG. Press `V` until ALL is visible, move right to **DX** and choose a row. Use `B` and `Q..I` to assign the slot. For example, bank B and `I` give you 16. `Backspace` unlinks the cell and leaves the slot intact. `Enter` opens the linked slot, or the current slot if the cell is blank.
 
 Use `Alt+M` to switch between the selected pattern and the Song. Press `3` to mute or restore DX. Hold `Fn` first and press `3` to open the editor. From NOTES, press `Tab` for LOCAL or `Alt+Tab` for [MIDI controls](#local-and-midi).
@@ -298,7 +298,7 @@ If SEQTRAK reports playback during a scan, the grid shows `STOP SEQTRAK` and pau
 
 `SWING AUTO` follows FEEL and its lane selection. A manual 0–66% applies to all drum lanes. Try a repeating hi-hat on steps 1–4. At 25% the second and fourth hits move six ticks later (96 ticks per quarter). At 0% they play straight. Per-hit timing still applies. `HUMAN` adds repeatable timing variation up to six ticks either way at 100%. AUTO and 0% add none. Song MIDI export includes these offsets.
 
-Set hits with `Enter`. `Ctrl+arrows` selects a rectangle. `Alt+O` changes the drum output. In the Rhythm Browser, `G` and `Alt+G` move between groups.
+On entry the slot row may be selected. Press Up to focus KICK on a new grid. Set hits with `Enter`. `Ctrl+arrows` selects a rectangle. `Alt+O` changes the drum output. In the Rhythm Browser, `G` and `Alt+G` move between groups.
 ### Percussion step sounds
 
 The first character on a row is its mute key. All kits use `4` Kick, `5` Snare, `6` Clap, `7` Hat 1, `8` Hat 2, `9` Perc 1 and `0` Perc 2.
@@ -428,7 +428,7 @@ FORM builds ordinary Song rows from existing material using an energy curve. Pre
 - Press `Enter` to switch between 4 and 8 Song rows per section.
 - `N`: add a section;
 - `Backspace`: delete a section;
-- `1/2/3`: BUILD / DROP / WAVE curve. Opening FORM loads the form of the current genre (`FORM: <GENRE>`) when the genre changed since the last visit; your edits in the same genre are kept;
+- `1/2/3` select BUILD, DROP and WAVE. `4/5/6/7/8` select INTRO, MAIN, DEVELOPMENT, BREAK and OUTRO. Opening FORM loads the form of the current genre (`FORM: <GENRE>`) when the genre changed since the last visit; your edits in the same genre are kept;
 - `G` inserts rows referencing existing material from the source block. Check the preview first.
 - `F` / `Esc`: back to the normal Song grid.
 

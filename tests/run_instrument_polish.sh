@@ -18,7 +18,7 @@ cxx="${CXX:-g++}"
 "$out/test_melody_range"
 "$cxx" -std=c++17 -I. tests/test_edit_history.cpp -o "$out/test_edit_history"
 "$out/test_edit_history"
-cases=(drum_song_frames generation_off rc_clock edit_history_ui manual_start_ui tempo_sync_ui synth_focus dx_editor dx_steps_shared steps_pair_block steps_pair_sdl dx_midi_track dx_engine_switch dx_hub_slots dx_song_ui song_loop_capture dx_storage dx_song_export song_export_map_storage song_export_map_ui
+cases=(manual_record_session drum_song_frames generation_off rc_clock edit_history_ui manual_start_ui tempo_sync_ui synth_focus dx_editor dx_steps_shared steps_pair_block steps_pair_sdl dx_midi_track dx_engine_switch dx_hub_slots dx_song_ui song_loop_capture dx_storage dx_song_export song_export_map_storage song_export_map_ui
        instrument_session local_melody_compare performance_boundary_ui perform_page_arrows tilt_menu digit_jumps_player
        melody_range_ui local_pitch_pcm pattern_range_engine synth_clipboard_mode melody_new_empty_ui melody_slot_navigation more_melody_undo melody_vary_bar cr_phase10_menu
        drum_lanes drum_tone_storage drum_step_timbre drum_sound_groove 0_9_14_pml_e_ui 0_9_14_pml_c_reuse 0_9_9_phw_p1_placement
@@ -37,7 +37,11 @@ for name in "${cases[@]}"; do
   (
     cd "$GP_WORK/$name"
     export GROOVEPUTER_LEARN_PATH="$PWD/cc.dat"
-    if [[ "$name" == instrument_session ]]; then
+    if [[ "$name" == manual_record_session ]]; then
+      "$out/test_$name" record
+      "$out/test_$name" resume
+      cmp grooveputer/midi/Handmade-Song1{,-2}.mid
+    elif [[ "$name" == instrument_session ]]; then
       for action in create resume reopen copy verify; do "$out/test_$name" "$action"; done
       song=grooveputer/midi/Session-Song1
       cmp "$song.mid" "$song-2.mid"

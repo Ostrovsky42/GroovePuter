@@ -23,7 +23,7 @@ In MELODY press `Ctrl+B` at a note, then use the arrows to extend the frame. `Ct
 ![Selected notes inside a solid frame](../screenshots/0.9.78-rc.1/clean-block.png)
 ![Destination before placing](../screenshots/0.9.78-rc.1/cyber-destination.png)
 
-Press `Fn+4` and choose KICK on the grid. Use the arrows and `Enter` to place hits. Add a second lane. Press `Space` to listen and stop.
+Press `Fn+4` and press Up to focus KICK on a fresh grid. Use the arrows and `Enter` to place hits. Add a second lane. Press `Space` to listen and stop.
 
 ## 4. Make a second bar sound different
 
