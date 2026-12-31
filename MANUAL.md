@@ -1,4 +1,4 @@
-# GroovePuter Manual — v0.9.78-dx.15p.2
+# GroovePuter Manual — v0.9.78-rc.1
 
 **Instrument Polish · M5Stack Cardputer ADV**
 
@@ -12,9 +12,9 @@ This build still needs [hardware checks](docs/releases/INSTRUMENT_POLISH.md#one-
 
 | I want to… | Go to |
 | --- | --- |
-| Generate a groove and shape it | [GENRE, GEN and FEEL](#3-genre-gen-and-feel) · [MATERIAL](#7-material--the-first-session-composition-page) |
+| Record or overdub a line | [Looper](#looper) · [Keep the take](#to-melody) · [Move notes](#2-blocks-and-history) |
 | Edit notes or drums | [Synth](#4-synth-a--synth-b) · [DX](#dx-midi-track) · [Drum grid](#5-drums) · [Rhythms](#rhythm-browser) |
-| Arrange a song and try a variation | [Song and JAM](#6-song) · [Song controls](docs/SONG_PAGE_QUICKSTART.md) |
+| Arrange a song and try a variation | [Song and transitions](#6-song) |
 | Connect another instrument | [MIDI Health](#midi-health) · [MIDI setup](docs/user/MIDI_SETUP.md) · [SEQTRAK melody](#linked-seqtrak-melody) · [SEQTRAK drums](#seqtrak-drum-edits) · [Studio keys](keys_sheet.md) |
 | Save or move to a DAW | [Save and Undo](#11-save-and-undo) · [Record in REAPER](#record-live-midi-in-reaper) · [MIDI export](#12-export-midi) · [Troubleshooting](docs/user/TROUBLESHOOTING.md) |
 
@@ -22,8 +22,8 @@ This build still needs [hardware checks](docs/releases/INSTRUMENT_POLISH.md#one-
 
 1. Insert the card before switching on. Wait for the splash screen to clear. GroovePuter can reopen the previous page. Press `Alt+0` for PROJECT and use `Tab` to find DEVICE. Start with **Main Volume** low and raise it as you listen.
 2. In PROJECT → SCENES, [save any work you want to keep](#11-save-and-undo). Select **New**, press `Enter`, choose a name and press `Enter` again. Leave external MIDI equipment disconnected for this first pass. Open TEMPO with `Alt+Y`, select CLOCK with `Down` and choose INTERNAL with `Left`. Close with `Esc`.
-3. Follow [Develop a four-bar take](#develop-a-four-bar-take) through step 3. In a blank Song, `G` on MATERIAL fills rows 1–4. Press `Space` to listen and again to stop.
-4. For a variation, press `D` on MATERIAL before editing those bars. Open SONG with `Alt+6` to see the result. If only one pattern repeats, check [Song mode](#6-song).
+3. Open [PERFORM](#looper) with `Fn+7`. Record a bar, transfer it to A with TO MELODY, open `Fn+1` and press `Alt+Enter`. Place drum hits with `Enter` in `Fn+4`.
+4. In [SONG](#6-song), use `C` in PATTERN to place the loop, then `D` for each repeat. At STOP use `Ctrl+U` on the final drum cell before changing the fill. Turn on Song mode with `Alt+M` and listen with `Space`.
 5. Stop, choose **PROJECT → SCENES → Save** and press `Enter`. Reopen the project with **Load Scene** to check the arrangement. Choose **Export MIDI** to make a separate file for a DAW.
 
 ## 1. Workflow map
@@ -66,7 +66,7 @@ Press `Alt+\` or choose **PROJECT → DEVICE → Theme**. CLEAN highlights the s
 | --- | --- |
 | ![SONG in CLEAN](docs/screenshots/0.9.78-dev/clean-song.png) | ![The same arrangement in CYBER](docs/screenshots/0.9.78-dev/song.png) |
 
-The English and Russian A5 manuals in the release package include a page index and a walkthrough from a blank project to MIDI export. The screenshots here use the same 240 × 135 interface. Yamaha and MIDI Player examples use simulated input. REAPER examples use a virtual MIDI port.
+Some illustrations from the earlier Instrument Polish build show an older layout. The current block and placement images are 240 × 135 SDL captures.
 
 ### Compatibility page IDs
 
@@ -81,241 +81,29 @@ Synth B SOUND -> SYNTH B
 
 There is no active standalone GENERATION, TEXTURE or SOUND workflow page. Every synth has [LOCAL and MIDI controls](#local-and-midi).
 
-## 2. First-session keys
+## 2. Blocks and history
 
-```text
-Space     PLAY / STOP
-Fn+M      choose GENRE / MATERIAL / other workspace
-G         generate the thing on screen
-D         DEVELOP on MATERIAL
-Ctrl+Z    undo the last retained edit
-Alt+H     help for this page
-```
+**MELODY on A, B and DX.** Put the cursor at one corner and press `Ctrl+B`. Extend the solid frame with the arrows. `Ctrl+Left/Right` steps across bars. The selection includes notes whose attacks and pitches are inside it. A long note that began to the left stays put. `A/Z` walks the key, `Ctrl+Up/Down` shifts semitones, `S/X` shifts octaves and Backspace deletes the selected attacks. `Ctrl+A` selects the entire bar. `Alt+J` zooms the local Roll through 1, 2 and 4 bars. Plain `J` joins notes.
 
-These shortcuts depend on the page. With an external MIDI clock, `Space` mutes or restores GroovePuter while the external device controls playback. Use `Alt+Space` for emergency note release.
+Use `Ctrl+C` to copy or `Ctrl+X` to move. Aim the broken outline with the arrows. `Ctrl+V` commits the preview and `Esc` cancels without cutting the source. A conflict, an incompatible clipboard or a note outside the phrase stops the operation. `Ctrl+Fn+C` is for a whole Melody.
 
-### `G` — Generate the thing you are looking at
+**STEPS on A, B and DX.** Leave NOTE ENTRY. Press `L` for PAIR. Use `Ctrl+A` → `Ctrl+C` → Down → `Ctrl+V` to copy all 16 steps to the next slot. No intermediate Esc is needed. Check the destination before replacing its steps. Use `Ctrl+arrows` for a smaller region. At the last slot, move back to a slot with a neighbour.
 
-- On GENRE, generate the target shown beside `G`.
-- Synth A/B: generate that selected Synth lane when NOTE ENTRY is off;
-- DRUMS: generate drums;
-- SONG: generate/assign material in the selected Song context;
-- MATERIAL: create a TAKE at the displayed destination.
+**History.** Use `Ctrl+Z` for Undo and `Ctrl+Y` for Redo. Four reversible local edits fit in memory. A block counts as one. A new edit discards the redo branch. A single retained edit also supports the earlier toggle. Loading another project clears history. Leaving a working Melody can drop history that requires that slot. Use `V` for the last looper pass and Save As to keep an independent project. Device writes have no local Undo.
 
-### What D does on each page
+| Block | Move preview | PAIR destination |
+| --- | --- | --- |
+| ![Notes](docs/screenshots/0.9.78-rc.1/clean-block.png) | ![Destination](docs/screenshots/0.9.78-rc.1/cyber-destination.png) | ![PAIR](docs/screenshots/0.9.78-rc.1/clean-play-a-3-preview.png) |
 
-`D` develops a fresh take on MATERIAL, derives material on MATERIAL BANK and repeats a linked row in SONG. On a synth it [varies the current part](#develop-a-synth-part-with-d). In MIDI Player it opens [MIDI Health](#midi-health).
-
-## 3. GENRE, GEN and FEEL
-
-Choose a style and recipe in GENRE, decide which part to generate in GEN and shape timing and velocity in FEEL. To change the sound of a synth, press `Tab` from NOTES. On A/B press `Enter` for MORE.
+## 3. Key, input and feel
 
 ### GENRE 1/3
 
-| Electro Funk at 124 BPM | Choose what G changes |
-| --- | --- |
-| ![Electro Funk at 124 BPM](docs/screenshots/0.9.78-dev/genre.png) | ![Choose what G changes](docs/screenshots/0.9.78-dev/gen.png) |
+`Alt+V` opens GENRE. On KEY use Left/Right for the root and `M` for the scale. Choose PROFILE ONLY before applying a profile. Check +SOUND and the output route before confirming a sound preset. The old automatic fill, JAM, TAKE, HELPER replies and DEVELOP requests are disabled. Existing accepted parts remain playable and editable.
 
-Open GENRE with `Alt+V` and read the line beside **G**. It shows what the next press will generate. Use `Tab` to change the target in GEN and `Esc` to return.
+### INPUT 2/3
 
-| G target | What changes |
-|---|---|
-| `STEPS 1B` | Replace one bar of drums and both synths. To keep the beat, set DRUMS to KEEP in GEN and check for `KEEP DRUMS` beside G. |
-| `MELODY A` or `MELODY B` | Write a phrase to that synth's Melody. Drums and steps stay intact. `SLOT` means the length depends on a saved Melody that has yet to load. |
-| `TAKE 4B` | While stopped, preview a four-bar [draft](#genre-take-grid) before choosing what to put in SONG. |
-
-Use `Up/Down` to choose a field and `Left/Right` to change it. `*` marks a genre, recipe, rhythm or harmony choice that differs from the active scene. While editing, `SCENE` identifies the current genre and recipe. A fixed rhythm displays its name in place of `AUTO`. `P` cycles [STYLE](#p1--p2--p3). On KEY, `Left/Right` changes the project root and `M` changes the scale. Both take effect immediately.
-
-**Enter can replace steps even when G shows MELODY or TAKE.** On RECIPE it opens a list and on KEY it opens the scale list. In a list, `Enter` confirms and `Esc` cancels. On the other GENRE rows and anywhere in GEN, `Enter` runs APPLY and sends a [sound preset](#sound-presets-seqtrak-gm-reaper-fm-1-s-1) when available.
-
-On any GENRE row except KEY, `M` cycles APPLY. `+SOUND` marks an available preset sent when Enter applies this choice. `Profile only` keeps existing steps. `New steps` replaces one bar using the STEPS drum setting. Check the APPLY row for `ALL` (drums and both synths) or `KEEP DR` (synths only). The BPM option also sets the displayed tempo. `G` on STEPS generates even in `Profile only` and follows the BPM option. `G` on MELODY or TAKE leaves tempo alone.
-
-`SUGGESTED` gives the genre’s recommended BPM. `!` means the project tempo falls outside the genre’s range. Browsing leaves BPM unchanged. With playback stopped, new steps take effect immediately. During PLAY, `QUEUED` means the new steps will start at the next bar.
-
-Harmony strategy: the `KEY` row ends with `H:LEGACY`, `H:AUTO` or `H:GRAPH`; `H` on `KEY` opens `HARMONY SELECT` with `LEGACY / AUTO / GRAPH`; the choice is applied by `G` or `APPLY`, and leaving GENRE before that drops it with `H:<choice> NOT APPLIED: STILL <current>`. `LEGACY` keeps the genre's own progression source. `GRAPH` builds the harmony for the next generated Take from a graph (below). `AUTO` picks `GRAPH` for each next Take when the current genre and scale support it and `LEGACY` otherwise. If the current genre, scale, or home chord cannot be represented by the bounded materializer, `GRAPH` is not offered in the list. New projects and `PROJECT RESET` start on `AUTO`. A saved project keeps the strategy it was saved with; a project saved before `AUTO` existed opens as `LEGACY`. This setting affects newly generated material. It does not reinterpret notes in a Take that is already playing.
-
-`GRAPH` builds harmony from the selected genre policy, a deterministic song variation, the current harmonic state, and legal neighbors. The generated harmonic events are saved with their exact Synth A/B participant identities so later Song operations can keep the same meaning. `BREAK` may still be conservative for styles such as Acid, Jungle, and DnB. A bounded route that cannot satisfy the request is rejected with its source material preserved.
-
-`GRAPH` is available in every genre. Each genre borrows the harmonic profile that suits it: Acid → Acid, Synthwave → Synthwave, Darksynth → EBM, Electro → Electro, Rave → Jungle, Dub/Reggae → Dub Techno, Trip-Hop → Chillout, Breaks → UK Garage, Chip → Synthwave, House → Deep House, Techno → Dub Techno, Hip-Hop → Hip-Hop, Funk/Soul → Salsa, UK Garage → UK Garage, Drum&Bass → DnB, Lo-Fi → Lo-Fi. Four variants have their own profile: Psytrance (Rave) → Acid, Drum&Bass (Breaks) → DnB, Footwork (Breaks) → Footwork, Lo-Fi House (Lo-Fi) → Deep House; all other variants, `Corpus` included, use their genre's profile. The profile limits the scales. Acid, Electro, Darksynth (EBM), Rave (Jungle), Dub/Reggae and Techno (Dub Techno), Drum&Bass (DnB), Funk/Soul (Salsa) and the variants Psytrance (Acid), Drum&Bass (DnB) and Footwork (Footwork) of Breaks allow MIN, MAJ, DOR, PHR and MIX, so on LYD and LOC these genres have no `GRAPH` and `AUTO` uses `LEGACY`. Pentatonic and chromatic scales have no `GRAPH` in any genre. A project saved with `AUTO` in a genre that had no `GRAPH` before gets `GRAPH` harmony on its next `G`.
-
-### Recipes of each genre
-
-The `RECIPE` row lists the drum recipe of the genre first, then (in six genres) the melody recipe, then `Original` and the other recipes. A genre you select with `Left/Right` starts on its drum recipe; the genre the scene already plays comes back with its own recipe. Saved projects keep the recipe they were saved with.
-
-- A **drum recipe** supplies its own beat. Bass and Synth B start from the genre’s `Original` patterns.
-- A **melody recipe** plays the drums of the drum recipe and writes its own bass and Synth B.
-- `Original` is the genre without a recipe (it was called `BASE`). With it the Rhythm row chooses the drums; a drum or melody recipe brings its own.
-
-| Genre | Drum recipe | Melody recipe |
-|---|---|---|
-| House | `Club Groove` | — |
-| Techno | `Warehouse` | — |
-| Rave | `Break Rave` | — |
-| Acid | `Acid Club` | — |
-| Electro | `Electro Funk` | — |
-| DnB | `Two-Step` | — |
-| Darksynth | `Night Drive` | — |
-| Synthwave | `Retro Drive` | `Neon Lead` |
-| Dub/Reggae | `Roots` | — |
-| Trip-Hop | `Slow Break` | `Smoke` |
-| Breaks | `Broken Beat` | — |
-| Chip | `Arcade` | `Game Theme` |
-| Hip-Hop | `Boom Bap` | `Sample Loop` |
-| Funk/Soul | `Pocket` | — |
-| UK Garage | `2-Step` | `Skippy Stabs` |
-| Lo-Fi | `Lazy Beat` | `Night Melody` |
-
-Older projects may use the names `Corpus` for a drum recipe and `Corpus+` for a melody recipe.
-
-### House: `Club Groove`
-
-In Original and Club Groove, `G` chooses a piano bass, organ stab or deep offbeat idea. P1 keeps a steady pattern. P2 changes pickups and replies. P3 redistributes the syncopation between the bass and Synth B. LIVELY controls density separately. To hear a longer phrase, [develop a four-bar take](#develop-a-four-bar-take) before editing. For a take you have already edited, use `F` in SONG to open [FORM](#form).
-
-At P3 with NORMAL or LIVELY, one Synth B reply can ring for an extra step.
-The two kits reserve room for both kick patterns. KEEP drums uses the retained kick.
-Compare the openings and the replies with A locked. CALM skips this extension.
-
-`Club Groove` starts with the same bass and Synth B patterns as `Original`. The two kits can lead to different replies from Synth B, especially at P2 and P3. Listen for these changes in the drums when you press `G` on MATERIAL, GENRE or the TAKE grid.
-
-- the kick plays four on the floor in every bar; a take may add a few extra kicks taken from a corpus of real House tracks;
-- the clap (sometimes clap with snare, rarely snare alone) sits on beats 2 and 4, sometimes with a pickup; some phrase ideas end a 4-bar phrase with a short snare roll (never in `CALM`);
-- on MATERIAL and GENRE each `G` picks one of six hi-hat patterns (open off-beat, eighths, sixteenths) and the next `G` picks a different one; the TAKE grid also reaches all six on P2 and P3 at NORMAL. Exception: P1 at NORMAL liveliness plays the plain pattern (four kicks, open hat on the off-beats, no extra kicks or pickups); CALM never adds kicks.
-
-The kick comes from measurements of real tracks; the clap and hi-hat patterns are written from genre knowledge. On those three paths the Rhythm row does not change these drums. `G` on the DRUMS page still builds the usual House drums for any Variant. Keys are the same as for every Variant.
-
-### Choosing a second take
-
-Start with P1 for the original figure. Set LIVELY to NORMAL and compare P2 and P3 with the same recipe and key. In the [TAKE grid](#genre-take-grid), use `Enter` to lock the parts you want to keep, then `G` to reroll the rest. BASS is Synth A and LEAD is Synth B. A fully locked grid stays unchanged.
-
-| Genre | Keep | Listen for |
-|---|---|---|
-| House | A | In Original and Club Groove, a B reply can ring one step longer at P3. CALM skips the extension. |
-| Techno | Drums | In Original and Warehouse, a secondary bass attack can move and the stab can arrive later at P3. The opening figure returns in bar three. |
-| UK Garage | Drums | Compare the last bass pickup and answering stab in Original and 2-Step. Skippy Stabs also varies the answer at P3. Set swing in FEEL. |
-| Acid | Drums and B | P2 accents an interior attack. At P3, adjacent notes of different pitches can glide within a chord. Chicago Jack favours the sixteenth before the beat and Rolling Acid the one after it. |
-| Dub/Reggae | A | A quiet offbeat can answer a short stab. P3 can leave a rest in a busy skank. A silent B stays silent. |
-| Drum & Bass | Drums | The kick guides sub-bass lengths and pickups. Atmos favours long notes and a soft second attack, Funk shuffled pickups and Neuro shorter gates. |
-| Breaks | Drums | P2 can extend a bass attack by a sixteenth. P3 can delay a secondary attack into a gap before the kick. The opening and existing pickup stay put. |
-| Hip-Hop | A | Listen for a clipped ending or a quieter B reply. P3 can repeat a two-note fragment if the chord and space allow. Sample Loop keeps single-note echoes. |
-| Funk/Soul | Drums | Original favours a bass attack before the kick and Pocket an answer after it. The second bar reverses the preference. |
-| Synthwave | A | At P3 the end of a held B note can become a soft second attack in bar two. Neon Lead keeps the long line. |
-| Darksynth | Drums and B | Compare a connected bass pulse at P2 with a short rest at P3. Night Drive favours a response just after the kick. |
-| Electro | Drums and B | P3 can move an interior bass attack by one step within the chord, even on a single GENRE loop. In a dense four-bar phrase, bar two can leave a rest and bar four can answer differently. The opening attack stays put. |
-| Rave | Drums and A | A longer B stab at P2 can become a softer repeat at P3. Compare Psytrance after the beat with Break Rave before the kick. |
-
-Lock A to keep the bass steady. A reroll can try up to 20 alternatives for an open cell.
-
-### Hearing changes on repeated G
-
-Choose GENRE, Original, NORMAL, and P2 or P3. Solo **B** and press `G` several times on **STEPS** without changing the key. Bring back A and drums to check where the reply lands. Start with P1 to hear the starting pattern.
-
-| Listen on STEPS | What can change in B |
-|---|---|
-| Techno | A single stab can turn into a pedal, a pickup or an answer across the half-bar. Warehouse shares this vocabulary. |
-| Dub/Reggae | At P2 a fuller offbeat pattern answers on the root or fifth. At P3 listen for dry gaps, a third or seventh and a softer delayed repeat. |
-| Trip-Hop | One cut stays strong while a quieter slice moves toward its start or end. Smoke keeps its own motif. |
-| Acid, Breaks | Acid glides between notes or holds a stroke. Breaks pushes a chord stab ahead of the beat. |
-| Hip-Hop, Funk/Soul, Drum & Bass | Listen for a clipped sample tail, a muted upstroke or a stab that makes space for the snare, respectively. |
-| Synthwave, Darksynth | Follow the rise into a sustained note, or compare a low counter-riff against a fixed pedal. |
-| Rave, Chip, Lo-Fi | Check the chord tone in a repeated stab, the order of a fast arpeggio or the moment a held note releases. |
-
-**TAKE** works differently. In House and Electro, listen across bars 1–2 and 3–4, then let bar 4 loop into bar 1. The reply can move an octave to meet its neighbours. In UK Garage the pickup in bars 1 and 3 can move instead. A locked bar supplies a reference and stays in place. A pause can carry the transition into the next sounding bar. The internal synth folds very high notes into its range, so the contour can differ over external MIDI.
-
-Techno also develops the opening of an open TAKE. Synthwave, Darksynth, Rave, Chip and Lo-Fi can develop new takes and selected open cells. Compare a fresh take with another press inside the existing one. The new cuts for Dub/Reggae, Trip-Hop, Acid, Breaks, Hip-Hop, Funk/Soul and Drum & Bass apply to STEPS. Individual recipes can retain their own phrases.
-
-In House and Electro, compare two- and four-bar takes with `G` on MATERIAL. For a longer House section, [develop a fresh four-bar take](#develop-a-four-bar-take).
-
-### Techno: `Warehouse`
-
-`Warehouse` starts with the same bass and Synth B patterns as `Original`. The ostinato can answer the bass with different notes or timing at P2 and P3. Listen for these changes in the drums when you press `G` on MATERIAL, GENRE or the TAKE grid.
-
-- the kick plays four on the floor in every bar; a take sometimes adds a pickup on one of the last two sixteenths (steps 15 or 16) or a double kick on the third beat;
-- the clap is not always there: a take plays it on 2 and 4, on 4 only, on 2 and 4 with a pickup, or leaves it out; mostly clap, sometimes clap with snare or snare alone; no fills;
-- five hi-hat patterns (sixteenths around an open off-beat, straight sixteenths, open off-beat only, eighths, dense sixteenths); on MATERIAL and GENRE the next `G` picks a different one; the TAKE grid uses all five, picked at random;
-- percussion on the rim track in most takes (three patterns, or none); LIVELY always plays it.
-
-Exception: P1 at NORMAL liveliness plays the plain pattern (four kicks, clap on 2 and 4, open hat on the off-beats, no percussion); CALM plays four kicks and the backbeat on 2 and 4, without percussion.
-
-All `Warehouse` drums are written from genre knowledge: the kick of real Techno tracks could not be measured reliably. On those three paths the Rhythm row does not change the drums; `G` on the DRUMS page still builds the usual Techno drums. Keys are the same as for every Variant.
-
-### Drum recipes of the other genres
-
-The drum recipes below use the same starting bass and Synth B patterns as `Original`. The kick and recipe can shape the response at P2 and P3 as described [above](#choosing-a-second-take). Five hi-hat patterns per genre: on MATERIAL and GENRE the next `G` picks a different one; the TAKE grid uses all five. Percussion goes on the rim track (or is left out); LIVELY always plays it. P1 at NORMAL liveliness plays the plain pattern of the genre; the end-of-phrase roll, fill or pickup still plays there, except in Electro, Breaks and Trip-Hop (Acid has none). CALM plays the plain kick and backbeat without percussion and without fills. LAID BACK and PUSH/PULL do not move these drums.
-
-- **Rave, `Break Rave`**: four on the floor, sometimes with a breakbeat kick; snare on 2 and 4, sometimes with a ghost note or a break figure; snare, snare with clap, or clap; a snare roll on the last three sixteenths of a four-bar phrase. Plain pattern: four kicks, snare on 2 and 4, open hat on the off-beats.
-- **Acid, `Acid Club`**: four on the floor, sometimes with a pickup on step 15, a double kick on step 6 or a syncopation on step 12; clap on 2 and 4, sometimes with a ghost note or a pickup; percussion can play a cowbell figure. Plain pattern: four kicks, clap on 2 and 4, open hat on the off-beats.
-- **Electro, `Electro Funk`**: broken kick (always on step 1, never on the backbeat); snare and clap on 2 and 4 with quiet ghost notes; toms on steps 14–16 in the last bar of a four-bar phrase. Plain pattern: kick on 1, 7 and 11, snare with clap on 2 and 4, sixteenth hats.
-- **DnB, `Two-Step`**: two-step kick on 1 and 11, snare on 5 and 13, sometimes amen-style extra hits and ghost notes; eighth, sixteenth or shaker hats; a snare roll on steps 14–16 at the end of a four-bar phrase. Plain pattern: kick 1 and 11, snare 5 and 13, eighth hats with an open hat on 15.
-- **Darksynth, `Night Drive`**: each take picks four on the floor, a rock beat or half-time (snare on 9 only); gated snare and clap; a tom fill on steps 13–16 at the end of a four-bar phrase. Plain pattern: four kicks, snare with clap on 2 and 4, eighth hats.
-- **Synthwave, `Retro Drive`**: four on the floor, a rock kick (1, 9, 11), an 80s pop kick (1, 7, 9) or four on the floor with a pickup on step 15; gated snare and clap on 2 and 4, sometimes with a quiet ghost note or pickup; a tom run on steps 12, 14, 15 and 16 at the end of a four-bar phrase. Plain pattern: four kicks, snare with clap on 2 and 4, sixteenth hats with louder eighths.
-- **Dub/Reggae, `Roots`**: kick and backbeat always meet on step 9 (beat 3); around it the kick plays one drop (step 9 alone), rockers (1 and 9) or steppers (1, 5, 9, 13); the backbeat is a cross-stick on the rim track, a snare, or both; percussion never lands on a backbeat step; a tom fill on steps 13–16 at the end of a four-bar phrase. Plain pattern: one drop with kick and cross-stick on 9, eighth hats. Bass and Synth B come from the `Original` route.
-- **Trip-Hop, `Slow Break`**: slow breakbeat, kick always on 1 and never on the backbeat, snare on 5 and 13 with quiet ghost notes (the ghost notes are always on the snare); no half-time (`Original` can still play it); a snare pickup on 15 and 16 at the end of a four-bar phrase with the hats resting under it. Plain pattern: kick 1, 8, 11, snare 5 and 13, eighth hats. Bass and Synth B come from the `Original` route.
-- **Breaks, `Broken Beat`**: broken-beat kick (always on step 1, never on 5, 9 or 13); snare on 2 and 4 with quiet ghost notes on 10 or 16; snare, snare with clap, or clap; quiet snares on 14 and 15 and a high tom on 16 at the end of a four-bar phrase. Plain pattern: kick 1, 8, 11, snare with clap on 2 and 4, sixteenth hats with an open hat on 15.
-- **Chip, `Arcade`**: each take picks a game-style rock beat (kick 1, 9, 11, sometimes a gallop), four on the floor or half-time (snare on 9 only); a noise snare, sometimes with a clap and quiet ghost notes. As on a chip's single noise channel, a hi-hat never plays on a step where the snare, the clap or the roll plays. A snare roll on steps 13–16 ends a four-bar phrase. Plain pattern: kick 1, 9, 11, snare on 2 and 4, eighth hats.
-- **Hip-Hop, `Boom Bap`**: boom-bap kick on 1 and 11, sometimes with an extra kick on 4, 8 or 16, or a Funky Drummer figure (1, 3, 7, 11, 14); snare on 5 and 13 with quiet ghost notes (always on the snare); a snare pickup on 15 and 16 at the end of a four-bar phrase. Plain pattern: kick 1 and 11, snare 5 and 13, eighth hats.
-- **Funk/Soul, `Pocket`**: kick always on 1 and never on 5 or 13; snare on 5 and 13 with quiet ghost notes between them (the clap only doubles or replaces the backbeat); percussion can play a clave figure; a snare pickup on 14–16 at the end of a four-bar phrase. Plain pattern: kick 1, 3, 11, snare 5 and 13 with ghosts on 8 and 10, sixteenth hats with an open hat on 15; CALM plays kick 1 and 9 with a plain backbeat.
-- **UK Garage, `2-Step`**: always 2-step: kick on 1 and 11, never on 5, 9 or 13, sometimes a skip on 4, 7, 14 or 15; the backbeat on 5 and 13 is led by the clap, with quiet snare ghosts; hats include the garage skip, speed-garage open off-beats, shuffled sixteenths and a shaker; a snare pickup on 15 and 16 at the end of a four-bar phrase. The shuffle comes from the scene's FEEL swing. Plain pattern: kick 1 and 11, clap 5 and 13, garage skip hats.
-- **Lo-Fi, `Lazy Beat`**: lazy boom-bap: kick on 1 and 11 under the bass, snare or clap on 5 and 13, sometimes one more kick and quiet ghost snares; softer than the other genres; a quiet snare pickup on 15 and 16 at the end of a four-bar phrase. Plain pattern: kick 1 and 11, snare 5 and 13, eighth hats.
-
-### Melody recipes: `Skippy Stabs` (UK Garage) and `Game Theme` (Chip)
-
-With `G` on MATERIAL, `G` on GENRE and the TAKE grid a melody recipe plays the drums of the drum recipe, the same take, and writes its own bass and Synth B from short genre figures. Every note is a function of the chord of its step (root, third, fifth, seventh, or the ninth and fourth of the scale): with a harmony graph active the chords come from the graph, otherwise from the genre's progression, with the chord quality it declares. The kick shapes the bass, in each genre in its own way (below); with `DRUMS: KEEP`, and in a Melody (`DRUMS: KEEP (MELODY)`), that is the kick of the drums you keep. P1 at NORMAL liveliness always plays the plain figures of the genre and CALM always the simplest ones, so there another `G` changes only what the harmony and the kick change. At P2 and P3 with NORMAL, and at every level with LIVELY (the busiest figures), each `G` takes the next pair of figures, a bass and a Synth B: one of the two may stay, but not both, and any eight presses in a row give at least seven different pairs (so `G` on one synth alone can play the same figure again). LIVELY has few figures and goes round again after eight (Chip) or nine (UK Garage) presses. The TAKE grid takes the next pair in the same way. Keys are the same as for every Variant.
-
-- **UK Garage**: a 2-step bass with a note on every kick, except on the backbeat (5 and 13), where it never plays: long roots, octave jumps, a pickup note at the end of the bar. Synth B plays short chord stabs (third, seventh, ninth) between the bass notes. A stab that would land on a bass step moves one step or is left out; only when no stab of the figure finds a free step is the figure played as written, and then it can land on the bass (possible with a kept kick or bass on unusual steps). The bass it goes around is the one written by the same `G`, or, when `G` on Synth B or Melody B writes Synth B alone, the one that keeps playing, Pattern or Melody. `G` on the bass alone keeps Synth B as it is, so the two can then meet. Plain figures: bass on 1, 8, 11 and 15, stabs on 3, 6, 10 and 14. CALM: two long bass roots and a quiet pad on 2 and 9.
-- **Chip**: the bass starts every bar on the chord root and plays the root again under every new chord: octave eighths, a gallop, a walking bass, sixteenth drive or a half-time figure. The kick only decides which of these figures are used (rock beat, four on the floor or half-time); the bass notes are not tied to the kick steps. Synth B plays chip arpeggios (sixteenth runs up or up-down), a four-bar hook that answers itself in bar 4, or an octave ping. Plain figures: octave eighths and a sixteenth arpeggio. CALM: walking quarters and an octave ping.
-
-### Melody recipes: `Night Melody` (Lo-Fi), `Smoke` (Trip-Hop), `Sample Loop` (Hip-Hop), `Neon Lead` (Synthwave)
-
-Each plays the drum recipe of its genre, the same take; Synth B plays one melodic line that remembers itself: a phrase, an answer, the phrase again with another ending, and a cadence on the root or third of the chord. The line follows the chords (the graph when it is active, otherwise the genre's progression). In an eight-bar phrase the second half starts with the phrase turned upside down and takes another answer. At `NORMAL` and `LIVELY` each `G` takes the next rhythm and contour, so a line rarely comes back within eight presses; `CALM` keeps one rhythm and changes only the chord notes.
-
-There is no extra setting. `LIVELY` decides what Synth B plays:
-
-- `CALM`: two long notes a bar that outline the chord, and the simplest bass;
-- `NORMAL`: the phrase, with a long chord note before the answer and the cadence when there is room;
-- `LIVELY`: the phrase alone.
-
-`P1` keeps to chord notes; `P2` and `P3` (the same here) add at most one passing note a bar. With a harmony graph some bass figures lead into the root of the next bar.
-
-- **Lo-Fi**: in `NORMAL` most takes fall silent early somewhere: a shorter return, a one-note answer or an early cadence; in `LIVELY` one take in four.
-- **Trip-Hop**: few, low notes and silence in every phrase.
-- **Hip-Hop**: a loop: the same phrase rhythm three times, then the cadence.
-- **Synthwave**: long notes over a bass of eighths; the two may start together.
-
-The Rhythm row does not change these drums, and keys are the same as for every Variant.
-
-### Sound presets (`SEQTRAK`, `GM`, `REAPER`, `FM-1`, `S-1`)
-
-When `Enter` runs APPLY, it also requests the genre's sound on these profiles, even in `Profile only`. House, UK Garage, Techno, Acid, Dub/Reggae and Trip-Hop have [presets](src/ui/docs/keys.md#sound-presets). The two synths receive filter, attack, release, reverb and delay values (`CC 74/73/75/91/94`) one at a time. The previous controller selection is restored. `G` skips the sound preset.
-
-### GEN 2/3
-
-GEN is the optional local generation-target panel inside GENRE. `Tab` from GENRE opens GEN. `Tab` again opens FEEL. `Esc` returns to GENRE.
-
-- TARGET chooses `STEPS`, `MELODY A`, `MELODY B` or `TAKE` for `G`.
-- DRUMS on STEPS switches between `NEW` and `KEEP`. A Melody always keeps the drums. In a TAKE draft you choose which cells to keep in the grid.
-- LENGTH sets 1, 2, 4 or 8 bars for MATERIAL and an empty one-bar Melody. On MELODY the field shows the `REQUEST`. Check the line beside `G` for the actual length. A Melody with notes or more than one bar keeps its own length. STEPS stays at one bar and a GENRE TAKE draft stays at four.
-- LIVELY controls density independently of STYLE. Choose `CALM`, `NORMAL` or `LIVELY`.
-- NOTES sets generated Melody note lengths to short, mixed or long.
-
-### GENRE TAKE grid
-
-Stop playback. On GENRE press `Tab` for GEN, set TARGET to TAKE and press `G`. The four-bar draft uses four consecutive free slots on the current page. SONG stays untouched. `Space` starts or stops the draft loop. The highlighted bar number follows playback. A thin line shows the step across DRUM, BASS and LEAD. The outline marks the cell being edited. Digits mute tracks.
-
-From SONG, press `J` while stopped to start JAM at the selected row. `J` in the grid reviews all enabled bars for placement. An exclamation mark next to a destination row warns that it is in use. In JAM, KEEP protects parts from rerolling. All enabled parts go to SONG.
-
-`Alt+W` switches between the local audio trace and the selection label. The trace follows the internal mix after volume control. MIDI sent to external devices supplies no return audio. Cardputer saves the setting after playback stops.
-
-Move with the arrows. `Enter` toggles KEEP (padlock) and OPEN (no padlock). Choose a lane in the ALL column, a bar in the header or the top-left cell for the whole grid. `O` switches a bar OFF or back on. Leave at least one bar on. `G` rerolls OPEN cells in ON bars. It draws new rhythms and melodic shapes from the recipe while preserving the harmony. A manual rhythm stays pinned. `DRUMS FIXED BY RECIPE` means the kit stayed the same. OPEN bass and lead still reroll. During playback `G` stops and restarts at the first ON bar.
-
-`Ctrl+C` copies a cell or a BAR header. Move horizontally along the marked row. `Ctrl+V` copies the notes exactly and marks the destination KEEP, even across different chords. `Esc` cancels the copy.
-
-`Tab` on a bar header or cell opens GENRE for that bar. Check the `TAKE BAR n` heading. Use Up/Down to choose RECIPE, RHYTHM, STYLE (P1/P2/P3) or LIVELY and Left/Right to change it. Enter on RECIPE opens the list. `=` follows the common setting. A recipe must belong to the same genre and preserve the TAKE harmony. An incompatible choice shows a warning and resets RECIPE to `=`. Press `G` to reroll only this bar's OPEN cells. The overrides last for this draft only.
-
-`Tab` on the ALL column opens `TAKE ALL`. Change the genre, project key and harmony here. On KEY use Left/Right for root, Enter to pick a scale, `M` for the next scale and `H` for harmony. Root and scale changes immediately transpose KEEP and OPEN bass and lead in every ON bar by scale degree. Drums stay unchanged. OFF bars catch up when switched on. Chromatic notes keep their offset from the nearest scale degree. Ties use the lower degree. A shorter scale uses its last degree for higher degrees. `CANNOT TRANSPOSE` leaves the previous key and notes intact if a root shift goes outside MIDI range. Use `G` only to reroll OPEN cells. Changing the key during a TAKE keeps playback running without sending MIDI Start or Stop.
-
-In either scope, `Tab` or `Esc` returns to the same grid cell. The new key stays in effect for the next roll. `Ctrl+Z` in the draft discards the entire draft and restores the previous key.
-
-`Esc` in the grid or keeping the last cell opens the summary. In a regular TAKE, `OPEN = EMPTY` means OPEN cells become rests. JAM shows `ALL ON PARTS` and includes every part of each enabled bar. Both modes omit OFF bars. `X` discards, `Esc` goes back and `Enter` opens SONG placement. Choose a row with Up/Down or jump eight with Left/Right. `Enter` places the draft. If any row is occupied, `OVERWRITE ROWS n-m?` asks for confirmation. `Enter` replaces the row references, including Voice and STEPS overrides. The old patterns remain in their slots. `Esc` cancels and returns to the row cursor. Later rows stay put. The song extends as needed up to row 128. `Esc` at the cursor returns to the draft. Leaving the workflow discards the draft. `Ctrl+Z` in SONG undoes placement in one step.
+`Tab` opens the manual MIDI GRAB defaults. Use Up/Down to select TARGET or GRAB LENGTH and Left/Right to choose A/B or 1/2/4/8 bars. Press `Tab` again for FEEL or `Esc` for GENRE. The page is inside GENRE. `Fn+M` → GENERATE [OFF] opens the same device setting as PROJECT → DEVICE → Generation. ATLAS 4 has no verified data in this build. A project cannot turn it on.
 
 ### FEEL 3/3
 
@@ -326,20 +114,9 @@ FEEL owns timing and velocity only:
 - bounded FEEL amount;
 - velocity variation;
 - repeat cycle `1/2/4/8`;
-- FEEL presets;
-- the shared request level.
+- FEEL presets.
 
-FEEL does not select notes, harmony, synth TYPE or timbre.
-
-### P1 / P2 / P3
-
-`P` cycles the request level used by the next `G`. The same three levels are used on every page:
-
-- `P1`: faithful to the classic; keeps to the genre canon and the recipe.
-- `P2`: variation; a recognisable pattern with limited changes.
-- `P3`: rework; transforms the material more freely. It is the default and the only level at which `D` can develop a take on MATERIAL. If the phrase is on `P2` and `D` is pressed, the toast reads `P: SET P3, THEN G`.
-
-For STEPS and TAKE at P3 with NORMAL or LIVELY, the STYLE hint suggests what to listen for. In House with Original or Club Groove, compare the length of the Synth B reply (`Stab length`). In Electro with Original or Electro Funk, compare the placement of bass attacks (`Bass timing`). Each take can differ.
+FEEL controls timing and velocity. It keeps the written notes and sound.
 
 ## 4. SYNTH A / SYNTH B
 
@@ -357,9 +134,7 @@ Important controls:
 - `C`: repeat the last entered pitch at the current step while in NOTE ENTRY;
 - `F`: audible step retrigger on/off;
 - `Alt+Up/Down`: retrigger count;
-- `G`: selected-Synth Genre/recipe/STYLE/harmony generation when NOTE ENTRY is off;
-- `P`: `P1 / P2 / P3` for the next selected-Synth `G`;
-- `Alt+G`: legacy selected-Synth generation without the shared STYLE request;
+- `G` plays a pitch in NOTE ENTRY. `Ctrl+G` changes the grid in MELODY.
 - `Ctrl+C/V`: Copy / Paste (a bar, or the whole melody when Ctrl+Fn+C copied one).
 - `Ctrl+Fn+C` copies a whole Melody of 1, 2, 4 or 8 bars. Other lengths are refused.
 
@@ -396,11 +171,9 @@ The window is see-through (a frame with its text on small black labels, so the g
 
 The note stays the target after it moves, passes another note or crosses a cell or bar line. A note of another pitch may share its tick (a chord); a note of the same pitch may not overlap. A move that would pass tick 0, the melody end or an overlap is refused with a toast and nothing changes; on a chord the toast says `CHORD NOTE ONLY`. With a bar selected (`Ctrl+A`) TIME and LENGTH are refused (`SELECT ONE NOTE`). `Backspace` on `TIME` snaps the note to the nearest 1/16 line; on `LENGTH` it sets one cell. `Ctrl+Backspace` resets only VEL, PROB, SLIDE and CHANCE. While the window is open `[` and `]` do nothing.
 
-Each key press is one edit. `Ctrl+Z` takes back the last press only; a second `Ctrl+Z` redoes it. The off-grid start is saved and loaded exactly.
+Each key press is one edit. `Ctrl+Z` takes back one press at a time and `Ctrl+Y` redoes it. The off-grid start is saved and loaded exactly.
 
 ### Develop a synth part with D
-
-On **STEPS**, turn NOTE ENTRY off. Press `D` to prepare an answer in NEXT. Press again to try SHIFT -1, +1, -2 and +2 in turn. Each press starts from the current pattern. You keep hearing the current part until you press `Enter`. While playing, GO takes effect at the next bar. Use `Esc` to cancel. In pair view, select the desired slot as the main pattern first. If the slot holds a retained Melody, `Alt+R` returns to it.
 
 On **MELODY**, focus a bar and press `D`. Each version plays in place. The cycle runs through ANSWER, SEQUENCE, SYNCOPATE, CONTOUR, OCTAVE, SHIFT -1, SHIFT +1, SHIFT -2, SHIFT +2, REVERSE, STACCATO and LEGATO, then returns to ORIGINAL. Each variation starts from the same original bar. `Ctrl+Z` undoes the last change.
 
@@ -408,15 +181,15 @@ On **MELODY**, focus a bar and press `D`. Each version plays in place. The cycle
 - **REVERSE** plays the pitches in reverse order on the original rhythm. Paired chords must have the same number of notes.
 - **STACCATO** halves each note up to a maximum of a thirty-second note. **LEGATO** sustains each note until the next attack or the end of the bar. Both leave notes tied into the next bar alone.
 
-Unavailable moves are skipped. STEPS also offers whole-octave changes when the synth can play them distinctly. On MATERIAL, `D` still develops a fresh TAKE in the Song.
+Unavailable moves are skipped. Use a linked repeat in SONG before making a separate variation.
 
-### Working material: ACCEPT / DISCARD / NEXT
+### Working material, ACCEPT and DISCARD
 
 | Hear Saved while viewing Working | Discard restores the saved notes |
 | --- | --- |
 | ![Hear Saved while viewing Working](docs/screenshots/0.9.78-dev/audition.png) | ![Discard restores the saved notes](docs/screenshots/0.9.78-dev/reverted.png) |
 
-The current part keeps playing while you prepare NEXT. On STEPS, `D` prepares a variation and `Alt+D` prepares CONNECT. Press `Enter` to activate it immediately while stopped or at the next bar during playback. `GO: QUEUED` means the current part is still playing. Press `Esc` once to disarm a queued GO and keep NEXT, then again to discard NEXT.
+The Working version stays in memory until you keep it in a slot.
 
 - `Alt+Enter` / `Ctrl+Enter`: ACCEPT replaces the selected slot's saved material with Working. Then [save the project](#11-save-and-undo).
 - `Alt+Backspace` discards Working and restores the accepted material in the slot.
@@ -464,7 +237,7 @@ Use left/right to move the highlight and up/down to change its value. Hold `Ctrl
 
 - `V` switches Roll and List. `C` cycles notes at the cursor. Select the desired chord member before editing. When the local pitch is missing at that time, the linked cursor can land on an empty cell.
 - The local Roll shows 12 pitch rows (one octave) with transport and numbered mutes. In `C2 L0.7 V112 ACC CUT`, C2 has a set length of 0.7 sixteenth notes and a velocity of 112. ACC marks an accent. SLD means slide and A+S means both accent and slide. CUT means the next note stops it early. The linked SEQTRAK Roll uses 17 rows. Direct Studio entry and STEPS use the compact view with transport. `Alt+E` brings up the editing fields. `Esc` cancels a draft and restores the previous view.
-- In the local Roll, `J` joins notes and `Shift+J` zooms. In the SQ Roll, `J` cycles one, two and four bars. Move by one step with left/right or one bar with Ctrl+left/right. The cursor wraps at the ends.
+- In the local Roll, `J` joins notes and `Alt+J` zooms. In the SQ Roll, `J` cycles one, two and four bars. Move by one step with left/right or one bar with Ctrl+left/right. The cursor wraps at the ends.
 
 | SEQTRAK piano roll | The same notes in List view |
 | --- | --- |
@@ -525,16 +298,7 @@ If SEQTRAK reports playback during a scan, the grid shows `STOP SEQTRAK` and pau
 
 `SWING AUTO` follows FEEL and its lane selection. A manual 0–66% applies to all drum lanes. Try a repeating hi-hat on steps 1–4. At 25% the second and fourth hits move six ticks later (96 ticks per quarter). At 0% they play straight. Per-hit timing still applies. `HUMAN` adds repeatable timing variation up to six ticks either way at 100%. AUTO and 0% add none. Song MIDI export includes these offsets.
 
-The main generation controls are intentionally distinct:
-
-```text
-G             generation: strong regeneration, RHYTHM + FEEL in one Undo step
-Ctrl+G        randomize focused drum voice
-Alt+G         full-pattern CHAOS (in the RHYTHM BROWSER: previous group)
-P             shared request level (P1 / P2 / P3)
-Alt+O         cycle DRUMS output mode (toast DRUMS OUT:)
-```
-
+Set hits with `Enter`. `Ctrl+arrows` selects a rectangle. `Alt+O` changes the drum output. In the Rhythm Browser, `G` and `Alt+G` move between groups.
 ### Percussion step sounds
 
 The first character on a row is its mute key. All kits use `4` Kick, `5` Snare, `6` Clap, `7` Hat 1, `8` Hat 2, `9` Perc 1 and `0` Perc 2.
@@ -617,37 +381,35 @@ See [Studio keys](keys_sheet.md) and [recovery instructions](docs/user/TROUBLESH
 
 Song rows point to slots. Synth A and B use the slot’s saved Pattern or Melody unless the cell has a STEPS override. Press `Opt` on the A or B cell to change the source for that row. The DX column uses [project-wide slots](#dx-midi-track) 01–16.
 
-### Jam, loop and check a transition
+### Capture a loop and check a transition
 
-In SONG, stop playback and press `J` at the destination row. JAM starts a four-bar TAKE in four consecutive free slots. `Enter` protects cells from `G` rerolls. `O` excludes a bar, digits audition mutes, and `Tab` opens the existing TAKE settings. `J` opens the summary. `Enter` moves to placement. Check the row range and confirm any overwrite. All enabled cells are placed, including unprotected cells. The project keeps its original mutes and bars per row. Changes to the common key apply to the project. In the summary, `Esc` goes back and `X` discards. Ordinary `Alt+J` still opens GENRE first and places only kept cells.
+With Song mode off and PAIR closed, keep any working synth parts with `Alt+Enter`. In SONG press `C` to preview the playing loop. Check each source, the destination and the rests. Whole muted and empty tracks become rests. Muting individual drum lanes still affects the kit globally. The default destination follows the current song. Use Up/Down to choose a different empty row. `Enter` writes the links. `Esc` cancels. An occupied destination or a changed source requires a fresh choice.
 
+![Review sources and row](docs/screenshots/0.9.78-rc.1/capture.png)
 In Song mode, `L` loops rows 1–4, 5–8 and so on at the cursor. The last block ends at the last row of the song. With `FEEL CYCLE` set to `2 BARS`, four rows play for eight bars. Select rows with Ctrl+arrows first for an exact range. Clearing the selection leaves the loop running. Repeat `L` on that range to turn it off. `Ctrl+L` without a selection also turns looping off.
 
 The bracket marks the loop in the playing song. You can move the editing cursor to the other song without moving the bracket. The small strip above the grid tracks progress through the loop, with up to 16 ticks.
 
 At STOP, select the playing song in Song mode and put the cursor on the row you want to hear the transition into. Press `K` to repeat the pair. At row 3 you hear 2 → 3 in forward playback or 4 → 3 in reverse. JOIN shows the rows from left to right in playback order. The highlighted row and moving line follow playback. A Melody cell shows its slot address. `K`, `Space` or `Esc` restores the original transport position and loop. Both rows must be on the loaded page. JAM and transition preview require local transport.
 
-**Hardware check.** Run the [SONG and JAM checks on Cardputer ADV](docs/tests/SONG_JAM_CARDPUTER_ADV.md) on a copy of your project. Listen to a long note and a delay or reverb tail across the transition, then save and reopen the arrangement.
+The earlier [SONG and JAM checklist](docs/tests/SONG_JAM_CARDPUTER_ADV.md) describes legacy generation. For this build check the manual join, LIVE launch and Save/Load.
 
 ### Repeat a bar or make a variation
 
 Place the cursor on a row and press `D` to repeat it immediately after the original. Both rows use the same patterns. Edits to a shared pattern affect all its references. `LINK xN` counts references across both songs and phrases. `Ctrl+C` and `Ctrl+V` also keep links and the per-cell STEPS choice.
 
-For a drum fill on the fourth repeat, stop playback, move to the fourth DR cell, press `Ctrl+U`, then `Enter` to edit. Only that cell gets a new slot. To vary the entire bar, press `Ctrl+D` on the source row instead. It inserts a row with independent copies of A, B and drums, including timing and automation. Later rows move down. A loop containing the source in the playback song expands by one bar. The two synth patches, drum kit, mixer, global effects, tempo and project feel stay shared. Drum swing and humanize overrides are local to the pattern.
+For a drum fill on the fourth repeat, stop playback, move to the fourth DR cell, press `Ctrl+U`, then `Enter` to edit. Only that cell gets a new slot. To vary the entire bar, press `Ctrl+D` on the source row instead. It inserts a row with independent copies of A, B, DX and drums, including timing and automation. Later rows move down. A loop containing the source in the playback song expands by one bar. The two synth patches, drum kit, mixer, global effects, tempo and project feel stay shared. Drum swing and humanize overrides are local to the pattern.
 
-Use one row at a time. Finish any working synth edits and load the source page first. Each copied track needs an unused slot on this page. A full song (128 rows) still allows in-place separation. Use `D` for a linked repeat of a row containing VOICE or DX. `Ctrl+D` is unavailable on a row with a DX assignment. Use `Ctrl+U` on an A, B or drum cell to vary just that part. `Ctrl+Z` in SONG toggles Undo/Redo. Undo frees the new slots and retains the Melody files on SD for Redo and saved projects. Save the project to keep the arrangement.
+Finish any working edits first. Each distinct copy needs a free slot on the loaded page. At 128 rows you can still separate a linked cell. A, B, DX and DR support separation. Undo releases the new slots and keeps Melody files required for Redo. Save the project to keep the arrangement.
 
 Important controls include:
 
 - `Up/Down`: Song row;
 - `Left/Right` moves across Synth A → Synth B → DX → Drums in the ALL view.
-- `Q..I`: assign an existing slot;
-- `G`: generate safe material and assign the selected cell;
-- double `G`: materialize Synth A + Synth B + Drums for the current row;
+- `Q..I` assign a slot from the current bank. `B` swaps banks.
+- `Ctrl+N` inserts a row. `Ctrl+M` removes it.
 - `Opt` on a Synth A/B cell: toggle that voice's source STEPS <-> MELODY;
 - `Backspace`: clear the current/selected Song cell;
-- `Ctrl+N` / `Ctrl+M`: insert / remove row;
-- `Alt+J` while stopped opens GENRE with TARGET set to TAKE. Press `G` to draft. `Enter` in the summary goes straight to the original SONG row and asks `OVERWRITE ROWS n-m? ENT YES  ESC NO` before overwriting occupied rows. During playback the shortcut shows `STOP FIRST`.
 - `F`: open FORM;
 - `Alt+X`: global LiveMix, not a Song-local discard command.
 
@@ -667,45 +429,21 @@ FORM builds ordinary Song rows from existing material using an energy curve. Pre
 - `N`: add a section;
 - `Backspace`: delete a section;
 - `1/2/3`: BUILD / DROP / WAVE curve. Opening FORM loads the form of the current genre (`FORM: <GENRE>`) when the genre changed since the last visit; your edits in the same genre are kept;
-- `G`: insert generated form rows after the source block (selection, otherwise the TAKE at the cursor);
+- `G` inserts rows referencing existing material from the source block. Check the preview first.
 - `F` / `Esc`: back to the normal Song grid.
 
 Energy is structural rather than a timbre macro: `SILENCE` is silence, `DR` drums, `DR+A` drums+bass, `DR+B` drums+lead without bass, `A+B` bass+lead without drums, `+B SPACE` adds the lead with a recurring rest, and `FULL` uses the full available arrangement including Voice. The inserted rows remain normal editable Song rows; one `Ctrl+Z` undoes the FORM insertion.
 
-## 7. MATERIAL — the first-session composition page
+## 7. MATERIAL
 
-In `Fn+M`, select SONG with up/down, then MATERIAL with left/right. Press `Enter`. The upper rows show the next destination. `LAST` identifies what was already added.
-
-| SONG in the launcher | MATERIAL before the first take |
-| --- | --- |
-| ![SONG in the launcher](docs/screenshots/0.9.78-dev/launcher.png) | ![MATERIAL before the first take](docs/screenshots/0.9.78-dev/material.png) |
-
-### Develop a four-bar take
-
-1. Use `Alt+Y` to set INTERNAL clock and 124 BPM. In GENRE (`Alt+V`) choose Electro, Electro Funk, RHYTHM AUTO and P3. Set APPLY to `PROFILE ONLY`, then press `Enter` on the APPLY row. Save your first `G` for MATERIAL so all available slots stay free.
-2. Open MATERIAL. Set `LENGTH 4B`, `STYLE P3` and `TO APPEND`. On `TO`, `Enter` restores APPEND after a manual change.
-3. Check that the destination says `FREE`. Press `G` once. While stopped, GroovePuter switches to Song mode and cues the first bar of the new take. On a blank project this is row 1. `LAST` shows the rows just added. `TO` moves to the next destination.
-4. Press `D` before editing the take or changing its musical context. While stopped, this cues the added section. To hear the join, open SONG, select the first new row and use `K`. `Ctrl+Z` on MATERIAL can undo the added cycle.
-
-In the [Electro Funk walkthrough](docs/user/QUICKSTART.md#4-develop-the-take), the first four bars grow into twelve. Depending on the take, the result can be `DEVELOP + BREAK`, `DEVELOP ONLY` or `BREAK ONLY`. During playback, the change takes effect at a bar boundary. A take can only be developed once. Selecting P3 after generation does not convert an existing take.
-
-If you see `HOUSE 8B: SET 4B P3, G THEN D`, keep House and start with a four-bar take at P3. A direct eight-bar House take is unavailable. With enough room, the added cycle gives 8 or 12 bars in total. Listen for the hats dropping out during the break and the pickup into the returning riff.
-
-The rhythm and recipe matter. For another example try House with Original or Club Groove, RHYTHM AUTO and P3. If you see `ACID CAN'T GROW: SONG F FORM` or the same message for another genre, open SONG with `Alt+6` and press `F` to use the genre’s form. If you see `TRY ANOTHER TAKE: G`, press `G` for a fresh take at the displayed destination.
-
+Use `Fn+6` and [capture the loop](#capture-a-loop-and-check-a-transition) to arrange your own parts. MATERIAL can still inspect occupied slots. Automatic creation and development are disabled. Accepted material from older sessions can still be edited, played and exported.
 ### Make room
 
 | All slots used by SONG | Confirm reuse of eligible slots |
 | --- | --- |
 | ![All slots used by SONG](docs/screenshots/0.9.78-dev/room.png) | ![Confirm reuse of eligible slots](docs/screenshots/0.9.78-dev/reuse.png) |
 
-Check `FREE n/16` on MATERIAL before pressing `G`. A four-bar TAKE needs four consecutive slots on the current pattern page. `NO ROOM IN SONG` is a different limit. Move `TO` to a suitable Song position.
-
-If you see `SONG USES 16: ALT+] NEXT PAGE`, press `Alt+]` and try `G` on a free page. `Alt+[` goes back. This keeps the Song intact. `D` needs the original TAKE on its page. Changing pages lets you start a new TAKE.
-
-Press plain `R` for MAKE ROOM. `REUSE n UNUSED SLOTS?` offers unedited takes generated this session, outside the Song and clear of current, Working, NEXT and Undo protection. `Enter` allows later reuse. `Esc` cancels. `R` then `S` opens the slot chooser. If the slots are split, use the next page.
-
-Permission alone erases nothing. Generation tries empty space first. **After replacement, Undo restores the Song rows but cannot recover the old slot contents.** Removing a Song row alone leaves its patterns in place.
+Review unused slots with `R`. Leave any needed material in place. If the current page is full, use `Alt+]` for another page. DX has 16 slots shared across pages.
 
 ## 8. MATERIAL BANK
 
@@ -719,14 +457,13 @@ Ctrl+Left/Right   TO +/-1
 Ctrl+Up/Down      TO +/-8
 Enter             capture current Song region
 D                 derive parent into selected slot
-G                 generate connected material at TO
 W                 INSERT before TO
 Alt+W             REPLACE at TO
 ```
 
 Clearing the whole Song is `Ctrl+Backspace`; `Alt+Backspace` on SONG only shows the hint `CTRL+BKSP CLEARS SONG`.
 
-Fresh multi-row Phrase generation is STOP-only. Here `D` means derive, not the MATERIAL DEVELOP action.
+In MATERIAL BANK `D` derives from the selected parent.
 
 ## 9. PERFORM and external keyboard
 
@@ -773,7 +510,7 @@ A playback plan holds 32 simultaneous notes. A Melody holds at most 128 events.
 
 ### HELPER
 
-The HELPER group replies over MIDI to what you play (`HELPER` OFF/ANSWER/DUET/RIFF; it was called PARTNER). The helper and the loop share one player and never play together: while `HELPER` is not OFF the LOOPER does not work, the `LOOPER` row shows `HELPER ON`, and `Z`/`C` show `LOOP: HELPER OFF FIRST`. Turn it off at INPUT > HELPER > OFF.
+Automatic replies are unavailable with Generation OFF. Use the looper for an exact repeat of your own input.
 
 ### TO MELODY
 
@@ -823,12 +560,11 @@ Target, zero and TILT on/off are per session. `SENS` and the axis choices are ke
 
 ### Words on the screen
 
-- `FEEL`: timing and strength of the hit (the FEEL page 3/3, and part G on DRUMS).
+- `FEEL`: timing and strength of the hit (the FEEL page 3/3, including drum swing).
 - `SOUND`: the timbre (the DRUMS tab "DRUM SOUND", SOUND on the synths).
 - `HOLD`: holding a looper layer (`B`); not the same as ARP HOLD or CHORD HOLD.
-- `HELPER`: the partner (reply, duet, RIFF; the old LOOP mode is now called RIFF).
+- `HELPER` shows the legacy reply controls. Replies stay off in this build.
 - `DX ROUTE`: the loop plays on the channel and target of PERFORM DX.
-- `P1`/`P2`/`P3`: the levels of the generation style.
 
 ## 10. MIDI Player and HUB MIDI
 
@@ -926,9 +662,9 @@ With a loaded MIDI session:
 - `Y` opens GRAB when the MIDI file is paused or stopped.
 - `H`: return to Player.
 
-Solo a layer with `S`. While listening, press `A` on the first bar and `E` on the last bar you want to keep. Pause with `Space` and press `Y` to see the notes. Without an active A-B loop, GRAB starts at the current bar and takes up to GEN LENGTH bars, stopping at the end of the file.
+Solo a layer with `S`. While listening, press `A` on the first bar and `E` on the last bar you want to keep. Pause with `Space` and press `Y` to see the notes. Without an active A-B loop, GRAB starts at the current bar and takes up to GRAB LENGTH bars, stopping at the end of the file.
 
-Check the phrase and the proposed free slot on the current page. `Tab` switches between SYNTH A and B for this capture only. The initial choice follows GEN TARGET. An unsaved edit protects that synth, so you can switch to the other one. `Esc` cancels without writing. Press `Y` again to save and open the new melody in the piano roll. You can leave the preview open as long as you need.
+Check the phrase and the proposed free slot on the current page. `Tab` switches between SYNTH A and B for this capture only. The initial choice follows INPUT TARGET. An unsaved edit protects that synth, so you can switch to the other one. `Esc` cancels without writing. Press `Y` again to save and open the new melody in the piano roll. You can leave the preview open as long as you need.
 
 Melodies occupy 1, 2, 4 or 8 bars. A `+` marks an extra empty bar. A `*` by the note count means some notes crossed the selection boundary. GRAB takes notes starting inside the range and trims any that extend beyond its end.
 
@@ -1018,7 +754,7 @@ After an edit, GroovePuter waits for about five seconds of inactivity before att
 - After a restart or Load Scene, GroovePuter tries a readable recovery copy first. If you see `Recovered unsaved project` or `RECOVERED; NEXT CLEARED`, inspect the arrangement. Use Save As with a fresh name to keep that version separately.
 - At `AUTOSAVE FAILED / CHECK SD` or `SAVE FAILED / CHECK SD AND RETRY`, keep the project open. Check the card and available space, then retry Save. Wait for a success message before restarting or removing the card.
 
-`Ctrl+Z` handles the last supported local edit. In STEP SETTINGS this can be a single key press. In SONG the copy command can be undone or redone. Keep project copies for longer history. Local Undo cannot reverse writes already sent to SEQTRAK.
+**History.** Use `Ctrl+Z` for Undo and `Ctrl+Y` for Redo. Four reversible local edits fit in memory. A block counts as one. A new edit discards the redo branch. A single retained edit also supports the earlier toggle. Loading another project clears history. Leaving a working Melody can drop history that requires that slot. Use `V` for the last looper pass and Save As to keep an independent project. Device writes have no local Undo.
 
 ## 12. Export MIDI
 

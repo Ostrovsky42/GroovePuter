@@ -5,11 +5,12 @@ import struct
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
-assert re.fullmatch(r"0\.9\.78-dx\.[1-9][0-9]*(?:p\.[1-9][0-9]*)?", VERSION)
+assert re.fullmatch(r"0\.9\.78-rc\.[1-9][0-9]*", VERSION)
 # The published Instrument Polish guide and original captures retain their
 # actual version. The current DX manual, key map and build use VERSION.
 PREVIEW = "0.9.78-dev"
 SCREENSHOTS = ROOT / "docs/screenshots" / PREVIEW
+CURRENT = ROOT / "docs/screenshots" / VERSION
 
 help_content = (ROOT / "src/ui/global_help_content.h").read_text()
 overlay = (ROOT / "src/ui/global_help_overlay.h").read_text()
@@ -63,7 +64,7 @@ assert "Ctrl+H" not in smf
 assert "drawDrumInputLockedFooter" in drum
 assert '"ARROWS:GRID Q-I:PAT"' in drum
 assert '"C1/2:BANK Alt[]:PAGE"' in drum
-assert '"G:GEN Alt+G:ALL Q-I:PAT B:Bank"' in drum_legacy
+assert '"OPT:RHYTHMS Q-I:PAT B:BANK"' in drum_legacy
 assert '"DRUM Alt[]:PG"' in drum_legacy
 assert '"REF         Mutable pattern references"' in help_content
 
@@ -88,7 +89,7 @@ assert '"GEN 2/3"' in genre_page
 # Keep the Instrument Polish pre-release distinct from the stable package.
 assert readme.startswith("# GroovePuter\n")
 assert "M5Stack Cardputer ADV" in readme
-assert f"Experimental MIDI branch · {VERSION}" in readme
+assert f"Standalone candidate · {VERSION}" in readme
 assert f"## Build and test {VERSION}" in readme
 assert 'export GROOVEPUTER_BUILD_VERSION="$(cat VERSION)"' in readme
 assert f"Instrument Polish · {PREVIEW}" in readme
@@ -109,7 +110,7 @@ assert "Fn+M      workspace launcher" in readme
 assert re.search(r"v0\.9\.38.*(?:stable|latest published)|(?:stable|latest packaged).*v0\.9\.38",
                  readme, re.I), "README must identify the stable v0.9.38 package"
 assert "GEN is the optional middle page" not in readme
-assert "GEN is the optional middle" in readme
+assert "INPUT 2/3" in readme and "Generation" in readme and "OFF" in readme
 assert "two workflow pages" in readme
 
 quickstart = quickstart_path.read_text()
@@ -117,8 +118,8 @@ quickstart_ru = quickstart_ru_path.read_text()
 assert quickstart.startswith("# GroovePuter — First Five Minutes")
 assert "(QUICKSTART.ru.md)" in quickstart and "(QUICKSTART.md)" in quickstart_ru
 for guide in (quickstart, quickstart_ru):
-    assert f"v{PREVIEW}" in guide and "(../../MANUAL.md)" in guide
-    for action in ("Space", "Fn+M", "G", "D", "Ctrl+Z", "Alt+H", "Alt+V", "Alt+0", "Alt+Enter"):
+    assert f"v{VERSION}" in guide and "(../../MANUAL.md)" in guide
+    for action in ("Space", "Fn+M", "Ctrl+B", "D", "Ctrl+Z", "Ctrl+Y", "Ctrl+U", "Fn+7", "Z", "V", "Alt+H", "Alt+V", "Alt+0", "Alt+Enter"):
         assert f"`{action}`" in guide, action
     for internal_term in ("provenance", "lineage", "MaterialVersion", "ReferenceRole"):
         assert internal_term not in guide, internal_term
@@ -128,10 +129,9 @@ for guide in (quickstart, quickstart_ru):
     assert "`Alt+Enter`" in guide[guide.index("WORKING UNSAVED"):guide.index("**Load Scene**")]
     assert guide.index("**Load Scene**") < guide.index("**Export MIDI**")
     assert "/grooveputer/midi/" in guide
-assert "legacy FEEL page" not in quickstart
-assert "`Alt+V` opens GENRE" in quickstart
-assert "middle **GEN** panel" in quickstart
-assert "You do not need this panel for" in quickstart
+    for label in ("INPUT 2/3", "TO MELODY", "Generation", "OFF", "COUNT IN", "MUTE", "ATLAS 4"):
+        assert label in guide, label
+    assert "DEVELOP" not in guide and "Press `G`" not in guide
 
 assert f"DX hardware candidate · v{VERSION}" in docs_index
 assert f"v{PREVIEW}" in docs_index and "PDF" in docs_index
@@ -153,9 +153,9 @@ assert "(docs/releases/0_9_38_RELEASE.md#" in manual
 assert "NAME USED: ENTER REPLACES" in manual and "Save As" in manual
 assert "WORKING UNSAVED" in manual and "AUTOSAVE FAILED / CHECK SD" in manual
 assert "GENERATE: GENRE -> FEEL" in manual
-assert "GEN is the optional local generation-target panel inside GENRE" in manual
+assert "GRAB LENGTH" in manual and "Generation" in manual
 assert "SONG:     SONG -> MATERIAL -> MATERIAL BANK" in manual
-assert "DEVELOP + BREAK" in manual
+assert "Ctrl+U" in manual and "Ctrl+Y" in manual
 assert "`Alt+Enter` / `Ctrl+Enter`: ACCEPT" in manual
 assert "Pattern or Melody" in manual
 assert "GENERATION -> FEEL" in manual
@@ -166,7 +166,7 @@ assert "`Alt+V` opens GENRE" in manual
 assert "GENRE 1/2" not in manual
 assert "FEEL 2/2" not in manual
 assert "### GENRE 1/3" in manual
-assert "### GEN 2/3" in manual
+assert "### INPUT 2/3" in manual
 assert "### FEEL 3/3" in manual
 assert "### FORM" in manual
 assert "GRAB" in manual
@@ -203,7 +203,7 @@ assert "## First Five Minutes" in keys
 for expected in (
     "`Space`",
     "`Fn+M`",
-    "Generate the thing you are looking at",
+    "`Ctrl+B`", "`Ctrl+Y`", "INPUT 2/3",
     "`D`",
     "`Ctrl+Z`",
     "`Alt+H`",
@@ -211,33 +211,32 @@ for expected in (
     assert expected in keys
 assert "| `Alt+V` | GENRE |" in keys
 assert "GENERATE: GENRE -> FEEL" in keys
-assert "GEN is a local panel inside GENRE" in keys
+assert "GRAB LENGTH" in keys
 assert "MATERIAL BANK keeps `D` as derive" in keys
 assert "slot's saved descriptor selects" in keys
 assert "## GENRE 1/3" in keys
-assert "## GEN 2/3" in keys
+assert "## INPUT 2/3" in keys
 assert "## FEEL 3/3" in keys
 assert "## MATERIAL BANK" in keys
 assert "## GENERATION 3/3" not in keys
 assert "PAUSE MIDI FIRST" not in keys
 
-# The GENRE draft and SONG JAM share controls but place different parts.
+# Test the current routes explicitly. The earlier GEN/TAKE help applied only
+# to the legacy generator. It must not leak into this firmware.
 for doc in (manual, keys):
-    assert "KEEP (padlock)" in doc
-    assert "OPEN = EMPTY" in doc and "ALL ON PARTS" in doc
-    assert "HOUSE 8B: SET 4B P3, G THEN D" in doc
-    assert "ACID CAN'T GROW: SONG F FORM" in doc
-
-# On-device Help must remain truthful about current hard-global navigation and expose
-# the actual MATERIAL hero actions. GEN is discoverable as the middle local panel.
+    for label in ("`Ctrl+B`", "`Alt+J`", "`Ctrl+X`", "PAIR", "Ctrl+Y", "Ctrl+U", "ATLAS 4", "COUNT IN"):
+        assert label in doc, label
+    for retired in ("HOUSE 8B: SET 4B P3, G THEN D", "Generate the thing you are looking at",
+                    "DX assignment. Use", "DEVELOP fresh TAKE", "GENRE with TARGET TAKE"):
+        assert retired not in doc, retired
 assert '"Fn+M        Workspace launcher"' in help_content
 assert '"Alt+V       GENRE"' in help_content
 assert '"Alt+V       FEEL (legacy)"' not in help_content
 assert '"Alt+V       Groove Lab"' not in help_content
-assert '"--- GEN 2/3 (Tab) ---"' in help_content
-assert '"G           New TAKE at TO"' in help_content
-assert '"D           DEVELOP fresh TAKE"' in help_content
+assert '"--- INPUT 2/3 (Tab) ---"' in help_content and '"INPUT 2/3"' in genre_page
+assert '"C           Capture loop in PATTERN"' in help_content
 assert '"R           Make room / reuse"' in help_content
+assert "G:GEN Alt+G:ALL" not in (ROOT / "src/ui/global_help_content.h").read_text()
 
 assert groove_lab.startswith("# Groove Lab — Historical Page Note")
 assert "Mode Page is retired" in groove_lab
@@ -281,7 +280,7 @@ for path, text in ((ROOT / "MANUAL.md", manual), (quickstart_path, quickstart),
     links.update(re.findall(r"\]\(([^)\s]+\.png)\)", text))
     for link in links:
         image = (path.parent / link).resolve()
-        assert image.parent == SCREENSHOTS, f"Wrong screenshot version in {path}: {link}"
+        assert image.parent in ({SCREENSHOTS, CURRENT} if text is manual else {CURRENT}), f"Wrong screenshot version in {path}: {link}"
         width, height = png_size(image)
         if image.name not in {"reaper-live.png", "reaper-import.png"}:
             assert width >= 240 and width % 240 == 0 and height == 135 * (width // 240), (

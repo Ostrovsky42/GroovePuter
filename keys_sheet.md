@@ -1,6 +1,6 @@
-# SEQTRAK Studio keys · 0.9.75-polish.1
+# GroovePuter · Cardputer ADV and SEQTRAK Studio
 
-**Project DX · 0.9.78-dx.15p.2** · `Fn+3` or `Alt+3` opens the [DX track](MANUAL.md#dx-midi-track). `Opt` or `Alt+R` switches between STEPS and MELODY. Use `Alt+O` on DX to toggle local sound. On MIDI, press `O` for ports, `M` for memory, `D` for timing, `P` for DSP or `C` for cores. On C, press `Enter` while stopped to change mode. Use `J` for DUAL timings, `K` for DETAIL voices and `T` for outgoing Clock. In HUB (`Fn+5`), select DX and use `Q..I` to switch slots and `B` to change banks. In SONG (`Fn+6`), use the same keys in the DX column between B and DR to assign a slot. In the project’s HUB OVERVIEW, `3` mutes DX and `-` lowers the selected local volume. [DX test guide](docs/testing/DX_MIDI_11.ru.md).
+**Project DX · 0.9.78-rc.1** · `Fn+3` or `Alt+3` opens the [DX track](MANUAL.md#dx-midi-track). `Opt` or `Alt+R` switches between STEPS and MELODY. Use `Alt+O` on DX to toggle local sound. On MIDI, press `O` for ports, `M` for memory, `D` for timing, `P` for DSP or `C` for cores. On C, press `Enter` while stopped to change mode. Use `J` for DUAL timings, `K` for DETAIL voices and `T` for outgoing Clock. In HUB (`Fn+5`), select DX and use `Q..I` to switch slots and `B` to change banks. In SONG (`Fn+6`), use the same keys in the DX column between B and DR to assign a slot. In the project’s HUB OVERVIEW, `3` mutes DX and `-` lowers the selected local volume. [DX test guide](docs/testing/DX_MIDI_11.ru.md).
 
 **A, B and DX** · From NOTES press `Tab` for LOCAL or `Alt+Tab` for MIDI. Left/right select, up/down change, `Ctrl` fine, `Esc` back. `Enter` opens SWEEP on MIDI or MORE on A/B LOCAL. In MORE, choose TYPE or PRESET with left/right, change with up/down and press `Enter` to apply.
 
@@ -43,7 +43,7 @@ When you use `Alt+T` from a local melody, the linked SEQTRAK Roll opens a 17-row
 In the local Melody Roll, use `Shift+J` to zoom between one, two and four bars, up to the phrase length. Plain `J` joins notes locally and changes zoom in SEQTRAK. The labels `GP MUTE`, `HEAR` and `SQ MUTE` distinguish a local track, temporary listening and a device request. In HUB, `--` means unknown. `REQUESTED` identifies a value sent to the device without readback.
 
 - `Alt+U` opens LIVE CONTROL on project pages. `Ctrl+1..0` toggles temporary mutes. Hold `1..0` for solo or `Q/W/E/R` for a macro punch. Release to restore the preceding mix or macro values. Closing the panel or leaving the page clears temporary overrides. Use `Space` for normal transport and `Alt+Space` for emergency Panic.
-- MATERIAL shows `FREE n/16`. For `NO ROOM` check `R` for unused slots or `Alt+]` for the next page and `G` for a new TAKE.
+- Capture the loop in SONG with `C` while Song mode is off.
 - DRUMS → SOUND has SWING and HUMAN. Manual swing delays steps 2, 4, … across all lanes. Enter restores AUTO.
 - MIDI Player: `Enter` plays the selected file, `Space` pauses. Sound needs a USB or DIN instrument. A crossed-out track has no output: `H` chooses one, `M` sends all channels (RAW).
 - MIDI Player `D` shows the active profile and clock, USB mount flag (`M`), TX/RX, rejected sends, busy/stall counts and the file queue (`Q`). `DIN OPEN` means the local output is open. The cable and receiver cannot be detected.
@@ -169,27 +169,20 @@ SEQTRAK HUB CH11 SAMPLER — keys 1–7 queue audition notes 60–66 on channel 
 
 ## GENRE keys
 
-Open with `Alt+V`. Check the line beside **G** before generating. **Enter** follows **APPLY** even when the G target is MELODY or TAKE.
+`Alt+V` opens GENRE. On KEY use Left/Right for the root and `M` for the scale. Choose PROFILE ONLY before applying a profile. Check +SOUND and the output route before confirming a sound preset. The old automatic fill, JAM, TAKE, HELPER replies and DEVELOP requests are disabled. Existing accepted parts remain playable and editable.
 
-| Key | Effect |
-|---|---|
-| ↑ / ↓, ← / → | Select a field, then change its value. `*` marks a difference from the active `SCENE`. |
-| Tab, Esc | Tab opens GEN to set the target. Esc returns to GENRE. Tab again from GEN opens FEEL. |
-| G | `STEPS 1B` replaces drums and A+B, or just A+B with `KEEP DRUMS`. `MELODY A/B` keeps steps and drums. `TAKE 4B` opens a draft while stopped. |
-| Enter | Open the RECIPE list or KEY scale list. Elsewhere on GENRE and on GEN, run APPLY and send the sound preset when available. |
-| M | Cycle `Profile only`, `New steps`, or new steps with the displayed BPM. On KEY, M changes scale instead. |
-| P | Cycle STYLE through P1 (original), P2 (variation), P3 (transform). |
-| ← / →, H on KEY | Change root immediately, or open harmony choices with H. |
+### INPUT 2/3
 
-`!` marks a tempo outside the suggested range. Browsing keeps the current BPM. `QUEUED` means new steps start at the next bar.
-
-In the [TAKE grid](src/ui/docs/keys.md#genre-take-grid), `Enter` toggles KEEP (padlock) and OPEN. `G` rerolls open cells in enabled bars. `O` switches a bar off or on. `Esc` opens the summary.
-
-- **TAKE** places only kept cells. OPEN cells become rests.
-- **JAM** starts with `J` in SONG while stopped. Press `J` again to review all parts in enabled bars. KEEP protects cells from rerolls. Both modes omit disabled bars.
-
+`Tab` opens the manual MIDI GRAB defaults. Use Up/Down to select TARGET or GRAB LENGTH and Left/Right to choose A/B or 1/2/4/8 bars. Press `Tab` again for FEEL or `Esc` for GENRE. The page is inside GENRE. `Fn+M` → GENERATE [OFF] opens the same device setting as PROJECT → DEVICE → Generation. ATLAS 4 has no verified data in this build. A project cannot turn it on.
 ## Local SYNTH MELODY
 
+**MELODY on A, B and DX.** Put the cursor at one corner and press `Ctrl+B`. Extend the solid frame with the arrows. `Ctrl+Left/Right` steps across bars. The selection includes notes whose attacks and pitches are inside it. A long note that began to the left stays put. `A/Z` walks the key, `Ctrl+Up/Down` shifts semitones, `S/X` shifts octaves and Backspace deletes the selected attacks. `Ctrl+A` selects the entire bar. `Alt+J` zooms the local Roll through 1, 2 and 4 bars. Plain `J` joins notes.
+
+Use `Ctrl+C` to copy or `Ctrl+X` to move. Aim the broken outline with the arrows. `Ctrl+V` commits the preview and `Esc` cancels without cutting the source. A conflict, an incompatible clipboard or a note outside the phrase stops the operation. `Ctrl+Fn+C` is for a whole Melody.
+
+**STEPS on A, B and DX.** Leave NOTE ENTRY. Press `L` for PAIR. Use `Ctrl+A` → `Ctrl+C` → Down → `Ctrl+V` to copy all 16 steps to the next slot. No intermediate Esc is needed. Check the destination before replacing its steps. Use `Ctrl+arrows` for a smaller region. At the last slot, move back to a slot with a neighbour.
+
+**History.** Use `Ctrl+Z` for Undo and `Ctrl+Y` for Redo. Four reversible local edits fit in memory. A block counts as one. A new edit discards the redo branch. A single retained edit also supports the earlier toggle. Loading another project clears history. Leaving a working Melody can drop history that requires that slot. Use `V` for the last looper pass and Save As to keep an independent project. Device writes have no local Undo.
 **Alt+I** (stopped): arm or disarm playback of the saved Melody without changing
 the Working variant. **Space** plays; stopping returns to Working.
 See [local Melody comparison](docs/local-melody-compare.md).

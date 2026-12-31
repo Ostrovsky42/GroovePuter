@@ -157,7 +157,7 @@ assert 'kToolContextNames[] = {\n    "KEY", "CHORD", "ARP", "RHYTHM", "INPUT", "
 assert "kPartnerRowFirst = performInputRow(PerformInputRow::Helper);" in header
 assert "kPartnerRowLast = performInputRow(PerformInputRow::NewRiffIf);" in header
 # PARTNER rows and handlers stay.
-for text in ('drawRow(ir(InRow::Helper), "HELPER", helperModeName(partner), true);',
+for text in ('drawRow(ir(InRow::Helper), "HELPER", helperModeName(partner),\n                    GroovePuterState::legacyGenerationAllowed());',
              'drawRow(ir(InRow::Variation), "VARIATION"', 'drawRow(ir(InRow::NewRiffIf), "NEW RIFF IF"',
              "cyclePartnerSetting(row, direction);", "partner.cycleMode(direction);",
              'partner.mode() == PartnerMode::Loop ? "RIFF" : partner.modeName()',

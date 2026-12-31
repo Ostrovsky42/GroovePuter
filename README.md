@@ -1,8 +1,10 @@
 # GroovePuter
 
-**A pocket groovebox for the M5Stack Cardputer ADV.** Jam with three synth tracks (A, B and DX) and seven drum lanes. DX can also drive a local TB-303. Lift a melody from a MIDI file and export your song to a DAW.
+**A pocket groovebox for the M5Stack Cardputer ADV.** Play A, B and DX, add drums, move notes as a block and turn your loop into a song. Start with [your own playing](docs/user/QUICKSTART.md) · [Своя партия за пять минут](docs/user/QUICKSTART.ru.md).
 
-**Experimental MIDI branch · 0.9.78-dx.15p.2** · Open [DX](MANUAL.md#dx-midi-track) with `Fn+3` or `Alt+3`. Edit STEPS or MELODY and [export the Song](MANUAL.md#12-export-midi) even with MIDI output disabled. On DX, press `Alt+O` to toggle the local TB-303. On the DX MIDI tab, press `O` for ports, `D` for timing, `P` for the audio breakdown or `C` for core usage. Cardputer starts in DUAL if available. Press `Enter` on C while stopped to compare SERIAL, DUAL and DETAIL. Use `J` for DUAL timings and `T` for outgoing Clock counts. To play an external instrument, choose SEQTRAK (CH10) or REAPER (CH3) and enable INT + MIDI. In `Alt+Y` choose INTERNAL, USB or DIN for clock. Older external-clock settings load as USB. DIN users need to select DIN once.
+**Release on hold.** This local candidate needs a check on the device. Generation is OFF. `Fn+M` → GENERATE [OFF] opens PROJECT → DEVICE. The [Atlas 4 data source](docs/atlas4/README.ru.md) is missing. The older catalog cannot turn it on.
+
+**Standalone candidate · 0.9.78-rc.1** · Open [DX](MANUAL.md#dx-midi-track) with `Fn+3` or `Alt+3`. Edit STEPS or MELODY and [export the Song](MANUAL.md#12-export-midi) even with MIDI output disabled. On DX, press `Alt+O` to toggle the local TB-303. On the DX MIDI tab, press `O` for ports, `D` for timing, `P` for the audio breakdown or `C` for core usage. Cardputer starts in DUAL if available. Press `Enter` on C while stopped to compare SERIAL, DUAL and DETAIL. Use `J` for DUAL timings and `T` for outgoing Clock counts. To play an external instrument, choose SEQTRAK (CH10) or REAPER (CH3) and enable INT + MIDI. In `Alt+Y` choose INTERNAL, USB or DIN for clock. Older external-clock settings load as USB. DIN users need to select DIN once.
 
 **[Synth controls](MANUAL.md#local-and-midi)** · On A, B and DX, press `Tab` from NOTES to edit local sound or `Alt+Tab` to send MIDI CC. Left/right select a parameter, up/down change it. Hold `Ctrl` for fine changes. Press `Esc` to go back.
 
@@ -36,16 +38,16 @@ The preview bundle includes two printable manuals, `GroovePuter_0.9.78-dev_Manua
 - **Try a different mix.** Open [Live Control](docs/testing/LIVE_CONTROL_ACCEPTANCE.md) with `Alt+U`. Use `Ctrl+1..0` to mute tracks temporarily. Hold digits for solo or `Q/W/E/R` for a macro punch. `Esc` releases temporary controls, including mutes.
 - **Compare a Melody.** With internal clock and Song mode off, edit a saved Melody on Synth A or B and stop playback. Press `Alt+I` then `Space` to [hear Saved while viewing Working](MANUAL.md#compare-working-and-saved). Stop to return to Working.
 
-## Start a four-bar jam
+## Record a loop
 
-Use a writable microSD card, the internal clock and the built-in instruments. Start with playback stopped.
+1. Use a backed-up microSD card, low headphone volume and internal clock. Save any work under an unused name before choosing **New**.
+2. In `Fn+7` choose KEY → TARGET A and internal sound. In LOOP set one bar and LOOP CH to TARGET. Press `Z`, wait through the count-in and play. `V` undoes an overdub.
+3. Stop the loop with `C`. Select TO MELODY, check the target and confirm twice. In `Fn+1` press `Alt+Enter` to keep it. Add hits in `Fn+4` with the arrows and `Enter`.
+4. In `Fn+6` with Song mode off, press `C`, check the row and press `Enter`. For a linked repeat use `D`. To change just one drum bar, use `Ctrl+U` on that drum cell at STOP. Save the project.
 
-1. Press `Alt+0` and use `Tab` to reach **SCENES**. To keep the open project, select **Save**. Press `Enter` to update it or `A` to save a copy under an unused name. Wait for confirmation before choosing **New** and confirming the new name.
-2. Press `Alt+6` for **SONG**. On the first row, press `J`. Four bars start playing. JAM needs four consecutive free pattern slots. If the Song uses all 16, move to the next pattern page with `Alt+]`. Check [MAKE ROOM](MANUAL.md#make-room) before reusing any occupied slots.
-3. Use the arrows to select **BASS** in bar 1. Press `Enter` to lock it. Do the same for **DRUM** in bar 2. The display now reads `KEEP 2/12`. Press `G` to hear a new take around those parts. Playback restarts at the first enabled bar.
-4. Press `J` to review the take, then `Enter` to see the destination. Check that rows 001–004 are empty and press `Enter` to place the music. Use `Esc` to go back.
-
-**JAM places every enabled part in the song.** The locks protect your choices while you try variations. To place only the cells you mark, start a [TAKE](MANUAL.md#genre-take-grid) with `Alt+J` from SONG.
+| Select notes with `Ctrl+B` | Preview a move with `Ctrl+X` | Check the Song row |
+| --- | --- | --- |
+| ![MELODY block](docs/screenshots/0.9.78-rc.1/clean-block.png) | ![Move preview](docs/screenshots/0.9.78-rc.1/cyber-destination.png) | ![SONG preview](docs/screenshots/0.9.78-rc.1/capture.png) |
 
 ## Take a melody from a MIDI file
 
@@ -88,7 +90,7 @@ In **SONG**, press `D` to repeat a row. To give the repeat a different beat, sto
 - **Save the project.** Stop playback and choose **PROJECT → SCENES → Save**. If you see `WORKING UNSAVED`, review the synth edit. To keep it, press `Alt+Enter` in the synth editor and save the project again. If a save fails, keep the project open, check the card and retry before loading another project.
 - **Open it in your DAW.** Stop playback and choose [Export MIDI](MANUAL.md#12-export-midi) in SCENES. On the first export press `Enter` to review the channels, then `Enter` again to write the file to `/grooveputer/midi/`. A Song with DX notes gets one extra DX track. Save the project again to keep the map.
 
-[SONG and JAM guide](docs/SONG_PAGE_QUICKSTART.md) · [Develop a take with MATERIAL](MANUAL.md#develop-a-four-bar-take) · [Perform and record a loop](MANUAL.md#9-perform-and-external-keyboard)
+[SONG controls](MANUAL.md#6-song) · [Copy or move notes](MANUAL.md#2-blocks-and-history) · [Save and reopen](MANUAL.md#11-save-and-undo)
 
 ## Record live MIDI in REAPER
 
@@ -128,7 +130,7 @@ Alt+9     genre
 Alt+0     project, settings and export
 ```
 
-GENERATE has two workflow pages, **GENRE** and **FEEL**. GEN is the optional middle panel inside GENRE. Press `Tab` once to choose a generation target, then again for timing and velocity controls.
+`Alt+V` opens GENRE. GENRE and FEEL remain two workflow pages. The INPUT 2/3 panel inside GENRE controls the default target and length for MIDI GRAB.
 
 <details>
 <summary>Compare seven screens in CLEAN and CYBER · 0.9.75-polish.1</summary>
@@ -155,7 +157,7 @@ GENERATE has two workflow pages, **GENRE** and **FEEL**. GEN is the optional mid
 
 For M5Launcher, choose **`GroovePuter-0.9.38.bin`**. The full `.merged.bin` image overwrites the first 4 MB, including M5Launcher and your saved USB role. If upgrading from v0.9.24 or earlier, move `scenes`, `patterns`, `projects` and `midi` under `/grooveputer/` after making a backup.
 
-## Build and test 0.9.78-dx.15p.2
+## Build and test 0.9.78-rc.1
 
 Use Arduino CLI for the Cardputer ADV build. The installer pins the M5Stack board package and libraries, including NimBLE-Arduino 2.6.0. If your Arduino libraries are outside the default sketchbook, point `GROOVEPUTER_NIMBLE_PATH` at the NimBLE-Arduino 2.6.0 library directory. These commands build the firmware without flashing the device.
 

@@ -1,68 +1,38 @@
 # GroovePuter — First Five Minutes
 
-**v0.9.78-dev · M5Stack Cardputer ADV** · [По-русски](QUICKSTART.ru.md) · [Full manual](../../MANUAL.md)
+**v0.9.78-rc.1 · M5Stack Cardputer ADV** · [По-русски](QUICKSTART.ru.md) · [Manual](../../MANUAL.md)
 
-Make a four-bar Electro Funk groove, add a contrasting section and export the Song as MIDI. You need a writable microSD card. The built-in instruments provide the sound. Leave external MIDI equipment disconnected for this first session.
+Use headphones at low volume and a writable microSD card with a backup. Leave external MIDI disconnected. This walkthrough starts with your own playing.
 
-If the Save row shows `SAVED | WORKING A+B*`, both synth edits still need a decision. Press `Esc` at a discard prompt. Review each local synth and press `Alt+Enter` to accept it, then save again.
+## 1. Open a blank project
 
-## 1. Start in a fresh project
+On a clean start you see OVERVIEW. For an existing project, open **PROJECT** with `Alt+0`, then `Tab` to **SCENES**. Choose Save and press `A` for Save As. Use a fresh name. At `NAME USED: ENTER REPLACES`, press `Esc` to keep the existing file. If you see `WORKING UNSAVED`, keep the edits with `Alt+Enter` in the synth editor and save again. Select **New**, enter a name and confirm. Use INTERNAL in `Alt+Y`.
 
-Insert the card before powering on. Press `Alt+0` to open PROJECT. Use `Tab` to find DEVICE and start with **Main Volume** low. Switch to **SCENES** with `Tab`.
+![OVERVIEW on first launch](../screenshots/0.9.78-rc.1/overview.png)
 
-**Check the open project first.** GroovePuter may have reopened a previous scene. On **Save**, press `A` and enter an unused name for a separate copy, or press `Enter` to update the original. At `NAME USED: ENTER REPLACES`, press `Esc` to avoid overwriting another project. If you see `WORKING UNSAVED`, follow [step 5](#5-save-reopen-and-export) before continuing.
+## 2. Play a line and keep the timing
 
-Choose **New**, press `Enter`, keep the suggested name or enter your own and press `Enter` again. Wait for `Blank project created`.
+Press `Fn+7` for PERFORM. Use `Tab` to open the tools and move between tabs. In KEY choose TARGET A. Check the internal output with `Alt+O`. In LOOP set one bar, LOOP CH to TARGET and QUANTIZE to 0%. Close the tools with `Esc`.
 
-## 2. Choose the groove
+Press `Z`, wait for the one-bar COUNT IN and play on the two letter rows. Listen as the bar repeats. Use `Z` for an overdub and `V` to undo that pass. Stop the loop with `C`. In LOOP select **TO MELODY**, press `Enter`, check the target and press `Enter` again within four seconds. At `Fn+1`, keep the result with `Alt+Enter`. Saving the project is still required.
 
-1. Open TEMPO with `Alt+Y`. Press `Down` then `Left` to select **INTERNAL** clock. Press `Up` and use left/right to set **124 BPM**. Close with `Esc`.
-2. `Alt+V` opens GENRE. Use up/down to choose a field and left/right to change it. Set **GENRE Electro**, **RECIPE Electro Funk** and **RHYTHM AUTO**. Press `P` until STYLE reads **P3**.
-3. Select the **APPLY** row. Use `M` until it reads **PROFILE ONLY**, then press `Enter`. Leave `G` for MATERIAL. Generating a bar here would use slots needed for the arrangement.
+## 3. Move a few notes and add drums
 
-![GENRE with Electro, Electro Funk, AUTO rhythm and P3 selected.](../screenshots/0.9.78-dev/genre.png)
+In MELODY press `Ctrl+B` at a note, then use the arrows to extend the frame. `Ctrl+X` previews a move. Aim with the arrows and press `Ctrl+V` to place, or `Esc` to cancel. Only notes starting inside the frame move. Use `Ctrl+Z` to undo and `Ctrl+Y` to redo. Keep the edit with `Alt+Enter`.
 
-`Tab` opens the middle **GEN** panel. You do not need this panel for this take. If you opened it, press `Esc` to return.
+![Selected notes inside a solid frame](../screenshots/0.9.78-rc.1/clean-block.png)
+![Destination before placing](../screenshots/0.9.78-rc.1/cyber-destination.png)
 
-## 3. Put four bars in the Song
+Press `Fn+4` and choose KICK on the grid. Use the arrows and `Enter` to place hits. Add a second lane. Press `Space` to listen and stop.
 
-Press `Fn+M`. Choose **SONG** with up/down, then **MATERIAL** with left/right and press `Enter`. Set `LENGTH 4B` and `STYLE P3`. If `TO` says `EXPLICIT`, select that row and press `Enter` to restore `APPEND`. In the blank project, look for `APPEND A1` and `FREE`.
+## 4. Make a second bar sound different
 
-![MATERIAL before generation. The first four bars will start at row 1 of Song A.](../screenshots/0.9.78-dev/material.png)
+In `Fn+6` switch to PATTERN with `Alt+M` if needed. Press `C`, check the slots and row, then `Enter`. MUTE and EMPTY mean a rest. Individual drum mutes remain shared. Press `D` on that row for a linked repeat. Stop, select DR on the second row and press `Ctrl+U` to give only that cell a separate slot. Open it with `Enter` and change one hit. The bass stays linked. Back in SONG, turn on Song mode and listen with `Space`. At STOP try `K` on row two to hear the join and `Esc` to return.
 
-Press `G` once. `LAST A01-A04` shows the four rows you just made. `APPEND A5` is where the next take would go. Song mode turns on automatically. Press `Space` to listen, raise the volume as needed, then press `Space` again to stop.
-
-![MATERIAL after G. LAST covers rows 1–4 and the next destination is A5.](../screenshots/0.9.78-dev/take.png)
-
-## 4. Develop the take
-
-While still on **MATERIAL**, press `D` before changing the take or its settings. In this example, `GROW 8B` adds rows 5–12 to the first four bars. You may get only a break or only a development section. Press `Space` to hear the new part and stop again. `Ctrl+Z` on MATERIAL undoes the last supported change.
-
-![GROW adds eight bars to Song A, starting at row 5 and ending at row 12.](../screenshots/0.9.78-dev/grow.png)
-
-To hear the transition, open SONG with `Alt+6`, select row 5 while stopped and press `K`. Listen to rows 4 and 5 repeating, then press `K` again to leave the preview. If asked to enable Song mode, press `Alt+M` for `Song: ON`. On SONG, `D` makes a linked repeat. `Alt+H` shows the controls for the current page.
+![Review the loop before placing it](../screenshots/0.9.78-rc.1/capture.png)
 
 ## 5. Save, reopen and export
 
-1. Stop playback. Open **PROJECT → SCENES** with `Alt+0` and `Tab`. Select **Save**, press `Enter` and wait for `Project and songs saved`. If you see `WORKING UNSAVED`, review the local synth edit. Press `Alt+Enter` on that synth to keep it, then save the project again. If a save failed, keep the current project open and retry the save before loading anything.
+Stop. Go to PROJECT → SCENES → Save. Press `Enter` and wait for a success message. In **Load Scene** reopen the same name. Check both rows and listen for your change. **Export MIDI** writes a separate file under `/grooveputer/midi/` on the card. A recording left only in the looper disappears at power-off.
 
-   ![PROJECT, SCENES, with Save selected. Enter saves and A opens Save As.](../screenshots/0.9.78-dev/save.png)
-
-2. Choose **Load Scene**, select your project name and press `Enter`. Open SONG with `Alt+6` and check the rows.
-3. Stop and return to **PROJECT → SCENES**. Choose **Export MIDI** and press `Enter`. On the first export, **MIDI EXPORT MAP** suggests channels for the file. For this take, keep the suggested free DX channel and press `Enter` again. `Esc` cancels.
-4. Wait for `MIDI EXPORTED` and the filename. Find the new `.mid` file in `/grooveputer/midi/`. Save the project again to keep the map. Later, `Enter` exports directly and left/right reopens the [map](MIDI_SETUP.md#export-the-committed-song).
-
-**Optional DX part** · Press `Fn+3` for DX. On STEPS, choose an empty slot with `Q..I` and press `Enter` to add a note. Press `Fn+6` for SONG. In ALL view select the DX cell on a row and use the same bank and slot key to link it. `B` switches banks. You can export even with `NO ROUTE` or `USB OFFLINE`. On the DX MIDI tab, `DIN OPEN` confirms only that the local port is open.
-
-![Export MIDI selected in SCENES.](../screenshots/0.9.78-dev/export.png)
-
-### If the next take will not fit
-
-| Message | What to do |
-| --- | --- |
-| `NO SLOTS` or `ALT+] NEXT PAGE` | Check `LAST` first. The existing take is still there. Use `Alt+]` for a new page and `G` for a fresh take. `R` shows [reuse options](../../MANUAL.md#make-room). |
-| `SET 4B, PRESS G` or `P: SET P3, THEN G` | Select 4B and P3 before generating a fresh take. |
-| `CAN'T GROW: SONG F FORM` | Press `Alt+6`, then `F` to arrange existing material with FORM. |
-| `EDITED TAKE: PRESS G` | Leave the edited take in place. Check the append destination and generate a new take for `D`. |
-
-[Song and JAM](../SONG_PAGE_QUICKSTART.md) · [Record in REAPER](MIDI_SETUP.md#record-live-midi-in-reaper) · [SEQTRAK](MIDI_SETUP.md#first-seqtrak-read) · [Troubleshooting](TROUBLESHOOTING.md) · [Key map](../../src/ui/docs/keys.md)
+`Alt+H` shows page help. `Alt+V` opens GENRE for key and scale. `Tab` opens INPUT 2/3 for MIDI GRAB, then FEEL. `Fn+M` → GENERATE [OFF] opens PROJECT → DEVICE → Generation. ATLAS 4 data is unavailable. No generator is enabled.

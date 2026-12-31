@@ -1,6 +1,6 @@
 # GroovePuter Documentation
 
-## DX hardware candidate · v0.9.78-dx.15p.2
+## DX hardware candidate · v0.9.78-rc.1
 
 A, B and DX share [LOCAL and MIDI controls](../MANUAL.md#local-and-midi). The DX MIDI page now opens on the controls. Press `O` for output status. See the [current manual](../MANUAL.md), [key map](../src/ui/docs/keys.md) and [Cardputer ADV acceptance steps in Russian](testing/DX_MIDI_11.ru.md). Hardware verification is pending. Use a spare microSD and copies of your projects.
 
@@ -17,7 +17,7 @@ This pre-release is for M5Stack Cardputer ADV. The firmware package includes PDF
 | Write and export a first Song | [First five minutes in English](user/QUICKSTART.md) · [Быстрый старт на русском](user/QUICKSTART.ru.md) |
 | Learn the whole instrument | [Manual](../MANUAL.md) |
 | Look up a shortcut | [Cardputer ADV key map](../src/ui/docs/keys.md) |
-| Repeat a section, make a variation or try JAM | [SONG and JAM](SONG_PAGE_QUICKSTART.md) |
+| Capture a loop and separate one repeat | [SONG](../MANUAL.md#6-song) |
 | Connect a keyboard or SEQTRAK | [MIDI setup and first read](user/MIDI_SETUP.md) · [Studio keys](../keys_sheet.md) |
 | Record live MIDI in REAPER | [Set up USB and arm the tracks](user/MIDI_SETUP.md#record-live-midi-in-reaper) |
 | Save a copy or recover after a failed save | [Save and Undo](../MANUAL.md#11-save-and-undo) |
@@ -30,7 +30,7 @@ This pre-release is for M5Stack Cardputer ADV. The firmware package includes PDF
 - [Instrument Polish · 0.9.76–0.9.85.n](superpowers/plans/2026-12-28-0985-instrument-polish.md) covers assignments, dependencies, test cases and release criteria in Russian.
 
 - [Instrument Polish · v0.9.78-dev](releases/INSTRUMENT_POLISH.md) covers write protection, repeatable tests and the one-hour hardware session.
-- [SONG and JAM on Cardputer ADV](tests/SONG_JAM_CARDPUTER_ADV.md) and [SEQTRAK device checks](research/seqtrak/ACCEPTANCE.md) describe the physical tests.
+- Historical [SONG and JAM on Cardputer ADV](tests/SONG_JAM_CARDPUTER_ADV.md) and [SEQTRAK device checks](research/seqtrak/ACCEPTANCE.md) describe the physical tests.
 
 ### Earlier builds
 
