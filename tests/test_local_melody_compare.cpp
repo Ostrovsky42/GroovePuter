@@ -18,6 +18,8 @@
 #include "src/ui/workflow_mode.h"
 #include "src/phrase/runtime_phrase_edit.h"
 
+#include "melody_shell_info.h"
+
 SerialMock Serial;
 SDMock SD;
 
@@ -121,6 +123,9 @@ int main() {
   assert(working.events[2].startTick == 55);
   assert(engine.hasUnsavedWorkingMelody(0));
 
+  display.update();
+  checkMelodyInfo(gfx, "ALT+ENT SAVE  ALT+BS DISCARD");
+
   MusicalEventQueue queue;
   engine.setPatternEventQueue(&queue);
   queue.setPhaseReader([](void* ctx) {
@@ -166,6 +171,8 @@ int main() {
   assert(event(' '));
   assert(engine.isPlaying());
   assert(firstNotes() == (std::vector<int>{60, 64}));
+  display.update();
+  checkMelodyInfo(gfx, "SAVED AUDIO / WORKING SHOWN", "");
   assert(event(' '));  // stop cancels audition
   assert(!engine.isPlaying());
   assert(!engine.acceptedMelodyAuditionActive(0));
@@ -222,6 +229,29 @@ int main() {
   assert(!engine.acceptedMelodyAuditionActive(0));
   assert(engine.loadCurrentSlotMelody(0, persisted));
   assert(RuntimePhraseEdit::same(working, persisted));
+
+  display.update();
+  checkMelodyInfo(gfx, "ALT+L/R LEN  BS DEL  D VARY");
+  assert(event('a', false, true));
+  display.update();
+  checkMelodyInfo(gfx, "ALT+E SET  BS CLEAR  ESC OFF");
+  UIEvent right{};
+  right.event_type = GROOVEPUTER_KEY_DOWN;
+  right.scancode = GROOVEPUTER_RIGHT;
+  for (int i = 0; i < 4; ++i) assert(display.handleEvent(right));
+  gfx.texts.clear();
+  display.update();
+  assert(gfx.has("STEP 5  ENTER ADD"));
+  checkMelodyInfo(gfx, "D VARY  V LIST  ALT+H HELP");
+
+  const auto basis = engine.captureCurrentPreparationBasis(0);
+  assert(engine.prepareNextMelody(0, source, basis) == MiniAcid::NextPrepareResult::Prepared);
+  display.update();
+  checkMelodyInfo(gfx, "NEXT READY  ENTER GO  ESC CANCEL", "");
+  assert(event(' '));
+  assert(engine.requestGoNextMaterial(0) == MiniAcid::GoRequestResult::Queued);
+  display.update();
+  checkMelodyInfo(gfx, "GO QUEUED  ESC CANCEL", "");
 
   std::puts("Local Melody compare: PASS");
 }

@@ -460,8 +460,7 @@ int main() {
     // check the melody path was the one exercised before believing its result.
     bool drewMelodyView = false;
     for (const auto& entry : gfx.texts) {
-      if (entry.text == "NO MELODY" || entry.text == "MELODY UNREADABLE" ||
-          entry.text.find("SNAP ") == 0 || entry.text == "NOTES") {
+      if (entry.text == "STEP 1 C4  ENTER ADD" && entry.x == 52) {
         drewMelodyView = true;
       }
     }
@@ -472,6 +471,7 @@ int main() {
       ++g_failures;
     }
 
+    assert(4 + gfx.textWidth("SNAP 1/32 Z4") <= 82);
     checkBottomBound("SynthSequencerPage(melody)", gfx);
     checkTopBound("SynthSequencerPage(melody)", gfx, headerRows);
     checkRightBound("SynthSequencerPage(melody)", gfx);

@@ -35,15 +35,15 @@ struct ArrangementStyle {
     }
 };
 
-inline ArrangementStyle arrangementStyle() {
-    const ThemePalette p = themePalette();
-    if (currentStyle == VisualStyle::RETRO_CLASSIC) {
+inline ArrangementStyle arrangementStyle(VisualStyle style = currentStyle) {
+    const ThemePalette p = themePalette(style);
+    if (style == VisualStyle::RETRO_CLASSIC) {
         return {p.background, p.text, p.secondary, IGfxColor(RetroTheme::GRID_BRIGHT),
                 p.noteAccent, p.text, p.accent, p.warning,
                 p.voiceA, p.voiceB, p.warning, p.active, p.accent, p.background,
                 IGfxColor(0x16232F), IGfxColor(0x22323F)};
     }
-    if (currentStyle == VisualStyle::MINIMAL) {
+    if (style == VisualStyle::MINIMAL) {
         return {p.background, p.text, p.secondary, p.gridDim, p.grid, p.focus, p.text,
                 p.warning, p.voiceA, p.voiceB, p.text, p.active, p.gridDim, p.text,
                 p.selectBg, IGfxColor(0x2A2825)};
@@ -51,6 +51,21 @@ inline ArrangementStyle arrangementStyle() {
     return {p.background, p.text, IGfxColor(0xABB5B8), IGfxColor(0x485358),
             IGfxColor(0x869598), p.accent, p.text, p.warning,
             p.voiceA, p.voiceB, p.warning, p.active, p.accent, p.invert, p.inset, p.grid};
+}
+
+struct MelodyRollStyle {
+    IGfxColor white, black, background, lit, whiteRow, step, beat;
+};
+
+inline MelodyRollStyle melodyRollStyle(int voice) {
+    if (currentStyle == VisualStyle::RETRO_CLASSIC) {
+        const auto skin = arrangementStyle();
+        return {skin.secondary, IGfxColor(0x0D151E), skin.background, skin.synth(voice),
+                IGfxColor(0x1C2B39), IGfxColor(0x31475C), IGfxColor(0x4A6580)};
+    }
+    const auto skin = arrangementStyle(VisualStyle::MINIMAL);
+    return {skin.secondary, skin.background, skin.background, skin.text,
+            skin.cellBeat, IGfxColor(0x4A4843), skin.divider};
 }
 
 }  // namespace UI

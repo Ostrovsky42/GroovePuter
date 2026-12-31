@@ -1,4 +1,4 @@
-# GroovePuter Key Map — Cardputer ADV · v0.9.78-dx.15p.1
+# GroovePuter Key Map — Cardputer ADV · v0.9.78-dx.15p.2
 
 This key map covers the DX hardware candidate. Press `Alt+H` for help on the current page.
 
@@ -382,7 +382,7 @@ variation, repeat cycle `1/2/4/8`, and presets.
 
 Follow [MIDI setup](../../../docs/user/MIDI_SETUP.md) to enable SEQTRAK over USB and stop both devices. Press `Alt+T` to open [SEQTRAK MELODY](../../../keys_sheet.md). Follow the active pattern channel and position (normally A → S1, B → S2). OVERVIEW selects the matching channel in HUB. Select S1/S2/DX with `1/2/3`, switch Roll/List with `V` and exit with `Esc`. The previous local tab stays selected. Enter on an empty step adds one note. R refreshes after CHANGED, STALE or TIMEOUT. While the SEQTRAK plays the notice is `STOP SEQTRAK` (the header tag reads `STOP SEQ`): the status is polled about once a second (only on this screen, not during a write, paste or window) and the pattern is read again when the SEQTRAK stops. Inside SEQTRAK MELODY, 4 visits drums and Alt+T returns to the local page without copying notes. `Fn+1..0` mutes the internal tracks on every SEQTRAK screen (HUB, MELODY, DRUMS, the rhythm browser): 1/2/3 SYN-A/SYN-B/DX, 4..0 drums for every kit, with a toast such as `KICK MUTED` / `KICK ON`; key repeat is ignored and no draft, modal or device write is touched. While a rhythm is heard it is the audition mute.
 
-On local SYNTH A/B, `Opt` or `Alt+R` switches between the 16 steps and Melody. The local Piano Roll keeps 10 pitch rows, transport, tabs, shortcuts and numbered mutes on screen. In Song mode a temporary switch to STEPS lasts until the next Song selection. Use `Opt` on the SONG cell to store that choice for the row.
+On local SYNTH A/B, `Opt` or `Alt+R` switches between the 16 steps and Melody. The local Piano Roll keeps 12 pitch rows (one octave), transport, tabs, shortcuts and numbered mutes on screen. In `C2 L0.7 V112 ACC CUT`, C2 has a set length of 0.7 sixteenth notes and a velocity of 112. ACC marks an accent. SLD means slide and A+S means both accent and slide. CUT means the next note stops it early. In Song mode a temporary switch to STEPS lasts until the next Song selection. Use `Opt` on the SONG cell to store that choice for the row.
 
 When you use `Alt+T` from a local melody, the linked SEQTRAK Roll opens a 17-row grid. Direct entry to Studio and entry from STEPS use a compact grid with the transport visible. In the linked Roll, `Alt+E` makes room for the note fields. `Esc` cancels the draft and restores the full grid.
 

@@ -2,7 +2,7 @@
 
 **A pocket groovebox for the M5Stack Cardputer ADV.** Jam with three synth tracks (A, B and DX) and seven drum lanes. DX can also drive a local TB-303. Lift a melody from a MIDI file and export your song to a DAW.
 
-**Experimental MIDI branch · 0.9.78-dx.15p.1** · Open [DX](MANUAL.md#dx-midi-track) with `Fn+3` or `Alt+3`. Edit STEPS or MELODY and [export the Song](MANUAL.md#12-export-midi) even with MIDI output disabled. On DX, press `Alt+O` to toggle the local TB-303. On the DX MIDI tab, press `O` for ports, `D` for timing, `P` for the audio breakdown or `C` for core usage. Cardputer starts in DUAL if available. Press `Enter` on C while stopped to compare SERIAL, DUAL and DETAIL. Use `J` for DUAL timings and `T` for outgoing Clock counts. To play an external instrument, choose SEQTRAK (CH10) or REAPER (CH3) and enable INT + MIDI. In `Alt+Y` choose INTERNAL, USB or DIN for clock. Older external-clock settings load as USB. DIN users need to select DIN once.
+**Experimental MIDI branch · 0.9.78-dx.15p.2** · Open [DX](MANUAL.md#dx-midi-track) with `Fn+3` or `Alt+3`. Edit STEPS or MELODY and [export the Song](MANUAL.md#12-export-midi) even with MIDI output disabled. On DX, press `Alt+O` to toggle the local TB-303. On the DX MIDI tab, press `O` for ports, `D` for timing, `P` for the audio breakdown or `C` for core usage. Cardputer starts in DUAL if available. Press `Enter` on C while stopped to compare SERIAL, DUAL and DETAIL. Use `J` for DUAL timings and `T` for outgoing Clock counts. To play an external instrument, choose SEQTRAK (CH10) or REAPER (CH3) and enable INT + MIDI. In `Alt+Y` choose INTERNAL, USB or DIN for clock. Older external-clock settings load as USB. DIN users need to select DIN once.
 
 **[Synth controls](MANUAL.md#local-and-midi)** · On A, B and DX, press `Tab` from NOTES to edit local sound or `Alt+Tab` to send MIDI CC. Left/right select a parameter, up/down change it. Hold `Ctrl` for fine changes. Press `Esc` to go back.
 
@@ -155,7 +155,7 @@ GENERATE has two workflow pages, **GENRE** and **FEEL**. GEN is the optional mid
 
 For M5Launcher, choose **`GroovePuter-0.9.38.bin`**. The full `.merged.bin` image overwrites the first 4 MB, including M5Launcher and your saved USB role. If upgrading from v0.9.24 or earlier, move `scenes`, `patterns`, `projects` and `midi` under `/grooveputer/` after making a backup.
 
-## Build and test 0.9.78-dx.15p.1
+## Build and test 0.9.78-dx.15p.2
 
 Use Arduino CLI for the Cardputer ADV build. The installer pins the M5Stack board package and libraries, including NimBLE-Arduino 2.6.0. If your Arduino libraries are outside the default sketchbook, point `GROOVEPUTER_NIMBLE_PATH` at the NimBLE-Arduino 2.6.0 library directory. These commands build the firmware without flashing the device.
 

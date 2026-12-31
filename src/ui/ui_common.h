@@ -50,6 +50,7 @@ namespace UI {
     void publishPanel(Panel panel);
     void publishKnobWave(UiFooterModel::WaveMark wave);
     void publishShellFooter(const char* left, const char* right = nullptr);
+    void publishShellHudLabel(const char* label);
     void publishShellInfo(const char* left, const char* right = nullptr);
     // The info line last published (tests and diagnostics; empty when none).
     const char* publishedShellInfoLeft();

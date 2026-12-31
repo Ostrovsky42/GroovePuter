@@ -19,6 +19,7 @@
 #include "src/ui/miniacid_display.h"
 #include "src/ui/components/melody_roll_geometry.h"
 #include "src/ui/ui_common.h"
+#include "src/ui/arrangement_style.h"
 #include "src/ui/workflow_mode.h"
 #include "src/phrase/runtime_phrase_edit.h"
 #include "src/state/material_version.h"
@@ -26,6 +27,8 @@
 #include "src/ui/ui_clipboard.h"
 #include "src/ui/phrase_chord_focus.h"
 #include "src/ui/project_key.h"
+
+#include "melody_shell_info.h"
 
 SerialMock Serial;
 SDMock SD;
@@ -37,7 +40,9 @@ class NullGfx : public IGfx {
   std::vector<std::string> texts;
   static constexpr int stepWidth = MelodyRollGeometry::kGridWidth / MelodyRollGeometry::kStepsPerBar;
   int rows = 0, previewX = -1, previewY = -1;
+  int whiteY = -1, blackY = -1, selectedY = -1;
   void resetFrame() {
+    whiteY = blackY = selectedY = -1;
     texts.clear();
     rows = 0;
     previewX = previewY = -1;
@@ -49,21 +54,36 @@ class NullGfx : public IGfx {
   void begin() override {}
   void clear(IGfxColor) override {}
   void drawPixel(int, int, IGfxColor) override {}
-  void drawText(int, int, const char* s) override { if (s && *s) texts.push_back(s); }
+  void drawText(int x, int y, const char* s) override {
+    if (!s || !*s) return;
+    if (y == Layout::CONTENT.y + 10 && x >= 52 && x < 182)
+      assert(x + textWidth(s) <= 182);
+    if (std::strncmp(s, "SNAP ", 5) == 0)
+      assert(x == 4 && y == Layout::PERFORMANCE_HUD.y && x + textWidth(s) <= 82);
+    texts.push_back(s);
+  }
   void drawImage(int, int, const uint16_t*, int, int) override {}
   void drawRect(int x, int y, int w, int h, IGfxColor) override {
-    if (x >= MelodyRollGeometry::kGridX && w == stepWidth && h == 5) {
+    if (x == MelodyRollGeometry::kGridX && w == stepWidth && h == 5) selectedY = y;
+    if (x >= MelodyRollGeometry::kGridX && w == stepWidth && h == 6) {
       previewX = x;
       previewY = y;
     }
   }
   void drawCircle(int, int, int, IGfxColor) override {}
   void drawKnobFace(int, int, int, IGfxColor, IGfxColor) override {}
-  void fillRect(int, int, int, int, IGfxColor) override {}
-  void fillCircle(int, int, int, IGfxColor) override {}
-  void drawLine(int32_t x0, int32_t y0, int32_t x1, int32_t y1, IGfxColor) override {
-    if (x0 == MelodyRollGeometry::kGridX && x1 == 239 && y0 == y1) ++rows;
+  void fillRect(int x, int y, int w, int h, IGfxColor color) override {
+    if (x == 16 && w == 224 && h == 6 && y == 35 + rows * h) {
+      ++rows;
+      assert(y + h <= Layout::PERFORMANCE_HUD.y);
+    }
+    if (x == 0 && color.color24() == UI::melodyRollStyle(0).lit.color24()) {
+      if (w == 16) whiteY = y;
+      if (w == 8 && h == 5) blackY = y;
+    }
   }
+  void fillCircle(int, int, int, IGfxColor) override {}
+  void drawLine(int32_t, int32_t, int32_t, int32_t, IGfxColor) override {}
   void setRotation(int) override {}
   void setTextColor(IGfxColor) override {}
   void setTextColor(uint16_t) override {}
@@ -141,9 +161,25 @@ int main() {
   display.update();
   assert(gfx.has("MEL A4*"));
   assert(gfx.has("S-A MEL "));
-  assert(gfx.rows >= 10 && gfx.previewX == MelodyRollGeometry::kGridX);
-  assert(gfx.has("EMPTY") && gfx.has("STEP 01") && gfx.has("C4") && gfx.has("ENTER ADD"));
+  assert(gfx.rows == 12 && gfx.previewX == MelodyRollGeometry::kGridX);
+  assert(gfx.has("STEP 1 C4  ENTER ADD"));
+  assert(gfx.whiteY == gfx.previewY - 3 && gfx.blackY == -1);
+  assert(gfx.has("SNAP 1/16 Z1"));
   assert(!gfx.has("MATERIAL"));
+  checkMelodyInfo(gfx, "ALT+ENT SAVE  ALT+BS DISCARD");
+
+  // Neither Roll nor List uses the FEEL overlay, so a stale HUD label is visible.
+  UIEvent toggleView{};
+  toggleView.event_type = GROOVEPUTER_KEY_DOWN;
+  toggleView.key = 'v';
+  assert(display.handleEvent(toggleView));
+  gfx.resetFrame();
+  display.update();
+  assert(gfx.has("NO NOTES YET") && !gfx.has("SNAP "));
+  assert(display.handleEvent(toggleView));
+  gfx.resetFrame();
+  display.update();
+  assert(gfx.has("STEP 1 C4  ENTER ADD") && gfx.has("SNAP 1/16 Z1"));
 
   // Held Alt+Up/Down scrolls the Melody roll, so it repeats here; elsewhere
   // modified keys never repeat.
@@ -259,12 +295,19 @@ int main() {
   assert(melody.events[1].note == thirdUp);
   assert(melody.events[0].note == rootUp && melody.events[2].note == fifth);
   // Ctrl+Up: exactly one semitone, out of the key if asked.
+  gfx.resetFrame();
+  display.update();
+  assert(gfx.has("F4 L") && gfx.whiteY >= 35 && gfx.blackY == -1);
+  assert(gfx.selectedY == gfx.whiteY);  // F4 is at the top edge.
   UIEvent ctrlUp{};
   ctrlUp.event_type = GROOVEPUTER_KEY_DOWN;
   ctrlUp.scancode = GROOVEPUTER_UP;
   ctrlUp.ctrl = true;
   display.handleEvent(ctrlUp);
   assert(melody.events[1].note == thirdUp + 1);
+  gfx.resetFrame();
+  display.update();
+  assert(gfx.has("F#4 L") && gfx.blackY >= 35 && gfx.blackY == gfx.selectedY && gfx.whiteY == -1);
   UIEvent ctrlDown = ctrlUp;
   ctrlDown.scancode = GROOVEPUTER_DOWN;
   display.handleEvent(ctrlDown);
@@ -333,6 +376,9 @@ int main() {
   };
   auto right = scan(GROOVEPUTER_RIGHT);
   display.handleEvent(right);  // an empty cell after the triad
+  gfx.resetFrame();
+  display.update();
+  assert(gfx.has("STEP 2  ENTER ADD") && gfx.whiteY == -1 && gfx.blackY == -1);
   auto n60 = external(60, 100);
   assert(display.handleEvent(n60));
   auto n64 = external(64, 90);
@@ -476,6 +522,14 @@ int main() {
     aa.event_type = GROOVEPUTER_APPLICATION_EVENT;
     aa.app_event_type = GROOVEPUTER_APP_EVENT_CYCLE_GRID;
     assert(display.handleEvent(aa));  // NOTES tab, Melody shown: grid step
+    auto sharp = scan(GROOVEPUTER_UP);
+    sharp.ctrl = true;
+    assert(display.handleEvent(sharp));
+    for (int i = 0; i < 31; ++i) assert(display.handleEvent(right));
+    gfx.resetFrame();
+    display.update();
+    assert(gfx.has("STEP 32 C#4 ENTER ADD"));  // one space to fit before the slots
+    assert(gfx.has("SNAP 1/32 Z1"));
     delay(300);
     auto tabAway = key('\t');  // NOTES -> KNOBS
     display.handleEvent(tabAway);
@@ -532,7 +586,8 @@ int main() {
     assert(current().count == 0);
     gfx.resetFrame();
     display.update();
-    assert(gfx.rows >= 10 && gfx.previewX == MelodyRollGeometry::kGridX);
+    assert(gfx.rows == 12 && gfx.previewX == MelodyRollGeometry::kGridX);
+    if (page == WorkflowPages::kDx) checkMelodyInfo(gfx, "U/D PITCH  ALT+H HELP");
     const int firstY = gfx.previewY;
     auto move = scan(GROOVEPUTER_RIGHT);
     auto raise = scan(GROOVEPUTER_UP);
@@ -542,7 +597,7 @@ int main() {
     gfx.resetFrame();
     display.update();
     assert(gfx.previewX == MelodyRollGeometry::kGridX + NullGfx::stepWidth && gfx.previewY < firstY);
-    assert(gfx.has("STEP 02") && gfx.has("D4"));
+    assert(gfx.has("STEP 2 D4  ENTER ADD"));
     assert(display.handleEvent(enter));
     assert(current().count == 1 && current().events[0].startTick == 24);
     assert(current().events[0].note == 62);
@@ -552,7 +607,7 @@ int main() {
     assert(current().count == 0);
     gfx.resetFrame();
     display.update();
-    assert(gfx.rows >= 10 && gfx.has("ENTER ADD"));
+    assert(gfx.rows == 12 && gfx.has("ENTER ADD"));
   }
   return 0;
 }

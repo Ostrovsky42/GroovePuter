@@ -38,6 +38,7 @@ namespace UI {
         char gToastMsg[64] = {0};
         unsigned long gToastEndMs = 0;
 
+        char gHudLabel[16] = {0};
         char gInfoLeft[64] = {0};
         char gInfoRight[32] = {0};
         bool gInfoValid = false;
@@ -502,6 +503,7 @@ namespace UI {
         model.clear();
         gShellFrameModel = &model;
         gInfoValid = false;
+        gHudLabel[0] = 0;
         gInfoLeft[0] = '\0';
         gInfoRight[0] = '\0';
     }
@@ -529,6 +531,10 @@ namespace UI {
     void publishShellFooter(const char* left, const char* right) {
         if (gShellFrameModel == nullptr) return;
         gShellFrameModel->setFooter(left, right);
+    }
+
+    void publishShellHudLabel(const char* label) {
+        std::snprintf(gHudLabel, sizeof(gHudLabel), "%s", label);
     }
 
     const char* publishedShellInfoLeft() { return gInfoLeft; }
@@ -881,6 +887,10 @@ namespace UI {
                      palette.background);
         drawWaveformOverlay(gfx, mini_acid);
         if (showFeelOverlay) drawFeelOverlay(gfx, mini_acid, feelPulse);
+        else if (gHudLabel[0]) {
+            gfx.setTextColor(palette.secondary);
+            gfx.drawText(4, Layout::PERFORMANCE_HUD.y, gHudLabel);
+        }
         if (panelTitle(gStatusSnapshot.context)) drawArrangementRouting(gfx, palette);
         // Mutes are intentionally last so their digits remain the topmost,
         // readable layer even while the waveform is moving.

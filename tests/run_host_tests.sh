@@ -965,6 +965,7 @@ bash "${ROOT_DIR}/tests/run_performance_macro_engine_tests.sh"
 "${CXX}" \
   -std=c++17 \
   -Wall \
+  -Wno-c++20-extensions \
   -Wextra \
   -Werror \
   -I"${ROOT_DIR}" \

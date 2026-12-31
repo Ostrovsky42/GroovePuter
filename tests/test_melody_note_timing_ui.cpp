@@ -280,7 +280,7 @@ int main() {
       // info line, which is not drawn text).
       CHECK(!r.gfx->has("D VARY"));
       CHECK(!r.gfx->has("ENTER ADD"));
-      CHECK(!r.gfx->has("SELECTED"));
+      CHECK(r.gfx->has("G4 L0.5 V100"));
     }
     for (int i = 0; i < 4; ++i) CHECK(r.display->handleEvent(down));
     CHECK(r.display->handleEvent(right));  // +2
@@ -565,13 +565,29 @@ int main() {
     addNote(base, 120, 12, 60);
     fixtureMelody(r, base);
     for (int i = 0; i < 4; ++i) CHECK(r.display->handleEvent(right));
+    const auto lanes = [&](int height) {
+      r.gfx->fills.clear();
+      r.display->update();
+      std::vector<uint32_t> colors;
+      for (const auto& f : r.gfx->fills) {
+        if (f.x != 16 || f.w != 224 || f.h != height) continue;
+        CHECK(f.y == 35 + int(colors.size()) * height);
+        CHECK(f.y + height <= (height == 4 ? TimingWindow::kLocalTitleY : Layout::PERFORMANCE_HUD.y));
+        colors.push_back(f.rgb);
+      }
+      CHECK(colors.size() == 12);
+      return colors;
+    };
+    const auto before = lanes(6);
     CHECK(r.display->handleEvent(altE));
+    CHECK(lanes(4) == before);
     for (int i = 0; i < 5; ++i) CHECK(r.display->handleEvent(down));  // LENGTH
     CHECK(r.display->handleEvent(altRight));                          // +24 ticks: past note 60
     r.gfx->clearTexts();
     r.gfx->boxes.clear();
     r.display->update();
-    CHECK(r.gfx->has("STOPPED BY NEXT"));
+    CHECK(!r.gfx->has("SNAP "));
+    CHECK(r.gfx->has("STOPPED BY NEXT") && !r.gfx->has(" CUT"));
     // Strip rectangle: x 2..238, y 86..109. Any text that touches it must sit on one of the
     // strip's own rows (title, first field row, second field row).
     for (const auto& bx : r.gfx->boxes) {
@@ -584,6 +600,33 @@ int main() {
     CHECK(std::strcmp(UI::publishedShellInfoLeft(), "UP/DN FIELD L/R VALUE") == 0);
     CHECK(std::strcmp(UI::publishedShellInfoRight(), "ENT/ESC CLOSE") == 0);
     CHECK(r.display->handleEvent(esc));
+    CHECK(sawText(r, "G4 L1.5 V100 CUT"));
+    CHECK(r.gfx->has("SNAP 1/16 Z1"));
+    CHECK(!r.gfx->has("STOPPED BY NEXT"));
+  }
+
+  // One tick rounds below a tenth of a step, but still has audible length.
+  {
+    Buffer base{};
+    base.lengthTicks = PhraseRuntime::kTicksPerBar;
+    addNote(base, 0, 1, 60);
+    fixtureMelody(r, base);
+    CHECK(sawText(r, "C4 L0.1 V100"));
+  }
+
+  // The longest note detail leaves the slot digits free, even with all marks.
+  {
+    Buffer base{};
+    base.lengthTicks = PhraseRuntime::kTicksPerBar;
+    addNote(base, 0, 89, 61);
+    addNote(base, 24, 12, 60);
+    base.events[0].flags = PhraseRuntime::kEventAccent | PhraseRuntime::kEventSlide;
+    base.events[0].velocity = 127;
+    fixtureMelody(r, base);
+    CHECK(sawText(r, "C#4 L3.7 V127 A+S CUT"));
+    for (const auto& box : r.gfx->boxes)
+      if (box.text == "C#4 L3.7 V127 A+S CUT")
+        CHECK(box.x == 52 && box.x + box.w <= 182);
   }
 
   // ---- J. Brackets with the local window CLOSED still switch pages.

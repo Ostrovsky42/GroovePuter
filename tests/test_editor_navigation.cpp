@@ -384,12 +384,14 @@ int main() {
       assert(gfx.text.find(std::string(name) != "gp-roll" ? "VEL 96" : "V96") != std::string::npos);
       const bool localRoll = std::string(name) == "gp-roll";
       const int top = localRoll ? 35 : 20;
-      const int height = localRoll ? 5 : 6;
-      const int firstNoteRow = localRoll ? 7 : 11;
+      constexpr int height = 6;
+      const int firstNoteRow = localRoll ? 8 : 11;
       int rows = 0;
       unsigned bodies = 0;
       for (const auto& f : gfx.fills) {
-        if (f.x == 12 && f.w == 4 && f.h == height - 1 && f.y == top + rows * height) ++rows;
+        const bool lane = localRoll ? f.x == 16 && f.w == 224 && f.h == height
+                                    : f.x == 12 && f.w == 4 && f.h == height - 1;
+        if (lane && f.y == top + rows * height) ++rows;
         for (int i = 0; i < 4; ++i)
           if (f.x == 16 + i * 56 && f.y == top + (firstNoteRow - 2 * i) * height &&
               f.w == 28 && f.h == height - 1) bodies |= 1u << i;
@@ -408,7 +410,7 @@ int main() {
                 f.w == (231 * (2*i + 1) / 8 - 231 * i / 4) && f.h == 4) compact |= 1u << i;
         assert(compact == 15);
         assert(gfx.text.find("SEQTRAK MELODY") != std::string::npos);
-      } else assert(rows == (localRoll ? 10 : 17) && bodies == 15);
+      } else assert(rows == (localRoll ? 12 : 17) && bodies == 15);
     }
   };
   press(makeKey('v'));
@@ -507,7 +509,7 @@ int main() {
   press(makeScan(GROOVEPUTER_DOWN));
   press(makeKey('v'));
   show();
-  assert(gfx.text.find("SELECTED E4") != std::string::npos);
+  assert(gfx.text.find("E4 L") != std::string::npos);
   press(altT);
   pumpMelody();
   assert(editor().focusIndex() == 1);
@@ -518,10 +520,10 @@ int main() {
   press(makeKey(27));
   press(makeKey('c'));
   show();
-  assert(gfx.text.find("SELECTED C4") != std::string::npos);
+  assert(gfx.text.find("C4 L") != std::string::npos);
   press(makeKey('c'));
   show();
-  assert(gfx.text.find("SELECTED E4") != std::string::npos);
+  assert(gfx.text.find("E4 L") != std::string::npos);
   press(makeKey(8));
   assert(engine.currentPhraseBuffer(0).count == 1);
   assert(engine.currentPhraseBuffer(0).events[0].note == 60);
@@ -543,8 +545,8 @@ int main() {
   assert(gfx.text.find("BAR 8/8") != std::string::npos);
   bool carried = false, last = false;
   for (const auto& f : gfx.fills) {
-    carried |= f.x == 16 && f.w == 14 && f.h == 4;
-    last |= f.x == 233 && f.w == 7 && f.h == 4;
+    carried |= f.x == 16 && f.w == 14 && f.h == 5;
+    last |= f.x == 233 && f.w == 7 && f.h == 5;
   }
   assert(carried && last);
   auto zoom = makeKey('j');
@@ -556,7 +558,7 @@ int main() {
     if (std::string(label) == "Z4") {
       bool visible = false;
       for (const auto& f : gfx.fills) {
-        if (f.x != 238 || f.w != 2 || f.h != 4) continue;
+        if (f.x != 238 || f.w != 2 || f.h != 5) continue;
         SDL_Rect area{238, f.y, 1, 1};
         uint32_t pixel{};
         auto* renderer = SDL_GetRenderer(SDL_GetWindowFromID(1));

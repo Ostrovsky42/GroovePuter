@@ -372,11 +372,10 @@ void SynthSequencerPage::drawPhraseRoll(IGfx& gfx) {
   const bool group = melodyBarSelected();
   const int bank = isDx() ? editorSlot() / 8 : mini_acid_.current303BankIndex(voice_index_);
   const int slot = isDx() ? editorSlot() % 8 : mini_acid_.display303LocalPatternIndex(voice_index_);
-  char address[28], snap[18], keyLabel[18], where[24];
+  char address[28], keyLabel[18], where[24];
   if (isDx()) std::snprintf(address, sizeof(address), "GP DX MEL %c%d", 'A' + bank, slot + 1);
   else std::snprintf(address, sizeof(address), "GP S-%c MEL %c%d%s", 'A' + voice_index_,
                 'A' + bank, slot + 1, (!isDx() && mini_acid_.hasUnsavedWorkingMelody(voice_index_)) ? "*" : "");
-  std::snprintf(snap, sizeof(snap), "SNAP %s", PhraseNotesCursor::gridLabel(phrase_cursor_.grid));
   std::snprintf(where, sizeof(where), "BAR %u/%u%s", unsigned(viewport.focusBar) + 1,
                 unsigned(viewport.totalBars), group ? " ALL" : "");
   ProjectKey::format(root, static_cast<ProjectKey::ScaleTypeValue>(key.scale), keyLabel, sizeof(keyLabel));
@@ -386,20 +385,25 @@ void SynthSequencerPage::drawPhraseRoll(IGfx& gfx) {
   const auto noteAt = [&](int i) { return PhraseNotesView::event(phrase, i); };
   const int anchor = empty ? first_note_pitch_ :
       selected >= 0 ? noteAt(selected).pitch : PhraseNotesInsertEdit::kFallbackNote;
-  constexpr MelodyRollCanvas::GridArea area{Layout::CONTENT.y + 19, 10, 5};
-  static_assert(area.bottom() + 1 <= TimingWindow::kLocalTitleY);
+  constexpr MelodyRollCanvas::GridArea roll{Layout::CONTENT.y + 19, 12, 6};
+  constexpr MelodyRollCanvas::GridArea settings{roll.top, roll.rows, 4};
+  static_assert(roll.bottom() <= Layout::PERFORMANCE_HUD.y);
+  static_assert(settings.bottom() + 1 <= TimingWindow::kLocalTitleY);
+  const auto area = note_settings_open_ ? settings : roll;
   const int zoom = std::min<int>(roll_zoom_bars_, std::max<int>(1, viewport.totalBars));
   const int step = cursorTick / 24;
-  const auto geometry = MelodyRollPitchMap::build<area.rows>(phrase.count, phrase.lengthTicks / 24,
+  const auto geometry = MelodyRollPitchMap::build<roll.rows>(phrase.count, phrase.lengthTicks / 24,
       zoom, step, step, anchor, empty || selected >= 0,
       empty ? MelodyRollPitchMap::kDraftTarget : selected, roll_view_, nullptr, noteAt);
   const MelodyRollGeometry::Window window{
       geometry.firstStep * PhraseNotesView::cell, zoom * PhraseNotesView::bar,
       phrase.lengthTicks * 80, PhraseNotesCursor::quantumTicks(phrase_cursor_.grid) * 80,
       cursorTick * 80, mini_acid_.isPlaying() ? int(isDx() ? mini_acid_.dxMelodyTick(phrase.lengthTicks) : mini_acid_.currentPhrasePlayTick(voice_index_)) * 80 : -1};
+  const auto style = UI::melodyRollStyle(voice_index_);
   const MelodyRollCanvas::Frame frame{window, geometry.map, selected, int(root),
       {palette.text, palette.grid, palette.gridDim, palette.secondary, palette.panel},
-      synthTabColor(voice_index_), skin.background, skin.cursor, skin.divider, area, skin.live};
+      synthTabColor(voice_index_), skin.background, skin.cursor, skin.divider, area, skin.live,
+      &style, empty || selected >= 0 ? anchor : -1};
   gfx.fillRect(bounds.x, bounds.y, bounds.w, bounds.h, palette.background);
   gfx.setTextColor(skin.synth(voice_index_));
   gfx.drawText(4, bounds.y + 1, address);
@@ -411,11 +415,12 @@ void SynthSequencerPage::drawPhraseRoll(IGfx& gfx) {
     gfx.drawText(keyX, bounds.y + 1, keyLabel + 4);
   gfx.setTextColor(palette.secondary);
   constexpr int infoY = Layout::CONTENT.y + 10;
-  gfx.drawText(4, infoY, snap);
-  gfx.drawText(68, infoY, where);
-  char zoomText[8];
-  std::snprintf(zoomText, sizeof(zoomText), "Z%d", zoom);
-  gfx.drawText(148, infoY, zoomText);
+  gfx.drawText(4, infoY, where);
+  if (!note_settings_open_) {
+    char hud[16];
+    std::snprintf(hud, sizeof(hud), "SNAP %s Z%d", PhraseNotesCursor::gridLabel(phrase_cursor_.grid), zoom);
+    UI::publishShellHudLabel(hud);
+  }
   for (int i = 0; i < Bank<SynthPattern>::kPatterns; ++i) {
     const bool present = isDx() ? mini_acid_.sceneManager().currentScene().dxMelodies.active(bank * 8 + i) != nullptr
                                 : mini_acid_.isMelodySlot(voice_index_, bank, i);
@@ -453,7 +458,42 @@ void SynthSequencerPage::drawPhraseRoll(IGfx& gfx) {
   const auto overflow = MelodyRollCanvas::draw(gfx, frame, phrase.count, noteAt, marks);
   MelodyRollCanvas::indicators(gfx, frame, overflow);
 
-  char status[64];
+  const int detailX = std::max(52, 10 + gfx.textWidth(where));
+  const int available = 182 - detailX;
+  char detail[32];
+  if (group) {
+    const int count = countEventsInFocusBar();
+    std::snprintf(detail, sizeof(detail), "%d NOTE%s", count, count == 1 ? "" : "S");
+  } else if (selected >= 0) {
+    const auto& e = phrase.events[selected];
+    char name[8], length[8];
+    formatNoteName(e.note, name, sizeof(name));
+    constexpr int stepTicks = PhraseRuntime::kTicksPerBar / 16;
+    const int ticks = e.durationSubticks / PhraseRuntime::kSubticksPerTick;
+    const int tenths = std::max(1, (ticks * 10 + stepTicks / 2) / stepTicks);
+    if (tenths >= 100 || tenths % 10 == 0)
+      std::snprintf(length, sizeof(length), "%d", (tenths + 5) / 10);
+    else
+      std::snprintf(length, sizeof(length), "%d.%d", tenths / 10, tenths % 10);
+    const bool accent = e.flags & PhraseRuntime::kEventAccent;
+    const bool slide = !isDx() && (e.flags & PhraseRuntime::kEventSlide);
+    const char* flags = accent && slide ? " A+S" : accent ? " ACC" : slide ? " SLD" : "";
+    std::snprintf(detail, sizeof(detail), "%s L%s V%u%s", name, length, unsigned(e.velocity), flags);
+    if (truncated && !note_settings_open_ && gfx.textWidth(detail) + gfx.textWidth(" CUT") <= available)
+      std::strcat(detail, " CUT");
+  } else {
+    const auto quantum = PhraseNotesCursor::quantumTicks(phrase_cursor_.grid);
+    const unsigned cell = (cursorTick % PhraseRuntime::kTicksPerBar) / quantum;
+    char name[8] = "";
+    if (empty) formatNoteName(first_note_pitch_, name, sizeof(name));
+    std::snprintf(detail, sizeof(detail), "STEP %u%s%s", cell + 1, empty ? " " : "", name);
+    const int room = available - gfx.textWidth(detail);
+    if (gfx.textWidth("  ENTER ADD") <= room) std::strcat(detail, "  ENTER ADD");
+    else if (gfx.textWidth(" ENTER ADD") <= room) std::strcat(detail, " ENTER ADD");
+  }
+  gfx.setTextColor(palette.text);
+  gfx.drawText(detailX, infoY, detail);
+
   if (note_settings_open_) {
     drawNoteSettings(gfx, TimingWindow::kLocalTitleY);
     if (truncated) {
@@ -462,46 +502,21 @@ void SynthSequencerPage::drawPhraseRoll(IGfx& gfx) {
       gfx.drawText(bounds.w - 4 - gfx.textWidth(notice), TimingWindow::kLocalTitleY, notice);
     }
     return;
-  } else if (group) {
-    std::snprintf(status, sizeof(status), "SELECTED BAR %u (%d NOTES)  ALT+E SET",
-                  unsigned(focusBar) + 1, countEventsInFocusBar());
-  } else if (selected >= 0) {
-    const auto& e = phrase.events[selected];
-    char name[8], length[24];
-    formatNoteName(e.note, name, sizeof(name));
-    formatPhraseLength(e.durationSubticks / PhraseRuntime::kSubticksPerTick, length, sizeof(length));
-    std::snprintf(status, sizeof(status), "SELECTED %s  %s V%u%s%s", name, length,
-                  unsigned(e.velocity), e.flags & PhraseRuntime::kEventAccent ? " ACC" : "",
-                  !isDx() && (e.flags & PhraseRuntime::kEventSlide) ? " SLD" : "");
-    if (truncated || gfx.textWidth(status) > 232)
-      std::snprintf(status, sizeof(status), "%s %s V%u%s", name, length, unsigned(e.velocity),
-                    truncated ? " STOPPED BY NEXT" : "");
-  } else if (empty) {
-    char name[8];
-    formatNoteName(first_note_pitch_, name, sizeof(name));
-    const auto quantum = PhraseNotesCursor::quantumTicks(phrase_cursor_.grid);
-    const unsigned cell = quantum ? (cursorTick % PhraseRuntime::kTicksPerBar) / quantum : 0;
-    std::snprintf(status, sizeof(status), "EMPTY  STEP %02u  %s", cell + 1, name);
-  } else {
-    std::snprintf(status, sizeof(status), "EMPTY HERE  ENTER ADD");
   }
-  gfx.setTextColor(palette.text);
-  gfx.drawText(4, area.bottom() + 3, status);
-  gfx.setTextColor(palette.secondary);
+  const bool unsaved = !isDx() && mini_acid_.hasUnsavedWorkingMelody(voice_index_);
   const char* action = hearingSaved ? "SAVED AUDIO / WORKING SHOWN" :
                        queued ? "GO QUEUED  ESC CANCEL" :
                        pending ? "NEXT READY  ENTER GO  ESC CANCEL" :
+                       group ? "ALT+E SET  BS CLEAR  ESC OFF" :
+                       unsaved ? "ALT+ENT SAVE  ALT+BS DISCARD" :
                        hold_active_ ? "" :
-                       empty ? "ENTER ADD  V LIST" :
-                       selected >= 0 ? "D VARY  ALT+L/R LEN  BS DEL  V LIST" :
-                                       "ENTER ADD  D VARY  V LIST  ^Z UNDO";
-  if (*action) gfx.drawText(4, area.bottom() + 13, action);
-  UI::publishShellInfo((!isDx() && mini_acid_.hasUnsavedWorkingMelody(voice_index_))
-                       ? "ALT+ENT SAVE  ALT+BS DISCARD" : "SHIFT+J ZOOM  ALT+H HELP",
-                       "OPT STEPS");
+                       empty ? "U/D PITCH  ALT+H HELP" :
+                       selected >= 0 ? "ALT+L/R LEN  BS DEL  D VARY" :
+                                       "D VARY  V LIST  ALT+H HELP";
+  UI::publishShellInfo(action, hearingSaved || queued || pending ? "" : "OPT STEPS");
   const bool canCompare = !mini_acid_.isPlaying() && !mini_acid_.songModeEnabled() &&
       !pending && !queued && !GroovePuterMidi::externalClockOwnsTransport() &&
-      (!isDx() && mini_acid_.hasUnsavedWorkingMelody(voice_index_)) && mini_acid_.isMelodySlot(voice_index_, bank, slot);
+      unsaved && mini_acid_.isMelodySlot(voice_index_, bank, slot);
   UI::drawStandardFooter(gfx, empty ? "L/R MOVE  U/D PITCH" : "L/R PICK  U/D PITCH",
                          canCompare ? "ALT+I COMPARE" : "SHIFT+J ZOOM");
 }

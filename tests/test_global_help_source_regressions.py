@@ -5,7 +5,7 @@ import struct
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
-assert re.fullmatch(r"0\.9\.78-dx\.[1-9][0-9]*", VERSION)
+assert re.fullmatch(r"0\.9\.78-dx\.[1-9][0-9]*(?:p\.[1-9][0-9]*)?", VERSION)
 # The published Instrument Polish guide and original captures retain their
 # actual version. The current DX manual, key map and build use VERSION.
 PREVIEW = "0.9.78-dev"

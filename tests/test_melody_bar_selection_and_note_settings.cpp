@@ -21,6 +21,8 @@
 #include "src/ui/pages/synth_sequencer_page.h"
 #include "src/ui/workflow_mode.h"
 
+#include "melody_shell_info.h"
+
 SerialMock Serial;
 SDMock SD;
 
@@ -170,7 +172,9 @@ int main() {
     gfx.clearTexts();
     display.update();
     assert(gfx.has("BAR 1/2 ALL"));
-    assert(gfx.has("SELECTED BAR 1 (3 NOTES)"));
+    assert(gfx.has("3 NOTES"));
+    assert(engine.hasUnsavedWorkingMelody(0));
+    checkMelodyInfo(gfx, "ALT+E SET  BS CLEAR  ESC OFF");
 
     // Octave up ('s') shifts bar 1 notes by +12 semitones, bar 2 stays at 69.
     auto octUp = keyEvent('s');

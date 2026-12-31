@@ -175,7 +175,7 @@ void songMelodySilence(int voice) {
     UI::currentStyle = style;
     gfx.reset(); page.draw(gfx);
     expect(gfx.contains("WAIT: SONG MELODY"), "silent Awaiting state must show WAIT instead of retained Melody");
-    expect(!gfx.contains("SELECTED C4"), "silent Awaiting state displayed retained notes as active");
+    expect(!gfx.contains("C4 L"), "silent Awaiting state displayed retained notes as active");
     engine.songLoadFailedSlot_[voice] = 0;
     gfx.reset(); page.draw(gfx);
     expect(gfx.contains("FAIL: MELODY LOAD"), "failed Song load must show failure instead of retained Melody");
@@ -183,7 +183,7 @@ void songMelodySilence(int voice) {
   }
   engine.songVoiceState_[voice] = MiniAcid::SongVoiceState::Held;
   gfx.reset(); page.draw(gfx);
-  expect(gfx.contains("SELECTED C4"), "held, still-playing Melody must remain visible");
+  expect(gfx.contains("C4 L"), "held, still-playing Melody must remain visible");
   engine.setSongPattern(0, voice == 0 ? SongTrack::SynthA : SongTrack::SynthB, 1);
   Scene& scene = engine.sceneManager().currentScene();
   auto& banks = voice == 0 ? scene.synthABanks : scene.synthBBanks;

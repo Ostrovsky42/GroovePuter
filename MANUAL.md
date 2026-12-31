@@ -1,4 +1,4 @@
-# GroovePuter Manual — v0.9.78-dx.15p.1
+# GroovePuter Manual — v0.9.78-dx.15p.2
 
 **Instrument Polish · M5Stack Cardputer ADV**
 
@@ -463,7 +463,7 @@ Use left/right to move the highlight and up/down to change its value. Hold `Ctrl
 #### Find a note
 
 - `V` switches Roll and List. `C` cycles notes at the cursor. Select the desired chord member before editing. When the local pitch is missing at that time, the linked cursor can land on an empty cell.
-- The local Roll shows 10 pitch rows with transport and numbered mutes. The linked SEQTRAK Roll uses 17 rows. Direct Studio entry and STEPS use the compact view with transport. `Alt+E` brings up the editing fields. `Esc` cancels a draft and restores the previous view.
+- The local Roll shows 12 pitch rows (one octave) with transport and numbered mutes. In `C2 L0.7 V112 ACC CUT`, C2 has a set length of 0.7 sixteenth notes and a velocity of 112. ACC marks an accent. SLD means slide and A+S means both accent and slide. CUT means the next note stops it early. The linked SEQTRAK Roll uses 17 rows. Direct Studio entry and STEPS use the compact view with transport. `Alt+E` brings up the editing fields. `Esc` cancels a draft and restores the previous view.
 - In the local Roll, `J` joins notes and `Shift+J` zooms. In the SQ Roll, `J` cycles one, two and four bars. Move by one step with left/right or one bar with Ctrl+left/right. The cursor wraps at the ends.
 
 | SEQTRAK piano roll | The same notes in List view |

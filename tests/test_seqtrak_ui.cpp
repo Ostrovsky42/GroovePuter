@@ -119,11 +119,8 @@ int main() {
   assert(editor.current()->localPart == 0);  // linked A overrides the last DX selection
   send('1');
   send(27);
-  send('\t', 0, true);
-  send('\n');
-  send(0, GROOVEPUTER_UP);
-  draw("SEQTRAK MELODY");
-  send('\n');
+  // Alt+T opens the linked Melody directly from the local editor.
+  assert(page.handleEvent(shortcut));
   assert(editor.open());
   for (auto style : {VisualStyle::MINIMAL, VisualStyle::RETRO_CLASSIC, VisualStyle::AMBER}) {
     UI::currentStyle = style;
