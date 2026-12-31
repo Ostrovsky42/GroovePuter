@@ -197,6 +197,11 @@ public:
   // A played drum lane (0..7: kick, snare, closed hat, open hat, mid tom, high tom, rim, clap)
   // pulses the LED like a sequenced hit. Kept in the engine so the output sink needs no LED/scene types.
   void pulseLedForDrumLane(uint8_t lane);
+  void monitorLiveDrums(bool hit) {
+    if (playing) return;
+    liveDrumFrames_ = hit ? static_cast<uint32_t>(sampleRateValue * 2) : 0;
+    if (!hit) drums->reset();
+  }
   void liveNoteOff(int synthIndex, uint8_t midiNote);
   void allLiveNotesOff();
   void suspendLiveNoteProjection(int synthIndex);
@@ -851,6 +856,7 @@ public:
     return length ? (currentTick_ - dxOriginTick_) % length : 0;
   }
   uint8_t dxPlayingPattern() const { return dxPattern_.load(std::memory_order_relaxed); }
+  void liveDxEvent(const MusicalEvent& event);
   bool dxLocalEnabled() const { return dxLocalEnabled_; }
   void setDxLocalEnabled(bool enabled);
   // Like the other voice edits, call mutations under the UI's AudioGuard.
@@ -1138,6 +1144,7 @@ private:
   std::string synthEngineNames_[NUM_303_VOICES];
 
   PatternPublishingDrumVoice drums;
+  uint32_t liveDrumFrames_{0};
   struct DrumBatch;
   DrumWorker* drumWorker_ = nullptr;
   std::atomic<RenderMode> renderMode_{RenderMode::Serial};
@@ -1210,6 +1217,7 @@ private:
   uint32_t dxRandom_ = 0x4d595df4u;
   std::unique_ptr<TB303Voice> dxVoice_;
   bool dxLocalEnabled_ = false;
+  uint8_t dxLiveOwner_ = 0;  // 1 = keyboard, 2 = loop. Zero leaves the voice to the sequencer.
   int dxLocalNote_ = -1;
   int dxTailSamples_ = 0;
   void publishDx_(const PhraseRuntime::RuntimeSynthPlaybackActions& actions);

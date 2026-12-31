@@ -97,7 +97,7 @@ struct LoopNote {
     uint16_t onsetTicks() const { return static_cast<uint16_t>(onsetLo | ((high & 0x03u) << 8)); }
     // 0 = held; kLengthToEnd = to the pass end.
     uint16_t lengthTicks() const { return static_cast<uint16_t>(lengthLo | ((high & 0x0Cu) << 6)); }
-    // Whole steps for readers on the 1/16 grid (UI, TO MELODY, tests): the
+    // Whole steps for readers on the 1/16 grid (UI, tests): the
     // nearest step (may equal the pass length for a note in its last half
     // step), and the nearest number of steps, at least 1.
     uint8_t onsetStep() const {
@@ -163,6 +163,19 @@ constexpr uint16_t kMinPlayedTicks = 2;
 class LoopLayer {
 public:
     enum class Write : uint8_t { Stored = 0, Replaced, Duplicate, Full, Invalid };
+
+    uint8_t quantizePercent() const { return quantizePercent_; }
+    void setQuantizePercent(uint8_t value) { quantizePercent_ = value > 100 ? 100 : value; }
+
+    // A performance view only. Both the player and TO MELODY read this
+    // projection. Overdub, resize and undo always operate on the raw take.
+    uint16_t projectedOnset(const LoopNote& n, uint8_t passSteps) const {
+        const int raw = n.onsetTicks();
+        if (!quantizePercent_ || !passSteps) return raw;
+        const int step = n.onsetStep() < passSteps ? n.onsetStep() : passSteps - 1;
+        const int delta = (step * kTicksPerStep - raw) * quantizePercent_;
+        return static_cast<uint16_t>(raw + (delta + (delta >= 0 ? 50 : -50)) / 100);
+    }
 
     void reset() {
         count_ = 0;
@@ -461,7 +474,7 @@ public:
         uint16_t firstOnset = passTicks;
         for (uint8_t i = 0; i < count_; ++i) {
             if (!inMask(play, i)) continue;
-            const uint16_t onset = planOnset(notes_[i].onsetTicks(), fromTick, carry);
+            const uint16_t onset = planOnset(projectedOnset(notes_[i], passSteps), fromTick, carry);
             if (onset >= fromTick) {
                 ++total;
                 if (onset < firstOnset) firstOnset = onset;
@@ -478,7 +491,7 @@ public:
         for (uint8_t i = 0; i < count_ && plan.count < cap; ++i) {
             if (!inMask(play, i)) continue;
             const LoopNote& n = notes_[i];
-            const uint16_t onset = planOnset(n.onsetTicks(), fromTick, carry);
+            const uint16_t onset = planOnset(projectedOnset(n, passSteps), fromTick, carry);
             if (onset >= endTick) continue;
             if (onset < fromTick && !carry) continue;
             const int32_t stop = static_cast<int32_t>(onset) +
@@ -513,7 +526,7 @@ public:
         uint8_t eligible = 0;
         for (uint8_t i = 0; i < count_; ++i) {
             if (!inMask(play, i)) continue;
-            const uint16_t onset = planOnset(notes_[i].onsetTicks(), fromTick, carry);
+            const uint16_t onset = planOnset(projectedOnset(notes_[i], passSteps), fromTick, carry);
             if (onset < fromTick && (!carry || onset + playedOnce(played, i, passSteps, muteMask, percent) <= fromTick)) continue;
             const uint16_t start = onset < fromTick ? fromTick : onset;
             if (eligible == LoopPlan::kCapacity + 1 && start >= starts[LoopPlan::kCapacity]) continue;
@@ -535,7 +548,7 @@ public:
                 bool soundingAcross = false;
                 for (uint8_t i = 0; i < count_ && !soundingAcross; ++i) {
                     if (!inMask(play, i)) continue;
-                            const uint16_t onset = planOnset(notes_[i].onsetTicks(), fromTick, carry);
+                            const uint16_t onset = planOnset(projectedOnset(notes_[i], passSteps), fromTick, carry);
                     if (onset >= candidate || (onset < fromTick && !carry)) continue;
                     const uint16_t stop = static_cast<uint16_t>(onset + playedOnce(played, i, passSteps, muteMask, percent));
                     if (stop > candidate) soundingAcross = true;
@@ -547,7 +560,7 @@ public:
         for (uint8_t i = 0; i < count_; ++i) {
             if (!inMask(play, i)) continue;
             const LoopNote& n = notes_[i];
-            const uint16_t onset = planOnset(n.onsetTicks(), fromTick, carry);
+            const uint16_t onset = planOnset(projectedOnset(n, passSteps), fromTick, carry);
             if (onset >= endTick || (onset < fromTick && !carry)) continue;
             const int32_t stop = static_cast<int32_t>(onset) + playedOnce(played, i, passSteps, muteMask, percent);
             const int32_t start = onset >= fromTick ? onset : fromTick;
@@ -637,7 +650,7 @@ private:
             if (!sounds(i, passSteps, muteMask)) continue;
             bool first = true;
             for (uint8_t j = 0; j < i && first; ++j)
-                if (inMask(mask, j) && notes_[j].onsetTicks() == notes_[i].onsetTicks() &&
+                if (inMask(mask, j) && projectedOnset(notes_[j], passSteps) == projectedOnset(notes_[i], passSteps) &&
                     notes_[j].note() == notes_[i].note()) first = false;
             if (first) mask[i / 64u] |= uint64_t{1} << (i % 64u);
         }
@@ -648,11 +661,11 @@ private:
     // when the pass end and the next onset of the pitch leave that much.
     uint16_t playedLength(uint8_t i, uint8_t passSteps, uint8_t muteMask, uint8_t percent) const {
         const LoopNote& n = notes_[i];
-        const uint16_t onset = n.onsetTicks();
+        const uint16_t onset = projectedOnset(n, passSteps);
         uint16_t limit = static_cast<uint16_t>(passTicksOf(passSteps) - onset);
         for (uint8_t j = 0; j < count_; ++j) {
             if (j == i || notes_[j].note() != n.note() || !sounds(j, passSteps, muteMask)) continue;
-            const uint16_t other = notes_[j].onsetTicks();
+            const uint16_t other = projectedOnset(notes_[j], passSteps);
             if (other > onset && other - onset < limit) limit = static_cast<uint16_t>(other - onset);
         }
         const uint16_t len = n.lengthTicks() > limit ? limit : n.lengthTicks();  // kLengthToEnd too
@@ -676,7 +689,7 @@ private:
         // Onsets per step, 128 bytes of main-loop stack.
         uint8_t perStep[kMaxLoopSteps] = {};
         for (uint8_t i = 0; i < count_; ++i) {
-            const uint16_t onset = planOnset(notes_[i].onsetTicks(), fromTick, carry);
+            const uint16_t onset = planOnset(projectedOnset(notes_[i], passSteps), fromTick, carry);
             if (!inMask(play, i) || onset < fromTick) continue;
             ++perStep[onset / kTicksPerStep];
         }
@@ -690,7 +703,7 @@ private:
         uint32_t across[4]{};
         for (uint8_t i = 0; i < count_; ++i) {
             if (!inMask(play, i)) continue;
-            const uint16_t onset = planOnset(notes_[i].onsetTicks(), fromTick, carry);
+            const uint16_t onset = planOnset(projectedOnset(notes_[i], passSteps), fromTick, carry);
             const uint16_t stop = static_cast<uint16_t>(onset + playedOnce(played, i, passSteps, muteMask, percent));
             uint16_t t = onset;
             if (onset < fromTick) {
@@ -802,6 +815,7 @@ private:
     uint8_t count_{0};
     uint8_t dropped_{0};
     uint8_t flags_{0};
+    uint8_t quantizePercent_{0};
 };
 
 }  // namespace GroovePuterLooper

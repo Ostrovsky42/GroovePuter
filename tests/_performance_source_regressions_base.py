@@ -164,8 +164,8 @@ def test_live_synth_render_is_not_transport_gated() -> None:
 
     drum_end = engine.index("cycles.finish(DspTiming::Effects,", end)
     drum_block = engine[end:drum_end]
-    require("if (playing)" in drum_block,
-            "drums must remain transport-gated")
+    require("if (playing || liveDrumFrames_)" in drum_block and "--liveDrumFrames_" in drum_block,
+            "drum mixing while stopped must end when the live one-shot expires")
     require("sample += sample303;" in engine[drum_end - 120:drum_end + 80],
             "live synth mix must be added outside the drum transport gate")
 

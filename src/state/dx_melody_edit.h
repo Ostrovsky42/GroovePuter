@@ -10,6 +10,7 @@ namespace GroovePuterUndo {
 struct DxMelodyUndoPayload {
   DxMelodyBank::Buffer before;
   uint8_t slot;
+  bool enabled{true};
 };
 
 inline DxMelodyBank::Buffer* writableDxMelody(Scene& scene) {
@@ -43,11 +44,16 @@ UndoResult toggleDxMelodyUndo(Scene& scene, Guard guard) {
   UndoResult result = UndoResult::ContextUnavailable;
   guard([&] {
     auto* live = writableDxMelody(scene);
-    if (!live || !scene.dxMelodyActive()) return;
+    if (!live) return;
     result = undoOwner().togglePrepared<DxMelodyUndoPayload>(
         UndoKind::DxMelody,
         [&](const auto& old) { return old.slot == scene.dx.selected; },
-        [&](auto& old) { exchangeFixedValue(*live, old.before); });
+        [&](auto& old) {
+          exchangeFixedValue(*live, old.before);
+          const bool wasEnabled = scene.dxMelodyActive();
+          if (wasEnabled != old.enabled) scene.dxMelodies.enabled ^= 1u << old.slot;
+          old.enabled = wasEnabled;
+        });
   });
   return result;
 }

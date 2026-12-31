@@ -5,7 +5,7 @@
 // headings that never take the cursor. --- MIDI IN ---: MIDI IN, LISTEN CH,
 // SEND TO, PLAY AS, LEAD STYLE. --- HELPER ---: HELPER (OFF/ANSWER/DUET/RIFF),
 // REPLY BARS, REPLY CH, FREEZE RIFF, VARIATION, NEW RIFF IF. The [LOOP] tab
-// (PerformLoopRow, nine rows, six visible, scrolls): LOOPER, REC, LOOP BARS,
+// (PerformLoopRow, twelve rows, six visible, scrolls): LOOPER, REC, LOOP BARS,
 // LOOP CH (value DX ROUTE), NOTE LENGTH, HOLD LAYER, LAYER, MUTE LAYER,
 // TO MELODY.
 // TARGET, OUT and USB are not INPUT rows any more (KEY / PROJECT > MIDI).
@@ -24,6 +24,7 @@
 #include "src/ui/components/step_timing_mark.h"
 #include "src/ui/midi_learn_view.h"
 #include "src/ui/pages/perform_page.h"
+#include "src/ui/pages/synth_sequencer_page.h"
 #include "src/ui/ui_common.h"
 #include "src/ui/ui_view_continuity.h"
 
@@ -160,7 +161,7 @@ int main() {
   // UP wraps back to 10. (Before the LOOP SETUP move: 14 rows, HELPER 8..13.)
   static_assert(PerformPage::kPartnerRowFirst == 5 && kLast == 10,
                 "MIDI IN 0..4, PARTNER 5..10");
-  static_assert(PerformPage::kLoopRowCount == 9, "the LOOP tab has nine rows");
+  static_assert(PerformPage::kLoopRowCount == 12, "the LOOP tab has twelve rows");
   // TILT TARGET and TILT Y follow the HELPER group; TILT Y is the last INPUT row now.
   static_assert(PerformPage::kInputRowCount == PerformPage::kTiltRowLast + 1 &&
                 PerformPage::kTiltRowFirst == kLast + 1, "TILT follows NEW RIFF IF");
@@ -205,10 +206,10 @@ int main() {
     if (!sawLabel[i]) std::printf("missing label %s\n", kLabels[i]);
     assert(sawLabel[i]);
   }
-  // The [LOOP] tab: nine rows, six visible, a scroll bar; whichever row is
+  // The [LOOP] tab: twelve rows, six visible, a scroll bar; whichever row is
   // selected its label is on screen, and TO MELODY (the last row) is reachable.
   {
-    const char* const kLoopLabels[] = {"LOOPER", "REC", "LOOP BARS", "LOOP CH", "NOTE LENGTH",
+    const char* const kLoopLabels[] = {"LOOPER", "REC", "COUNT IN", "CLICK", "LOOP BARS", "LOOP CH", "NOTE LENGTH", "QUANTIZE",
                                        "HOLD LAYER", "LAYER", "MUTE LAYER", "TO MELODY"};
     static_assert(sizeof(kLoopLabels) / sizeof(kLoopLabels[0]) == PerformPage::kLoopRowCount, "labels");
     bool sawLoopLabel[PerformPage::kLoopRowCount] = {};
@@ -230,7 +231,7 @@ int main() {
     }
     for (bool seen : sawLoopLabel) assert(seen);
     goLoop(base, L::Looper);
-    send(base, nav(GROOVEPUTER_UP));  // wraps within the nine rows
+    send(base, nav(GROOVEPUTER_UP));  // wraps within the twelve rows
     assert(loopRow(base) == performLoopRow(L::ToMelody));
     gfx.texts.clear();
     page.drawContent(gfx);
@@ -411,11 +412,27 @@ int main() {
   assert(partner.mode() == Listener::Mode::Off);
   assertDefaults(partner);
 
-  // LOOP CH 0 reads DX ROUTE; HOLD LAYER on an empty loop: nothing to hold.
+  goLoop(base, L::CountIn);
+  send(base, key('\r'));
+  assert(loop.countIn());
+  send(base, key('\r'));
+  assert(!loop.countIn());
+  goLoop(base, L::Click);
+  send(base, key('\r'));
+  assert(loop.click());
+  send(base, key('\r'));
+  assert(!loop.click());
+  goLoop(base, L::Quantize);
+  send(base, nav(GROOVEPUTER_LEFT));
+  assert(loop.quantizePercent() == 100);
+  send(base, nav(GROOVEPUTER_RIGHT));
+  assert(loop.quantizePercent() == 0);
+
+  // LOOP CH 0 follows the selected track; HOLD LAYER on an empty loop: nothing to hold.
   goLoop(base, L::LoopChannel);
   gfx.texts.clear();
   page.drawContent(gfx);
-  assert(gfx.sawExact("DX ROUTE") && !gfx.sawExact("AS KEYS"));
+  assert(gfx.sawExact("TARGET"));
   goLoop(base, L::HoldLayer);
   send(base, key('\r'));
   assert(!loop.hold());
@@ -535,6 +552,13 @@ int main() {
     send(base, key('\r'));
     assert(toastHas("REPLACE MELODY A WITH LOOP? ENTER"));  // a question again, nothing taken
     assert(!engine.hasUnsavedWorkingMelody(0));
+    // Another pass can replace a velocity without changing the note count,
+    // target or scene revision. A changed take needs fresh confirmation.
+    auto& hit = const_cast<GroovePuterLooper::LoopNote&>(loop.layer().note(0));
+    hit.setVelocity(78);
+    send(base, key('\r'));
+    assert(toastHas("REPLACE MELODY A WITH LOOP? ENTER"));
+    assert(!engine.hasUnsavedWorkingMelody(0));
     send(base, key('\r'));  // the second ENTER takes it
     assert(toastHas("MELODY A <- LOOP  CTRL+Z ON SYNTH A"));
     assert(engine.hasUnsavedWorkingMelody(0));
@@ -542,6 +566,52 @@ int main() {
     assert(toastHas("SAVE OR DISCARD A FIRST"));  // never overwrites an unsaved melody
     send(base, key('\r'));
     assert(toastHas("SAVE OR DISCARD A FIRST"));  // and no armed confirmation was left behind
+  }
+
+  // Native targets keep their own storage shape. Enter twice commits the
+  // reviewed take. Both the keyboard and the loop are the production objects.
+  keyboard.setInputObserver(&loop);
+  for (auto target : {MusicalEventTarget::Dx, MusicalEventTarget::Drums}) {
+    loop.panicStop();
+    loop.clear();
+    keyboard.setTarget(target);
+    if (target == MusicalEventTarget::Dx) {
+      auto altO = key('o');
+      altO.alt = true;
+      send(base, altO);
+      assert(engine.dxLocalEnabled());
+    }
+    send(base, key('z'));
+    assert(loop.state() == Looper::State::Armed && loop.target() == target);
+    assert(keyboard.keyDown('a'));
+    if (target == MusicalEventTarget::Drums) assert(keyboard.keyDown('s'));
+    assert(keyboard.keyUp('a'));
+    if (target == MusicalEventTarget::Drums) assert(keyboard.keyUp('s'));
+    send(base, key('c'));
+    goLoop(base, L::ToMelody);
+    auto& manager = engine.sceneManager();
+    auto& scene = manager.currentScene();
+    GroovePuterUndo::undoOwner().clear();
+    send(base, key('\r'));
+    assert(!GroovePuterUndo::undoOwner().hasUndo());
+    send(base, key('\r'));
+    if (target == MusicalEventTarget::Dx) {
+      assert(scene.dxMelodyActive() && scene.dxMelodies.active(scene.dx.selected)->count == 1);
+      assert(GroovePuterUndo::undoOwner().kind() == GroovePuterUndo::UndoKind::DxMelody);
+      SynthSequencerPage dx(gfx, engine, AudioGuard{}, 2);
+      UIEvent undo{};
+      undo.event_type = GROOVEPUTER_APPLICATION_EVENT;
+      undo.app_event_type = GROOVEPUTER_APP_EVENT_UNDO;
+      send(dx, undo);
+      assert(!scene.dxMelodyActive());
+      send(dx, undo);
+      assert(scene.dxMelodyActive() && scene.dxMelodies.active(scene.dx.selected)->count == 1);
+    } else {
+      const auto& drums = scene.drumBanks[manager.getCurrentBankIndex(0)]
+                               .patterns[manager.getCurrentDrumPatternIndex()];
+      assert(drums.voices[0].steps[0].hit && drums.voices[1].steps[0].hit);
+      assert(GroovePuterUndo::undoOwner().kind() == GroovePuterUndo::UndoKind::Pattern);
+    }
   }
 
   // View continuity: the last NEW RIFF IF row survives a page round trip; a stale

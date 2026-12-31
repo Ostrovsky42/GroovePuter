@@ -78,6 +78,31 @@ public:
     }
 
     // ---- settings (session only, never saved)
+    MusicalEventTarget target() const { return target_; }
+    // One instrument per take. Refuse to reinterpret a retained percussion
+    // lane as a keyboard note when the live keyboard changes target.
+    bool setTarget(MusicalEventTarget target) {
+        if (target == target_) return true;
+        if (state_ != State::Idle || !loopEmpty()) return false;
+        target_ = target;
+        if (target_ == MusicalEventTarget::Drums) channel_ = 0;
+        return true;
+    }
+    bool countIn() const { return countIn_; }
+    void setCountIn(bool value) { if (state_ != State::Armed) countIn_ = value; }
+    bool click() const { return click_; }
+    void setClick(bool value) { click_ = value; }
+    // 0 = quiet, 1 = beat, 2 = downbeat. Only the monitor consumes this.
+    uint8_t takeClick() {
+        const uint8_t beat = pendingClick_;
+        pendingClick_ = 0;
+        return beat;
+    }
+    uint8_t quantizePercent() const { return layer_.quantizePercent(); }
+    void setQuantizePercent(uint8_t value) {
+        layer_.setQuantizePercent(value);
+        restartPlanNow(nowMicros());
+    }
     uint8_t bars() const { return bars_; }
     uint8_t passSteps() const { return static_cast<uint8_t>(bars_ * kStepsPerBar); }
     // 1, 2, 4 or 8 (anything else = 2). Not while a layer is locked or the
@@ -162,11 +187,11 @@ public:
             case State::Idle:
                 state_ = State::Armed;
                 setFlag(kDubAfterRec | kHoldAfterRec, false);
-                if (clock_.source() == LoopClock::Source::Transport)
-                    passStart_ = nextBarStep(clock_.positionAt(now));
+                if (countIn_ && !clock_.running()) clock_.startFree(now);
+                if (clock_.running()) armOnClock(clock_.positionAt(now));
                 return Result::Done;
             case State::Armed:
-                state_ = State::Idle;
+                stopLoop(now, State::Idle);
                 return Result::Done;
             case State::Record:
                 setFlag(kDubAfterRec, !flag(kDubAfterRec));
@@ -194,7 +219,7 @@ public:
         switch (state_) {
             case State::Idle: return Result::Empty;
             case State::Armed:
-                state_ = State::Idle;
+                stopLoop(now, State::Idle);
                 return Result::Done;
             case State::Record:
                 stopLoop(now, !loopEmpty() ? State::Stopped : State::Idle);
@@ -301,7 +326,7 @@ public:
         const uint32_t now = nowMicros();
         if (player_) (void)player_->cancel();
         switch (state_) {
-            case State::Armed: state_ = State::Idle; break;
+            case State::Armed: stopLoop(now, State::Idle); break;
             case State::Record:
                 stopLoop(now, !loopEmpty() ? State::Stopped : State::Idle);
                 break;
@@ -320,7 +345,7 @@ public:
     // clock it stops (no invisible sound outside PERFORM).
     void onPageExit() {
         const uint32_t now = nowMicros();
-        if (state_ == State::Armed) state_ = State::Idle;
+        if (state_ == State::Armed) stopLoop(now, State::Idle);
         if (state_ == State::Record) {
             layer_.closeOpenAt(relAt(now), passSteps());
             if (loopEmpty()) {
@@ -340,12 +365,14 @@ public:
 
     // ---- input (PerformanceKeyboard observer; input pitch before Smart Play)
     void onPerformanceInputNote(bool on, uint16_t tag, uint8_t note, uint8_t velocity) override {
-        if (recordSound()) return;
+        if (recordSound() || target_ == MusicalEventTarget::Drums) return;
         recordInput(on, tag, note, velocity);
     }
 
     void onPerformanceOutput(const MusicalEvent& event) override {
-        if (!recordSound() || event.target == MusicalEventTarget::Drums) return;
+        const bool drums = target_ == MusicalEventTarget::Drums;
+        if (drums != (event.target == MusicalEventTarget::Drums)) return;
+        if (!drums && !recordSound()) return;
         if (event.type == MusicalEventType::AllNotesOff) {
             if (clock_.running()) layer_.closeOpenAt(relAt(nowMicros()), passSteps());
             soundMono_ = 0xff;
@@ -353,6 +380,11 @@ public:
         }
         if (event.type != MusicalEventType::NoteOn && event.type != MusicalEventType::NoteOff) return;
         const bool on = event.type == MusicalEventType::NoteOn && event.velocity != 0;
+        if (drums) {
+            if (event.channel < 8)
+                recordInput(on, static_cast<uint16_t>(0x2000u | event.channel), event.channel, event.velocity);
+            return;
+        }
         if (event.source == MusicalEventSource::PerformanceKeyboard) {
             if (on && soundMono_ != 0xff && clock_.running())
                 (void)layer_.noteOff(static_cast<uint16_t>(0x4000u | soundMono_), relAt(nowMicros()), passSteps());
@@ -378,7 +410,7 @@ public:
                 beginRecord(0, now);
             } else {
                 const double rel = clock_.positionAt(now) - passStart_;
-                if (rel < -PhraseCapture::kPickupFraction) return;  // before the bar: live only
+                if (rel < (countIn_ ? 0.0 : -PhraseCapture::kPickupFraction)) return;  // before the bar: live only
                 beginRecord(passStart_, clock_.microsAtStep(passStart_));
             }
         }
@@ -398,8 +430,20 @@ public:
         else if (event == LoopClock::Event::TransportStarted) onTransportStart(now, before);
         if (!clock_.running()) return false;
         const double position = positionNow(now);
+        if (state_ == State::Armed || loopRunning()) {
+            // Project snapshots may jitter backwards. Schedule each beat at
+            // most once and skip stale clicks after a stalled UI pass.
+            const int32_t beat = static_cast<int32_t>(std::floor(position / 4.0));
+            if (beat >= nextBeat_) {
+                nextBeat_ = beat + 1;
+                const bool lead = state_ == State::Armed && countIn_ &&
+                                  position >= passStart_ - kStepsPerBar && position < passStart_;
+                if (lead || (click_ && position >= passStart_))
+                    pendingClick_ = beat % 4 == 0 ? 2 : 1;
+            }
+        }
         if (state_ == State::Armed) {
-            if (clock_.source() == LoopClock::Source::Transport && position >= passStart_)
+            if (position >= passStart_)
                 beginRecord(passStart_, clock_.microsAtStep(passStart_));
             return false;
         }
@@ -450,7 +494,7 @@ public:
     double passPositionNow() const { return passPosition(nowMicros()); }
     // ARMED under PLAY: steps until the recording starts (-1 otherwise).
     double stepsToRecord() const {
-        if (state_ != State::Armed || clock_.source() != LoopClock::Source::Transport) return -1.0;
+        if (state_ != State::Armed || !clock_.running()) return -1.0;
         const double left = passStart_ - clock_.positionAt(nowMicros());
         return left > 0.0 ? left : 0.0;
     }
@@ -518,6 +562,11 @@ private:
 
     static int32_t nextBarStep(double position) {
         return static_cast<int32_t>(std::ceil(position / kStepsPerBar - 1e-9)) * kStepsPerBar;
+    }
+    void armOnClock(double position) {
+        passStart_ = nextBarStep(position) + (countIn_ ? kStepsPerBar : 0);
+        nextBeat_ = (passStart_ - (countIn_ ? kStepsPerBar : 0)) / 4;
+        pendingClick_ = 0;
     }
     // Pass start containing position on the project grid, keeping the bar
     // phase the loop was recorded on.
@@ -639,7 +688,8 @@ private:
         const uint32_t passOrigin = originMicros - static_cast<uint32_t>(
             static_cast<uint64_t>(fromTick) * period / kTicksPerStep);
         const bool started = player_->startGrid(plan.notes, plan.count, passOrigin,
-                                                period, kTicksPerStep, true, fromTick);
+                                                period, kTicksPerStep, true, fromTick,
+                                                channel_ ? MusicalEventTarget::Dx : target_);
         player_->setWireChannel(partnerChannel);
         player_->service(now);
         return started;
@@ -739,6 +789,8 @@ private:
         nextSegment_ = 0;
         if (next != State::Record) setFlag(kDubAfterRec | kHoldAfterRec, false);
         state_ = next;
+        nextBeat_ = 0;
+        pendingClick_ = 0;
         setFlag(kGridValid, false);
         if (clock_.source() == LoopClock::Source::Free) clock_.stop();
     }
@@ -746,12 +798,17 @@ private:
     void onTransportStop(uint32_t now, double before) {
         (void)now;
         const double rel = before - passStart_;
+        nextBeat_ = 0;
+        pendingClick_ = 0;
         switch (state_) {
+            case State::Armed:
+                if (countIn_) state_ = State::Idle;
+                break;
             case State::Record:
                 layer_.closeOpenAt(rel, passSteps());
                 if (player_) (void)player_->cancel();
                 if (loopEmpty()) {
-                    state_ = State::Armed;  // waits for the first note (free clock)
+                    state_ = countIn_ ? State::Idle : State::Armed;
                 } else {
                     if (flag(kHoldAfterRec)) setHold(true);
                     state_ = State::Stopped;
@@ -777,9 +834,11 @@ private:
     void onTransportStart(uint32_t now, double before) {
         const double position = clock_.positionAt(now);
         const double rel = before - passStart_;
+        nextBeat_ = static_cast<int32_t>(std::ceil(position / 4.0));
+        pendingClick_ = 0;
         switch (state_) {
             case State::Armed:
-                passStart_ = nextBarStep(position);
+                armOnClock(position);
                 return;
             case State::Record:
                 // The pass on the free clock is dropped; record again on the bar.
@@ -788,7 +847,7 @@ private:
                 if (player_) (void)player_->cancel();
                 if (loopEmpty()) {
                     state_ = State::Armed;
-                    passStart_ = nextBarStep(position);
+                    armOnClock(position);
                     setFlag(kGridValid, false);
                     return;
                 }
@@ -824,7 +883,12 @@ private:
     uint16_t nextSegment_{0};  // tick of the next plan of this pass, 0 = none
     uint8_t layerFlags_{0};    // HOLD / MUTE per layer, the active layer (phase 3)
     uint8_t soundMono_{0xff};  // current MONO performance pitch, or none
+    MusicalEventTarget target_{MusicalEventTarget::Dx};
+    bool countIn_{false};
+    bool click_{false};
+    uint8_t pendingClick_{0};
     LoopClock clock_{};
+    int32_t nextBeat_{0};
     ResponsePlayer* player_{nullptr};
     NowFn nowFn_{nullptr};
     uint32_t gridMicros_{0};   // downbeat (micros) of the pass at passStart_

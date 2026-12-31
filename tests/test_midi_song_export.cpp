@@ -2,6 +2,8 @@
 #include <cstdint>
 #include <vector>
 
+#include "src/input/looper_melody_export.h"
+#include "src/state/melody_store.h"
 #include "src/midi/midi_song_export.h"
 #include "src/midi/smf_document.h"
 #include "src/midi/smf_export_writer.h"
@@ -89,6 +91,46 @@ std::vector<GroovePuterMidi::SmfEvent> noteEvents(
   return result;
 }
 
+// Exercise the production slot codec and parse the exported bytes, including
+// release times. A second swing pass over an already swung take is audible.
+void testLooperRoundTrip() {
+  using namespace GroovePuterMidi;
+  using namespace GroovePuterLooper;
+  for (int spacing : {4, 3, 6}) {
+    LoopLayer layer{};
+    const int count = 96 / spacing;
+    for (int i = 0; i < count; ++i) {
+      const int start = i * spacing + (spacing == 6 ? (i % 2 ? 2 : 1) : 0);
+      assert(layer.noteOn(1, 0, 60, 80 + i, start / 6.0, 16) == LoopLayer::Write::Stored);
+      assert(layer.noteOff(1, (start + 2) / 6.0, 16));
+    }
+    PhraseRuntime::RuntimeSynthEventBuffer converted{};
+    assert(loopToMelody(layer, 16, 1, 0, converted) == MelodyExportResult::Ok);
+    assert(converted.count == count);
+    std::vector<uint8_t> bytes;
+    assert(MelodyStore::encode(converted, bytes));
+    FakeMaterials materials;
+    assert(MelodyStore::decode(bytes.data(), bytes.size(), materials.melody));
+    assert(RuntimePhraseEdit::same(converted, materials.melody));
+    materials.melodyAvailable = true;
+    materials.scene.materialSlots[0][0].kind = GroovePuterMaterial::MaterialKind::Melody;
+    auto snapshot = onePatternSnapshot();
+    snapshot.swingPercent = 67;
+    SongExportSummary summary{};
+    const auto events = noteEvents(writeAndParse(snapshot, materials, SongExportLane::SynthA, summary));
+    assert(events.size() == static_cast<size_t>(2 * count));
+    for (int i = 0; i < count; ++i) {
+      const uint32_t on = i * spacing * 64u + (spacing == 6 ? (i % 2 ? 128u : 64u) : 0u);
+      const auto& attack = events[i * 2];
+      const auto& release = events[i * 2 + 1];
+      assert(attack.kind == SmfEventKind::NoteOn && attack.tick == on);
+      assert(attack.data1 == 60 && attack.data2 == 80 + i);
+      assert(release.kind == SmfEventKind::NoteOff && release.tick == on + 128u);
+      assert(release.data1 == 60);
+    }
+  }
+}
+
 void testDxTrack() {
   using namespace GroovePuterMidi;
   FakeMaterials materials;
@@ -140,6 +182,7 @@ void testDxTrack() {
 }  // namespace
 
 int main() {
+  testLooperRoundTrip();
   testDxTrack();
   using namespace GroovePuterMidi;
   MidiSongExportSnapshot snapshot{};

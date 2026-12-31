@@ -9,6 +9,7 @@
 #include "../ui_view_continuity.h"
 #include "../workflow_mode.h"
 #include "src/input/performance_keyboard.h"
+#include "src/state/material_version_token.h"
 
 enum class PerformanceToolContext : uint8_t {
     Key = 0,
@@ -16,7 +17,7 @@ enum class PerformanceToolContext : uint8_t {
     Arp,
     Rhythm,
     Input,
-    Loop,  // [LOOP]: the looper, nine rows (0.9.23)
+    Loop,  // [LOOP]: live recording and transfer
     Macro, // transient sequenced-material controls (0.9.29)
     Count,
 };
@@ -54,14 +55,17 @@ enum class PerformInputRow : uint8_t {
 
 constexpr uint8_t performInputRow(PerformInputRow row) { return static_cast<uint8_t>(row); }
 
-// PERFORM > LOOP: all looper settings, nine rows (the window shows six and
+// PERFORM > LOOP: all looper settings (the window shows six and
 // scrolls). TO MELODY is the last row.
 enum class PerformLoopRow : uint8_t {
     Looper = 0,     // LOOPER (Enter = Z)
     RecordSource,   // REC: KEYS / SOUND
+    CountIn,
+    Click,
     LoopBars,       // LOOP BARS
-    LoopChannel,    // LOOP CH (0 = DX ROUTE)
+    LoopChannel,    // LOOP CH (0 = recorded target)
     NoteLength,     // NOTE LENGTH
+    Quantize,       // 0% = as played
     HoldLayer,      // HOLD LAYER (B)
     Layer,          // LAYER (M)
     MuteLayer,      // MUTE LAYER
@@ -99,7 +103,7 @@ public:
     static constexpr uint8_t kLoopRowCount = performLoopRow(PerformLoopRow::Count);
     static_assert(kPartnerRowLast + 1 == kTiltRowFirst, "TILT follows the HELPER group");
     static_assert(kTiltRowLast + 1 == kInputRowCount, "TILT ZERO is the last INPUT row");
-    static_assert(kLoopRowCount == 9, "the LOOP tab has nine rows");
+    static_assert(kLoopRowCount == performLoopRow(PerformLoopRow::ToMelody) + 1, "keep the transfer command last");
     static_assert(kLoopRowCount <= 32 && kInputRowCount <= 32,
                   "a row index fits the continuity byte per tab");
     static_assert(static_cast<uint8_t>(PerformanceToolContext::Count) <= 8,
@@ -140,7 +144,7 @@ private:
     void cyclePartnerSetting(uint8_t row, int direction);
     void cycleTiltSetting(uint8_t row, int direction);
     enum class LooperSetting : uint8_t {
-        RecordSource, LoopBars, LoopChannel, NoteLength, HoldLayer, Layer, MuteLayer,
+        RecordSource, LoopBars, LoopChannel, NoteLength, Quantize, HoldLayer, Layer, MuteLayer,
     };
     void cycleLooperSetting(LooperSetting setting, int direction);
     bool looperKey(char key);
@@ -164,14 +168,16 @@ private:
     // ENTER within kExportConfirmMs on the same voice / loop takes it.
     static constexpr uint32_t kExportConfirmMs = 4000;
     bool exportArmed_{false};
-    bool dxRouteNoted_{false};  // the DX ROUTE toast shows once per page life
+    int16_t exportSlot_{-1};
+    uint32_t exportRevision_{0};
     uint32_t exportArmedMs_{0};
     int8_t exportVoice_{0};
     int8_t exportTarget_{-1};  // TO MELODY synth picked with LEFT/RIGHT; -1 = follow GEN TARGET
     int exportVoiceNow() const;
     uint8_t exportBars_{0};
     uint8_t exportMuteMask_{0};
-    uint8_t exportNotes_{0};
+    uint8_t exportScene_{0};
+    GroovePuterMaterial::MaterialVersionToken exportTake_{};
     bool toolsLayerVisible_{false};
     // Local navigation state only: the selected context and, per context, the
     // selected row. Musical values are always read from PerformanceKeyboard.

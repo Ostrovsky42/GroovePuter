@@ -734,7 +734,7 @@ PERFORM is a standalone live instrument: Cardputer keys work without a connected
 
 KEY sets the live note range, scale, velocity and target. CHORD configures voicing and chord memory. ARP configures its pitch source (held notes, chord memory, current harmony or role), order, octave range, latch and behavior when harmony changes. RHYTHM configures the shared clock, gate, ratchet, Euclidean rhythm and chord strum. A row marked `N/A` is not active in the current configuration; the hint line explains the requirement.
 
-LOOP holds the whole looper, nine rows (six visible, a scroll bar on the right): `LOOPER`, `REC`, `LOOP BARS`, `LOOP CH`, `NOTE LENGTH`, `HOLD LAYER`, `LAYER`, `MUTE LAYER`, `TO MELODY` (the last row). INPUT is one scrollable list (a scroll bar appears on the right when it is longer than the screen) with three groups, from top to bottom; the headings are not selectable:
+LOOP has twelve rows. Use up/down to scroll from LOOPER through the transfer command. INPUT is one scrollable list (a scroll bar appears on the right when it is longer than the screen) with three groups, from top to bottom; the headings are not selectable:
 
 **PERFORM → INPUT → MIDI IN** — Left/Right enables input. Enter opens [MIDI Learn](docs/user/LIVE_MIDI_075.md). Use Up/Down for K1–K4, Left/Right for a destination, B for the bank, Tab for SYN A/B and P for CUSTOM/GROOVEFM. Press Enter and turn a knob. Confirm Master or conflicts with Enter. X clears one row. Esc cancels or closes. Cross the displayed value for pickup.
 
@@ -750,14 +750,26 @@ LOOP holds the whole looper, nine rows (six visible, a scroll bar on the right):
 | --- | --- |
 | ![PERFORM keyboard](docs/screenshots/0.9.78-dev/perform.png) | ![Recording and layers](docs/screenshots/0.9.78-dev/loop.png) |
 
-Press `Z` **before** playing the phrase you want to keep. The looper records only after you arm it. To keep a take across restarts, use [TO MELODY](#to-melody), accept the result on the synth page and save the project.
+Choose SYN A, SYN B, DX or DRUMS on the KEY page. Use `Alt+O` for internal sound.
+On DX this enables its 303 voice. In LOOP, keep `LOOP CH` at `TARGET`
+to hear the chosen part. An explicit channel from CH1 to CH16 sends the loop to MIDI.
+The target is fixed when you arm the take. Choose `LOOP BARS` 1/2/4/8 and use one bar for drums.
+The `N/192` counter shows used events. Choose `LAYER` and use `MUTE LAYER`
+to leave it out of playback and transfer.
 
-`REC` chooses KEYS (pressed notes before Smart Play) or SOUND (live generated notes, including chords and arp). Select it before arming: it is locked during ARM, REC and DUB. Both modes store note starts and ends on a grid of 1/6 of a sixteenth (a 1/96 note, about 20 ms at 120 BPM); a recorded note lasts at least one such tick. SOUND therefore keeps arp rates 1/16T, 1/32 and 1/8T and the arp gate as played, and KEYS keeps the timing of the hands instead of pulling it to 1/16. Swing or strum offsets finer than one tick are not preserved, and two attacks of one pitch inside one tick are one note. `TO MELODY` still rounds every note to the 1/16 grid of the Melody (length at least one step), so a triplet or 1/32 line loses its rhythm there. The 192-event pool is shared by both layers and undo; an eight-bar 1/16 arp leaves room for 64 further events, after which new notes are dropped with a FULL notice. An eight-bar 1/16T arp is exactly 192 notes and fills the pool; a 1/32 arp fills it in six bars.
-Playback can schedule up to 32 simultaneous notes per plan; denser same-step chords may lose notes. TO MELODY refuses exports with more than 128 events.
+Press `Z` and wait for the one-bar `COUNT IN`. Play the first pass and listen as
+it repeats. Turn on `CLICK` for a continuing metronome. Neither click enters the take.
+Use `Z` for a dub, `V` to undo the last pass and `C` to play or stop.
+`M` changes layers, `B` holds a layer, `Del` clears it and `X` stops sounding notes.
+A held layer displays `LOOP: HOLD, B TO RELEASE`. Recordings stay in memory until transferred.
 
-A MIDI looper on the live surface: `Z` records and dubs, `C` plays and stops, `V` undoes the last pass, `B` holds the active layer, `M` switches between layer 1 and 2, `Del` clears the active layer, `X` is panic (the loop stops, its notes are kept). `Ctrl+Z` goes to the looper while it has something to undo. `LOOP CH` is `DX ROUTE` by default (the loop plays on the channel and target of PERFORM DX; hint `DX ROUTE: SAME CH AS PERFORM DX`) or `CH1..CH16`; `REPLY CH` has the same `DX ROUTE` value. The counter `N/192` is brighter when `V` has something to undo, and an empty loop in IDLE shows `Z REC`. Looper toasts start with `LOOP:`: `LOOP: EMPTY, Z TO REC`, `LOOP: NO ROOM TO REPEAT`, `LOOP: FULL, NOTES DROPPED`, `LOOP: STOPPED, HELPER ON`, `LOOP: HELPER OFF FIRST`. The loop sounds only over MIDI, there is no internal sound; the first `Z` on the internal output shows a one-time toast `LOOP: DX ROUTE, NO INTERNAL SOUND`. When the keyboard target is DRUMS, `Z` refuses with `LOOP: N/A FOR DRUMS`.
-
-`HOLD` (`B` or the `HOLD LAYER` row) keeps the active layer as it is: REC, UNDO and CLEAR are refused with `LOOP: HOLD, B TO RELEASE`. The chip `HOLD` is shown, the toast reads `LOOP: L1 HOLD ON/OFF` and the footer `[B]HOLD OFF`. It is not the same as ARP HOLD or CHORD HOLD.
+Select `REC` before arming. KEYS captures key presses. SOUND captures the notes
+played by chords and the arpeggiator. Both record starts and ends on a grid of 1/6 of a sixteenth
+(96 ticks per bar). It preserves 1/16T, 1/32 and 1/8T. Two strikes of the same key
+within one tick cannot be separated. `QUANTIZE` starts at 0% and moves attacks
+towards the nearest sixteenth in 10% steps. Return to 0% to hear the original timing.
+The raw take stays intact. The two layers and Undo share 192 events.
+A playback plan holds 32 simultaneous notes. A Melody holds at most 128 events.
 
 ### HELPER
 
@@ -765,7 +777,18 @@ The HELPER group replies over MIDI to what you play (`HELPER` OFF/ANSWER/DUET/RI
 
 ### TO MELODY
 
-The last row of the LOOPER group. `Left/Right` picks synth A or B (default: GEN TARGET). The first `Enter` asks `REPLACE MELODY A WITH LOOP? ENTER`; a second `Enter` within 4 seconds replaces the Working Melody with the unmuted layers. Changing the synth, the number of bars or the MUTE mask cancels the confirmation. If that synth has an unsaved Working Melody the toast is `SAVE OR DISCARD A FIRST` and nothing is exported. On success: `MELODY A <- LOOP  CTRL+Z ON SYNTH A`; undo with `Ctrl+Z` on the synth page (NOTES tab). A third `Enter` does not open the synth page. Nothing is saved automatically; save with `Alt+Enter` on the synth page.
+Use the last row of LOOP. For synths, `TO MELODY` takes the audible layers.
+With A or B selected, left/right changes the destination. An unsaved working
+Melody blocks replacement. For DX or `TO DRUMS`, stop the transport first.
+A drum transfer replaces the selected pattern, including groove and automation.
+It needs one bar with at most one hit per lane and sixteenth.
+Press Enter, check the target, then press Enter again within four seconds.
+Use Ctrl+Z on the destination page to undo. For A or B press Alt+Enter in the
+synth editor to keep the working Melody. Save the project before switching off.
+
+With `QUANTIZE` at 0%, transfer keeps the recorded timing at four Melody ticks
+per loop tick. A note ends at the loop boundary or the next strike of the same key,
+whichever comes first. Muted layers, held keys and undone notes are skipped.
 
 With MIDI input enabled and routed to PERFORM, CC80 controls ARP and CC81 controls LATCH: values 64–127 mean ON and 0–63 mean OFF. These are absolute commands, so a repeated ON value stays ON. LATCH ON is ignored while ARP is OFF. Other CCs remain unbound unless another explicit mapping is configured.
 

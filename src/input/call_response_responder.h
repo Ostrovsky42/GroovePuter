@@ -78,6 +78,7 @@ public:
         count_ = plan.count;
         activeWireChannel_ = wireChannel_;
         activeLoopLane_ = loopLane;
+        activeTarget_ = target_;
         playedThisAnswer_ = 0;
         ++answersStarted_;
         return true;
@@ -89,7 +90,7 @@ public:
     template <typename Note>
     bool startGrid(const Note* notes, uint8_t count, uint32_t originMicros,
                    uint32_t sixteenthMicros, uint32_t unitsPerSixteenth, bool loopLane = false,
-                   uint16_t gridOffset = 0) {
+                   uint16_t gridOffset = 0, MusicalEventTarget gridTarget = MusicalEventTarget::Dx) {
         (void)cancel();
         if (!notes || count == 0 || sixteenthMicros == 0 || unitsPerSixteenth == 0) return false;
         if (count > ResponsePlan::kCapacity) count = ResponsePlan::kCapacity;
@@ -108,6 +109,7 @@ public:
         count_ = count;
         activeWireChannel_ = wireChannel_;
         activeLoopLane_ = loopLane;
+        activeTarget_ = loopLane ? gridTarget : target_;
         playedThisAnswer_ = 0;
         ++answersStarted_;
         return true;
@@ -203,7 +205,16 @@ private:
     void emit(MusicalEventType type, uint8_t note, uint8_t velocity) {
         if (!router_) return;
         const bool lane = activeWireChannel_ != kFollowDx;
-        router_->route(MusicalEvent{type, MusicalEventSource::Arpeggiator, target_,
+        if (activeLoopLane_ && activeTarget_ != MusicalEventTarget::Dx) {
+            // On a percussion take the pool stores the lane as its pitch so
+            // simultaneous pads keep independent gates. Restore the live map.
+            const bool drums = activeTarget_ == MusicalEventTarget::Drums;
+            router_->route(MusicalEvent{type, MusicalEventSource::Arpeggiator, activeTarget_,
+                static_cast<uint8_t>(drums ? note : 0), static_cast<uint8_t>(drums ? 60 : note),
+                velocity, kMusicalEventLoopLane});
+            return;
+        }
+        router_->route(MusicalEvent{type, MusicalEventSource::Arpeggiator, activeTarget_,
                                     static_cast<uint8_t>(lane ? activeWireChannel_ - 1u : 0u),
                                     note, velocity,
                                     static_cast<uint8_t>((lane ? kMusicalEventWireChannel : kMusicalEventAnswerFollowDx) |
@@ -224,6 +235,7 @@ private:
     // Non-zero default: the owning singleton is in .dram0.data instead of .bss
     // (same DRAM, a few hundred bytes of flash for the initial image).
     MusicalEventTarget target_{MusicalEventTarget::Dx};
+    MusicalEventTarget activeTarget_{MusicalEventTarget::Dx};
 };
 
 }  // namespace GroovePuterCallResponse

@@ -1,7 +1,7 @@
 // LOOPER > MELODY: the pure converter loopToMelody() (src/input/looper_melody_export.h).
 // Pitch and length as played, shadow / held / muted-layer notes skipped, cut at the pass
 // end, 1/2/4/8 bars, overflow, sorted and validated. The loop is on ticks (6 to a step),
-// the Melody on 1/16: a triplet loop is rounded to steps, same pitch + step exported once.
+// the Melody has four ticks per loop tick. Only simultaneous unisons merge.
 #include <cstdio>
 #include <cstdlib>
 
@@ -145,6 +145,59 @@ void testSamePitchAndDuplicates() {
     CHECK(RuntimePhraseEdit::validate(out));
 }
 
+void testReversibleQuantization() {
+    LoopLayer layer;
+    layer.reset();
+    // Raw attacks at ticks 2 and 4 move in opposite directions toward 0 and 6.
+    for (int tick : {2, 4}) {
+        CHECK(layer.noteOn(1, 0, 60, 97, tick / 6.0, 16) == LoopLayer::Write::Stored);
+        CHECK(layer.noteOff(1, (tick + 2) / 6.0, 16));
+    }
+    auto check = [&](unsigned a, unsigned b) {
+        RuntimeSynthEventBuffer melody;
+        CHECK(loopToMelody(layer, 16, 1, 0, melody) == MelodyExportResult::Ok);
+        CHECK(melody.count == 2);
+        CHECK(melody.events[0].startTick == a * 4 && melody.events[1].startTick == b * 4);
+        CHECK(melody.events[0].durationSubticks == 128 && melody.events[1].durationSubticks == 128);
+        LoopPlan plan;
+        CHECK(layer.buildPlanTicks(plan, 16, AnswerLength::Full, 0, 0, false, nullptr) == 2);
+        CHECK(plan.notes[0].tick == a && plan.notes[1].tick == b);
+        CHECK(layer.note(0).onsetTicks() == 2 && layer.note(1).onsetTicks() == 4);
+    };
+    check(2, 4);
+    layer.setQuantizePercent(50);
+    check(1, 5);
+    layer.setQuantizePercent(100);
+    check(0, 6);
+    layer.setQuantizePercent(0);
+    check(2, 4);
+}
+
+void testDenseReverseOrder() {
+    LoopLayer layer;
+    layer.reset();
+    // 128 distinct attacks, plus a unison in a second layer at each fourth
+    // onset. Equal starts must retain slot order and the first velocity.
+    for (int i = 63; i >= 0; --i) {
+        const uint8_t onset = 2 * i;
+        put(layer, 1, 0, 71, 94, onset, 4, 128);
+        put(layer, 2, 0, 60, 96, onset, 1, 128);
+        if (i % 4 == 0) put(layer, 3, 1, 71, 40, onset, 1, 128);
+    }
+    RuntimeSynthEventBuffer out;
+    CHECK(loopToMelody(layer, 128, 8, 0, out) == MelodyExportResult::Ok);
+    CHECK(out.count == 128);
+    for (int i = 0; i < 64; ++i) {
+        const auto& a = out.events[2 * i];
+        const auto& b = out.events[2 * i + 1];
+        CHECK(a.note == 71 && a.velocity == 94 && a.startTick == 48 * i);
+        CHECK(b.note == 60 && b.velocity == 96 && b.startTick == a.startTick);
+        CHECK(a.durationSubticks == 2 * 384 && b.durationSubticks == 384);
+    }
+    CHECK(loopToMelody(layer, 128, 8, 0, out, 127) == MelodyExportResult::Overflow);
+    CHECK(out.count == 0);
+}
+
 void testOverflow() {
     LoopLayer layer;
     layer.reset();
@@ -166,11 +219,8 @@ void testOverflow() {
     CHECK(out.count == 0);
 }
 
-// A triplet loop (ticks) into the 1/16 Melody: onsets to the nearest step, the
-// length at least one step, two notes of one pitch on one step exported once.
+// Distinct triplets remain distinct even when the pitch repeats.
 void testTripletLoop() {
-    // 1/16T, one pitch: onsets every 2/3 step (ticks 0, 4, 8, 12 ...) round to
-    // steps 0, 1, 1, 2, 3, 3, 4 ...: two of every three share a step with a neighbour.
     LoopLayer layer;
     layer.reset();
     for (int k = 0; k < 24; ++k) {
@@ -179,13 +229,12 @@ void testTripletLoop() {
     }
     RuntimeSynthEventBuffer out;
     CHECK(loopToMelody(layer, 16, 1, 0, out) == MelodyExportResult::Ok);
-    CHECK(out.count == 16 && RuntimePhraseEdit::validate(out));  // one note a step
+    CHECK(out.count == 24 && RuntimePhraseEdit::validate(out));
     for (uint16_t i = 0; i < out.count; ++i) {
-        CHECK(out.events[i].startTick == i * 24u && out.events[i].note == 60);
-        CHECK(out.events[i].durationSubticks == 384u);  // at least one step, cut at the next
+        CHECK(out.events[i].startTick == i * 16u && out.events[i].note == 60);
+        CHECK(out.events[i].durationSubticks == 128u);
     }
-    // 1/16T arp over four pitches: nothing is merged (different pitches may
-    // share a step), every onset on a whole step, sorted, inside the bar.
+    // Different pitches must not be displaced into chords either.
     LoopLayer arp;
     arp.reset();
     for (int k = 0; k < 24; ++k) {
@@ -197,32 +246,31 @@ void testTripletLoop() {
     CHECK(loopToMelody(arp, 16, 1, 0, out) == MelodyExportResult::Ok);
     CHECK(out.count == 24 && RuntimePhraseEdit::validate(out));
     for (uint16_t i = 0; i < out.count; ++i) {
-        CHECK(out.events[i].startTick % 24u == 0 && out.events[i].startTick < 384u);
-        CHECK(out.events[i].durationSubticks >= 384u && out.events[i].durationSubticks % 384u == 0);
+        CHECK(out.events[i].startTick == i * 16u);
+        CHECK(out.events[i].durationSubticks == 128u);
         CHECK(out.events[i].startTick * 16u + out.events[i].durationSubticks <= 384u * 16u);
         if (i > 0) CHECK(out.events[i - 1u].startTick <= out.events[i].startTick);
     }
-    // The last triplet note (tick 92 = step 15.33) stays on step 15; a note in
-    // the last half step (tick 94 = step 15.67) stays on the last step too.
+    // Last fractional step stays inside the bar.
     LoopLayer tail;
     tail.reset();
     CHECK(tail.noteOn(1, 0, 70, 100, 15.0 + 2.0 / 3.0, 16) == LoopLayer::Write::Stored);
     CHECK(tail.noteOff(1, 16.0, 16));
     CHECK(tail.note(0).onsetTicks() == 94);
     CHECK(loopToMelody(tail, 16, 1, 0, out) == MelodyExportResult::Ok);
-    CHECK(out.count == 1 && out.events[0].startTick == 15u * 24u && out.events[0].durationSubticks == 384u);
-    // Lengths round by the note end: ticks 2..11 (0.33..1.83 steps) = steps 0..2.
+    CHECK(out.count == 1 && out.events[0].startTick == 376u && out.events[0].durationSubticks == 128u);
+    // A nine-tick gate and the shortest possible gate.
     LoopLayer lengths;
     lengths.reset();
     CHECK(lengths.noteOn(1, 0, 50, 100, 2.0 / 6.0, 16) == LoopLayer::Write::Stored);
     CHECK(lengths.noteOff(1, 11.0 / 6.0, 16));
     CHECK(lengths.noteOn(2, 0, 52, 100, 4.0, 16) == LoopLayer::Write::Stored);
-    CHECK(lengths.noteOff(2, 4.0 + 1.0 / 6.0, 16));  // one tick: one step in the Melody
+    CHECK(lengths.noteOff(2, 4.0 + 1.0 / 6.0, 16));  // one loop tick
     CHECK(loopToMelody(lengths, 16, 1, 0, out) == MelodyExportResult::Ok && out.count == 2);
-    CHECK(out.events[0].startTick == 0 && out.events[0].durationSubticks == 2u * 384u);
-    CHECK(out.events[1].startTick == 4u * 24u && out.events[1].durationSubticks == 384u);
+    CHECK(out.events[0].startTick == 8u && out.events[0].durationSubticks == 576u);
+    CHECK(out.events[1].startTick == 4u * 24u && out.events[1].durationSubticks == 64u);
     // 8 bars of 1/16T = 192 notes: over the Melody's 128 events when the
-    // pitches differ, refused atomically; one pitch collapses to 128 steps.
+    // pitches differ or repeat. Refuse atomically in both cases.
     LoopLayer full;
     full.reset();
     for (int k = 0; k < 192; ++k) {
@@ -237,8 +285,7 @@ void testTripletLoop() {
         CHECK(full.noteOn(1, 0, 60, 90, k * 2.0 / 3.0, 128) == LoopLayer::Write::Stored);
         CHECK(full.noteOff(1, k * 2.0 / 3.0 + 1.0 / 3.0, 128));
     }
-    CHECK(loopToMelody(full, 128, 8, 0, out) == MelodyExportResult::Ok);
-    CHECK(out.count == 128 && RuntimePhraseEdit::validate(out));
+    CHECK(loopToMelody(full, 128, 8, 0, out) == MelodyExportResult::Overflow && out.count == 0);
 }
 }  // namespace
 
@@ -249,6 +296,8 @@ int main() {
     testCutAtPassEnd();
     testBarLengths();
     testSamePitchAndDuplicates();
+    testReversibleQuantization();
+    testDenseReverseOrder();
     testOverflow();
     testTripletLoop();
     std::printf("looper melody export: PASS (%d checks)\n", gChecks);

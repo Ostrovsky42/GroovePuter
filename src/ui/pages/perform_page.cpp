@@ -20,12 +20,14 @@
 #include "src/output/output_mode_runtime.h"
 #include "src/output/output_ownership.h"
 #include "src/state/scene_revision.h"
+#include "src/state/material_version.h"
 #include "src/platform/cardputer_midi_settings_session.h"
 #include "src/platform/cardputer_usb_role_runtime.h"
 #include "../midi_input_ui.h"
 #include "src/input/call_response_listener.h"
 #include "src/input/looper.h"
 #include "src/input/looper_melody_export.h"
+#include "src/input/looper_project.h"
 #include "src/state/generation_shape_state.h"
 #include "synth_sequencer_page.h"
 #include "../undo_ux.h"
@@ -38,12 +40,17 @@
 namespace {
 // Show the same lanes as UsbMidiOutput, even while a different profile is
 // pending a restart. SDL can run without a published Cardputer startup map.
-GroovePuterOutput::Mode describeKeyboardOutput(char* text, size_t size, const PerformanceKeyboard& keyboard) {
+GroovePuterOutput::Mode describeKeyboardOutput(char* text, size_t size, const PerformanceKeyboard& keyboard, bool localDx) {
     using namespace GroovePuterMidi;
     using namespace GroovePuterOutput;
     const auto target = keyboard.target();
     Track track{};
-    const auto output = trackForTarget(target, track) ? mode(track) : Mode::Midi;
+    if (target == MusicalEventTarget::Dx && localDx) {
+        std::snprintf(text, size, "303 + MIDI");
+        return Mode::Layer;
+    }
+    const auto output = trackForTarget(target, track)
+        ? (hasExplicitMode(track) ? mode(track) : Mode::Midi) : Mode::Midi;
     if (output == Mode::Internal) {
         std::snprintf(text, size, "INTERNAL");
         return output;
@@ -654,7 +661,12 @@ void PerformPage::moveRow(int direction) {
 void PerformPage::cycleOutput(int direction) {
     GroovePuterOutput::Track track = GroovePuterOutput::Track::SynthA;
     if (!GroovePuterOutput::trackForTarget(keyboard_.target(), track)) {
-        UI::showToast("DX: MIDI ONLY", 800);
+        keyboard_.panic();
+        const bool enable = !miniAcid_.dxLocalEnabled();
+        auto apply = [&] { miniAcid_.setDxLocalEnabled(enable); };
+        if (audioGuard_) audioGuard_(apply); else apply();
+        UI::showToast(miniAcid_.dxLocalEnabled() ? "DX 303 + MIDI" :
+                      (enable ? "DX: NO MEMORY" : "DX: MIDI ONLY"), 900);
         return;
     }
 
@@ -826,11 +838,24 @@ void PerformPage::adjustSelectedValue(int direction) {
         case PerformanceToolContext::Loop:
             switch (row) {
                 case lr(LoopRow::ToMelody):
-                    exportTarget_ = static_cast<int8_t>(exportVoiceNow() == 1 ? 0 : 1);  // A <-> B
+                    if (exportVoiceNow() < 2) {
+                        exportTarget_ = static_cast<int8_t>(exportVoiceNow() == 1 ? 0 : 1);
+                        exportArmed_ = false;
+                    }
                     break;
                 case lr(LoopRow::RecordSource):
                     cycleLooperSetting(LooperSetting::RecordSource, direction);
                     break;
+                case lr(LoopRow::CountIn): {
+                    auto& loop = GroovePuterLooper::looper();
+                    loop.setCountIn(!loop.countIn());
+                    break;
+                }
+                case lr(LoopRow::Click): {
+                    auto& loop = GroovePuterLooper::looper();
+                    loop.setClick(!loop.click());
+                    break;
+                }
                 case lr(LoopRow::LoopBars):
                     cycleLooperSetting(LooperSetting::LoopBars, direction);
                     break;
@@ -839,6 +864,9 @@ void PerformPage::adjustSelectedValue(int direction) {
                     break;
                 case lr(LoopRow::NoteLength):
                     cycleLooperSetting(LooperSetting::NoteLength, direction);
+                    break;
+                case lr(LoopRow::Quantize):
+                    cycleLooperSetting(LooperSetting::Quantize, direction);
                     break;
                 case lr(LoopRow::HoldLayer):
                     cycleLooperSetting(LooperSetting::HoldLayer, direction);
@@ -1119,6 +1147,10 @@ void PerformPage::cycleLooperSetting(LooperSetting setting, int direction) {
                 UI::showToast("LOOP: STOP REC TO CHANGE", 1600);
             break;
         case LooperSetting::LoopBars: {
+            if (!loop.empty() && loop.target() == MusicalEventTarget::Drums) {
+                UI::showToast("DRUM PATTERN: 1 BAR", 1000);
+                break;
+            }
             const bool notes = !loop.empty();
             const Looper::Result result = loop.cycleBars(direction);
             char toast[32];
@@ -1127,8 +1159,17 @@ void PerformPage::cycleLooperSetting(LooperSetting setting, int direction) {
             if (notes || result != Looper::Result::Done) showLooperToast(result, toast);
             break;
         }
-        case LooperSetting::LoopChannel: loop.cycleChannel(direction); break;
+        case LooperSetting::LoopChannel:
+            if ((loop.empty() ? keyboard_.target() : loop.target()) != MusicalEventTarget::Drums)
+                loop.cycleChannel(direction);
+            break;
         case LooperSetting::NoteLength: loop.cycleLength(direction); break;
+        case LooperSetting::Quantize: {
+            const int value = loop.quantizePercent() + (direction > 0 ? 10 : -10);
+            loop.setQuantizePercent(value > 100 ? 0 : value < 0 ? 100 : value);
+            exportArmed_ = false;
+            break;
+        }
         case LooperSetting::HoldLayer: looperKey('b'); break;
         case LooperSetting::Layer: looperKey('m'); break;
         case LooperSetting::MuteLayer: {
@@ -1146,6 +1187,12 @@ void PerformPage::cycleLooperSetting(LooperSetting setting, int direction) {
 // Target synth of TO MELODY: the A/B picked on the row (LEFT/RIGHT), or the
 // GEN TARGET until one is picked. Picking never changes GEN TARGET.
 int PerformPage::exportVoiceNow() const {
+    const auto& loop = GroovePuterLooper::looper();
+    if (!loop.empty()) {
+        if (loop.target() == MusicalEventTarget::Dx) return 2;
+        if (loop.target() == MusicalEventTarget::Drums) return 3;
+        if (exportTarget_ < 0) return loop.target() == MusicalEventTarget::SynthB ? 1 : 0;
+    }
     if (exportTarget_ == 0 || exportTarget_ == 1) return exportTarget_;
     return GroovePuterState::melodyTargetVoice() == 1 ? 1 : 0;
 }
@@ -1166,7 +1213,12 @@ void PerformPage::exportLooperToMelody() {
         return;
     }
     // As GRAB: an unsaved Working Melody in the target is never overwritten.
-    if (SynthSequencerPage::voiceHasUnsavedEdits(miniAcid_, voice)) {
+    if (miniAcid_.isPageLoading() || (voice >= 2 && miniAcid_.isPlaying())) {
+        exportArmed_ = false;
+        UI::showToast("STOP TRANSPORT TO TRANSFER", 1300);
+        return;
+    }
+    if (voice < 2 && SynthSequencerPage::voiceHasUnsavedEdits(miniAcid_, voice)) {
         exportArmed_ = false;
         char unsaved[40];
         std::snprintf(unsaved, sizeof(unsaved), "SAVE OR DISCARD %c FIRST", synth);
@@ -1190,25 +1242,63 @@ void PerformPage::exportLooperToMelody() {
         UI::showToast(text, 1200);
         return;
     }
+    auto& manager = miniAcid_.sceneManager();
+    const int slot = voice == 3 ? GroovePuterLooper::drumSlot(manager) :
+                     voice == 2 ? manager.currentScene().dx.selected :
+                     songPatternFromPageBankIndex(manager.currentPageIndex(),
+                         miniAcid_.current303BankIndex(voice), miniAcid_.current303PatternIndex(voice));
+    if (slot < 0 || (voice == 2 && slot >= 16)) {
+        exportArmed_ = false;
+        UI::showToast("LOOP: INVALID DESTINATION", 1200);
+        return;
+    }
+    std::unique_ptr<DrumPatternSet> drums;
+    if (voice == 3) {
+        drums.reset(new (std::nothrow) DrumPatternSet());
+        if (!drums || !GroovePuterLooper::makeDrumTake(*melody, *drums)) {
+            exportArmed_ = false;
+            UI::showToast(drums ? "DRUMS: ONE HIT PER CELL" : "DRUMS: NO MEMORY", 1500);
+            return;
+        }
+    }
+    const auto revision = GroovePuterState::sceneRevisionSnapshot().currentRevision;
     const uint8_t bars = loop.bars();
-    const bool confirm = exportArmed_ && exportVoice_ == voice && exportBars_ == bars &&
-                         exportMuteMask_ == loop.muteMask() && exportNotes_ == melody->count;
+    const auto fingerprint = GroovePuterMaterial::versionForMelody(*melody);
+    const bool confirm = exportArmed_ && exportScene_ == SceneManager::replaceGeneration() &&
+                         exportTake_ == fingerprint && exportSlot_ == slot && exportRevision_ == revision && exportVoice_ == voice && exportBars_ == bars &&
+                         exportMuteMask_ == loop.muteMask();
     char toast[40];
     if (!confirm) {
         exportArmed_ = true;
         exportArmedMs_ = millis();
+        exportSlot_ = static_cast<int16_t>(slot);
+        exportRevision_ = revision;
         exportVoice_ = static_cast<int8_t>(voice);
         exportBars_ = bars;
         exportMuteMask_ = loop.muteMask();
-        exportNotes_ = static_cast<uint8_t>(melody->count);
-        std::snprintf(toast, sizeof(toast), "REPLACE MELODY %c WITH LOOP? ENTER", synth);
+        exportScene_ = SceneManager::replaceGeneration();
+        exportTake_ = fingerprint;
+        if (voice >= 2)
+            std::snprintf(toast, sizeof(toast), "REPLACE %s %d? ENTER", voice == 2 ? "DX MELODY" : "DRUMS", slot + 1);
+        else std::snprintf(toast, sizeof(toast), "REPLACE MELODY %c WITH LOOP? ENTER", synth);
         UI::showToast(toast, kExportConfirmMs);
         return;
     }
     exportArmed_ = false;
+    if (voice >= 2) {
+        const auto guard = [&](auto fn) { if (audioGuard_) audioGuard_(fn); else fn(); };
+        const bool done = voice == 2 ?
+            GroovePuterLooper::keepDxTake(miniAcid_, slot, std::move(melody), guard) :
+            GroovePuterLooper::keepDrumTake(manager, slot, *drums, guard);
+        if (done) (void)loop.panicStop();
+        UI::showToast(done ? (voice == 2 ? "DX MELODY SET  SAVE PROJECT" : "DRUMS SET  SAVE PROJECT")
+                           : "LOOP: TRANSFER FAILED", 1600);
+        return;
+    }
     using Done = SynthSequencerPage::ReplaceOneUndoResult;
     const Done done = SynthSequencerPage::replaceMelodyOneUndo(miniAcid_, audioGuard_, voice, *melody);
     if (done == Done::Done) {
+        (void)loop.panicStop();
         std::snprintf(toast, sizeof(toast), "MELODY %c <- LOOP  CTRL+Z ON SYNTH %c", synth, synth);
     } else if (done == Done::NoMemory) {
         std::snprintf(toast, sizeof(toast), "TO MELODY: NO MEMORY");
@@ -1227,15 +1317,22 @@ bool PerformPage::looperKey(char key) {
             const State before = loop.state();
             const bool starts = before == State::Idle || before == State::Play ||
                                 before == State::Stopped;
-            if (starts && !loop.hold() && keyboard_.target() == MusicalEventTarget::Drums) {
-                UI::showToast("LOOP: N/A FOR DRUMS", 1000);
-                return true;
+            if (starts && !loop.hold() && !GroovePuterCallResponse::callResponseListener().enabled()) {
+                if (!loop.setTarget(keyboard_.target())) {
+                    UI::showToast("DUB: SELECT THE LOOP TRACK", 1300);
+                    return true;
+                }
+                if (before == State::Idle) {
+                    exportTarget_ = -1;
+                    if (loop.target() == MusicalEventTarget::Drums) loop.setBars(1);
+                }
             }
             const Looper::Result result = loop.recDub();
             const char* done = "LOOP: DUB";
             switch (loop.state()) {
                 case State::Armed:
-                    done = loop.clockSource() == GroovePuterLooper::LoopClock::Source::Transport
+                    done = loop.countIn() ? "LOOP: COUNT IN 1 BAR" :
+                        loop.clockSource() == GroovePuterLooper::LoopClock::Source::Transport
                         ? "LOOP: REC AT NEXT BAR" : "LOOP: PLAY A NOTE TO REC";
                     break;
                 case State::Idle: done = "LOOP: REC CANCELLED"; break;
@@ -1244,13 +1341,6 @@ bool PerformPage::looperKey(char key) {
                 default: break;
             }
             showLooperToast(result, done);
-            // The first Z that starts a pass on a non-external target: the loop
-            // sounds on the DX route only (no internal sound). Once per page.
-            if (starts && result == Looper::Result::Done && !dxRouteNoted_ &&
-                loop.channel() == 0 && keyboard_.target() != MusicalEventTarget::Dx) {
-                dxRouteNoted_ = true;
-                UI::showToast("LOOP: DX ROUTE, NO INTERNAL SOUND", 1600);
-            }
             return true;
         }
         case 'c': {
@@ -1294,6 +1384,7 @@ bool PerformPage::looperKey(char key) {
 }
 
 void PerformPage::onExit() {
+    exportArmed_ = false;
     routeEditor.open = false;
     if (GroovePuterUi::midiLearnOpen()) {
         spaces.close();motionClear=false;
@@ -1319,7 +1410,7 @@ const char* PerformPage::selectedRowHint() const {
                 case 4: return "</> OR \\: TARGET INSTRUMENT";
                 case 5:
                     return keyboard_.target() == MusicalEventTarget::Dx
-                        ? "N/A: DX IS MIDI ONLY"
+                        ? "ALT+O: LOCAL 303 + MIDI / MIDI"
                         : "</> OR ENTER: INTERNAL / MIDI / LAYER";
                 default: return "";
             }
@@ -1430,12 +1521,16 @@ const char* PerformPage::selectedRowHint() const {
                 case lr(LoopRow::RecordSource): return "KEYS: INPUT NOTES  SOUND: PLAYED NOTES";
                 case lr(LoopRow::LoopBars): return GroovePuterLooper::looper().empty()
                     ? "LOOP LENGTH IN BARS" : "LONGER REPEATS THE NOTES  V UNDO";
-                case lr(LoopRow::LoopChannel): return "DX ROUTE: SAME CH AS PERFORM DX";
+                case lr(LoopRow::CountIn): return "ONE BAR BEFORE RECORDING";
+                case lr(LoopRow::Click): return "MONITOR ONLY  NEVER RECORDED";
+                case lr(LoopRow::LoopChannel): return "TARGET OR MIDI CH 1-16";
                 case lr(LoopRow::NoteLength): return "SHORTER LOOP NOTES ON PLAYBACK";
+                case lr(LoopRow::Quantize): return "0% AS PLAYED  100% SNAP TO 1/16";
                 case lr(LoopRow::HoldLayer): return "B: HOLD LAYER, NO REC/UNDO/CLEAR";
                 case lr(LoopRow::Layer): return "M: LAYER FOR REC/DUB, HOLD, CLEAR";
                 case lr(LoopRow::MuteLayer): return "SILENCE THIS LAYER AT ONCE";
-                case lr(LoopRow::ToMelody): return "LOOP TO SYNTH MELODY: ENTER TWICE";
+                case lr(LoopRow::ToMelody): return exportVoiceNow() == 3
+                    ? "REPLACE DRUM PATTERN: ENTER TWICE" : "LOOP TO MELODY: ENTER TWICE";
                 default: return "";
             }
 
@@ -1595,12 +1690,12 @@ void PerformPage::drawToolsLayer(IGfx& gfx) {
             drawRow(3, "VELOCITY", value, true);
             drawRow(4, "TARGET", keyboard_.targetName(), true);
             if (keyboard_.target() == MusicalEventTarget::Dx) {
-                drawRow(5, "OUT", "MIDI", false);
+                drawRow(5, "OUT", miniAcid_.dxLocalEnabled() ? "303 + MIDI" : "MIDI", true);
             } else {
                 GroovePuterOutput::Track track = GroovePuterOutput::Track::SynthA;
                 if (GroovePuterOutput::trackForTarget(keyboard_.target(), track)) {
                     drawRow(5, "OUT",
-                            GroovePuterOutput::modeName(GroovePuterOutput::mode(track)),
+                            GroovePuterOutput::hasExplicitMode(track) ? GroovePuterOutput::modeName(GroovePuterOutput::mode(track)) : "MIDI",
                             true);
                 } else {
                     drawRow(5, "OUT", "MIDI", false);
@@ -1809,18 +1904,23 @@ void PerformPage::drawToolsLayer(IGfx& gfx) {
             formatLooperState(value, sizeof(value));
             drawRow(lr(LoopRow::Looper), "LOOPER", partnerOn ? "HELPER ON" : value, !partnerOn);
             drawRow(lr(LoopRow::RecordSource), "REC", loop.recordSound() ? "SOUND" : "KEYS", true);
+            drawRow(lr(LoopRow::CountIn), "COUNT IN", loop.countIn() ? "1 BAR" : "OFF",
+                    loop.state() != Looper::State::Armed);
+            drawRow(lr(LoopRow::Click), "CLICK", loop.click() ? "ON" : "OFF", true);
             std::snprintf(value, sizeof(value), "%u BAR%s",
                           static_cast<unsigned>(loop.bars()), loop.bars() == 1 ? "" : "S");
             drawRow(lr(LoopRow::LoopBars), "LOOP BARS", value,
                     loop.holdMask() == 0 && loop.state() != Looper::State::Record);
             if (loop.channel() == 0) {
-                std::snprintf(value, sizeof(value), "DX ROUTE");
+                std::snprintf(value, sizeof(value), "TARGET");
             } else {
                 std::snprintf(value, sizeof(value), "CH%u", static_cast<unsigned>(loop.channel()));
             }
             drawRow(lr(LoopRow::LoopChannel), "LOOP CH", value, true);
             std::snprintf(value, sizeof(value), "%u%%", static_cast<unsigned>(loop.lengthPercent()));
             drawRow(lr(LoopRow::NoteLength), "NOTE LENGTH", value, true);
+            std::snprintf(value, sizeof(value), "%u%%", static_cast<unsigned>(loop.quantizePercent()));
+            drawRow(lr(LoopRow::Quantize), "QUANTIZE", value, true);
             const bool layerEmpty = loop.layerNoteCount(loop.activeLayer()) == 0;
             drawRow(lr(LoopRow::HoldLayer), "HOLD LAYER",
                     layerEmpty && !loop.hold() ? "N/A" : (loop.hold() ? "ON" : "OFF"), !layerEmpty);
@@ -1828,9 +1928,14 @@ void PerformPage::drawToolsLayer(IGfx& gfx) {
                           static_cast<unsigned>(loop.layerNoteCount(loop.activeLayer())));
             drawRow(lr(LoopRow::Layer), "LAYER", value, loop.state() != Looper::State::Record);
             drawRow(lr(LoopRow::MuteLayer), "MUTE LAYER", loop.layerMuted(loop.activeLayer()) ? "ON" : "OFF", true);
-            std::snprintf(value, sizeof(value), "SYN %c",
-                          static_cast<char>('A' + exportVoiceNow()));
-            drawRow(lr(LoopRow::ToMelody), "TO MELODY", loop.empty() ? "N/A" : value, !loop.empty());
+            const int destination = exportVoiceNow();
+            if (destination == 2) std::snprintf(value, sizeof(value), "DX %u",
+                static_cast<unsigned>(miniAcid_.sceneManager().currentScene().dx.selected) + 1);
+            else if (destination == 3) std::snprintf(value, sizeof(value), "PATT %d",
+                GroovePuterLooper::drumSlot(miniAcid_.sceneManager()) + 1);
+            else std::snprintf(value, sizeof(value), "SYN %c", static_cast<char>('A' + destination));
+            drawRow(lr(LoopRow::ToMelody), destination == 3 ? "TO DRUMS" : "TO MELODY",
+                    loop.empty() ? "N/A" : value, !loop.empty());
             break;
         }
 
@@ -1976,7 +2081,7 @@ bool PerformPage::handleEvent(UIEvent& event) {
         case '\\': {
             keyboard_.cycleTarget(1);
             char toast[48], output[16];
-            describeKeyboardOutput(output, sizeof(output), keyboard_);
+            describeKeyboardOutput(output, sizeof(output), keyboard_, miniAcid_.dxLocalEnabled());
             std::snprintf(toast, sizeof(toast), "TARGET: %s [%s]", keyboard_.targetName(), output);
             UI::showToast(toast, 1000);
             return true;
@@ -2057,7 +2162,7 @@ void PerformPage::drawContent(IGfx& gfx) {
     constexpr int top = Layout::CONTENT.y + 3;
     // The keyboard and loop can feed different destinations. This first row
     // describes the keyboard only, including the external receiver mode.
-    const auto mode = describeKeyboardOutput(line, sizeof(line), keyboard_);
+    const auto mode = describeKeyboardOutput(line, sizeof(line), keyboard_, miniAcid_.dxLocalEnabled());
     gfx.setTextColor(p.ink);
     gfx.drawText(Layout::COL_1, top, keyboard_.targetName());
     gfx.setTextColor(p.text);
@@ -2216,10 +2321,10 @@ void PerformPage::drawFooter(IGfx& gfx) {
     switch (loop.state()) {
         case Looper::State::Armed:
             UI::publishShellInfo("Z CANCEL",
-                loop.clockSource() == GroovePuterLooper::LoopClock::Source::Transport
+                loop.stepsToRecord() >= 0
                     ? "WAIT FOR BAR" : "PLAY A NOTE");
             UI::drawStandardFooter(gfx,
-                loop.clockSource() == GroovePuterLooper::LoopClock::Source::Transport
+                loop.stepsToRecord() >= 0
                     ? "[Z]CANCEL  WAIT FOR BAR" : "[Z]CANCEL  PLAY A NOTE",
                 "[X]PANIC");
             return;
@@ -2318,7 +2423,7 @@ void PerformPage::drawLooperStrip(IGfx& gfx, int y) {
     if (loop.state() == Looper::State::Armed) {
         if (toRecord >= 0.0) {
             std::snprintf(counter, sizeof(counter), "WAIT %u",
-                          static_cast<unsigned>(toRecord / GroovePuterLooper::kStepsPerBar) + 1u);
+                          static_cast<unsigned>(std::ceil(toRecord / 4.0)));
         } else {
             std::snprintf(counter, sizeof(counter), "WAIT");
         }
@@ -2381,7 +2486,7 @@ void PerformPage::drawLooperStrip(IGfx& gfx, int y) {
             tick = lane != activeLayer ? p.secondary : (note.isNew() ? p.text : p.ink);
         }
         // The onset is in ticks (6 to a step): a triplet line is placed as played.
-        gfx.fillRect(stepX(static_cast<double>(note.onsetTicks()) / GroovePuterLooper::kTicksPerStep),
+        gfx.fillRect(stepX(static_cast<double>(loop.layer().projectedOnset(note, loop.passSteps())) / GroovePuterLooper::kTicksPerStep),
                      y + 2 + lane * 3, 1, 2, tick);
     }
     if (position >= 0.0) gfx.fillRect(stepX(position), y, 1, barH, p.live);

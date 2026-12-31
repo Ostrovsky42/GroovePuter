@@ -37,6 +37,7 @@
 #include <vector>
 
 #include "src/input/looper.h"
+#include "src/input/monitor_click.h"
 
 using namespace GroovePuterLooper;
 using GroovePuterCallResponse::TransportView;
@@ -1546,7 +1547,74 @@ void testSuppressionDoesNotLeakAcrossRestart() {
     CHECK(r.lp.takeTooManyNotice());
 }
 
+void testClickOutput() {
+    MonitorClick click;
+    int16_t samples[512]{};
+    click.mix(samples, 512);
+    for (int sample : samples) CHECK(sample == 0);
+    click.request(2);
+    click.mix(samples, 512);
+    CHECK(*std::max_element(samples, samples + 512) > 1000);
+    CHECK(*std::min_element(samples, samples + 512) < -1000);
+    std::fill(samples, samples + 512, 0);
+    click.mix(samples, 512);
+    for (int sample : samples) CHECK(sample == 0);
+    std::fill(samples, samples + 512, 32767);
+    click.request(1);
+    click.mix(samples, 512);
+    for (int sample : samples) CHECK(sample > 0);
+}
+
+void testCountIn() {
+    Rig r;
+    r.lp.setCountIn(true);
+    r.lp.setClick(true);
+    CHECK(r.lp.setBars(1) == Result::Done);
+    CHECK(r.lp.recDub() == Result::Done);
+    CHECK(r.lp.stepsToRecord() == 16);
+    for (int i = 0; i < 4; ++i) {
+        r.tick(kT0 + i * 4 * kSixteenth);
+        CHECK(r.lp.state() == State::Armed);
+        CHECK(r.lp.takeClick() == (i == 0 ? 2 : 1));
+        CHECK(!r.lp.takeClick());
+        r.press(1, 60);
+        r.release(1);
+    }
+    CHECK(r.lp.empty() && r.sink.events.empty());
+    r.tick(kT0 + 16 * kSixteenth);
+    CHECK(r.lp.state() == State::Record && r.lp.takeClick() == 2);
+    r.press(2, 63);
+    r.tick(kT0 + 32 * kSixteenth);
+    CHECK(r.lp.state() == State::Play && r.lp.noteCount() == 1);
+    CHECK(r.lp.layer().note(0).lengthTicks() == 96 && r.sink.total == 1);
+    r.release(2);
+    CHECK(r.lp.panicStop() == Result::Done && r.silent());
+    r.runSteps(8);
+    CHECK(!r.lp.takeClick());
+    Rig cancel;
+    cancel.lp.setCountIn(true);
+    cancel.lp.recDub();
+    cancel.lp.playStop();
+    CHECK(cancel.lp.clockSource() == LoopClock::Source::None);
+    cancel.runSteps(20);
+    CHECK(cancel.lp.state() == State::Idle && !cancel.lp.takeClick());
+    Rig playing;
+    playing.startTransport();
+    playing.runSteps(3);
+    playing.lp.setCountIn(true);
+    playing.lp.recDub();
+    CHECK(playing.lp.stepsToRecord() > 16 && playing.lp.stepsToRecord() < 32);
+    playing.runSteps(30);
+    CHECK(playing.lp.state() == State::Record && playing.lp.empty());
+    playing.press(3, 63);
+    playing.runSteps(1);
+    playing.stopTransport();
+    CHECK(playing.lp.state() == State::Stopped && !playing.lp.layer().note(0).held());
+}
+
 int main() {
+    testClickOutput();
+    testCountIn();
     testSuppressionDoesNotLeakAcrossRestart();
     testOverflowSkipsChordButResumesDrone();
     testDenseTickPlaybackAndLateGate();

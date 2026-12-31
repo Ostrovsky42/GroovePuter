@@ -40,6 +40,7 @@ private:
     std::array<TestSamplerPad, 8> pads_{};
 };
 
+struct MusicalEvent;
 class MiniAcid {
 public:
     static constexpr uint8_t kMin303Note = 24;
@@ -75,6 +76,8 @@ public:
     }
 
     void pulseLedForDrumLane(uint8_t) {}
+    void monitorLiveDrums(bool) {}
+    void liveDxEvent(const MusicalEvent&) {}
 
     void liveNoteOff(int voice, uint8_t note) {
         liveNote[static_cast<std::size_t>(voice)] = -1;

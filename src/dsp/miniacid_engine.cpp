@@ -753,6 +753,7 @@ void MiniAcid::stop() {
   retrigB_ = {};
   for (int i = 0; i < NUM_DRUM_VOICES; ++i) retrigDrums_[i] = {};
   cleanupLiveNotesForTransportBarrier_(patternAuthorityAtEntry);
+  liveDrumFrames_ = 0;
   drums->reset();
   dropSongPreparedNext_();
   if (songMode_) {
@@ -778,6 +779,7 @@ void MiniAcid::pauseTransport() {
   retrigB_ = {};
   for (int i = 0; i < NUM_DRUM_VOICES; ++i) retrigDrums_[i] = {};
   cleanupLiveNotesForTransportBarrier_(patternAuthorityAtEntry);
+  liveDrumFrames_ = 0;
   drums->reset();
   dropSongPreparedNext_();
   if (songMode_) {
@@ -3216,9 +3218,30 @@ void MiniAcid::resetDxKnob(int index) {
   sceneManager_.currentScene().dxKnobs[index] = Scene::kDefaultDxKnobs[index];
 }
 
+void MiniAcid::liveDxEvent(const MusicalEvent& event) {
+  if (!dxLocalEnabled_) return;
+  const uint8_t owner = (event.flags & kMusicalEventLoopLane) ? 2 : 1;
+  if (event.type == MusicalEventType::NoteOn && event.velocity) {
+    if (owner == 2 && dxLiveOwner_ == 1) return;
+    dxLiveOwner_ = owner;
+    dxLocalNote_ = event.note;
+    dxTailSamples_ = 0;
+    dxVoice_->startNote(noteToFreq(internalVoiceNote(event.note)), false, false, event.velocity);
+    return;
+  }
+  if (!dxLiveOwner_ || (event.type != MusicalEventType::AllNotesOff &&
+      (dxLiveOwner_ != owner || dxLocalNote_ != event.note ||
+       (event.type != MusicalEventType::NoteOff && event.type != MusicalEventType::NoteOn)))) return;
+  dxLiveOwner_ = 0;
+  dxVoice_->release();
+  dxLocalNote_ = -1;
+  dxTailSamples_ = static_cast<int>(sampleRateValue / 4);
+}
+
 void MiniAcid::setDxLocalEnabled(bool enabled) {
   dxLocalEnabled_ = enabled && dxVoice_ != nullptr;
   if (!dxLocalEnabled_) {
+    dxLiveOwner_ = 0;
     if (dxVoice_) dxVoice_->release();
     dxLocalNote_ = -1;
     dxTailSamples_ = 0;
@@ -3226,6 +3249,7 @@ void MiniAcid::setDxLocalEnabled(bool enabled) {
 }
 
 void MiniAcid::barrierDx_() {
+  dxLiveOwner_ = 0;
   if (dxLocalNote_ >= 0) dxVoice_->release();
   dxLocalNote_ = -1;
   dxTailSamples_ = 0;
@@ -3237,7 +3261,7 @@ void MiniAcid::barrierDx_() {
 }
 
 void MiniAcid::publishDx_(const PhraseRuntime::RuntimeSynthPlaybackActions& actions) {
-  if (dxLocalEnabled_ && actions.count) {
+  if (dxLocalEnabled_ && !dxLiveOwner_ && actions.count) {
     // Same top-note priority as A/B. Keep the full chord on the MIDI wire.
     const int top = dxPlayback_.topNote();
     bool restart = top != dxLocalNote_;
@@ -4037,7 +4061,9 @@ if(sampleStore) samplerTrack->triggerPad(7, accent?1.0f:0.6f, *sampleStore, step
       float drumsMix = 0.0f;
       float samplerSample = 0.0f;
       if (parallel) sample303 = synthFrames_[j];
-      if (playing) {
+      // The stopped transport still monitors a locally triggered one-shot.
+      if (playing || liveDrumFrames_) {
+        if (!playing) --liveDrumFrames_;
         if (parallel) {
           drumsMix = drumFrames_[j];
         } else {

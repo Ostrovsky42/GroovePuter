@@ -3183,7 +3183,8 @@ bool SynthSequencerPage::handleDxEvent(UIEvent& event) {
     return MultiPage::handleEvent(event);
   }
   const bool melody = usesMelody();
-  if (melody && GroovePuterUndoUx::isUndoEvent(event)) {
+  if ((melody || GroovePuterUndo::undoOwner().kind() == GroovePuterUndo::UndoKind::DxMelody) &&
+      GroovePuterUndoUx::isUndoEvent(event)) {
     const bool redo = GroovePuterUndo::undoOwner().nextIsRedo();
     const auto result = GroovePuterUndo::toggleDxMelodyUndo(
         mini_acid_.sceneManager().currentScene(), audio_guard_);

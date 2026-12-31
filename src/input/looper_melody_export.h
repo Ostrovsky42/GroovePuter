@@ -13,18 +13,13 @@
 // only. No Smart Play, no chord or arpeggio conversion: the pitch is the
 // recorded pitch, the length is the recorded length cut at the pass end.
 //
-// The Melody stays on the 1/16 grid; the loop is on ticks (6 to a step,
-// looper_layer.h). Each onset goes to the nearest step (a note in the last
-// half step of the pass stays on the last step), each note end to the nearest
-// step, the length is at least one step. A triplet or 1/32 line therefore
-// loses its rhythm here: two notes of one pitch that land on one step are
-// exported once.
+// Map 6 loop ticks per step to 24 Melody ticks. Preserve gate lengths,
+// including the last fractional step. No implicit 1/16 quantisation.
 //
 // Skipped: pending pickups, SHADOW notes (hidden by the last undo unit), held notes (length 0:
 // the person is still holding them), layers in muteMask (bit l = layer l).
 // A note of one pitch is cut where the same pitch starts again on a later
-// step (as the loop itself plays it); the same step + pitch (in one layer
-// after rounding, or in two layers) is exported once, the first in the pool.
+// tick (as the loop itself plays it). Simultaneous unisons export once.
 // Notes of different pitches may overlap (the Melody plays them as a chord).
 //
 // Melody tick grid: 24 ticks per sixteenth step, 384 per bar, 16 subticks per
@@ -41,12 +36,10 @@ enum class MelodyExportResult : uint8_t {
 
 constexpr uint8_t kMelodyTicksPerStep = PhraseRuntime::kTicksPerBar / kStepsPerBar;  // 24
 
+static_assert(kMelodyTicksPerStep % kTicksPerStep == 0, "loop ticks must map exactly");
+constexpr uint16_t kMelodyTicksPerLoopTick = kMelodyTicksPerStep / kTicksPerStep;
+
 namespace detail {
-// Onset of a loop note on the Melody's 1/16 grid.
-inline uint8_t melodyOnsetStep(const LoopNote& n, uint8_t passSteps) {
-    const uint8_t step = n.onsetStep();
-    return step >= passSteps ? static_cast<uint8_t>(passSteps - 1u) : step;
-}
 inline bool melodyExports(const LoopNote& n, uint8_t passSteps, uint8_t muteMask) {
     return !n.shadow() && !n.pickup() && !n.held() && n.onsetTicks() < passSteps * kTicksPerStep &&
            (muteMask & (1u << n.layer())) == 0;
@@ -64,47 +57,66 @@ inline MelodyExportResult loopToMelody(
     out.lengthTicks = lengthTicks;
     if (maxEvents > PhraseRuntime::kMaxSynthEvents) maxEvents = PhraseRuntime::kMaxSynthEvents;
 
-    const uint8_t slots = layer.slotCount();
-    const uint16_t passTicks = static_cast<uint16_t>(passSteps * kTicksPerStep);
-    for (uint8_t i = 0; i < slots; ++i) {
+    // Sort byte-sized pool indices only when the recording is out of order.
+    // Two stable 5-bit passes cover every onset, including 8-bar triplets.
+    static_assert(kMaxLoopSteps * kTicksPerStep <= 1024, "loop onset exceeds 10 bits");
+    static_assert(PhraseRuntime::kMaxSynthEvents <= 255, "event index plus one must fit");
+    uint8_t indices[kLoopCapacity];
+    uint8_t count = 0;
+    bool sorted = true;
+    uint16_t previous = 0;
+    for (uint8_t i = 0; i < layer.slotCount(); ++i) {
         const LoopNote& n = layer.note(i);
         if (!detail::melodyExports(n, passSteps, muteMask)) continue;
+        const uint16_t start = layer.projectedOnset(n, passSteps);
+        sorted &= previous <= start;
+        previous = start;
+        indices[count++] = i;
+    }
+    if (!sorted) {
+        uint8_t scratch[kLoopCapacity];
+        auto pass = [&](const uint8_t* from, uint8_t* to, unsigned shift) {
+            uint8_t positions[32]{};
+            auto bucket = [&](uint8_t i) { return (layer.projectedOnset(layer.note(i), passSteps) >> shift) & 31u; };
+            for (uint8_t i = 0; i < count; ++i) ++positions[bucket(from[i])];
+            uint8_t offset = 0;
+            for (auto& pos : positions) {
+                const auto size = pos;
+                pos = offset;
+                offset += size;
+            }
+            for (uint8_t i = 0; i < count; ++i) to[positions[bucket(from[i])]++] = from[i];
+        };
+        pass(indices, scratch, 0);
+        pass(scratch, indices, 5);
+    }
 
-        const uint8_t onset = detail::melodyOnsetStep(n, passSteps);
+    uint8_t lastByPitch[128]{};  // one-based index, zero means no previous attack
+    const uint16_t passTicks = static_cast<uint16_t>(passSteps * kTicksPerStep);
+    for (uint8_t i = 0; i < count; ++i) {
+        const LoopNote& n = layer.note(indices[i]);
+        const uint16_t onset = layer.projectedOnset(n, passSteps);
         const uint8_t pitch = n.note();
-        const uint16_t startTick = static_cast<uint16_t>(onset * kMelodyTicksPerStep);
+        const uint16_t startTick = static_cast<uint16_t>(onset * kMelodyTicksPerLoopTick);
 
-        bool duplicate = false;
-        for (uint16_t k = 0; k < out.count && !duplicate; ++k)
-            duplicate = out.events[k].startTick == startTick && out.events[k].note == pitch;
-        if (duplicate) continue;
-
-        // Recorded end, at the pass end at most, on the nearest step.
-        const uint16_t room = static_cast<uint16_t>(passTicks - n.onsetTicks());
+        if (lastByPitch[pitch]) {
+            auto& prior = out.events[lastByPitch[pitch] - 1u];
+            if (prior.startTick == startTick) continue;
+            const uint16_t gap = (startTick - prior.startTick) * PhraseRuntime::kSubticksPerTick;
+            if (prior.durationSubticks > gap) prior.durationSubticks = gap;
+        }
+        const uint16_t room = passTicks - onset;
         const uint16_t ticks = n.lengthTicks() == LoopNote::kLengthToEnd || n.lengthTicks() > room
             ? room : n.lengthTicks();
-        uint8_t endStep = static_cast<uint8_t>(
-            (n.onsetTicks() + ticks + kTicksPerStep / 2u) / kTicksPerStep);
-        if (endStep > passSteps) endStep = passSteps;
-        uint8_t steps = endStep > onset ? static_cast<uint8_t>(endStep - onset) : uint8_t{1};
-        // The same pitch starting again on a later step ends this note there.
-        for (uint8_t j = 0; j < slots; ++j) {
-            if (j == i) continue;
-            const LoopNote& o = layer.note(j);
-            if (o.note() != pitch || !detail::melodyExports(o, passSteps, muteMask)) continue;
-            const uint8_t other = detail::melodyOnsetStep(o, passSteps);
-            if (other > onset && other < onset + steps)
-                steps = static_cast<uint8_t>(other - onset);
-        }
-
         if (out.count >= maxEvents) {
             out = PhraseRuntime::RuntimeSynthEventBuffer{};
             return MelodyExportResult::Overflow;
         }
         PhraseRuntime::RuntimeSynthEvent& event = out.events[out.count++];
+        lastByPitch[pitch] = static_cast<uint8_t>(out.count);
         event.startTick = startTick;
         event.durationSubticks = static_cast<uint16_t>(
-            steps * kMelodyTicksPerStep * PhraseRuntime::kSubticksPerTick);
+            ticks * kMelodyTicksPerLoopTick * PhraseRuntime::kSubticksPerTick);
         event.note = pitch;
         event.velocity = n.velocity() == 0 ? uint8_t{1} : n.velocity();
         event.probability = 100;
@@ -115,15 +127,6 @@ inline MelodyExportResult loopToMelody(
         out = PhraseRuntime::RuntimeSynthEventBuffer{};
         out.lengthTicks = lengthTicks;
         return MelodyExportResult::Empty;
-    }
-    for (uint16_t i = 1; i < out.count; ++i) {  // stable insertion sort by onset
-        const PhraseRuntime::RuntimeSynthEvent value = out.events[i];
-        uint16_t j = i;
-        while (j > 0 && out.events[j - 1u].startTick > value.startTick) {
-            out.events[j] = out.events[j - 1u];
-            --j;
-        }
-        out.events[j] = value;
     }
     if (!RuntimePhraseEdit::validate(out)) {
         out = PhraseRuntime::RuntimeSynthEventBuffer{};

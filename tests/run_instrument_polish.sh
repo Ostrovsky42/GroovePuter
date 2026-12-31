@@ -23,7 +23,7 @@ cases=(tempo_sync_ui synth_focus dx_editor dx_steps_shared steps_pair_block step
        h5_sdl_process_restart project_new_dialog g6_failed_save 0975_matrix 0978_mute_hud 0980_song_drum_boundary
        project_protection project_melody_copy project_melody_reload g6_selection_rollback
        project_usb_role_ui 0_9_14_save_keeps_undo hgs_song_storage midi_import_ranges
-       u4b6_make_phrase_entry looper_melody_undo)
+       u4b6_make_phrase_entry looper_melody_undo looper_internal)
 make -s -C platform_sdl -j"${JOBS:-3}" -f - OUT="$out" SEQTRAK_FLAGS="$sdl_flags" CASES="${cases[*]}" polish <<'MAKE'
 include ../tests/seqtrak_sdl.mk
 $(foreach name,$(CASES),$(eval $(call compile,../tests/test_$(name).cpp)))

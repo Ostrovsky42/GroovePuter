@@ -20,6 +20,9 @@
 #include "scene_storage_sdl.h"
 #include "../src/sampler/ram_sample_store.h"
 #include "../src/input/performance_keyboard.h"
+#include "../src/input/looper.h"
+#include "../src/input/monitor_click.h"
+#include "../src/input/performance_input_fanout.h"
 #include "../src/input/performance_harmony_bridge.h"
 #include "../src/input/performance_harmony_route_cache.h"
 #include "../src/input/internal_synth_output.h"
@@ -58,6 +61,7 @@ struct AudioContext {
   AudioMutationGate mutationGate;
   InternalSynthOutput internalSynthOutput;
   SDL_AudioDeviceID device;
+  MonitorClick monitorClick;
 #ifndef __EMSCRIPTEN__
   DesktopAudioRecorder recorder;
 #else
@@ -70,6 +74,9 @@ struct AppState {
   AudioContext audio;
   MusicalEventRouter router;
   PerformanceKeyboard keyboard;
+  PerformanceInputFanout fanout;
+  uint32_t lastTransportTick = 0;
+  uint32_t transportEpoch = 0;
   GroovePuterPerformance::PerformanceHarmonyBridge harmonyBridge;
   GroovePuterPerformance::PerformanceHarmonyRouteCache harmonyRouteCache;
   IGfx* gfx = nullptr;
@@ -90,6 +97,7 @@ static void audioCallback(void *userdata, Uint8 *stream, int len) {
   // Fill the output buffer using the synth
   ctx->synth.generateAudioBuffer(out, frames);
   ctx->recorder.writeSamples(out, frames);
+  ctx->monitorClick.mix(out, frames);
 }
 
 static bool s_hKeyHeld = false;
@@ -423,7 +431,24 @@ static void mainLoopTick(void* userdata) {
     }
   }
   if (!keepHarmony) s->harmonyBridge.update(s->keyboard, snapshot);
-  s->keyboard.service(SDL_GetTicks() * 1000u);
+  const uint32_t now = SDL_GetTicks() * 1000u;
+  s->keyboard.service(now);
+  // Snapshot the same 96 PPQN transport that drives the audio renderer.
+  // Release the SDL device lock before servicing any live note events.
+  GroovePuterCallResponse::TransportView transport{};
+  SDL_LockAudioDevice(s->audio.device);
+  transport.playing = s->audio.synth.isPlaying();
+  transport.bpm = s->audio.synth.bpm();
+  const uint32_t tick = s->audio.synth.transportElapsedTicks();
+  SDL_UnlockAudioDevice(s->audio.device);
+  if (tick < s->lastTransportTick) ++s->transportEpoch;
+  s->lastTransportTick = tick;
+  transport.epoch = s->transportEpoch;
+  transport.steps = tick / 24.0;
+  transport.blockSequence = tick;
+  auto& loop = GroovePuterLooper::looper();
+  loop.service(now, &transport, s->keyboard.tempoBpm());
+  s->audio.monitorClick.request(loop.takeClick());
   if(s->audio.synth.pendingSwingProjection.load() || FxBank::ramp.left || KnobMotion::recorder().take.count || KnobMotion::capturing || KnobMotion::recorder().dirty){
     SDL_LockAudioDevice(s->audio.device);
     GroovePuterMidi::ProjectTransportBlockSnapshot pos{};
@@ -503,6 +528,14 @@ int main(int argc, char **argv) {
     fprintf(stderr, "Failed to connect internal synth MIDI sink\n");
   }
 
+  auto& listener = GroovePuterCallResponse::callResponseListener();
+  auto& loop = GroovePuterLooper::looper();
+  listener.setOutputRouter(&state.router);
+  loop.setPlayer(&listener.responder());
+  loop.setNowFunction([]() -> uint32_t { return SDL_GetTicks() * 1000u; });
+  loop.setCountIn(true);
+  state.fanout.set(&listener, &loop);
+  state.keyboard.setInputObserver(&state.fanout);
   state.ui = new MiniAcidDisplay(*state.gfx, state.audio.synth, state.keyboard);
   AudioGuard guard;
   guard.lock = [](void* ctx) { SDL_LockAudioDevice((SDL_AudioDeviceID)(uintptr_t)ctx); };

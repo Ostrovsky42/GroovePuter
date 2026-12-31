@@ -98,8 +98,14 @@ void InternalSynthOutput::handleMusicalEvent(const MusicalEvent& event) {
     // PatternPlayer owns and renders internal voices inside AudioTask. Its
     // normalized events are additive external-output data only; Pattern
     // ownership reaches this arbiter through syncPatternOwnership().
-    if (event.source == MusicalEventSource::PatternPlayer ||
-        event.target == MusicalEventTarget::Dx) {
+    if (event.source == MusicalEventSource::PatternPlayer) return;
+    if (event.target == MusicalEventTarget::Dx) {
+        // Explicit wire channels and the HELPER remain external-only.
+        if ((event.flags & kMusicalEventWireChannel) ||
+            ((event.flags & kMusicalEventAnswerFollowDx) && !(event.flags & kMusicalEventLoopLane)))
+            return;
+        AudioMutationScope mutationScope(mutationGate_);
+        engine_.liveDxEvent(event);
         return;
     }
 
@@ -121,7 +127,7 @@ void InternalSynthOutput::handleMusicalEvent(const MusicalEvent& event) {
 
         switch (event.type) {
             case MusicalEventType::NoteOn: {
-                triggerRegisteredLocalDrumVoice(lane, event.velocity);
+                if (triggerRegisteredLocalDrumVoice(lane, event.velocity)) engine_.monitorLiveDrums(true);
                 engine_.pulseLedForDrumLane(lane);
 #if GROOVEPUTER_ENABLE_SAMPLER
                 if (engine_.sampleStore && engine_.samplerTrack &&
@@ -148,6 +154,7 @@ void InternalSynthOutput::handleMusicalEvent(const MusicalEvent& event) {
 #endif
                 break;
             case MusicalEventType::AllNotesOff:
+                engine_.monitorLiveDrums(false);
 #if GROOVEPUTER_ENABLE_SAMPLER
                 if (engine_.samplerTrack) {
                     for (uint8_t pad = 0; pad < 8; ++pad) {

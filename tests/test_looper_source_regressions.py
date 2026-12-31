@@ -2,15 +2,15 @@
 """LOOPER phases 0-1 (+ BARS 8 / 192 events): source contracts (docs/design/LOOPER_PLAN.md).
 
 - looper*.h: no allocation, no String/vector, no FS, no locks;
-- the PARTNER, audio, SDL and global Undo do not drive the PERFORM looper;
+- the PARTNER, audio callback and global Undo do not drive the PERFORM looper;
 - GroovePuter.ino: the looper and the PARTNER both observe PERFORM input
   (fixed two-way fan-out), the looper borrows the PARTNER player,
   serviceLooper() runs after serviceCallResponseLog();
 - the PARTNER stays: its INPUT group (HELPER 5..NEW RIFF IF 10), its
   mode/settings handlers. 0.9.23 T14: the whole LOOPER group left INPUT (it was
   LOOPER 5..13 above HELPER 14..19, 20 rows; then LOOP SETUP 5..7 and HELPER
-  8..13) for the [LOOP] tab, PerformLoopRow 0..8 (LOOPER, REC, LOOP BARS,
-  LOOP CH, NOTE LENGTH, HOLD LAYER, LAYER, MUTE LAYER, TO MELODY), nine rows
+  8..13) for the [LOOP] tab, PerformLoopRow 0..11 (LOOPER, REC, COUNT IN, CLICK, LOOP BARS,
+  LOOP CH, NOTE LENGTH, QUANTIZE, HOLD LAYER, LAYER, MUTE LAYER, TO MELODY), twelve rows
   with a scroll bar; INPUT is MIDI IN 0..4 and HELPER 5..10 (group headings
   are not rows; HELPER shows RIFF for Mode::Loop);
 - PERFORM: Ctrl+Z (APP_EVENT_UNDO) is passed on when the looper has nothing to
@@ -61,7 +61,7 @@ assert "sizeof(Looper) <= 1056" in looper
 # The pass plays on ticks through the player's grid entry; the HELPER entry
 # (start with a ResponsePlan) is not used by the looper.
 assert "player_->startGrid(plan.notes, plan.count, passOrigin," in looper
-assert "kTicksPerStep, true, fromTick);" in looper and "player_->start(" not in looper
+assert "kTicksPerStep, true, fromTick," in looper and "player_->start(" not in looper
 helper_headers = list((ROOT / "src/input").glob("call_response_*.h"))
 assert helper_headers, "src/input: missing call_response_*.h for looper isolation check"
 responder = read("src/input/call_response_responder.h")
@@ -95,7 +95,12 @@ for directory in ("src/audio", "platform_sdl"):
     files = [p for p in (ROOT / directory).rglob("*")
              if p.is_file() and p.suffix in (".c", ".cc", ".cpp", ".cxx", ".h", ".hpp", ".inl")]
     assert files, f"{directory}: missing sources for looper isolation check"
-    protected.extend(files)
+    protected.extend(p for p in files if p != ROOT / "platform_sdl/sdl_main.cpp")
+sdl = strip_comments(read("platform_sdl/sdl_main.cpp"))
+callback = sdl[sdl.index("static void audioCallback"):sdl.index("static bool s_hKeyHeld")]
+assert not looper_dependency(callback)
+assert callback.index("recorder.writeSamples") < callback.index("monitorClick.mix")
+assert "loop.service(now, &transport" in sdl and "keyboard.setInputObserver" in sdl
 for path in sorted(protected):
     source = path.read_text(encoding="utf-8")
     if path.name == "Makefile":
@@ -146,7 +151,7 @@ assert order == ["MidiIn", "ListenChannel", "SendTo", "PlayAs", "LeadStyle", "He
                  "TiltZeroRow"], order
 loop_body = header[header.index("enum class PerformLoopRow"):header.index("Count,", header.index("enum class PerformLoopRow"))]
 loop_order = re.findall(r"^\s*([A-Z][A-Za-z]+)(?: = 0)?,", loop_body, flags=re.M)
-assert loop_order == ["Looper", "RecordSource", "LoopBars", "LoopChannel", "NoteLength", "HoldLayer",
+assert loop_order == ["Looper", "RecordSource", "CountIn", "Click", "LoopBars", "LoopChannel", "NoteLength", "Quantize", "HoldLayer",
                       "Layer", "MuteLayer", "ToMelody"], loop_order
 assert 'kToolContextNames[] = {\n    "KEY", "CHORD", "ARP", "RHYTHM", "INPUT", "LOOP", "MACRO",' in page
 assert "kPartnerRowFirst = performInputRow(PerformInputRow::Helper);" in header
@@ -162,14 +167,14 @@ for text in ('drawRow(ir(InRow::Helper), "HELPER", helperModeName(partner), true
 tools_input = page[page.index('drawHeading(0, "--- MIDI IN ---");'):page.index('drawRow(lr(LoopRow::ToMelody)')]
 for gone in ('"TARGET"', '"OUT"', '"USB"', '"LIVE MIDI"', '"ROUTE"', '" LP ', '"PARTNER"',
              '"LOCK LAYER"', '"PARTNER ON"', '"PARTNER ACTIVE"'):
-    assert gone not in tools_input, gone
-# Words: DX ROUTE (value of LOOP CH 0), HOLD (one word for B), HELPER (never PARTNER, for the player).
+    assert gone not in tools_input[:tools_input.index('case PerformanceToolContext::Loop:')], gone
+# Words: DX ROUTE (value of REPLY CH 0), HOLD (one word for B), HELPER (never PARTNER, for the player).
 assert 'std::snprintf(value, sizeof(value), "DX ROUTE");' in tools_input
 assert '"HOLD LAYER"' in tools_input and '"HELPER ON"' in tools_input
 assert 'drawRow(lr(LoopRow::Looper), "LOOPER"' in tools_input  # the LOOP tab: six rows, TO MELODY last
-assert "LOOP: HOLD, B TO RELEASE" in page and "DX ROUTE: SAME CH AS PERFORM DX" in page and "AS KEYS" not in page and "LOOP: HELPER OFF FIRST" in page
+assert "LOOP: HOLD, B TO RELEASE" in page and "TARGET OR MIDI CH 1-16" in page and "AS KEYS" not in page and "LOOP: HELPER OFF FIRST" in page
 assert "UNLOCK" not in page and "LOCK LAYER" not in page and ", LOCK," not in page
-assert "LOOP: DX ROUTE, NO INTERNAL SOUND" in page and "dxRouteNoted_" in page
+assert "loop.setTarget(keyboard_.target())" in page and "LOOP: N/A FOR DRUMS" not in page
 # Counter: no U letter (undo = brighter), Z REC while the loop is empty and idle; one LOOP: prefix.
 assert 'loop.canUndo() ? "U" : ""' not in page and 'counterColor = COLOR_TEXT' in page and '"Z REC"' in page
 for old in ("LOOP EMPTY:", "BARS: NO ROOM", "LOOP FULL:", "LOOP STOPPED:", "AS KEYS", "--- PARTNER ---", "--- LOOPER ---", "--- LOOP SETUP ---"):
@@ -202,7 +207,7 @@ assert "`TO MELODY`" in keys and "LP > MELODY" not in keys and "`LP " not in key
 manual = read("MANUAL.md")
 for doc in (keys, manual):
     assert "grid of 1/6 of a sixteenth" in doc and "1/16T, 1/32 and 1/8T" in doc
-    assert "`TO MELODY` still rounds every note to the 1/16 grid" in doc
+    assert "QUANTIZE" in doc and "still rounds every note to the 1/16 grid" not in doc
     assert "quantize note starts and ends to" not in doc
 assert "OFF/ANSWER/DUET/RIFF" in keys and "`--- HELPER ---`" in keys
 assert "LOOP: HELPER OFF FIRST" in keys

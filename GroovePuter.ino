@@ -71,6 +71,7 @@ static GroovePuterMidi::NudgeRepeater g_nudgeRepeat;
 #include "src/input/call_response_motif.h"
 #include "src/input/call_response_planner.h"
 #include "src/input/looper.h"
+#include "src/input/monitor_click.h"
 #include "src/input/performance_input_fanout.h"
 #include "src/audio/pattern_paging.h"
 #include "src/input/cardputer_input_edges.h"
@@ -98,6 +99,7 @@ RamSampleStore g_sampleStore;
 
 static AudioOutI2S g_audioOut;
 static int16_t g_audioBuffer[kBlockFrames];
+static MonitorClick g_monitorClick;
 static bool g_audioOutputReady = false;
 static uint32_t g_audioMidiBlockSequence = 0;
 
@@ -272,6 +274,7 @@ void audioTask(void *param) {
       const uint32_t blockT0 = micros();
 #endif
       g_miniAcid->generateAudioBuffer(g_audioBuffer, kBlockFrames);
+      g_monitorClick.mix(g_audioBuffer, kBlockFrames);
 #if defined(GROOVEPUTER_BLOCK_HIST)
       blockHistAdd(micros() - blockT0);
 #endif
@@ -752,6 +755,7 @@ void setup() {
   // playing: Z/C refuse while the PARTNER is on, PARTNER ON stops the loop).
   // PERFORM input goes to both through a fixed two-way fan-out.
   GroovePuterLooper::looper().setNowFunction(callResponseNowMicros);
+  GroovePuterLooper::looper().setCountIn(true);
   GroovePuterLooper::looper().setPlayer(&GroovePuterCallResponse::callResponseListener().responder());
   g_performanceInputFanout.set(&GroovePuterCallResponse::callResponseListener(),
                                &GroovePuterLooper::looper());
@@ -1242,6 +1246,7 @@ static void serviceLooper() {
   }
   const uint32_t now = micros();
   const bool passStarted = lp.service(now, view, g_performanceKeyboard.tempoBpm());
+  g_monitorClick.request(lp.takeClick());
   static uint8_t s_lastState = 0;
   const uint8_t state = static_cast<uint8_t>(lp.state()) | (lp.hold() ? 0x80u : 0u);
   if (!passStarted && state == s_lastState) return;
