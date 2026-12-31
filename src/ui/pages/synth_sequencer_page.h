@@ -5,6 +5,7 @@
 #include "../ui_core.h"
 #include "../ui_view_continuity.h"
 #include "../phrase_notes_cursor.h"
+#include "../melody_range.h"
 #include "../components/melody_roll_pitch_map.h"
 #include "../phrase_selection_state.h"
 #include "src/phrase/runtime_phrase_timing.h"
@@ -200,6 +201,11 @@ class SynthSequencerPage : public MultiPage, public IMultiHelpFramesProvider {
   int vary_bar_ = -1;
   uint8_t vary_stage_ = 0;
   uint8_t vary_previous_stage_ = 0;
+  bool handleMelodyRange(UIEvent& event);
+  void freezeMelodyRange(bool move);
+  bool applyMelodyRange(MelodyRange::Action action, int dt, int dp, bool byKey = false);
+  std::unique_ptr<MelodyRange::Session> range_;
+  bool bar_preview_ = false;
   bool melody_bar_selected_ = false;
   bool note_settings_open_ = false;
   uint8_t note_settings_field_ = 0;

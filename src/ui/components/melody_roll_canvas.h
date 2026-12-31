@@ -153,6 +153,84 @@ inline void grid(IGfx& gfx, const Frame& f) {
     gfx.drawLine(x, f.area.top, x, f.area.bottom() - 1, f.focus);
 }
 
+// Local roll only. The time axis uses the same high-resolution projection as
+// note bodies. Out-of-view sides are open with chevrons, never false edges.
+struct Region {
+  int begin, end, low, high;
+  bool dashed, allPitches;
+};
+
+inline void region(IGfx& gfx, const Frame& f, Region r) {
+  using namespace MelodyRollGeometry;
+  const auto& t = f.time;
+  const auto& a = f.area;
+  const int highest = f.map.pitch[0], lowest = f.map.pitch[a.rows - 1];
+  if (r.end <= t.from || r.begin >= t.from + t.span || r.low > highest || r.high < lowest)
+    return;
+  const bool left = r.begin < t.from, right = r.end > t.from + t.span;
+  const bool up = !r.allPitches && r.high > highest, down = !r.allPitches && r.low < lowest;
+  const int x = t.x(r.begin, true), last = std::max(x, t.x(r.end, true) - 1);
+  const int y = std::max(a.top, a.top + (highest - std::min(highest, r.high)) * a.height - 1);
+  const int bottom = std::min(a.bottom() - 2,
+      a.top + (highest - std::max(lowest, r.low) + 1) * a.height - 1);
+  const auto color = f.focus;
+  // Sparse stipple leaves the beat, semitone bands and tonic guide intact.
+  for (int py = y + 2; py < bottom; py += 3)
+    for (int px = x + 2 + (py & 1) * 2; px < last; px += 5)
+      gfx.drawPixel(px, py, f.grid.border);
+  const auto side = [&](int x0, int y0, int length, bool vertical) {
+    for (int offset = 0; offset < length;) {
+      const int n = r.dashed ? std::min(3, length - offset) : length;
+      gfx.fillRect(x0 + (vertical ? 0 : offset), y0 + (vertical ? offset : 0),
+                   vertical ? 1 : n, vertical ? n : 1, color);
+      offset += n + 2;
+    }
+  };
+  if (!left) side(x, y, bottom - y + 1, true);
+  if (!right) side(last, y, bottom - y + 1, true);
+  if (!up) side(x, y, last - x + 1, false);
+  if (!down) side(x, bottom, last - x + 1, false);
+  const int cx = (x + last) / 2, cy = (y + bottom) / 2;
+  for (int i = 0; i < 3; ++i) {
+    for (int sign : {-1, 1}) {
+      if (left) gfx.drawPixel(x + i, cy + sign * i, color);
+      if (right) gfx.drawPixel(last - i, cy + sign * i, color);
+      if (up) gfx.drawPixel(std::clamp(cx + sign * i, kGridX, 239), y + i, color);
+      if (down) gfx.drawPixel(std::clamp(cx + sign * i, kGridX, 239), bottom - i, color);
+    }
+  }
+  const int w = std::min(4, last - x + 1);
+  for (int sx : {-1, 1}) for (int sy : {-1, 1}) {
+    if ((sx < 0 ? left : right) || (sy < 0 ? up : down)) continue;
+    gfx.fillRect(sx < 0 ? x : last - w + 1, sy < 0 ? y : bottom - 1, w, 2, color);
+    if (w >= 2) gfx.fillRect(sx < 0 ? x : last - 1, sy < 0 ? y : bottom - 3, 2, 4, color);
+  }
+}
+
+// Dotted center lines and a small attack marker are drawn *before* the real
+// events, so the visitor can see occupied targets through the preview.
+inline void ghost(IGfx& gfx, const Frame& f, int begin, int length, int pitch) {
+  const auto& t = f.time;
+  const int row = f.map.rowFor(pitch);
+  if (row < 0 || begin >= t.from + t.span || begin + length <= t.from) return;
+  const int lo = t.x(begin, true), hi = t.x(begin + length, true);
+  const int y = f.area.top + row * f.area.height + 2;
+  if (begin >= t.from) gfx.fillRect(lo, y - 1, 1, 3, f.focus);
+  for (int x = lo; x < hi; x += 2) gfx.drawPixel(x, y, f.focus);
+}
+
+// The moving corner has a square cursor. The independent transport is a
+// triangle and a continuous line, even when it shares a block boundary.
+inline void cornerCursor(IGfx& gfx, const Frame& f, int pitch) {
+  const int row = f.map.rowFor(pitch);
+  if (row < 0) return;
+  const int x = std::clamp(f.time.x(f.time.cursor) - 2, MelodyRollGeometry::kGridX, 235);
+  const int y = f.area.top + row * f.area.height;
+  gfx.fillRect(x, y, 5, 5, f.focus);
+  gfx.fillRect(x + 1, y + 1, 3, 3, f.attack);
+  gfx.drawPixel(x + 2, y + 2, f.focus);
+}
+
 // The edited note is drawn last. Clip to the visible window and the actual
 // loop, including pickups and the part of a held note after wrap-around.
 template<class NoteAt, class MarksAt>
@@ -187,10 +265,15 @@ inline Overflow draw(IGfx& gfx, const Frame& f, int count, NoteAt noteAt, MarksA
         MelodyRollNote::drawBody(gfx, x, y, width, f.area.height - 1,
             fill, begin >= t.from, f.attack,
             selected || m.group, sounding ? f.live : f.focus);
+        // Hollow selected bodies remain distinct on monochrome CLEAN.
+        if (f.local && m.group && width >= 4 && f.area.height >= 4)
+          gfx.fillRect(x + 1, y + 1, width - 2, f.area.height - 3, f.attack);
         if (x + width < end) gfx.fillRect(x + width, y + 2, end - x - width, 1, fill);
         if (m.accent) gfx.fillRect(x, y, end - x, 1, f.accent);
         if (m.slide) gfx.fillRect(std::max(x, end - 3), y + f.area.height - 2, std::min(3, end - x), 1, f.accent);
-        if (m.custom && width >= 4) gfx.fillRect(x + 1, y + 1, 2, 2, IGfxColor::Black());
+        if (m.custom && width >= 4)
+          gfx.fillRect(x + 1, y + 1, 2, std::min(2, f.area.height - 3),
+                       m.group && f.local ? f.note : IGfxColor::Black());
       }
     }
   }
@@ -234,6 +317,13 @@ inline void indicators(IGfx& gfx, const Frame& f, Overflow more) {
         gfx.drawPixel(playX + dx, 16 + dy, f.live);
   }
   gfx.drawLine(playX, f.area.top, playX, f.area.bottom() - 2, f.live);
+  if (f.local) {
+    for (int dy = 0; dy < 4; ++dy) {
+      const int l = std::max(kGridX, playX - 3 + dy);
+      const int r = std::min(239, playX + 3 - dy);
+      gfx.fillRect(l, f.area.top + dy, r - l + 1, 1, f.live);
+    }
+  }
 }
 }  // namespace MelodyRollCanvas
 
