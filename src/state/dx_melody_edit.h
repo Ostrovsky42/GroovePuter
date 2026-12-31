@@ -11,6 +11,7 @@ struct DxMelodyUndoPayload {
   DxMelodyBank::Buffer before;
   uint8_t slot;
   bool enabled{true};
+  bool present{true};  // An empty saved Melody is distinct from an unused slot.
 };
 
 inline DxMelodyBank::Buffer* writableDxMelody(Scene& scene) {
@@ -41,18 +42,41 @@ bool commitDxMelody(Scene& scene, const DxMelodyBank::Buffer& before,
 
 template <typename Guard>
 UndoResult toggleDxMelodyUndo(Scene& scene, Guard guard) {
+  const auto slot = scene.dx.selected;
+  if (slot >= 16) return UndoResult::ContextUnavailable;
+  auto& live = scene.dxMelodies.slots[slot];
+  // Prepare Redo from an absent slot, or a private copy for a shared slot,
+  // before taking the audio guard. Release detached buffers after the guard.
+  std::shared_ptr<DxMelodyBank::Buffer> next, retired;
+  if (!live || live.use_count() > 1) {
+    try {
+      next = std::make_shared<DxMelodyBank::Buffer>();
+    } catch (const std::bad_alloc&) {
+      return UndoResult::TargetUnavailable;
+    }
+  }
   UndoResult result = UndoResult::ContextUnavailable;
   guard([&] {
-    auto* live = writableDxMelody(scene);
-    if (!live) return;
     result = undoOwner().togglePrepared<DxMelodyUndoPayload>(
         UndoKind::DxMelody,
-        [&](const auto& old) { return old.slot == scene.dx.selected; },
+        [&](const auto& old) {
+          return old.slot == slot && slot == scene.dx.selected &&
+                 (old.present ? (live.use_count() == 1 || next) : bool(live));
+        },
         [&](auto& old) {
-          exchangeFixedValue(*live, old.before);
           const bool wasEnabled = scene.dxMelodyActive();
-          if (wasEnabled != old.enabled) scene.dxMelodies.enabled ^= 1u << old.slot;
+          const bool wasPresent = bool(live);
+          if (old.present && live.use_count() == 1) {
+            exchangeFixedValue(*live, old.before);
+          } else {
+            if (old.present) *next = old.before;
+            if (live) old.before = *live;
+            retired.swap(live);
+            if (old.present) live.swap(next);
+          }
+          if (wasEnabled != old.enabled) scene.dxMelodies.enabled ^= 1u << slot;
           old.enabled = wasEnabled;
+          old.present = wasPresent;
         });
   });
   return result;

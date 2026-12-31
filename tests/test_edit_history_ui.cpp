@@ -4,10 +4,21 @@
 #undef main
 #include "seqtrak_ui_screen.h"
 #include "src/state/undo_owner.h"
+#include "src/input/looper_project.h"
+
+// Deny only the replacement Melody allocation for one Redo attempt.
+static bool refuseMelodyAllocation = false;
+void* operator new(std::size_t bytes) {
+  if (refuseMelodyAllocation && bytes >= sizeof(Buffer)) throw std::bad_alloc();
+  if (void* p = std::malloc(bytes ? bytes : 1)) return p;
+  throw std::bad_alloc();
+}
+void operator delete(void* p) noexcept { std::free(p); }
+void operator delete(void* p, std::size_t) noexcept { std::free(p); }
 
 int main() {
-  char temp[] = "/tmp/gp-edit-history-XXXXXX";
-  assert(mkdtemp(temp));
+  auto temp = (std::filesystem::temp_directory_path() / "gp-edit-history-XXXXXX").string();
+  assert(mkdtemp(temp.data()));
   std::filesystem::current_path(temp);
   SD.setRoot(temp);
   GroovePuterPlatform::clearMaterialPublication("history", 0);
@@ -129,4 +140,52 @@ int main() {
   assert(engine.currentSequencedSource(0) == MiniAcid::SequencedSource::Pattern);
   ctrl('y');
   assert(engine.currentSequencedSource(0) == MiniAcid::SequencedSource::Phrase);
+
+  // A first DX take must leave no allocated Melody after Undo. A retained
+  // empty Melody, by contrast, must still suppress projection from STEPS.
+  assert(engine.createBlankProject("dxhistory") == MiniAcid::NewProjectResult::Created);
+  auto& scene = engine.sceneManager().currentScene();
+  auto& held = scene.dxMelodies.slots[0];
+  scene.dx.patterns[0].steps[2] = {72, 99, 14};
+  auto transfer = [&] {
+    assert(GroovePuterLooper::keepDxTake(engine, 0, std::make_unique<Buffer>(base), AudioGuard{}));
+    assert(scene.dxMelodyActive() && RuntimePhraseEdit::same(*held, base));
+  };
+  assert(!held);
+  transfer();
+  display.goToPage(WorkflowPages::kDrums);
+  ctrl('z');
+  assert(owner.undoDepth() == 1 && scene.dxMelodyActive());
+  display.goToPage(WorkflowPages::kDx);
+  ctrl('z');
+  assert(!held && !scene.dxMelodyActive() && scene.dx.patterns[0].steps[2].note == 72);
+  assert(engine.saveSceneToStorage());
+  const auto revision = GroovePuterState::sceneRevisionSnapshot().currentRevision;
+  refuseMelodyAllocation = true;
+  ctrl('y');
+  refuseMelodyAllocation = false;
+  assert(!held && owner.redoDepth() == 1);
+  assert(GroovePuterState::sceneRevisionSnapshot().currentRevision == revision);
+  ctrl('y');
+  assert(scene.dxMelodyActive() && RuntimePhraseEdit::same(*held, base));
+  ctrl('z');
+  assert(!held);
+  assert(engine.loadSceneByName("dxhistory") && !held && !owner.hasUndo());
+  send(keyEvent('r', false, true));
+  assert(scene.dxMelodyActive() && held->count == 1);
+  assert(held->events[0].startTick == 48 && held->events[0].note == 72);
+
+  for (const bool enabled : {false, true}) {
+    held = std::make_shared<Buffer>();
+    held->lengthTicks = 768;
+    engine.setDxMelodyActive(enabled);
+    transfer();
+    const auto sharedTake = held;  // A linked variation still owns this snapshot.
+    ctrl('z');
+    assert(RuntimePhraseEdit::same(*sharedTake, base));
+    assert(held && held->count == 0 && held->lengthTicks == 768);
+    assert(scene.dxMelodyActive() == enabled);
+    ctrl('y');
+    assert(scene.dxMelodyActive() && RuntimePhraseEdit::same(*held, base));
+  }
 }

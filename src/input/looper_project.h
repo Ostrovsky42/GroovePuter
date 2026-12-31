@@ -60,6 +60,7 @@ bool keepDxTake(MiniAcid& engine, unsigned slot, std::unique_ptr<TakeBuffer> tak
         auto& live = scene.dxMelodies.slots[slot];
         before->slot = static_cast<uint8_t>(slot);
         before->enabled = scene.dxMelodyActive();
+        before->present = bool(live);
         if (live) before->before = *live;
         done = undoOwner().commitPrepared(UndoKind::DxMelody, *before, [&] {
             live.swap(next);
