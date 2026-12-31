@@ -76,7 +76,7 @@ int main() {
     assert(sectionContains(WorkflowPages::kSynthA, "--- MELODY (Alt+R / Opt) ---"));
     assert(sectionContains(WorkflowPages::kSynthB, "Alt+C       Chord -> arpeggio"));
     for (int page : {WorkflowPages::kSynthA, WorkflowPages::kSynthB}) {
-        assert(sectionContains(page, "Vary NEXT"));
+        assert(!sectionContains(page, "Vary NEXT"));
         assert(sectionContains(page, "SHIFT +/-1"));
         assert(sectionContains(page, "SHIFT +/-2"));
         assert(sectionContains(page, "STACC/LEG"));
@@ -107,10 +107,10 @@ int main() {
     }
 
     assert(sectionContains(WorkflowPages::kArrange, "Assign existing pattern"));
-    assert(sectionContains(WorkflowPages::kArrange, "Generate/materialize cell"));
-    assert(sectionContains(WorkflowPages::kArrange, "Generate current row"));
-    assert(sectionContains(WorkflowPages::kArrange, "JAM 4 bars at cursor"));
-    assert(sectionContains(WorkflowPages::kArrange, "GENRE TAKE at row (STOP)"));
+    assert(!sectionContains(WorkflowPages::kArrange, "Generate/materialize cell"));
+    assert(!sectionContains(WorkflowPages::kArrange, "Generate current row"));
+    assert(!sectionContains(WorkflowPages::kArrange, "JAM 4 bars at cursor"));
+    assert(!sectionContains(WorkflowPages::kArrange, "GENRE TAKE at row (STOP)"));
     // MATERIAL BANK retains the legacy capture/derive/write help content,
     // split out of MATERIAL into its own page in PHW-P1.
     assert(sectionContains(WorkflowPages::kPhraseCore, "PHRASE CORE"));
@@ -126,9 +126,9 @@ int main() {
     // write/insert help text. Placement is APPEND/EXPLICIT via a TO focus.
     assert(sectionContains(WorkflowPages::kPhrase, "=== MATERIAL ==="));
     assert(sectionContains(WorkflowPages::kPhrase, "APPEND or EXPLICIT"));
-    assert(sectionContains(WorkflowPages::kPhrase, "New TAKE at TO"));
-    assert(sectionContains(WorkflowPages::kPhrase, "DEVELOP fresh TAKE"));
-    assert(sectionContains(WorkflowPages::kPhrase, "House 4B P3: G then D before edits"));
+    assert(!sectionContains(WorkflowPages::kPhrase, "New TAKE at TO"));
+    assert(!sectionContains(WorkflowPages::kPhrase, "DEVELOP fresh TAKE"));
+    assert(!sectionContains(WorkflowPages::kPhrase, "House 4B P3: G then D before edits"));
     assert(sectionContains(WorkflowPages::kPhrase, "Make room / reuse"));
     assert(sectionContains(WorkflowPages::kPhrase, "FREE/OCCUPIED/NO ROOM"));
     assert(!sectionContains(WorkflowPages::kPhrase, "PHRASE CORE"));
@@ -143,29 +143,44 @@ int main() {
     assert(!sectionContains(WorkflowPages::kPattern, "Edit saved per-file route"));
 
     assert(sectionContains(WorkflowPages::kGenre, "GENRE 1/3"));
-    assert(sectionContains(WorkflowPages::kGenre, "Generate shown target"));
-    assert(sectionContains(WorkflowPages::kGenre, "GEN, then FEEL"));
+    assert(!sectionContains(WorkflowPages::kGenre, "Generate shown target"));
+    assert(!sectionContains(WorkflowPages::kGenre, "GEN, then FEEL"));
     assert(sectionContains(WorkflowPages::kGenre, "RECIPE list or KEY scale"));
-    assert(sectionContains(WorkflowPages::kGenre, "Enter runs APPLY"));
-    assert(sectionContains(WorkflowPages::kGenre, "Enter also runs APPLY"));
-    assert(sectionContains(WorkflowPages::kGenre, "1 bar even in Profile only"));
-    assert(sectionContains(WorkflowPages::kGenre, "APPLY KEEP DR"));
-    assert(sectionContains(WorkflowPages::kGenre, "Length read on load"));
-    assert(sectionContains(WorkflowPages::kGenre, "KEEP DRUMS"));
-    assert(sectionContains(WorkflowPages::kGenre, "QUEUED"));
-    assert(sectionContains(WorkflowPages::kGenre, "Draft 4 bars when stopped"));
-    assert(sectionContains(WorkflowPages::kGenre, "Toggle KEEP (padlock)"));
-    assert(sectionContains(WorkflowPages::kGenre, "Reroll OPEN in ON bars"));
-    assert(sectionContains(WorkflowPages::kGenre, "J reviews all ON bars"));
-    assert(sectionContains(WorkflowPages::kGenre, "TAKE: OPEN rests   JAM: all ON parts"));
-    assert(sectionContains(WorkflowPages::kGenre, "Ctrl+Z here discards the whole draft"));
-    assert(sectionContains(WorkflowPages::kGenre, "Ctrl+Z in SONG undoes placement"));
+    assert(!sectionContains(WorkflowPages::kGenre, "Enter runs APPLY"));
+    assert(!sectionContains(WorkflowPages::kGenre, "Enter also runs APPLY"));
+    assert(!sectionContains(WorkflowPages::kGenre, "1 bar even in Profile only"));
+    assert(!sectionContains(WorkflowPages::kGenre, "APPLY KEEP DR"));
+    assert(!sectionContains(WorkflowPages::kGenre, "Length read on load"));
+    assert(!sectionContains(WorkflowPages::kGenre, "KEEP DRUMS"));
+    assert(!sectionContains(WorkflowPages::kGenre, "QUEUED"));
+    assert(!sectionContains(WorkflowPages::kGenre, "Draft 4 bars when stopped"));
+    assert(!sectionContains(WorkflowPages::kGenre, "Toggle KEEP (padlock)"));
+    assert(!sectionContains(WorkflowPages::kGenre, "Reroll OPEN in ON bars"));
+    assert(!sectionContains(WorkflowPages::kGenre, "J reviews all ON bars"));
+    assert(!sectionContains(WorkflowPages::kGenre, "TAKE: OPEN rests   JAM: all ON parts"));
+    assert(!sectionContains(WorkflowPages::kGenre, "Ctrl+Z here discards the whole draft"));
+    assert(!sectionContains(WorkflowPages::kGenre, "Ctrl+Z in SONG undoes placement"));
     assert(!sectionContains(WorkflowPages::kGenre, "Generate full material"));
     assert(!sectionContains(WorkflowPages::kGenre, "Tab/Up/Dn"));
-    assert(sectionContains(WorkflowPages::kGenre, "No texture or feel changes"));
+    assert(sectionContains(WorkflowPages::kGenre, "INPUT 2/3"));
+    assert(sectionContains(WorkflowPages::kGenre, "A/B for MIDI GRAB"));
+    assert(sectionContains(WorkflowPages::kGenre, "GRAB LENGTH"));
+    assert(sectionContains(WorkflowPages::kGenre, "no ATLAS 4 data"));
+    assert(sectionContains(WorkflowPages::kArrange, "Capture loop in PATTERN"));
+    assert(sectionContains(WorkflowPages::kArrange, "Separate linked cell"));
+    assert(sectionContains(WorkflowPages::kPhrase, "Generation OFF"));
+    assert(sectionContains(WorkflowPages::kPerform, "TO DRUMS"));
+    assert(globalContains("Ctrl+Y"));
+    for (int page : {WorkflowPages::kSynthA, WorkflowPages::kSynthB, WorkflowPages::kDx}) {
+        assert(sectionContains(page, "Block, arrows to size"));
+        assert(sectionContains(page, "Preview copy/move"));
+        assert(sectionContains(page, "PAIR: Ctrl+A, Ctrl+C"));
+        assert(sectionContains(page, "Ctrl+V place"));
+        assert(sectionContains(page, "Alt+J"));
+    }
     assert(sectionContains(WorkflowPages::kFeel, "FEEL 3/3"));
     assert(sectionContains(WorkflowPages::kFeel, "Profile     Straight/Swing/Laid/Push"));
-    assert(sectionContains(WorkflowPages::kFeel, "Next gen; clock/pitch unchanged"));
+    assert(!sectionContains(WorkflowPages::kFeel, "Next gen; clock/pitch unchanged"));
 
     // Historical GENERATION/TEXTURE page ids remain readable but both resolve
     // to FEEL content; neither is a normal navigation destination anymore.
