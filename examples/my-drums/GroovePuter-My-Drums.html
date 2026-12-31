@@ -65,6 +65,12 @@ function clean(p){
  }
  return out;
 }
+// Local drafts keep both transient percussion layers. Scene and MIDI files do not.
+function restoreBankPattern(p){
+ const result=clean(p);
+ for(const k of ['midOff','rimOff'])if(int(p[k],1,65535))result[k]=p[k];
+ return result;
+}
 function parseScene(x){
  const d=x?.drumBanks;ensure(Array.isArray(d)&&d.length===2&&d.every(b=>Array.isArray(b)&&b.length===8),'Нужна сцена GroovePuter с двумя банками по 8 паттернов.');
  return {patterns:d.flat().map(clean),bpm:x?.state?.bpm,info:'JSON'};
@@ -340,7 +346,7 @@ $('mid').onclick=()=>{
 };
 try{
  const x=JSON.parse(localStorage.getItem(storeKey)||'null');
- if(x&&Array.isArray(x.bank)&&x.bank.length<=16){bank=x.bank.map(clean);if(int(x.bpm,10,250))$('bpm').value=x.bpm}
+ if(x&&Array.isArray(x.bank)&&x.bank.length<=16){bank=x.bank.map(restoreBankPattern);if(int(x.bpm,10,250))$('bpm').value=x.bpm}
  if(bank.length){draft=copy(bank[0]);caption='Банк · A1'}
  saveBank();
 }catch{$('storage').textContent='Банк в памяти вкладки. Скачай сцену перед закрытием.'}

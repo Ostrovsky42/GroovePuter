@@ -39,6 +39,43 @@ void checkCopy(const Buffer& src, const Buffer& out) {
   }
 }
 
+void continuePastTonic() {
+  Buffer src{}, out{};
+  const DrumPatternSet drums{};
+  src.count = 4;
+  src.events[0] = {0, 64, 40};
+  src.events[1] = {96, 64, 45};
+  src.events[2] = {192, 64, 47};
+  src.events[3] = {288, 64, 50};
+  assert(prepare(src, drums, 0, major, seed, Direction::Continue, out));
+  checkCopy(src, out);
+  assert(out.events[6].note == 47 && out.events[7].note == 52);
+  assert(out.events[7].startTick == 384 + 288);
+
+  // In the middle register there is room to continue in either direction.
+  src.count = 2;
+  unsigned total = 0;
+  for (int root = 0; root < 12; ++root) {
+    for (int scale = 0; scale < GroovePuterRhythm::kScaleTypeCount; ++scale) {
+      for (int first = 36; first <= 72; ++first) {
+        if (!ProjectKey::inScale(first, root, scale)) continue;
+        for (int last = first - 12; last <= first + 12; ++last) {
+          if (!ProjectKey::inScale(last, root, scale)) continue;
+          src.events[0].note = first;
+          src.events[1].note = last;
+          assert(prepare(src, drums, root, scale, seed, Direction::Continue, out));
+          const int target = out.events[3].note;
+          assert(out.events[2].note == first && target != last);
+          assert(ProjectKey::inScale(target, root, scale) && target % 12 != root);
+          assert((last < first) ? target < first : target > first);
+          ++total;
+        }
+      }
+    }
+  }
+  assert(total != 0);
+}
+
 void endingsAndKick() {
   const auto src = motif();
   DrumPatternSet drums{};
@@ -190,6 +227,7 @@ void limitsAndGroove() {
 }  // namespace
 
 int main() {
+  continuePastTonic();
   endingsAndKick();
   returnFollowsFirstPlayableAttack();
   preserveChordsAndTails();

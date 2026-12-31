@@ -161,3 +161,20 @@ test('GPP v6: independent CRC, exact length, layout and slot kinds', async () =>
   bytes.writeUInt32LE(crc32(bytes.subarray(44)), 12);
   assert.throws(() => codec.parsePage(page));
 });
+
+test('local draft reload restores both muted Perc 1 layers without leaking editor state to DX.13',async ()=>{
+  const { codec } = await import(script);
+  const p=codec.blank();
+  p.v[0].hit[0]=p.v[4].hit[9]=p.v[6].hit[9]=true;
+  p.rimPref=1<<9;
+  codec.toggleStep(p,5,9);
+  const [loaded]=JSON.parse(JSON.stringify({bank:[p],bpm:120})).bank.map(codec.restoreBankPattern);
+  const scene=JSON.parse(codec.exportScene([loaded],120));
+  assert.equal(scene.drumBanks[0][0].midOff,undefined);
+  assert.equal(scene.drumBanks[0][0].rimOff,undefined);
+  assert.equal(loaded.v[4].hit[9],false);
+  assert.equal(loaded.v[6].hit[9],false);
+  codec.toggleStep(loaded,5,9);
+  assert.equal(loaded.v[4].hit[9],true);
+  assert.equal(loaded.v[6].hit[9],true);
+});

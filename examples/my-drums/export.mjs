@@ -10,7 +10,7 @@ const html = readFileSync(new URL('GroovePuter-My-Drums.html', import.meta.url),
 const source = html.match(/<script id="my-drums-codec">([\s\S]*?)<\/script>/);
 if (!source) throw Error('Missing My Drums codec');
 export const codec = runInNewContext(source[1] +
-  '\n({blank, sceneFrom, parseJson, parsePage, mix, toggleStep, exportScene})');
+  '\n({blank, restoreBankPattern, sceneFrom, parseJson, parsePage, mix, toggleStep, exportScene})');
 
 function firstScene() {
   const bar = codec.blank();

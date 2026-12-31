@@ -154,9 +154,17 @@ inline bool prepare(const Buffer& source, const DrumPatternSet& drums, uint8_t r
       lead = pair ? neighbour(anchor.bass, dir, root, scale)
                   : (penult.tick >= 0 ? penult.bass : last.bass);
       end = neighbour(lead, dir, root, scale);
-      if (end == last.bass && (!pair || lead == penult.bass))
+      const bool sameLead = !pair || lead == penult.bass;
+      if (sameLead && end == last.bass) end = neighbour(end, dir, root, scale);
+      if (ProjectKey::pitchClass(end) == root) {
         end = neighbour(end, dir, root, scale);
-      if (ProjectKey::pitchClass(end) == root) end = neighbour(end, dir, root, scale);
+        // Skipping the tonic can land back on the written ending. Advance
+        // once more if possible, without bouncing off a MIDI boundary.
+        if (sameLead && end == last.bass) {
+          const int next = ProjectKey::step(end, dir, root, scale);
+          if (next >= 0 && ProjectKey::pitchClass(next) != root) end = next;
+        }
+      }
     } else {
       // HELPER's full cadence and RunUp, without PhraseCapture or its
       // monophonic projection. Return resolves only on the next CALL.
