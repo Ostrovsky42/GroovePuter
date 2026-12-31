@@ -1,5 +1,5 @@
 // Alt+N on SYNTH A NOTES: a new, empty Melody in the current slot (0.9.17).
-// Every slot holds steps (the default scene fills them), so Alt+R alone always
+// Seed occupied slots, so Alt+R alone always
 // starts from a copy of them; Alt+N starts from nothing. The slot's steps stay
 // until the Melody is saved, and each step has its own Ctrl+Z.
 #include <cassert>
@@ -131,13 +131,15 @@ int main() {
   MiniAcid engine{44100.0f, &storage};
   engine.init();
   engine.setSongMode(false);
+  // Explicit occupied slots. A fresh device now boots into a blank project.
+  for (int slot : {1, 3}) engine.sceneManager().editSynthPattern(0, slot).steps[0].note = 55;
   engine.set303PatternIndex(0, 3);  // A4
   // A builds chord tones in the project key: C major here.
   engine.sceneManager().currentScene().generatorParams.scaleRoot = 0;
   engine.sceneManager().currentScene().generatorParams.scale = MAJOR;
   const int stepsBefore =
       stepNotes(engine.sceneManager().currentScene().synthABanks[0].patterns[3]);
-  assert(stepsBefore > 0);  // the default scene fills every slot with steps
+  assert(stepsBefore > 0);  // the fixture contains authored steps
 
   NullGfx gfx;
   MusicalEventRouter router;

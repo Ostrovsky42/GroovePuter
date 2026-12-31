@@ -4646,9 +4646,11 @@ void MiniAcid::loadSceneFromStorage() {
       return;
     }
     sceneStorage_->onBootReadFailed();
-    LOG_PRINTLN("  - loadSceneFromStorage: Streaming parse failed, loading default scene");
+    LOG_PRINTLN("  - loadSceneFromStorage: No readable project, opening empty workspace");
   }
-  sceneManager_.loadDefaultScene();
+  // The demo arrangement is an explicit fixture only. A missing scene
+  // starts in Pattern mode with the same state as PROJECT > NEW.
+  sceneManager_.publishBlankScene(SceneManager::prepareBlankScene());
 #if !GROOVEPUTER_ENABLE_SAMPLER
   GroovePuterSampler::clearSceneSampleReferences();
 #endif

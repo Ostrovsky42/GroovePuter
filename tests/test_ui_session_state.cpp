@@ -172,7 +172,13 @@ int main() {
     state.masterVolumePermille = 60000;
     sanitizeUiSessionState(state);
 
-    assert(state.activePage == SessionPages::kGenre);
+    assert(state.activePage == SessionPages::kPattern);
+    assert(defaultUiSessionState().activePage == SessionPages::kPattern);
+    assert(resumePage(SessionPages::kGenre, false) == SessionPages::kPattern);
+    assert(resumePage(SessionPages::kGeneration, false) == SessionPages::kPattern);
+    assert(resumePage(SessionPages::kGenre, true) == SessionPages::kGenre);
+    assert(resumePage(SessionPages::kFeel, false) == SessionPages::kFeel);
+    assert(resumePage(SessionPages::kDx, false) == SessionPages::kDx);
     assert(rememberedWorkflowPage(state, SessionWorkflow::Hub) ==
            SessionPages::kPattern);
     assert(rememberedWorkflowPage(state, SessionWorkflow::Settings) ==

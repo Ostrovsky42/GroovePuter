@@ -9,6 +9,7 @@
 #include "ui_input.h"
 #include "arrangement_style.h"
 #include "workflow_mode.h"
+#include "src/platform/cardputer_ui_session.h"
 
 class WorkspaceLauncherOverlay {
 public:
@@ -143,8 +144,8 @@ public:
         const int headerH = 14;
         const int footerH = 12;
         const int leftX = 4;
-        const int leftW = 88;
-        const int rightX = 98;
+        const int leftW = 94;
+        const int rightX = 102;
         const int rightW = w - rightX - 4;
         const int totalEntries = entryCount();
         const int rowH = totalEntries > kEntryCount ? 13 : 14;
@@ -275,7 +276,8 @@ private:
     static const char* entryLabel(int entry) {
         switch (entry) {
             case 0: return "PERFORM";
-            case 1: return "GENERATE";
+            case 1: return GroovePuterPlatform::generationMode() == GroovePuterPlatform::GenerationMode::Off
+                ? "GENERATE [OFF]" : "GENERATE [A4]";
             case 2: return "HUB";
             case 3: return "SONG";
             case 4: return "SETTINGS";
@@ -308,6 +310,9 @@ private:
         if (entry == kExternalStudioEntry) {
             return GroovePuterUi::ExternalDeviceStudio::subViewLabel(child);
         }
+        if (entry == 1 && !child &&
+            GroovePuterPlatform::generationMode() == GroovePuterPlatform::GenerationMode::Off)
+            return "PROJECT > DEVICE";
         return WorkflowPages::pageName(childPage(entry, child));
     }
 
@@ -317,7 +322,7 @@ private:
         switch (page) {
             case WorkflowPages::kPerform:
                 line1 = "A / B / DX / DRUMS";
-                line2 = "live MIDI keyboard";
+                line2 = "play / record loop";
                 return;
             case WorkflowPages::kPlayer:
                 line1 = "SD MIDI playback";
@@ -393,6 +398,12 @@ private:
         if (entry == kExternalStudioEntry) {
             line1 = GroovePuterUi::ExternalDeviceStudio::launcherTitle();
             line2 = GroovePuterUi::ExternalDeviceStudio::launcherSubtitle();
+            return;
+        }
+        if (entry == 1 && !child &&
+            GroovePuterPlatform::generationMode() == GroovePuterPlatform::GenerationMode::Off) {
+            line1 = GroovePuterPlatform::atlas4Available() ? "ATLAS 4 AVAILABLE" : "ATLAS 4 MISSING";
+            line2 = "ENTER DEVICE SETUP";
             return;
         }
         descriptionForPage(childPage(entry, child), line1, line2);

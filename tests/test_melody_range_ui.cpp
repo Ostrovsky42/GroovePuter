@@ -16,6 +16,7 @@ int main() {
   MiniAcid engine{44100.0f, &storage};
   engine.init();
   engine.setSongMode(false);
+  engine.setBpm(70);  // known playhead positions for the captured frames
   engine.sceneManager().currentScene().generatorParams.scaleRoot = 0;
   engine.sceneManager().currentScene().generatorParams.scale = DORIAN;
   Screen screen;

@@ -57,7 +57,7 @@ inline int normalizeLegacyUiPage(int page) {
 }
 
 struct UiSessionState {
-    int8_t activePage{static_cast<int8_t>(SessionPages::kGenre)};
+    int8_t activePage{static_cast<int8_t>(SessionPages::kPattern)};
     int8_t lastPageByWorkflow[kWorkflowSessionCount]{
         static_cast<int8_t>(SessionPages::kPerform),
         static_cast<int8_t>(SessionPages::kGenre),
@@ -150,7 +150,7 @@ inline void sanitizeUiSessionState(UiSessionState& state) {
 
     int activePage = normalizeLegacyUiPage(state.activePage);
     if (!validUiPage(activePage)) {
-        activePage = SessionPages::kGenre;
+        activePage = SessionPages::kPattern;
     }
     state.activePage = static_cast<int8_t>(activePage);
 
@@ -158,6 +158,14 @@ inline void sanitizeUiSessionState(UiSessionState& state) {
     state.waveformOverlayEnabled = state.waveformOverlayEnabled ? 1 : 0;
     state.masterVolumePermille =
         clampMasterVolumePermille(state.masterVolumePermille);
+}
+
+// Cold-start migration only. During use, the key and scale controls on
+// the legacy Genre page remain accessible for manual work.
+inline int resumePage(int page, bool generationAvailable) {
+    if (!generationAvailable && (page == SessionPages::kGenre ||
+                                 page == SessionPages::kGeneration)) return SessionPages::kPattern;
+    return validUiPage(page) ? normalizeLegacyUiPage(page) : SessionPages::kPattern;
 }
 
 inline void rememberWorkflowPage(UiSessionState& state, int page) {

@@ -176,7 +176,7 @@ void SequencerHubPage::draw(IGfx& gfx) {
         UI::publishShellInfo(hint, "ENT OPEN");
     } else if (mode_ == Mode::OVERVIEW) {
         const bool drum = isDrumTrack(selectedTrack_);
-        UI::publishShellInfo(drum ? "X HIT  A ACC  FN+3 DX" : "U/D TRK  L/R STEP  FN+3 DX", "ENT OPEN");
+        UI::publishShellInfo(drum ? "X HIT  A ACC  FN+3 DX" : "U/D TRK FN+3 DX FN+7 REC", "ENT OPEN");
     }
 }
 

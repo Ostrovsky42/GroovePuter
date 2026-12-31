@@ -120,6 +120,7 @@ MiniAcidDisplay::MiniAcidDisplay(IGfx& gfx,
     splash_start_ms_ = millis();
     splash_active_ = true;
 
+    GroovePuterPlatform::loadDeviceGeneration();
     ui_session_ = GroovePuterState::defaultUiSessionState();
     ui_session_loaded_ =
         GroovePuterPlatform::loadCardputerUiSession(ui_session_);
@@ -128,7 +129,9 @@ MiniAcidDisplay::MiniAcidDisplay(IGfx& gfx,
             GroovePuterState::masterVolumeToPermille(mini_acid_.persistedMasterVolume());
     }
     GroovePuterState::sanitizeUiSessionState(ui_session_);
-    page_index_ = WorkflowPages::normalizeLegacyPage(ui_session_.activePage);
+    page_index_ = WorkflowPages::normalizeLegacyPage(GroovePuterState::resumePage(
+        ui_session_.activePage, GroovePuterPlatform::generationMode() ==
+                                   GroovePuterPlatform::GenerationMode::Atlas4));
     ui_session_.activePage = static_cast<int8_t>(page_index_);
     previous_page_index_ = page_index_;
     active_workspace_ = WorkflowPages::workspaceForPage(page_index_);
@@ -940,7 +943,12 @@ bool MiniAcidDisplay::handleEvent(UIEvent event) {
         if (workspace_launcher_.handleEvent(event)) {
             int requestedPage = -1;
             if (workspace_launcher_.takePageRequest(requestedPage)) {
-                transitionToPage_(requestedPage);
+                if (requestedPage == WorkflowPages::kGenre &&
+                    GroovePuterPlatform::generationMode() == GroovePuterPlatform::GenerationMode::Off) {
+                    transitionToPage_(WorkflowPages::kProject, ProjectPage::kGenerationContext);
+                } else {
+                    transitionToPage_(requestedPage);
+                }
             } else if (workspace_launcher_.takeHelpRequest()) {
                 openPageHelp_();
             } else if (workspace_launcher_.takeSyncRequest()) {

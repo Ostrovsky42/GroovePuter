@@ -30,10 +30,11 @@ class ProjectPage : public IPage, public IMultiHelpFramesProvider {
   std::unique_ptr<MultiPageHelpDialog> getHelpDialog() override;
   int getHelpFrameCount() const override;
   void drawHelpFrame(IGfx& gfx, int frameIndex, Rect bounds) const override;
+  static constexpr int kGenerationContext = 402;
   enum class ProjectSection { Scenes = 0, Device, Led, Midi };
   enum class MainFocus {
     Load = 0, SaveAs, New, ImportMidi, ExportMidi, ClearProject,
-    VisualStyle, Volume,
+    VisualStyle, Volume, Generation,
     LedMode, LedSource, LedColor, LedBri, LedFlash, LedTest,
     UsbRole, MidiDevice, MidiOutput, MidiInputEnabled, MidiInputChannel,
     MidiInputTarget, MidiOutDest, SeqtrakBoot

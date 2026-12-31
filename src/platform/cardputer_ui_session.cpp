@@ -14,6 +14,8 @@ constexpr uint32_t kSessionMagic = 0x47505331u;  // GPS1
 constexpr uint16_t kSessionSchema = 1;
 constexpr const char* kSessionNamespace = "gp-session";
 constexpr const char* kSessionKey = "state";
+constexpr const char* kGenerationKey = "generation";
+GenerationMode activeGeneration = GenerationMode::Off;
 constexpr const char* kSeqtrakBootKey = "seqtrak_boot";
 
 SeqtrakBootView sanitizeSeqtrakBootView(uint8_t raw) {
@@ -57,6 +59,37 @@ bool validRecord(const UiSessionRecord& record) {
 
 }  // namespace
 
+GenerationMode generationMode() { return activeGeneration; }
+
+void loadDeviceGeneration() {
+    uint8_t raw = 0;
+#if defined(ARDUINO) && (defined(ESP32) || defined(ESP_PLATFORM))
+    Preferences p;
+    if (p.begin(kSessionNamespace, true)) {
+        raw = p.getUChar(kGenerationKey, 0);
+        p.end();
+    }
+#else
+    raw = static_cast<uint8_t>(activeGeneration);
+#endif
+    activeGeneration = resolveGeneration(raw, atlas4Available());
+}
+
+bool saveDeviceGeneration(GenerationMode mode) {
+    const auto raw = static_cast<uint8_t>(mode);
+    if (resolveGeneration(raw, atlas4Available()) != mode) return false;
+    if (mode == activeGeneration) return true;
+#if defined(ARDUINO) && (defined(ESP32) || defined(ESP_PLATFORM))
+    Preferences p;
+    if (!p.begin(kSessionNamespace, false)) return false;
+    const bool ok = p.putUChar(kGenerationKey, raw) == 1;
+    p.end();
+    if (!ok) return false;
+#endif
+    activeGeneration = mode;
+    return true;
+}
+
 bool loadCardputerUiSession(GroovePuterState::UiSessionState& state) {
 #if defined(ARDUINO) && (defined(ESP32) || defined(ESP_PLATFORM))
     Preferences preferences;
@@ -71,6 +104,8 @@ bool loadCardputerUiSession(GroovePuterState::UiSessionState& state) {
 
     if (read != sizeof(record) || !validRecord(record)) return false;
     state = record.state;
+    state.activePage = GroovePuterState::resumePage(
+        state.activePage, generationMode() == GenerationMode::Atlas4);
     GroovePuterState::sanitizeUiSessionState(state);
 
     // MIDI Player opens its SD-backed browser immediately when no SMF is

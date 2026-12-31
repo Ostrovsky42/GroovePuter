@@ -37,6 +37,7 @@
 #include "src/platform/cardputer_midi_settings_session.h"
 #include "src/platform/cardputer_midi_song_export.h"
 #include "src/platform/cardputer_ui_session.h"
+#include "../ui_input.h"
 #include "src/platform/cardputer_usb_host_midi.h"
 #include "src/platform/battery_status.h"
 #include "src/platform/cardputer_usb_role_runtime.h"
@@ -122,7 +123,7 @@ void sectionRange(int section, int& first, int& last) {
       return;
     case 1: // device
       first = (int)ProjectPage::MainFocus::VisualStyle;
-      last = (int)ProjectPage::MainFocus::Volume;
+      last = (int)ProjectPage::MainFocus::Generation;
       return;
     case 2: // led
       first = (int)ProjectPage::MainFocus::LedMode;
@@ -733,8 +734,8 @@ void ProjectPage::onEnter(int context) {
   memory_page_ = 0;
   midi_import_screen_.reset();
   dialog_type_ = DialogType::None;
-  main_focus_ = MainFocus::Load;
-  section_ = ProjectSection::Scenes;
+  main_focus_ = context == kGenerationContext ? MainFocus::Generation : MainFocus::Load;
+  section_ = context == kGenerationContext ? ProjectSection::Device : ProjectSection::Scenes;
   midi_profile_preview_ = ProfileUi::kUnsetPreview;
   midi_output_preview_ = 0xFF;
   usb_role_preview_ = 0xFF;
@@ -1934,6 +1935,19 @@ bool ProjectPage::handleEvent(UIEvent& ui_event) {
         }
     }
     char key = ui_event.key;
+    if (main_focus_ == MainFocus::Generation &&
+        (key == '\n' || key == '\r' || UIInput::isRight(ui_event) || UIInput::isLeft(ui_event))) {
+        if (ui_event.repeat) return true;
+        using namespace GroovePuterPlatform;
+        if (!atlas4Available()) {
+            UI::showToast("ATLAS 4 NOT INSTALLED", 1400);
+            return true;
+        }
+        const auto next = generationMode() == GenerationMode::Off ?
+            GenerationMode::Atlas4 : GenerationMode::Off;
+        if (!saveDeviceGeneration(next)) UI::showToast("DEVICE SAVE FAILED", 1200);
+        return true;
+    }
     if (key == '\t') {
         const ProjectSection previousSection = section_;
         int sectionIdx = static_cast<int>(section_);
@@ -2452,8 +2466,8 @@ void ProjectPage::draw(IGfx& gfx) {
   constexpr int valueX = 98;
   const bool device = section_ == ProjectSection::Device;
   const auto edits = projectEdits();
-  const int firstRowY = tabY + (device ? 19 : 14);
-  const int rowPitch = device ? 18 : 11;
+  const int firstRowY = tabY + (device ? 15 : 14);
+  const int rowPitch = device ? 14 : 11;
   section_row_offset_ = ProjectUx::windowStart(
       static_cast<int>(main_focus_) - firstFocus, lastFocus - firstFocus + 1,
       visibleRows, section_row_offset_);
@@ -2471,6 +2485,7 @@ void ProjectPage::draw(IGfx& gfx) {
       case MainFocus::ExportMidi: label = "Export MIDI"; break;
       case MainFocus::ClearProject: label = "Clear Project"; break;
       case MainFocus::VisualStyle: label = "Theme"; break;
+      case MainFocus::Generation: label = "Generation"; break;
       case MainFocus::Volume: label = "Main Volume"; break;
       case MainFocus::LedMode: label = "Mode"; break;
       case MainFocus::LedSource: label = "Source"; break;
@@ -2517,6 +2532,12 @@ void ProjectPage::draw(IGfx& gfx) {
         break;
       case MainFocus::VisualStyle:
         std::snprintf(line, sizeof(line), "%s", UI::themeName(UI::currentStyle));
+        break;
+      case MainFocus::Generation:
+        available = GroovePuterPlatform::atlas4Available();
+        std::snprintf(line, sizeof(line), "%s", !available ? "OFF  NO ATLAS 4" :
+            GroovePuterPlatform::generationMode() == GroovePuterPlatform::GenerationMode::Off ?
+            "OFF" : "ATLAS 4");
         break;
       case MainFocus::Volume:
         level = (int)(mini_acid_.miniParameter(MiniAcidParamId::MainVolume).normalized() * 100.0f + 0.5f);
@@ -2653,7 +2674,7 @@ void ProjectPage::draw(IGfx& gfx) {
     } else {
       std::snprintf(value, sizeof(value), "N/A");
     }
-    const int rowY = firstRowY + 2 * rowPitch + 5;
+    const int rowY = firstRowY + 3 * rowPitch + 6;
     gfx.drawLine(x, rowY - 10, right, rowY - 10, style.rule);
     gfx.setTextColor(battery.available && battery.percent <= 15 ? skin.warning : style.secondary);
     gfx.drawText(labelX, rowY, "Battery");
@@ -2661,7 +2682,8 @@ void ProjectPage::draw(IGfx& gfx) {
   }
   char hint[64] = "ENT SELECT  TAB SECTION";
   if (device) {
-    std::snprintf(hint, sizeof(hint), "L/R CHANGE  TAB SECTION");
+    std::snprintf(hint, sizeof(hint), "%s", main_focus_ == MainFocus::Generation &&
+        !GroovePuterPlatform::atlas4Available() ? "ATLAS 4 NOT INSTALLED" : "L/R CHANGE  TAB SECTION");
   } else if (section_ == ProjectSection::Scenes && mini_acid_.projectRecoveryBlocked()) {
     std::snprintf(hint, sizeof(hint), "CHECK SD AND RESTART");
   } else if (section_ == ProjectSection::Scenes && main_focus_ == MainFocus::SaveAs) {
