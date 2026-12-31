@@ -51,7 +51,7 @@ if (( ${#SRCS[@]} == 0 )); then
   exit 3
 fi
 
-for test in test_g1_answer test_project_new_dialog test_digit_jumps_player test_tempo_sync_ui test_melody_note_timing_ui test_melody_new_empty_ui test_melody_chord_playback test_melody_list_edit_target test_melody_bar_selection_and_note_settings test_melody_vary_bar test_local_melody_compare test_pattern_pair_view test_pair_play test_pair_navigation_playback test_tempo_ctrl_keys test_midi_import_audible test_drum_sound_groove; do
+for test in test_g1_rhythms test_g1_answer test_project_new_dialog test_digit_jumps_player test_tempo_sync_ui test_melody_note_timing_ui test_melody_new_empty_ui test_melody_chord_playback test_melody_list_edit_target test_melody_bar_selection_and_note_settings test_melody_vary_bar test_local_melody_compare test_pattern_pair_view test_pair_play test_pair_navigation_playback test_tempo_ctrl_keys test_midi_import_audible test_drum_sound_groove; do
   "$CXX" -std=c++17 -Wall -Wextra -Wno-c++20-extensions \
     -I.. -I. -include arduino_compat.h \
     $(sdl2-config --cflags) $(pkg-config --cflags SDL2_gfx) -O1 \
@@ -66,6 +66,7 @@ WORK="$(mktemp -d "${TMPDIR:-/tmp}/gp-ui-navigation.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 cd "$WORK"
 SDL_VIDEODRIVER=offscreen "$BUILD/test_g1_answer"
+SDL_VIDEODRIVER=offscreen "$BUILD/test_g1_rhythms"
 "$CXX" -std=c++17 -Wall -Wextra -Wno-c++20-extensions -I"$ROOT" \
   -I"$ROOT/platform_sdl" -include arduino_compat.h \
   "$ROOT/tests/test_melody_answer.cpp" -o "$BUILD/test_melody_answer"

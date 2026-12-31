@@ -473,7 +473,9 @@ int main() {
     drumPage.browser_.index = static_cast<uint8_t>(inHouse);
     gfx.text.clear();
     drumPage.draw(gfx);
-    assert(gfx.text.find("VAR ") != std::string::npos);
+    RhythmBrowser::Descriptor selectedItem{};
+    assert(drumPage.browser_.descriptor(selectedItem));
+    assert((gfx.text.find("VAR ") != std::string::npos) == (selectedItem.variantCount > 1));
     assert(gfx.text.find("ATLAS") == std::string::npos);
     assert(gfx.text.find("PRESET") == std::string::npos);
     assert(gfx.text.find("VOCAB") == std::string::npos);
@@ -541,7 +543,9 @@ int main() {
     assert(std::strstr(UI::publishedShellInfoRight(), "ENT APPLY") &&
            std::strstr(UI::publishedShellInfoLeft(), "TAB HEAR"));
     assert(gfx.text.find("UNAVAILABLE") == std::string::npos);
-    assert(gfx.text.find("VAR 1/") != std::string::npos);
+    RhythmBrowser::Descriptor firstItem{};
+    assert(drumPage.browser_.descriptor(firstItem));
+    assert((gfx.text.find("VAR 1/") != std::string::npos) == (firstItem.variantCount > 1));
     assert(gfx.maxRight <= 240);
     // Every catalog entry's browser page fits the 240 px screen (5x7 font,
     // 6 px advance). Walking a full cycle returns to entry 0.

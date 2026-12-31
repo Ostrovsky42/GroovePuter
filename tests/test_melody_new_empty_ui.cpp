@@ -550,7 +550,7 @@ int main() {
       display.update();
       assert(gfx.has("  ALL 7 LANES") == browsing);
       if (browsing) {
-        assert(gfx.has("VAR "));
+        assert(gfx.has("REPLACE") && !gfx.has("VAR 1/1"));
         assert(std::strstr(UI::publishedShellInfoRight(), "ESC CLOSE"));
       } else {
         assert(std::strstr(UI::publishedShellInfoLeft(), "ALT+R RHYTHMS"));

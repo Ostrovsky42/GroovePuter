@@ -133,7 +133,7 @@ int main() {
     press(makeKey('r', true));
     pair(local ? "gp-rhythm" : "sq-rhythm");
     assert(gfx.text.find("Straight Drive") != std::string::npos);
-    assert(gfx.text.find("VAR 1/") != std::string::npos);
+    assert((gfx.text.find("VAR 1/") != std::string::npos) == !local);
     assert(gfx.text.find("TAB HEAR") != std::string::npos);
     assert(gfx.text.find(local ? "ENT APPLY" : "ENTER PREVIEW SQ") != std::string::npos);
     press(makeKey(27));

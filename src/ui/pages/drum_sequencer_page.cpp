@@ -148,8 +148,8 @@ void DrumSequencerPage::closeBrowser_() {
   browserBuffers_.reset();
 }
 
-// Control side only. Hearing and APPLY materialize the same identity (same
-// fixed seed), so what is applied is exactly what was heard.
+// The miniature, HEAR and APPLY use the same fixed seed for a given selection.
+// While a bar is pending, the selection can be ahead of the audible rhythm.
 bool DrumSequencerPage::materializeBrowserCandidate_() {
   if (!browserBuffers_) return false;
   return browser_.materialize(GroovePuterState::sceneRevisionSnapshot().currentRevision,
@@ -203,7 +203,8 @@ bool DrumSequencerPage::stageBrowserCandidate_() {
 
 // APPLY: the selected rhythm replaces the 8 drum voices of the current drum
 // pattern slot (the same slot the grid edits). Automation lanes and groove stay,
-// exactly as the audition overlay keeps them, so the result sounds as heard.
+// exactly as the audition overlay keeps them. Apply the selection immediately,
+// even when the next audition bar has not started yet.
 // One canonical Pattern Undo step, through the same commitDrumPatternMutation
 // path as grid edits. The audition overlay ends first; transport keeps running
 // so the applied rhythm continues from the real track.
@@ -228,9 +229,16 @@ bool DrumSequencerPage::applyBrowserCandidate_() {
   const DrumPatternSet& candidate = browserBuffers_->candidate.drums;
   bool sameAlready = false;
   const bool changed = page->commitDrumPatternMutation([&](DrumPatternSet& pattern) {
-    sameAlready = std::memcmp(pattern.voices, candidate.voices,
-                              sizeof(pattern.voices)) == 0;
-    std::memcpy(pattern.voices, candidate.voices, sizeof(pattern.voices));
+    // Same contract as a whole-pattern paste: retain Song's step flags.
+    sameAlready = true;
+    for (int v = 0; v < DrumPatternSet::kVoices; ++v) {
+      for (int i = 0; i < DrumPattern::kSteps; ++i) {
+        auto& dst = pattern.voices[v].steps[i];
+        const DrumStep before = dst;
+        GroovePuterUi::pasteDrumStep(dst, candidate.voices[v].steps[i], v, true);
+        if (std::memcmp(&before, &dst, sizeof(dst))) sameAlready = false;
+      }
+    }
   });
   char toast[40];
   if (changed) {
@@ -372,10 +380,14 @@ void DrumSequencerPage::drawBrowser_(IGfx& gfx) {
       std::snprintf(tempo, sizeof(tempo), "  %u-%u BPM", unsigned(item.bpmMin), unsigned(item.bpmMax));
     else if (item.bpmMin)
       std::snprintf(tempo, sizeof(tempo), "  %u BPM", unsigned(item.bpmMin));
-    std::snprintf(line, sizeof(line), "VAR %u/%u%s", unsigned(browser_.variant + 1),
-                  unsigned(item.variantCount), tempo);
+    const char* info = tempo;
+    if (item.variantCount > 1) {
+      std::snprintf(line, sizeof(line), "L/R VAR %u/%u%s", unsigned(browser_.variant + 1),
+                    unsigned(item.variantCount), tempo);
+      info = line;
+    }
     gfx.setTextColor(p.secondary);
-    gfx.drawText(235 - gfx.textWidth(line), 21, line);
+    gfx.drawText(235 - gfx.textWidth(info), 21, info);
     const uint8_t next = browser_.neighbor(1);
     const uint8_t rows[] = {browser_.neighbor(-1), browser_.index, next, browser_.neighbor(1, next)};
     for (int i = 0; i < 4; ++i) {
@@ -412,7 +424,7 @@ void DrumSequencerPage::drawBrowser_(IGfx& gfx) {
   }
   gfx.fillRect(5, 33, 230, 1, p.rule);
   gfx.fillRect(5, 97, 230, 1, p.rule);
-  std::snprintf(line, sizeof(line), pending ? "GP DR %c%d  ALL 7" : "GP DR %c%d  ALL 7 LANES",
+  std::snprintf(line, sizeof(line), hear ? "DR %c%d REPLACE ALL 7" : "REPLACE GP DR %c%d  ALL 7 LANES",
                 bank == 1 ? 'B' : 'A', slot + 1);
   gfx.setTextColor(p.text);
   gfx.drawText(5, 104, line);
@@ -420,8 +432,14 @@ void DrumSequencerPage::drawBrowser_(IGfx& gfx) {
     gfx.setTextColor(pending ? p.warning : p.live);
     gfx.drawText(235 - gfx.textWidth(hear), 104, hear);
   }
-  UI::publishShellInfo(hear ? "TAB STOP  M SOLO" : "TAB HEAR  G GROUP", "ENT APPLY  ESC CLOSE");
-  UI::publishShellFooter("ENTER APPLY", "ESC CLOSE");
+  // The shell draws either the held-H hints or the normal info line.
+  if (UI::isHintOverlayActive()) {
+    if (pending) UI::publishShellFooter("ENTER APPLY NOW", "ESC CLOSE");
+    else UI::publishShellFooter("ENTER APPLY", "ESC CLOSE");
+  } else {
+    UI::publishShellInfo(hear ? "TAB STOP  M SOLO" : "TAB HEAR  G GROUP",
+                         pending ? "ENT APPLY NOW  ESC" : "ENT APPLY  ESC CLOSE");
+  }
 }
 
 void DrumSequencerPage::onExit() {
