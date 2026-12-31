@@ -1,0 +1,58 @@
+0cc31e04 | 0.9.78-dx.15p.2 | x86_64 | g++ 15.2.0 | C++17 -O1
+9ee797188a2e2a7b7ed54b5ccdaf0df9f31a6318e991ce2ba6b735a274ef9497  experiments/retrospective/history.h
+18602dc9d5d4ab4520fe200346ce2a454b621eaff74220bf73ba2abc02704c50  experiments/retrospective/test.cpp
+fd541775b1bdcaf299dd9d5c6bdcd3955ebec7598b9dace21350883f87754238  tests/run_retrospective_experiment.sh
+run 1
+live DX PCM peak=935
+PASS timing, observation, occupied slots, persistent DX Undo/Redo, Save/Load
+PASS overflow, 480 bars, held note, Panic, changed slot, new project, Save As, routes
+host bytes: Looper=1072 History=880 fanout=24 LoopLayer=988 TakeBuffer=1284 receipt=1286
+service+edge n=300000: baseline=16.0 ns with_history=48.1 ns; 48-note preview n=5000: 4881.6 ns; new=0
+save to RAM n=1: 7913.0 ns; scalar new calls=3 bytes=2594; three allocation faults: PASS
+PASS new process, DX slot 8, replay PCM peak=935
+run 2
+live DX PCM peak=935
+PASS timing, observation, occupied slots, persistent DX Undo/Redo, Save/Load
+PASS overflow, 480 bars, held note, Panic, changed slot, new project, Save As, routes
+host bytes: Looper=1072 History=880 fanout=24 LoopLayer=988 TakeBuffer=1284 receipt=1286
+service+edge n=300000: baseline=15.8 ns with_history=48.3 ns; 48-note preview n=5000: 4746.3 ns; new=0
+save to RAM n=1: 7483.0 ns; scalar new calls=3 bytes=2594; three allocation faults: PASS
+PASS new process, DX slot 8, replay PCM peak=935
+run 3
+live DX PCM peak=935
+PASS timing, observation, occupied slots, persistent DX Undo/Redo, Save/Load
+PASS overflow, 480 bars, held note, Panic, changed slot, new project, Save As, routes
+host bytes: Looper=1072 History=880 fanout=24 LoopLayer=988 TakeBuffer=1284 receipt=1286
+service+edge n=300000: baseline=16.3 ns with_history=48.3 ns; 48-note preview n=5000: 4783.6 ns; new=0
+save to RAM n=1: 7124.0 ns; scalar new calls=3 bytes=2594; three allocation faults: PASS
+PASS new process, DX slot 8, replay PCM peak=935
+run 4
+live DX PCM peak=935
+PASS timing, observation, occupied slots, persistent DX Undo/Redo, Save/Load
+PASS overflow, 480 bars, held note, Panic, changed slot, new project, Save As, routes
+host bytes: Looper=1072 History=880 fanout=24 LoopLayer=988 TakeBuffer=1284 receipt=1286
+service+edge n=300000: baseline=17.1 ns with_history=56.9 ns; 48-note preview n=5000: 4799.1 ns; new=0
+save to RAM n=1: 7219.0 ns; scalar new calls=3 bytes=2594; three allocation faults: PASS
+PASS new process, DX slot 8, replay PCM peak=935
+run 5
+live DX PCM peak=935
+PASS timing, observation, occupied slots, persistent DX Undo/Redo, Save/Load
+PASS overflow, 480 bars, held note, Panic, changed slot, new project, Save As, routes
+host bytes: Looper=1072 History=880 fanout=24 LoopLayer=988 TakeBuffer=1284 receipt=1286
+service+edge n=300000: baseline=9.2 ns with_history=34.3 ns; 48-note preview n=5000: 2799.4 ns; new=0
+save to RAM n=1: 5475.0 ns; scalar new calls=3 bytes=2594; three allocation faults: PASS
+PASS new process, DX slot 8, replay PCM peak=935
+../experiments/retrospective/history.h:45:10:virtual void GroovePuterLooper::History::onPerformanceOutput(const MusicalEvent&)	48	static
+../src/input/looper_melody_export.h:49:27:GroovePuterLooper::MelodyExportResult GroovePuterLooper::loopToMelody(const LoopLayer&, uint8_t, uint8_t, uint8_t, PhraseRuntime::RuntimeSynthEventBuffer&, uint16_t)	592	static
+../experiments/retrospective/history.h:25:10:void GroovePuterLooper::History::service(const GroovePuterCallResponse::TransportView*)	64	static
+../experiments/retrospective/history.h:71:12:GroovePuterLooper::History::Result GroovePuterLooper::History::preview(GroovePuterLooper::TakeBuffer&) const	1120	static
+../experiments/retrospective/history.h:130:12:GroovePuterLooper::History::Result GroovePuterLooper::History::save(MiniAcid&, int, Guard) const [with Guard = <lambda(auto:3)>]	144	static
+looper engine tests passed (817481 checks)
+smart-play tests passed: looper_engine
+looper record sound tests passed
+smart-play tests passed: looper_record_sound
+looper melody export: PASS (1924 checks)
+run_host_tests.sh (unmodified baseline suite, exit 1)
+    assert '"G:GEN Alt+G:ALL Q-I:PAT B:Bank"' in drum_legacy
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
